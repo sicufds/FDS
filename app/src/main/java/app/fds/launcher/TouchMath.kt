@@ -4,8 +4,8 @@ package app.fds.launcher
 internal object TouchMath {
     /** 屏幕坐标里的一根手指。 */
     data class P(val x: Float, val y: Float)
-    /** 触摸屏的一个设备：原始坐标的范围。 */
-    data class Panel(val path: String, val x0: Int, val x1: Int, val y0: Int, val y1: Int) {
+    /** 触摸屏的一个设备：原始坐标的范围。slot：它现在正说到第几根手指，不变时不会再说一遍。 */
+    data class Panel(val path: String, val x0: Int, val x1: Int, val y0: Int, val y1: Int, val slot: Int = 0) {
         /** w、h：竖着拿时屏幕多大；turn：现在转了几个 90 度。 */
         fun at(x: Int, y: Int, w: Int, h: Int, turn: Int): P {
             val a = (x - x0).toFloat() * w / (x1 - x0 + 1); val b = (y - y0).toFloat() * h / (y1 - y0 + 1)
@@ -19,13 +19,14 @@ internal object TouchMath {
         fun range(n: String) = Regex("$n\\s*: value -?\\d+, min (-?\\d+), max (-?\\d+)").find(d)?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }?.takeIf { it.second > it.first }
         if (range("ABS_MT_SLOT") == null || !Regex("ABS_MT_TRACKING_ID").containsMatchIn(d)) return@mapNotNull null
         val x = range("ABS_MT_POSITION_X") ?: return@mapNotNull null; val y = range("ABS_MT_POSITION_Y") ?: return@mapNotNull null
-        Panel(path, x.first, x.second, y.first, y.second)
+        Panel(path, x.first, x.second, y.first, y.second, Regex("ABS_MT_SLOT\\s*: value (\\d+)").find(d)?.groupValues?.get(1)?.toInt() ?: 0)
     }
 
     /** 一块触摸屏上现在有哪些手指。喂原始事件，凑成完整一帧时返回 true。 */
-    class Hands {
-        class F(var x: Int = 0, var y: Int = 0, var on: Boolean = false)
-        val slots = java.util.TreeMap<Int, F>(); private var slot = 0
+    class Hands(private var slot: Int = 0) {
+        /** press：压力是 0 就是悬在上面、没有碰到，系统也这么算。不报压力的屏幕一直当作碰到。 */
+        class F(var x: Int = 0, var y: Int = 0, var on: Boolean = false, var press: Int = 1)
+        val slots = java.util.TreeMap<Int, F>()
         /** 开始读之前就按着的手指：不知道它的来历，要等它离开。 */
         var unknown = false; private set
         fun feed(type: Int, code: Int, value: Int): Boolean {
@@ -35,13 +36,14 @@ internal object TouchMath {
                     0x39 -> { val f = slots.getOrPut(slot) { F() }; f.on = value >= 0; if (value < 0) unknown = false }
                     0x35 -> { val f = slots.getOrPut(slot) { F() }; f.x = value; if (!f.on) unknown = true }
                     0x36 -> { val f = slots.getOrPut(slot) { F() }; f.y = value; if (!f.on) unknown = true }
+                    0x3a -> slots.getOrPut(slot) { F() }.press = value
                 }
                 1 -> if (code == 0x14a && value == 0) unknown = false
                 0 -> { if (code == 3) { slots.values.forEach { it.on = false } }; return code == 0 || code == 3 }
             }
             return false
         }
-        val down get() = slots.filterValues { it.on }
+        val down get() = slots.filterValues { it.on && it.press > 0 }
         val clear get() = !unknown && down.isEmpty()
     }
 

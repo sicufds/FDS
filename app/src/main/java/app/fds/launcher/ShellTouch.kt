@@ -32,7 +32,7 @@ internal object TouchWire {
  */
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi")
 internal class ShellTouch(private val i: DataInputStream, private val o: DataOutputStream) {
-    private class Dev(val panel: TouchMath.Panel, var fd: FileDescriptor) { val hands = TouchMath.Hands(); val seen = HashMap<Int, TouchMath.P>() }
+    private class Dev(val panel: TouchMath.Panel, var fd: FileDescriptor) { val hands = TouchMath.Hands(panel.slot); val seen = HashMap<Int, TouchMath.P>() }
     private val lock = Any(); private val merge = TouchMath.Merge(); private var born = 0L
     @Volatile private var w = 0; @Volatile private var h = 0; @Volatile private var turn = 0
     @Volatile private var want = false; @Volatile private var joined = false; @Volatile private var heard = 0L; @Volatile private var over = false

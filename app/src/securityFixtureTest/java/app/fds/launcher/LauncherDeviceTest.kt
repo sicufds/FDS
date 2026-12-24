@@ -114,11 +114,11 @@ class LauncherDeviceTest {
             val hx = at[0] + m.widthPixels / 5; val px = at[0] + m.widthPixels * 3 / 4; val y = at[1] + 100
             fun raw(p: TouchMath.Panel, x: Int, y: Int) = (p.x0 + x.toLong() * (p.x1 - p.x0 + 1) / m.widthPixels) to (p.y0 + y.toLong() * (p.y1 - p.y0 + 1) / m.heightPixels)
             fun ev(p: TouchMath.Panel, vararg e: Pair<Int, Long>) = (e.map { (c, v) -> if (c == 0x14a) "sendevent ${p.path} 1 330 $v" else "sendevent ${p.path} 3 $c $v" } + "sendevent ${p.path} 0 0 0").joinToString("; ").let { val f = "/data/local/tmp/fds_ev.sh"; ParcelFileDescriptor.AutoCloseOutputStream(ui.executeShellCommandRw("sh -c cat>$f")[1]).use { o -> o.write(it.toByteArray()) }; Thread.sleep(80); sh("su 0 sh $f") }
-            fun down(p: TouchMath.Panel, x: Int, y: Int) = raw(p, x, y).let { (a, b) -> ev(p, 0x2f to 0L, 0x39 to 5L, 0x35 to a, 0x36 to b, 0x14a to 1L) }
+            fun down(p: TouchMath.Panel, x: Int, y: Int) = raw(p, x, y).let { (a, b) -> ev(p, 0x2f to 0L, 0x39 to 5L, 0x35 to a, 0x36 to b, 0x3a to 1000L, 0x30 to 10L, 0x14a to 1L) }
             fun move(p: TouchMath.Panel, x: Int, y: Int) = raw(p, x, y).let { (a, b) -> ev(p, 0x35 to a, 0x36 to b) }
-            fun up(p: TouchMath.Panel) = ev(p, 0x39 to -1L, 0x14a to 0L)
+            fun up(p: TouchMath.Panel) = ev(p, 0x3a to 0L, 0x39 to 4294967295L, 0x14a to 0L)
             val panel = panels.firstOrNull { p -> seen.clear(); down(p, hx, y); Thread.sleep(300); up(p); Thread.sleep(300); note("touch: ${p.path} -> ${seen.size} events ${seen.firstOrNull()?.at}"); seen.isNotEmpty() }
-            if (panel == null) throw AssertionError("no panel reaches the screen: $panels")
+            if (panel == null) throw AssertionError("no panel reaches the screen: " + sh("su 0 sh /data/local/tmp/fds_ev.sh") + sh("cat /data/local/tmp/fds_ev.sh") + " / " + sh("getevent -pl ${panels[0].path}").replace(Regex("\\s+"), " ").take(900))
 
             TouchLink.start(ctx); TouchLink.onHand = { hands.add(it) }; Thread.sleep(300); seen.clear()
             down(panel, hx + 20, y + 30); until("felt", 5_000) { hands.any { it.kind == 0 } }; val h0 = hands.first { it.kind == 0 }; note("touch: felt at ${h0.x},${h0.y}, wanted ${hx + 20},${y + 30}")

@@ -30,7 +30,7 @@ add device 3: /dev/input/event1
   input props:
     INPUT_PROP_DIRECT
 """
-    @Test fun findsTheTouchScreenOnly() { assertEquals(listOf(TouchMath.Panel("/dev/input/event2", 0, 10799, 0, 23999)), TouchMath.panels(list))
+    @Test fun findsTheTouchScreenOnly() { assertEquals(listOf(TouchMath.Panel("/dev/input/event2", 0, 10799, 0, 23999, 3)), TouchMath.panels(list))
         assertEquals("有的手机不写明是触摸屏", 1, TouchMath.panels(list.replace("INPUT_PROP_DIRECT", "<none>")).size); assertTrue("触摸板不算", TouchMath.panels(list.replace("INPUT_PROP_DIRECT", "INPUT_PROP_POINTER")).isEmpty()); assertTrue(TouchMath.panels("").isEmpty()) }
 
     @Test fun rawPlacesBecomeScreenPlacesHoweverThePhoneIsTurned() {
@@ -46,6 +46,9 @@ add device 3: /dev/input/event1
         abs(0x2f, 0); abs(0x39, -1); sync(); assertEquals(setOf(1), h.down.keys); abs(0x2f, 1); abs(0x39, -1); sync(); assertTrue(h.clear)
         // 开始读之前就按着的：等它离开才算干净
         abs(0x35, 5); sync(); assertTrue(h.down.isEmpty()); assertFalse(h.clear); abs(0x39, -1); sync(); assertTrue(h.clear)
+        // 悬在上面、还没碰到
+        abs(0x39, 4); abs(0x3a, 0); sync(); assertTrue(h.down.isEmpty()); abs(0x3a, 40); sync(); assertEquals(setOf(1), h.down.keys); abs(0x39, -1); sync(); assertTrue(h.clear)
+        TouchMath.Hands(3).let { it.feed(3, 0x39, 5); it.feed(0, 0, 0); assertEquals(setOf(3), it.down.keys) }
         // 漏了事件：全部当作松开
         abs(0x39, 9); abs(0x35, 1); sync(); assertTrue(h.feed(0, 3, 0)); assertTrue(h.down.isEmpty())
     }
