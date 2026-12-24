@@ -29,6 +29,18 @@ class PyTreeTest {
         assertTrue(PyTree.scan(root, 3).cut)
     }
 
+    /** 2026-12-24 真机上遇到的：files 里有大安装包，代码又按清单打开仓库里的很多文件。 */
+    @Test fun bigFilesNextToTheOnesNeededDoNotCrowdOutTheRest() {
+        val root = tmp.newFolder("ws"); put(root, "main.py", "x"); put(root, "files/清单.txt", "x"); for (i in 1..3) put(root, "files/包$i.apk", "1".repeat(300))
+        val want = (1..12).map { "repos/x/d$it/f.kt" }; for (p in want) put(root, p, "2".repeat(20))
+        val t = PyTree.scan(root); var give = PyTree.choose(t, "main.py", "for l in open('files/清单.txt'): open('repos/x/' + l)", 1_000)
+        assertTrue("files/清单.txt" in give)
+        // 照 PyBox 的做法：每次只知道第一个没给的
+        val asked = linkedSetOf("main.py"); var runs = 1
+        while (true) { val miss = want.firstOrNull { it !in give } ?: break; asked.add(miss); give = PyTree.more(t, give, asked, wide = runs > 1, budget = 1_000)!!; runs++ }
+        assertTrue("$runs", runs <= 3); assertTrue("main.py" in give && "files/清单.txt" in give)
+    }
+
     @Test fun linksAreNotFollowed() {
         val root = tmp.newFolder("ws"); val out = put(tmp.newFolder("out"), "秘密.txt", "秘密")
         java.nio.file.Files.createSymbolicLink(File(root, "a").toPath(), out.parentFile!!.toPath()); java.nio.file.Files.createSymbolicLink(File(root, "b.txt").toPath(), out.toPath())

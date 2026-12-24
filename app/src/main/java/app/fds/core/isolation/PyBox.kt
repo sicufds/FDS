@@ -31,6 +31,8 @@ internal object PyBox {
 
     private const val HEAP = 512L * 1024 * 1024
     private const val START_MS = 25_000L
+    /** 还没有存下启动好的内存时，第一次要从头编译，慢的手机上超过 25 秒。 */
+    private const val COLD_MS = 45_000L
     /** 启动和收发文件另外给的时间。 */
     private const val GRACE_MS = 8_000L
     private const val PIECE = 3 * 1024 * 1024
@@ -99,11 +101,12 @@ internal object PyBox {
                 if (extra != null) { s.give("extra.zip", extra); libs.add("extra.zip") }
             }
             if (!snapshot) s.give("quick.py", asset(c, "quick.py")); if (make) s.give("warm.py", asset(c, "warm.py"))
-            s.eval(String(asset(c, "box.js")) + "\n;0", START_MS)
-            val t = s.eval("__box.start(${JSONObject().put("libs", JSONArray(libs)).put("info", k.info).put("make", make).put("snapshot", snapshot)}).then(JSON.stringify)", START_MS)
+            val limit = if (snapshot) START_MS else COLD_MS
+            s.eval(String(asset(c, "box.js")) + "\n;0", limit)
+            val t = s.eval("__box.start(${JSONObject().put("libs", JSONArray(libs)).put("info", k.info).put("make", make).put("snapshot", snapshot)}).then(JSON.stringify)", limit)
             Log.i("FdsPython", "started $t snapshot=$snapshot")
             return s
-        } catch (_: TimeoutException) { s.close(); throw JsBox.Trouble("Python 没有按时启动，请再试一次") }
+        } catch (_: TimeoutException) { s.close(); if (!make) ready(c, k); throw JsBox.Trouble("Python 没有按时启动。FDS 正在后台准备，过一分钟再试会快很多") }
         catch (e: Throwable) {
             s.close(); if (e !is JsBox.Trouble || !saved(c, k, "memory").isFile || make) throw e
             // 存的内存用不了：删掉重做，这次从头启动
@@ -118,7 +121,8 @@ internal object PyBox {
      */
     fun run(c: Context, root: File, main: String, timeoutMs: Long, cancelled: () -> Boolean, before: (String) -> String?): JSONObject {
         if (!maybe) throw Unsupported()
-        val app = c.applicationContext; val k = kit(app); val end = now() + timeoutMs + GRACE_MS
+        val app = c.applicationContext; val k = kit(app); val end = now() + timeoutMs + GRACE_MS + if (saved(app, k, "memory").isFile) 0 else COLD_MS - START_MS
+        val asked = linkedSetOf(main)   // 代码真的要用的，每次重跑都带着
         val tree = PyTree.scan(root); val source = File(tree.root, main).takeIf { it.length() < 2_000_000 }?.readText().orEmpty()
         val fonts = if ("font" in source.lowercase()) File("/system/fonts").listFiles().orEmpty().filter { it.isFile && it.canRead() }.associateBy { it.path } else emptyMap()
         var give = PyTree.choose(tree, main, source); val giveFonts = LinkedHashSet<String>(fonts.keys.filter { it in source }); var extra = extras(app, source)
@@ -148,7 +152,7 @@ internal object PyBox {
                 }
                 val base = tree.root.path + "/"; val mine = need.filter { it.startsWith(base) }.map { it.substring(base.length) }.filter { it in tree.files }; val f = need.filter { it in fonts }
                 if (mine.isEmpty() && f.isEmpty()) return bad("要读的文件不在工作区里：" + need.first().take(120))
-                giveFonts.addAll(f); give = PyTree.more(tree, give, mine, wide = n > 1) ?: return bad("要读的文件加起来超过 ${PyTree.BUDGET shr 20} MB，一次放不下。分几次处理：" + mine.first())
+                giveFonts.addAll(f); asked.addAll(mine); give = PyTree.more(tree, give, asked, wide = n > 1) ?: return bad("要读的文件加起来超过 ${PyTree.BUDGET shr 20} MB，一次放不下。分几次处理：" + mine.first())
             }
             return bad("要读的文件太多，来回补了 $TRIES 次还不够。分几次处理，或者把文件名直接写在代码里")
         } catch (_: Cancelled) { return bad("已停止，文件没有改动") }

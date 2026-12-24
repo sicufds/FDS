@@ -47,10 +47,15 @@ internal object PyTree {
         val names = HashSet<String>(); val dirs = HashSet<String>()
         for (m in LITERAL.findAll(source)) {
             val t = m.groupValues[1].ifEmpty { m.groupValues[2] }.removePrefix("./").trimEnd('/')
+            if (t.isEmpty()) continue
             names.add(t.substringAfterLast('/')); dirs.add(t); val fixed = t.substringBefore('{').substringBefore('*').substringBefore('?').substringBefore('%')
-            if ('/' in fixed) dirs.add(fixed.substringBeforeLast('/'))
+            // 写全了名字的只要那一个；名字里有空缺的，才把整个文件夹带上
+            if (fixed != t && '/' in fixed) dirs.add(fixed.substringBeforeLast('/'))
         }
-        for (e in tree.files.values) if (e.path.substringAfterLast('/') in names || e.path.substringBeforeLast('/', "") in dirs) add(e)
+        for (e in tree.files.values) if (e.path.substringAfterLast('/') in names) add(e)
+        // 文件夹是猜的：小的先带，最多用掉一半，给后面要补的留地方
+        var guess = left / 2
+        for (e in tree.files.values.filter { it.path !in out && it.path.substringBeforeLast('/', "") in dirs }.sortedBy { it.size }) { if (e.size > guess) break; if (add(e)) guess -= e.size }
         var spare = minOf(EXTRA, left)
         for (e in tree.files.values.sortedBy { it.size }) { if (e.path.startsWith("repos/") || e.path in out) continue; if (e.size > spare) break; if (add(e)) spare -= e.size }
         return out
@@ -58,15 +63,17 @@ internal object PyTree {
 
     /**
      * 补上刚才没给的，再带上同一个文件夹里同类的，免得一个一个来回。放不下就返回 null。
+     * need：到现在为止代码真的打开过的，一个也不能少；have 里其余的是猜的，放不下就让位。
      * wide：已经补过一次还不够，说明代码在翻很多文件：把整个文件夹（仓库就是整个仓库）能带的都带上。
      */
     fun more(tree: Tree, have: Set<String>, need: Collection<String>, wide: Boolean = false, budget: Long = BUDGET): Set<String>? {
         val out = LinkedHashSet<String>(); var left = budget
-        for (p in need + have) { val e = tree.files[p] ?: continue; if (p in out) continue; if (e.size > left) { if (p in need) return null else continue }; out.add(p); left -= e.size }
+        for (p in need) { val e = tree.files[p] ?: continue; if (p in out) continue; if (e.size > left) return null; out.add(p); left -= e.size }
         for (p in need) { val dir = p.substringBeforeLast('/', ""); val ext = p.substringAfterLast('.', "")
             for (e in tree.files.values) if (e.path !in out && e.size <= left && e.path.substringBeforeLast('/', "") == dir && e.path.substringAfterLast('.', "") == ext) { out.add(e.path); left -= e.size } }
         if (wide) { val tops = need.map { if (it.startsWith("repos/")) it.split('/').take(2).joinToString("/") + "/" else it.substringBefore('/', "") }.toSet()
             for (e in tree.files.values.sortedBy { it.size }) if (e.path !in out && tops.any { if (it.isEmpty()) !e.path.startsWith("repos/") else e.path.startsWith(it) }) { if (e.size > left) break; out.add(e.path); left -= e.size } }
+        for (e in have.mapNotNull { tree.files[it] }.sortedBy { it.size }) if (e.path !in out && e.size <= left) { out.add(e.path); left -= e.size }
         return out
     }
 
