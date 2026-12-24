@@ -33,6 +33,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
 
     /** 手机里的智能体在用：弹窗会一直等到用户回应，没有「稍后再问结果」这回事；图片走文字识别，不走给外部 AI 传图的工具。 */
     var local = false
+    /** 脚本在用：内容是程序拼好的，原样写，不猜它是不是把换行写错了。 */
+    var exact = false
     private val verbs get() = if (local) VERBS.filter { it.noun != "wait" } else VERBS
 
     private class Stop(message: String) : Exception(message)
@@ -249,11 +251,12 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
                     else -> call("doc.read", o("path" to real(f), "offset" to from, "query" to a.opts["find"], "sheet" to page, "limit" to if (a.opts["find"] == null) 8000 else null)) } }.let { r ->
                 if (r["snippets"] != null) return@let r.arr("snippets").joinToString("\n") { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }.ifEmpty { "$f 里没有「${a.opts["find"]}」。" }
                 val text = r.str("text"); val total = r.str("total_chars").toIntOrNull(); val end = (r.str("offset").toIntOrNull() ?: 0) + text.length
+                if (json) return@let o("text" to if (text.isEmpty() && r["text"] == null) plain(r) else text, "next" to end.takeIf { total != null && it < total && text.isNotEmpty() }).toString()
                 if (text.isEmpty() && r["text"] == null) plain(r) else (r.str("info").let { if (it.isEmpty()) "" else "（" + it.replace("sheet=", "--page ") + "）\n" }) + text + if (total != null && end < total) "\n（共 $total 字，读到第 $end 字。接着读加 --offset $end）" else "" } } }
             "file hash" -> { a.list.forEach(::check); { val all = a.list.flatMap(::expand).distinct().map { f -> f to at(f) { call("fs.hash", o("path" to real(f))) }.str("sha256") }
                 all.joinToString("\n") { it.second + "  " + it.first } + all.groupBy { it.second }.values.filter { it.size > 1 }.joinToString("") { g -> "\n内容完全相同：" + g.joinToString("、") { it.first.substringAfterLast('/') } } } }
             "file write" -> { val f = p(0); val c = a.body ?: a.text(1)
-                if (a.body == null && "\\n" in c && '\n' !in c) throw CommandError("内容里写了 \\n，不会变成换行。多行内容这样写：\nfds file write ${a.text(0)} <<'EOF'\n第一行\n第二行\nEOF");
+                if (!exact && a.body == null && "\\n" in c && '\n' !in c) throw CommandError("内容里写了 \\n，不会变成换行。多行内容这样写：\nfds file write ${a.text(0)} <<'EOF'\n第一行\n第二行\nEOF");
                 { at(f) { call("fs.write", o("path" to real(f), "content" to c)) }; "已写入 $f（${c.length} 字）" } }
             "file replace" -> { val f = p(0); val all = "all" in a.opts;
                 { val r = try { at(f) { call("fs.edit", o("path" to real(f), "find" to a.text(1), "replace" to a.text(2), "all" to true.takeIf { all })) } }
@@ -291,7 +294,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             "screen home", "screen recents" -> ({ act("screen.nav", o("action" to v.name), "performed", if (v.name == "home") "已回到桌面" else "已打开最近任务", "系统没有执行。") })
             "screen wait" -> { val s = int("seconds"); { call("screen.wait_text", o("text" to a.text(0), "seconds" to s)).let { r -> if (r.str("appeared") == "false") throw Stop("等了一会儿，屏幕上还没有「${a.text(0)}」。用 fds screen read 看现在是什么。"); "屏幕上有「${a.text(0)}」了" } } }
             "screen ocr" -> ({ val r = call("screen.read_image", o()); val l = r.arr("items").mapNotNull { it as? JsonObject }
-                if (r["items"] == null) plain(r) else "前台应用：" + r.str("package") + if (l.isEmpty()) "\n图上没有认出文字。" else "\n图上的文字（要点就用 fds screen tap x,y）：" + l.joinToString("") { "\n" + it.str("text") + "  " + it.str("x") + "," + it.str("y") } })
+                if (json) table(l) { o("text" to it.str("text"), "x" to it.str("x").toIntOrNull(), "y" to it.str("y").toIntOrNull()) }
+                else if (r["items"] == null) plain(r) else "前台应用：" + r.str("package") + if (l.isEmpty()) "\n图上没有认出文字。" else "\n图上的文字（要点就用 fds screen tap x,y）：" + l.joinToString("") { "\n" + it.str("text") + "  " + it.str("x") + "," + it.str("y") } })
             "screen shot" -> ({ plain(call("screen.capture", o())) })
             "undo " -> { val ids = a.list.map { it.text.removePrefix("#").toIntOrNull() ?: if (it.text == "list") null else throw CommandError("「${it.text}」不是编号。" + v.usage()) }
                 if (ids.isEmpty() || ids == listOf(null)) ({ call("undo", o("action" to "list")).arr("changes").let { l -> if (l.isEmpty()) "没有可以撤回的改动。" else "最近的改动，撤回用 fds undo <编号>（可以写几个）：" + l.joinToString("") { "\n" + (it as? JsonPrimitive)?.contentOrNull } } })
@@ -338,7 +342,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("file", "ls", "[文件夹]", "列出文件夹里的内容，不写就是 /sdcard；内容完全相同的文件会标出来。", 0, 1, "fds file ls /sdcard/Download", setOf("list", "dir", "ll"), harmless = "lahA1", reads = true, flags = JSON),
             Verb("file", "find", "<文件夹> <名字>", "在文件夹和下级文件夹里按名字找。", 2, 2, "fds file find /sdcard 发票", setOf("search"), reads = true, flags = JSON),
             Verb("file", "cat", "<文件>", "读文件，文字、Word、Excel、PDF、PPT、图片都能读。", 1, 1, "fds file cat /sdcard/Download/a.txt", setOf("read", "view", "show", "less", "head"),
-                mapOf("offset" to "从第几个字开始读", "find" to "只看含这个词的部分", "page" to "PDF 从第几页开始，Excel 看第几张表"), reads = true),
+                mapOf("offset" to "从第几个字开始读", "find" to "只看含这个词的部分", "page" to "PDF 从第几页开始，Excel 看第几张表"), reads = true, flags = JSON),
             Verb("file", "hash", "<文件…>", "算 SHA-256，看几个文件内容是不是完全相同。同一个文件夹里重复的，ls 会直接标出来。", 1, 100, "fds file hash /sdcard/Download/*.apk", setOf("sha256", "sha256sum", "md5", "md5sum", "cmp", "diff"), reads = true),
             Verb("file", "write", "<文件> <内容>", "写文件，同名会覆盖（旧内容自动备份，可撤回）。多行内容用 <<'EOF'。", 2, 2, "fds file write /sdcard/Download/a.txt <<'EOF'\n第一行\n第二行\nEOF", setOf("save", "create"), body = true),
             Verb("file", "replace", "<文件> <原文> <新文>", "把文件里的文字换掉。原文要一字不差；出现不止一次时，加 --all 全部换掉，或多写几个字只对上一处。", 3, 3, "fds file replace /sdcard/Download/a.txt \"周三下午\" \"周四下午\"", setOf("edit", "sub"), flags = mapOf("all" to "每一处都换")),
@@ -359,7 +363,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("screen", "home", "", "回到桌面。", 0, 0, "fds screen home"),
             Verb("screen", "recents", "", "打开最近任务。", 0, 0, "fds screen recents"),
             Verb("screen", "wait", "<文字>", "等屏幕上出现这段文字，最多 15 秒。", 1, 1, "fds screen wait 加载完成", options = mapOf("seconds" to "最多等几秒，1 到 15"), reads = true),
-            Verb("screen", "ocr", "", "截图认出上面的文字和位置。计算器显示屏、游戏这类读不到文字的地方用它。", 0, 0, "fds screen ocr", setOf("text", "image", "readimage", "read_image"), reads = true),
+            Verb("screen", "ocr", "", "截图认出上面的文字和位置。计算器显示屏、游戏这类读不到文字的地方用它。", 0, 0, "fds screen ocr", setOf("text", "image", "readimage", "read_image"), reads = true, flags = JSON),
             Verb("screen", "shot", "", "截图，返回图片路径。", 0, 0, "fds screen shot", setOf("screenshot", "capture")),
             Verb("web", "get", "<网址>", "读一个公开网页或接口的文字，不带登录信息。", 1, 1, "fds web get https://example.com", setOf("fetch", "read", "open", "curl"), mapOf("offset" to "从第几个字开始读"), reads = true),
             Verb("undo", "", "[编号…]", "不写编号：列出最近的文件改动。写编号：撤回那几条。", 0, 20, "fds undo 12 13"),

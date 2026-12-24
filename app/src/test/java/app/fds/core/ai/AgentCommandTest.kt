@@ -47,6 +47,17 @@ class AgentCommandTest {
             tool("screen.read") { """{"package":"com.calc","truncated":false,"texts":["5888"],"elements":[]}""" }
         }
 
+        /** 带 import fds 的代码：工具只登记，运行由任务循环发起，里面每一步都回到任务循环。 */
+        fun code(vararg lines: Pair<String, JsonObject>): Pair<String, List<String>> {
+            val got = ArrayList<String>(); val fake = Fake("code.exec", false, ran) { app.fds.tools.device.FdsScript.offer("/ws", "_run.py", "import fds").toString() }
+            registry.register(object : Tool by fake, app.fds.tools.device.FdsScript.Runner {
+                override fun runFds(job: app.fds.tools.device.FdsScript.Job, totalMs: Long, host: app.fds.tools.device.FdsScript.Host): JsonObject {
+                    val n = java.util.concurrent.atomic.AtomicInteger(); for ((t, a) in lines) got.add(app.fds.tools.device.FdsScript.step(host, t, a.toString(), n)); return buildJsonObject { put("ok", true); put("output", "end") }
+                }
+            })
+            return run("x", "code_exec") to got
+        }
+
         /** 让智能体只说一句命令，返回它收到的结果。 */
         fun run(command: String, tool: String = "fds"): String {
             var got = ""; var calls = 0
@@ -123,5 +134,22 @@ class AgentCommandTest {
         assertTrue(out, "没有执行" in out && "ls" in out); assertTrue(p.ran.isEmpty())
         assertTrue(Phone().run("fds help").let { "fds file ls" in it && "fds wait" !in it })
         assertTrue(Phone().run("fds file ls files/a.txt").contains("工作区"))
+    }
+
+    private fun cmd(s: String) = "__fds" to buildJsonObject { put("command", s) }
+
+    @Test fun codeWithFdsAsksForEachStepAndStopsWhereTheUserSaysNo() {
+        val p = Phone(); val (out, got) = p.code(cmd("fds file ls '/sdcard/Download' --json"), cmd("fds file rm '/sdcard/Download/a.apk'"), cmd("fds file write '/sdcard/a' 'x\\ny'"), "gh.push" to buildJsonObject { })
+        assertTrue(out, "end" in out); assertEquals(listOf("code.exec", "fs.list", "fs.delete"), p.ran); assertEquals(listOf("fs.delete"), p.asked)
+        assertTrue(got[0], "a.apk" in got[0] && "\"ok\":true" in got[0]); assertTrue(got[2], "没有对你开放" in got[2]); assertTrue(got[3], "不能用这个工具" in got[3])
+        val no = Phone(approve = false); assertTrue("用户没有同意" in no.code(cmd("fds file rm '/sdcard/Download/a.apk'")).second.single()); assertEquals(listOf("code.exec"), no.ran)
+        val shut = Phone(hidden = setOf("screen.elements")); assertTrue("没有对你开放" in shut.code("screen.elements" to buildJsonObject { }).second.single())
+    }
+
+    @Test fun onlyRealImportsCountAndEachPermitWorksOnce() {
+        val s = app.fds.tools.device.FdsScript
+        for (y in listOf("import fds", "x=1\n  import os, fds", "from fds import file", "import json as j, fds")) assertTrue(y, s.uses(y))
+        for (n in listOf("import fds_tex", "# import fds2", "print('import fds')", "import os")) assertFalse(n, s.uses(n))
+        val r = s.offer("/ws", "a.py", null); assertEquals("a.py", s.take(r)!!.main); assertEquals(null, s.take(r))
     }
 }

@@ -56,8 +56,8 @@ fun HowRow() {
 
 /** “让 AI 做事”卡片里的开发模式开关：打开后，这次任务按改代码的固定流程做（先给你看方案）。 */
 @Composable
-fun DevModeRow() {
-    HowRow()
+fun DevModeRow(how: Boolean = true) {
+    if (how) HowRow()
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
     var on by remember { mutableStateOf(DevMode.on(prefs)) }
@@ -67,7 +67,7 @@ fun DevModeRow() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TitleInfo(
                 "开发模式",
-                "让 AI 改你 GitHub 仓库里的代码：先读懂代码、给你看方案，你同意后再改 → 提交 → 等构建 → 构建失败自己读报错修（最多 3 轮）→ 把 APK 下载给你。\n要先在“连接”里连上 GitHub；还没有 GitHub 的话，用工作台“做东西”里的“没电脑也能做应用”。",
+                "让 AI 改你 GitHub 仓库里的代码：先读懂代码、给你看方案，你同意后再改 → 提交 → 等构建 → 构建失败自己读报错修（最多 3 轮）→ 把 APK 下载给你。\n要先连上 GitHub；还没有的话，在「工具与扩展 → 无电脑构建应用」里一步步来。",
                 modifier = Modifier.weight(1f)
             )
             Switch(checked = on, onCheckedChange = {

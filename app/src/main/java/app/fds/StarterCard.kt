@@ -38,7 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * “🚀 没电脑也能做应用”：一站式引导。
+ * 无电脑构建应用：一站式引导。
  * 1 注册 GitHub（只能用户自己来）→ 2 拿令牌（打开已经勾好权限的页面）→ 3 选模板建项目 → 4 等构建、装 APK / 打开网页。
  */
 @Composable
@@ -96,7 +96,7 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
     if (onDismiss == null) FdsCard {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { open = !open }) {
             Column(modifier = Modifier.weight(1f)) {
-                TitleInfo("没电脑也能做应用", "一步步带你注册 GitHub、拿钥匙，一键建好你自己的安卓应用或网页项目。GitHub 会自动打包，做好了直接在这里下载安装或打开网页；之后用开发模式一句话加功能。")
+                TitleInfo("无电脑构建应用", "一步步带你注册 GitHub、拿钥匙，一键建好你自己的安卓应用或网页项目。GitHub 会自动打包，做好了直接在这里下载安装或打开网页；之后用开发模式一句话加功能。")
                 if (repo.isNotEmpty()) Text("你的项目：$repo", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(if (open) "收起" else "开始", color = MaterialTheme.colorScheme.primary)
@@ -105,7 +105,7 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
 
     // 点“开始”后，引导在屏幕中间的弹窗里
     PopPanel(visible = open, onDismiss = { open = false; onDismiss?.invoke() }) {
-        PanelTitle("没电脑也能做应用")
+        PanelTitle("无电脑构建应用")
         if (!hasToken) {
             Text("第 1 步：注册 GitHub（已经有账号就跳过）", style = MaterialTheme.typography.titleSmall)
             Text(
@@ -260,10 +260,11 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
         if (repo.isNotEmpty()) {
             Text("第 4 步：看成果", style = MaterialTheme.typography.titleSmall)
             val line = when {
+                !hasToken -> "先完成第 2 步，才能看到打包状态"
                 lastKind == "web" && state == "success" -> "网页已经上线：$pages"
                 lastKind == "web" -> "网页正在开通（第一次一般 1～2 分钟）…"
                 state == "success" -> "打包成功，可以下载安装了"
-                state == "failure" -> "打包失败了。打开开发模式说“构建失败了，帮我修”，AI 会读报错修好"
+                state == "failure" -> "打包失败了。打开下面的开发模式，回到对话说“构建失败了，帮我修”，AI 会读报错修好"
                 state == "running" -> "GitHub 正在打包（第一次大约 5 分钟），这里会自动刷新…"
                 else -> "正在查看打包状态…"
             }
@@ -285,8 +286,10 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
                 }
                 OutlinedButton(onClick = { openUrl("https://github.com/$repo") }) { Text("在 GitHub 打开") }
             }
-            Text("想加功能：打开上面“让 AI 做事”里的开发模式，直接说，比如“加一个记账页面”。", style = MaterialTheme.typography.bodySmall,
+            Text("第 5 步：加功能", style = MaterialTheme.typography.titleSmall)
+            Text("打开开发模式，再回到对话里直接说，比如“加一个记账页面”。不改代码时记得关掉。", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DevModeRow(how = false)
         }
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }

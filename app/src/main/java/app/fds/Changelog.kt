@@ -13,6 +13,13 @@ object Changelog {
     const val SHOW_LAST = 3
 
     val ALL: List<Entry> = listOf(
+        Entry("1.9.306", "12-24", listOf(
+            "普通 Python 代码里可以 import fds 直接用手机：fds.file.ls、fds.app.open、fds.screen.tap 和 fds 命令一一对应，每一步照常按权限执行、照常弹窗（手机的 WebView 要 137 以上）",
+            "网页版 AI 操作手机只用 fds 命令一种写法，不再同时列出功能重复的旧工具",
+            "修复：任务进行中点悬浮球，「补充」按钮被挤成一条；悬浮球里写了一半的话，关掉再打开还在",
+            "「无电脑构建应用」里可以直接打开开发模式，以前说明里写的位置已经不存在",
+            "fds file cat、fds screen ocr 也能输出 JSON，给插件和脚本用"
+        )),
         Entry("1.9.305", "12-24", listOf(
             "手机脚本和文件程序也放进系统的隔离进程（手机的 WebView 够新时）：脚本拿不到 FDS 自己的文件和权限，每一步仍经过原来的权限检查",
             "在弹窗里打了字，点到外面不再关掉；已经粘贴的钥匙、写了一半的内容都留着",

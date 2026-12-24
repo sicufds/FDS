@@ -74,12 +74,12 @@ class WebCommandTest {
     @Test fun aBlockBecomesTheToolCall() {
         val p = Page("先看屏幕。\nfds\n```fds\nfds screen read\n```"); val r = WebBrainBackend(p).complete(messages(user), tools("fds", "file_read"))
         assertEquals(listOf("fds" to """{"command":"fds screen read"}"""), r.calls()); assertEquals("先看屏幕。", (r["content"] as JsonPrimitive).content)
-        assertTrue(p.heard[0].contains("更简单的写法：命令"))
+        assertTrue(p.heard[0].contains("怎么操作手机：写 fds 命令"))
     }
 
     @Test fun withoutTheToolABlockIsJustText() {
         val p = Page("```fds\nfds screen read\n```"); val r = WebBrainBackend(p).complete(messages(user), tools("file_read"))
-        assertTrue(r.calls().isEmpty()); assertTrue(!p.heard[0].contains("更简单的写法：命令"))
+        assertTrue(r.calls().isEmpty()); assertTrue(!p.heard[0].contains("怎么操作手机：写 fds 命令"))
     }
 
     @Test fun aCopiedCommandRunsOnlyAfterItSaysSoItself() {

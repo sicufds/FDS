@@ -132,7 +132,9 @@ internal object PySandbox {
         /** 手机脚本模式：脚本里的 fds.* 调用交给它执行（工具名, 参数 JSON）→ 结果 JSON。没有就是普通 Python。 */
         callTool: ((String, String) -> String)? = null,
         isCancelled: (() -> Boolean)? = null,
-        inlineSource: String? = null
+        inlineSource: String? = null,
+        /** 只能在系统的隔离进程里跑，不退回和 FDS 同一身份的旧进程。 */
+        isolatedOnly: Boolean = false
     ): JSONObject {
         // 创始人决定（2026-12-13）：桥接版/正式版不再在和 FDS 同一身份里跑 Python。
         // 所有尚未迁移到独立组件的脚本入口（代码工作区、手机脚本、TeX、体检……）在这一个关口统一禁用，不降级。
@@ -180,7 +182,12 @@ internal object PySandbox {
                 else PyBox.runLive(app, java.io.File(workspace), main, timeoutMs, stopped, callTool, before)
             try { undo?.complete() } catch (_: Exception) { return JSONObject().put("ok", false).put("error", "代码已运行，但撤回校验未完成，请核实文件") }
             return out
-        } catch (_: PyBox.Unsupported) { }
+        } catch (_: PyBox.Unsupported) {
+            if (isolatedOnly) {
+                try { undo?.complete() } catch (_: Exception) { }
+                return JSONObject().put("ok", false).put("error", "这台手机的系统 WebView 太旧（要 137 以上），代码里还不能用 import fds，没有执行。更新「Android System WebView」后就能用；现在可以直接写 fds 命令，一次写几条")
+            }
+        }
         // A null response means the host rejected a late result. Do not seal pending backups.
         data class Reply(val raw: String?, val responded: Boolean)
         val future = CompletableFuture<Reply>()

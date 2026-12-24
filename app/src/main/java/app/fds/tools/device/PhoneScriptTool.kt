@@ -93,7 +93,7 @@ class PhoneScriptTool(private val context: Context) : Tool, ScriptCapable {
         }.toString()
         val j = try {
             PySandbox.run(context, CodeWorkspace.root(context).path, "_phone_script.py", TOTAL_MS, dispatch@{ tool, argText ->
-                if (tool != "__say" && !allowed(tool)) return@dispatch denied("脚本里不能用这个工具：" + tool)
+                if (tool != "__say" && tool != "__fds" && !allowed(tool)) return@dispatch denied("脚本里不能用这个工具：" + tool)
                 if (argText.length > 65_536) return@dispatch denied("参数超过长度限制")
                 val parsed = try { kotlinx.serialization.json.Json.parseToJsonElement(argText) as? JsonObject } catch (e: Exception) { null }
                     ?: return@dispatch denied("参数格式不对")

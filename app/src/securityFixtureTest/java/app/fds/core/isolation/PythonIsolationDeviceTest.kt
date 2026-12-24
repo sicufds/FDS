@@ -66,6 +66,22 @@ class PythonIsolationDeviceTest {
         assertEquals(listOf("screen.read", "ws.export", "ws.import", "screen.tap"), seen.take(4)); assertEquals("好了", File(dir, "结果.txt").readText())
     }
 
+    /** code.exec 里 import fds：先只登记不运行；登记号换来的运行只在隔离进程里，WebView 太旧就说明，不退回旧进程。 */
+    @Test fun codeThatImportsFdsNeverRunsOutsideTheIsolatedProcess() {
+        val tool = CodeExecTool(ctx); val heard = ArrayList<String>()
+        val code = "import fds\nopen('files/隔离测试/跑过.txt', 'w').write(fds.file.ls('/sdcard/x')[0]['name'])\nprint(fds.screen.back())"
+        val offer = tool.execute(buildJsonObject { put("code", code) }); assertFalse(File(dir, "跑过.txt").exists())
+        val job = app.fds.tools.device.FdsScript.take(offer)!!; assertEquals(null, app.fds.tools.device.FdsScript.take(offer))
+        val r = runCatching { tool.runFds(job, 60_000, object : app.fds.tools.device.FdsScript.Host {
+            override fun command(text: String): Pair<Boolean, String> { heard.add(text); return true to if (" ls " in text) "[{\"name\":\"甲\"}]" else "已返回" }
+            override fun tool(id: String, args: kotlinx.serialization.json.JsonObject) = false to "没有"
+            override fun stopped() = false
+        }) }
+        Log.i("FdsLive", "NOTICE import fds: isolated=${PyBox.interactive} ${r.toString().take(120)}")
+        if (r.isSuccess) { assertEquals("甲", File(dir, "跑过.txt").readText()); assertEquals(listOf("fds file ls '/sdcard/x' --json", "fds screen back"), heard) }
+        else { assertTrue("$r", r.exceptionOrNull()!!.message!!.contains("WebView 太旧")); assertTrue(heard.isEmpty()); assertFalse(File(dir, "跑过.txt").exists()) }
+    }
+
     @Test fun ordinaryWorkIsDoneAndComesBack() {
         File(dir, "账本.csv").writeText("日期,金额\n12-24,3.5\n12-25,4\n"); File(dir, "b.txt").writeText("要删的")
         assertEquals("7.5", run("""

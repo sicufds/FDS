@@ -41,6 +41,8 @@ import app.fds.core.tool.ApprovalMode
 import app.fds.core.tool.ErrorCodes
 import app.fds.core.tool.RiskLevel
 import app.fds.core.tool.ToolCall
+import app.fds.core.tool.ToolException
+import app.fds.tools.device.FdsScript
 import app.fds.core.tool.ToolResult
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -57,6 +59,8 @@ class RelayService : Service() {
     companion object {
         private const val CHANNEL = "fds_relay"
         private const val NOTE_ID = 4721
+        /** 代码里（import fds）写的命令，内容原样写入。检查和普通命令完全一样，外部 AI 直接用它也得不到更多。 */
+        private const val SCRIPT = "fds script"
 
         // 通知跟着真实的连接状态走：没连上就不说「已就绪」
         private val READY: String get() {
@@ -244,18 +248,19 @@ class RelayService : Service() {
     private fun handle(tool: String, args: JsonObject, lease: LegacyRelaySession,
                        agent: String, principal: String, picture: (Pair<String, String>) -> Unit): Pair<Boolean, String> {
         if (!lease.live()) return false to "连接已失效"
+        val entered = android.os.SystemClock.elapsedRealtime()
         val app = application as FdsApp
         val core = app.core
         if (tool == "fds_tools") return true to toolList(core)
         // 命令层：一段 fds 命令翻译成几步，每一步都重新走这个函数，权限、弹窗、日志和撤回与直接调用相同
-        RelayLogic.command(tool, args)?.let { text ->
+        (if (tool == SCRIPT) (args["command"] as? JsonPrimitive)?.contentOrNull.orEmpty() else RelayLogic.command(tool, args))?.let { text ->
             if (text.isBlank()) return true to FdsCommand.help()
             // 做到一半时用户改了权限，剩下的步骤不再接着做
             val began = CageAccess.generation(principal)
             val cmd = FdsCommand({ id, a ->
                 if (CageAccess.generation(principal) != began) false to "用户刚刚改动了权限，这一步没有执行。"
                 else handle("fds_call", buildJsonObject { put("tool", id); put("args", a) }, lease, agent, principal, picture) })
-            cmd.readOnly = tool == RelayLogic.READ_ONLY
+            cmd.readOnly = tool == RelayLogic.READ_ONLY; cmd.exact = tool == SCRIPT
             cmd.peek = FdsCommand.Port { id, a ->
                 val t = core.registry.get(id)
                 if (t == null || CageRuntime.decide(this, principal, lease, t.descriptor, a).verdict != Verdict.DIRECT) false to ""
@@ -337,6 +342,17 @@ class RelayService : Service() {
             if (!active()) return false to "授权已失效"
             return when (res) {
                 is ToolResult.Success -> {
+                    FdsScript.take(res.data)?.takeIf { mapped.toolId == "code.exec" }?.let { job ->
+                        // 代码里的每一步重新走 handle：各自判断、各自弹窗。中转站一次最多等 110 秒
+                        val left = (100_000 - (android.os.SystemClock.elapsedRealtime() - entered)).coerceAtLeast(20_000)
+                        fun step(tool: String, a: JsonObject): Pair<Boolean, String> { val r = handle(tool, a, lease, agent, principal, picture)
+                            return if (lease.notificationSensitive) false to "读到了通知或个人信息，不能交给代码处理。直接用 fds 命令看。" else r }
+                        return try { true to FdsScript.run(this, job, left, object : FdsScript.Host {
+                            override fun command(text: String) = step(SCRIPT, buildJsonObject { put("command", text) })
+                            override fun tool(id: String, args: JsonObject) = step("fds_call", buildJsonObject { put("tool", id); put("args", args) })
+                            override fun stopped() = !active()
+                        }).toString() } catch (e: ToolException) { false to e.message.orEmpty() }
+                    }
                     log("完成：$summary")
                     val filtered = delivery.filter(mapped.toolId, mapped.args, res.data, deliveryBefore)
                     if (delivery.sensitive) lease.noteNotification()

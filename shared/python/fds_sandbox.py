@@ -113,7 +113,72 @@ def _install_fds(bridge):
     def sleep(seconds):
         time.sleep(min(float(seconds), 10.0))
 
-    for f in (call, say, open_app, read, elements, tap, type_text, scroll, back, wait_for, find, list_dir, import_file, export_file, swipe, long_press, ocr, tap_point, clipboard_get, clipboard_set, notifications, web_search, web_fetch, ask, sleep):
+    # ---- 命令：fds.file.ls(...) 就是 fds file ls ...，写法和权限都和命令一样 ----
+    import re
+    GLOBS = ("mv", "cp", "rm", "hash")
+    TABLES = (("file", "ls"), ("file", "find"), ("app", "list"), ("screen", "read"), ("screen", "ocr"))
+
+    def quote(s):
+        return "'" + s.replace("'", "'\"'\"'") + "'"
+
+    def word(v, glob=False):
+        if isinstance(v, (tuple, list)) and len(v) == 2:
+            return "%d,%d" % (int(v[0]), int(v[1]))
+        if isinstance(v, int):
+            return "#%d" % v
+        s = os.fspath(v) if hasattr(v, "__fspath__") else str(v)
+        return "".join(p if p[:1] in ("*", "?") else quote(p) for p in re.split(r"([*?]+)", s) if p) or "''" if glob else quote(s)
+
+    def run(command):
+        """执行一段 fds 命令，返回它的输出。没做成就抛 FdsError。"""
+        return call("__fds", command=str(command)).get("text", "")
+
+    def do(noun, verb, args, opts):
+        w = ["fds", noun] + ([verb] if verb else [])
+        w += [word(a, noun == "file" and verb in GLOBS) for a in args]
+        for k, v in opts.items():
+            k = k.replace("_", "-")
+            if v is True:
+                w.append("--" + k)
+            elif v is not None and v is not False:
+                w.append("--" + k + "=" + (str(v) if isinstance(v, int) else quote(str(v))))
+        return " ".join(w)
+
+    def cat(path, offset=None, page=None, find=None):
+        if offset is not None or find is not None:
+            return run(do("file", "cat", (path,), {"offset": offset, "page": page, "find": find}))
+        text, at = [], None
+        for _ in range(60):
+            r = json.loads(run(do("file", "cat", (path,), {"json": True, "offset": at, "page": page})))
+            text.append(r["text"])
+            at = r.get("next")
+            if at is None:
+                return "".join(text)
+        raise FdsError("文件太长，一次读不完。用 offset 分段读，或用 fds.import_file 拷进来再处理。")
+
+    class Noun:
+        def __init__(self, noun):
+            self._noun = noun
+
+        def __getattr__(self, verb):
+            if verb.startswith("_"):
+                raise AttributeError(verb)
+            noun = self._noun
+            if (noun, verb) == ("file", "cat"):
+                return cat
+
+            def go(*args, **opts):
+                table = (noun, verb) in TABLES
+                out = run(do(noun, verb.replace("_", "-"), args, dict(opts, json=True) if table else opts))
+                return json.loads(out) if table else out
+            return go
+
+    for n in ("file", "app", "screen", "web"):
+        setattr(m, n, Noun(n))
+    m.undo = lambda *ids: run(do("undo", "", ids, {}))
+    m.help = lambda *about: run("fds help " + " ".join(quote(str(a)) for a in about))
+
+    for f in (run, call, say, open_app, read, elements, tap, type_text, scroll, back, wait_for, find, list_dir, import_file, export_file, swipe, long_press, ocr, tap_point, clipboard_get, clipboard_set, notifications, web_search, web_fetch, ask, sleep):
         setattr(m, f.__name__, f)
     m.FdsError = FdsError
     sys.modules["fds"] = m

@@ -84,13 +84,23 @@ cage 管「能不能做」，命令层管「怎么说」，互不冲突。
 
 `file ls`、`file find`、`app list`、`screen read` 加 `--json` 输出 JSON，给插件和脚本用（1.9.296）。
 
-还没做：`import fds` 的 Python 库。复杂任务可以先用插件写，见 PLUGIN-SDK.md。
+## import fds（1.9.306）
+
+`code.exec` 里的 Python 可以 `import fds`。`fds.file.ls("/sdcard/Download")` 就是 `fds file ls`，对象和动作与命令一一对应，不另外发明名字。
+
+- 字符串一律当普通文字，自动加引号；`mv`、`cp`、`rm`、`hash` 里的 `*`、`?` 仍是通配符。坐标写 `(x, y)`，编号写数字。
+- `file.ls`、`file.find`、`app.list`、`screen.read`、`screen.ocr` 直接返回列表或字典；`file.cat` 自动读完整个文件。其余返回命令的输出文字。
+- 没做成抛 `fds.FdsError`。没有 `fds wait`：弹窗没人回应时，这一步算失败。
+- 代码本身先过一次 Core（和不带 `import fds` 时相同），然后在 Core 外面运行（`FdsScript`）；每一条命令再各自回到入口：手机里的智能体走 `AgentLoop.execute`，外部 AI 走 `RelayService.handle`。同意运行代码不等于同意里面的操作。
+- 只在隔离进程里运行，要系统 WebView 137 以上。更旧的直接说明，不退回和 FDS 同一身份的旧进程。
+- 读到通知或个人信息之后，结果不再交给代码。
+- 上限：300 步；手机里的智能体 10 分钟，外部 AI 约 100 秒（中转站一次最多等 110 秒）。
 
 ## 手机里的智能体和网页版 AI（1.9.295）
 
 - 手机里的智能体多一个工具 `fds`，参数只有 `command`。代码在 `AgentLoop.runCommand`：每一步都重新走 `AgentLoop.execute`，方案契约、权限、弹窗、读过通知后的限制、改前先读、备份和记录与直接调用那个工具完全相同。没对它开放的工具，写成命令也用不了；一样都没开放时，不提供 `fds`。
 - 和外部 AI 的不同：弹窗一分钟没人回应就收进通知栏，任务停在这一步再等 10 分钟（1.9.300），所以没有 `fds wait`；一次最多做 5 分钟，等用户的时间不算；图片用文字识别代替传图；按应用名打开时，查应用也算一步，照常检查权限。
-- 网页版 AI 不写 JSON，在回复最后写一个 `fds` 代码块。代码在 `WebCommand`。
+- 网页版 AI 不写 JSON，在回复最后写一个 `fds` 代码块。代码在 `WebCommand`。1.9.306 起，命令能代替的旧工具不再列给它看（`WebBrainBackend.COVERED`），它照旧名字写来的仍然执行。
 - 什么时候执行，什么时候退回去问它：
 
 | 回复里的样子 | 处理 |

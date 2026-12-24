@@ -123,7 +123,7 @@ for (const f of list) {
 
 for 的意思是「清单里的每一项都做一遍」。endsWith 是「以……结尾」。
 
-能用 fds.json 的有：file ls、file find、app list、screen read。
+能用 fds.json 的有：file ls、file find、file cat、app list、screen read、screen ocr。file cat 得到 text（这一段的内容）和 next（还没读完时，下一段从第几个字开始）；screen ocr 每一项有 text、x、y。
 
 ## 9. 出错了怎么办
 

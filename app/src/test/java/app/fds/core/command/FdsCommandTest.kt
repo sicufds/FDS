@@ -225,4 +225,13 @@ class FdsCommandTest {
         }
         assertTrue(FdsCommand.help().length < 2800)
     }
+
+    /** import fds 拼出来的写法：引号里的 * 不当通配符，内容一字不差，长文件能一段段接着读。 */
+    @Test fun whatThePythonLibraryWritesIsUnderstood() {
+        val w = CommandLine.split("""fds file mv '/sdcard/it'"'"'s/'*'.apk' '/sdcard/a b/' --all --ms='5 6'""").single().words
+        assertEquals(listOf("fds", "file", "mv", "/sdcard/it's/*.apk", "/sdcard/a b/", "--all", "--ms=5 6"), w.map { it.text }); assertFalse(w[3].quoted); assertTrue(w[4].quoted)
+        var got: JsonObject? = null; val c = FdsCommand({ _, a -> got = a; true to """{"text":"你好","total_chars":5,"offset":0}""" }).apply { exact = true }
+        assertTrue(c.run("fds file write '/sdcard/a' 'x\\ny'").first); assertEquals("x\\ny", got!!["content"]!!.jsonPrimitive.content)
+        assertEquals("""{"text":"你好","next":2}""", c.run("fds file cat '/sdcard/a' --json").second)
+    }
 }

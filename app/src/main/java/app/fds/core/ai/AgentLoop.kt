@@ -652,7 +652,7 @@ class AgentLoop(
 
     /** 插件的一条命令。和智能体写命令走同一条路，只是不附给 AI 看的细则和提醒。closed 返回理由就是这个插件没有申请这项能力。 */
     internal fun pluginCommand(text: String, closed: (String, JsonObject) -> String?): Pair<Boolean, String> =
-        steps(text, "插件命令：", HashSet(), StringBuilder(), closed)
+        steps(text, "插件命令：", HashSet(), StringBuilder(), closed = closed)
 
     /** 插件要直接用的一个工具（问用户），同样走 [execute]。 */
     internal fun pluginStep(id: String, args: JsonObject): Pair<Boolean, String> {
@@ -667,7 +667,7 @@ class AgentLoop(
 
     private fun reasonOf(out: String): String = try { ((Json.parseToJsonElement(out) as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull } catch (e: Exception) { null } ?: out.take(300)
 
-    private fun steps(text: String, label: String, hints: MutableSet<String>, manuals: StringBuilder, closed: (String, JsonObject) -> String?): Pair<Boolean, String> {
+    private fun steps(text: String, label: String, hints: MutableSet<String>, manuals: StringBuilder, exact: Boolean = false, closed: (String, JsonObject) -> String?): Pair<Boolean, String> {
         val shown = if (notificationSensitive) "（读过通知，命令不记录）" else text
         onEvent(label + shown.take(300)); term("call", shown.take(600))
         fun step(id: String, a: JsonObject): Pair<Boolean, String> = closed(id, a)?.let { false to it } ?:
@@ -682,7 +682,7 @@ class AgentLoop(
                 got ?: (false to reasonOf(out))
             }
         val cmd = FdsCommand(::step, COMMAND_BUDGET_MS) { System.currentTimeMillis() - waitedAll }
-        cmd.local = true
+        cmd.local = true; cmd.exact = exact
         cmd.peek = FdsCommand.Port { id, a -> if (closed(id, a) == null) peekTool(id, a) else false to "" }
         cmd.apps = { name ->
             // 查应用名也是一步，和直接调用查应用工具一样过权限；没让查就照实说，不能说成没装
@@ -814,7 +814,7 @@ class AgentLoop(
         val call = ToolCall(requestId, toolId, parsed)
         val deliveryBefore = notificationGuard.before(toolId, parsed)
         val first = rolePin?.let { coordinator.submit(call, it) } ?: coordinator.submit(call)
-        val rawResult: ToolResult = if (first is ToolResult.PendingApproval) {
+        var rawResult: ToolResult = if (first is ToolResult.PendingApproval) {
             onEvent("等待你批准：" + first.summary)
             term("wait", "等你批准：" + first.summary)
             val t0 = System.currentTimeMillis()
@@ -841,9 +841,11 @@ class AgentLoop(
         } else {
             first
         }
-        val result = if (rawResult is ToolResult.Success)
-            rawResult.copy(data = notificationGuard.filter(toolId, parsed, rawResult.data, deliveryBefore))
-        else rawResult
+        (rawResult as? ToolResult.Success)?.takeIf { toolId == "code.exec" }?.let { app.fds.tools.device.FdsScript.take(it.data) }?.let { rawResult = runFdsCode(requestId, it) }
+        val done = rawResult
+        val result = if (done is ToolResult.Success)
+            done.copy(data = notificationGuard.filter(toolId, parsed, done.data, deliveryBefore))
+        else done
         onEvent("$toolId → " + outcomeText(result))
         try {
             // Describers can inspect a live window or a shared node cache. A denied
@@ -1263,7 +1265,9 @@ class AgentLoop(
                 } else {
                     n++
                     onEvent("脚本第 " + n + " 步")
-                    val output = execute(id, "", a.toString())
+                    val output = if (id == "__fds") steps((a["command"] as? JsonPrimitive)?.contentOrNull.orEmpty(), "脚本命令：", HashSet(), StringBuilder(), exact = true) { _, _ -> null }
+                        .let { (ok, t) -> if (ok) buildJsonObject { put("ok", true); put("data", buildJsonObject { put("text", t) }) }.toString() else failure("command_failed", t) }
+                        else execute(id, "", a.toString())
                     if (notificationSensitive) failure("not_permitted", "敏感结果不能交给共用脚本") else output
                 }
             }, isCancelled)
@@ -1278,6 +1282,24 @@ class AgentLoop(
         try { onStep("运行手机脚本（" + purpose.take(40) + "） → " + (if (ok) "完成" else "没成功")) } catch (e: Exception) { }
         if (actions.size < 20) actions.add("code.phone " + purpose.take(40) + " → " + (if (ok) "成功" else "失败"))
         return buildJsonObject { put("ok", ok); put("data", r) }.toString()
+    }
+
+    /** 代码里写了 import fds：代码本身已经过了 Core，这里在 Core 外面运行，每一步再各自走 [execute]。 */
+    private fun runFdsCode(requestId: String, job: app.fds.tools.device.FdsScript.Job): ToolResult {
+        val tool = registry.get("code.exec") as? app.fds.tools.device.FdsScript.Runner ?: return ToolResult.Failure(requestId, "execution_failed", "这里不能运行带 import fds 的代码")
+        var n = 0
+        val t0 = System.currentTimeMillis(); val waited = waitedAll
+        return try {
+            ToolResult.Success(requestId, tool.runFds(job, CODE_TOTAL_MS, object : app.fds.tools.device.FdsScript.Host {
+                private fun <T> each(block: () -> T): T { waitIfPaused(); n++; return block() }
+                private fun safe(r: Pair<Boolean, String>) = if (notificationSensitive) false to "读到了通知或个人信息，不能交给代码处理。直接用 fds 命令看。" else r
+                override fun command(text: String) = each { safe(steps(text, "代码里的命令：", HashSet(), StringBuilder(), exact = true) { _, _ -> null }) }
+                override fun tool(id: String, args: JsonObject) = each { safe(if (registry.get(id) == null || id in hiddenNow()) false to "这项能力（$id）现在没有对你开放。" else pluginStep(id, args)) }
+                override fun say(text: String) = onEvent("代码：$text")
+                override fun stopped() = isCancelled() || this@AgentLoop.stopped()
+            }))
+        } catch (e: app.fds.core.tool.ToolException) { ToolResult.Failure(requestId, e.code, e.message.orEmpty()) }
+        finally { onEvent("代码做了 $n 步手机操作，用了 ${(System.currentTimeMillis() - t0 - (waitedAll - waited)) / 1000} 秒") }
     }
 
     /** 界面上“正在等谁回复”的名字。 */
@@ -1356,6 +1378,8 @@ class AgentLoop(
         const val COMMAND_ID = "fds"
         /** 手机里没有中转站的时间限制，但也不能一口气做太久不回来。 */
         private const val COMMAND_BUDGET_MS = 300_000L
+        /** 带 import fds 的代码最多跑这么久，等用户点弹窗的时间也算在内。 */
+        private const val CODE_TOTAL_MS = 600_000L
         /** 命令会用到的几类工具；全都没开放时不提供命令。 */
         private val COMMAND_STEPS = listOf("fs.list", "screen.read", "device.open_app")
         const val COMMAND_DESC = "在手机上执行 fds 命令，写法和命令行一样。手机存储里的文件、打开应用、看屏幕和点屏幕、撤回改动，优先用它；几步可以用 && 连起来一次做完，前一步失败后面就不执行。文件写真实路径 /sdcard/…。" +

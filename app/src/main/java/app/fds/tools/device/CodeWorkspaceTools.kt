@@ -336,10 +336,10 @@ internal fun nearestHint(text: String, old: String): String {
     return "最像的在第 ${best + 1} 行，那里现在是：\n" + (from until to).joinToString("\n") { "${it + 1}| " + lines[it].take(160) } + "\n照这个原文重写 old。"
 }
 
-class CodeExecTool(private val context: Context) : Tool {
+internal class CodeExecTool(private val context: Context) : Tool, FdsScript.Runner {
     override val descriptor = ToolDescriptor(
         id = "code.exec", version = 1, name = "运行工作区代码",
-        description = "跑代码。最常用：直接把 Python 代码放在 code 里（不写 main），一步运行，用 print 输出。写成文件的程序就传 main。main 以 .py 结尾就用内置 Python 3 运行（工作区里的其他 .py 可以直接 import；不能联网、不能起子进程、只能读写工作区，改动在跑完后写回，超时的不写；标准库和 openpyxl、pypdf、PIL(Pillow) 可用，没有 numpy；用户装了 Python 加料包时还有 bs4、tabulate、dateutil、markdown（import 失败就是没装）；大文件只写在 files/ 下；一次脚本尽量多做事（把要查的东西一次全打印出来），别每次只查一点；测试用 assert 或 unittest，unittest 记得写 unittest.main(exit=False)；出错给文件名和行号）；否则按下面的 JavaScript 方式运行：先按顺序加载 libs 里的文件，再运行 main。同步代码，不能联网，10 秒上限；用 console.log 输出，return 返回结果。" +
+        description = "跑代码。最常用：直接把 Python 代码放在 code 里（不写 main），一步运行，用 print 输出。写成文件的程序就传 main。代码里可以 import fds 直接用手机：fds.file.ls('/sdcard/Download') 得到列表，fds.file.cat、fds.file.write、fds.file.mv、fds.app.open、fds.screen.read、fds.screen.tap 和 fds 命令一一对应，fds.import_file(手机路径) 拷进工作区，fds.export_file(名字, 手机路径) 存回去；每一步照常按权限执行，失败抛 fds.FdsError。main 以 .py 结尾就用内置 Python 3 运行（工作区里的其他 .py 可以直接 import；open() 只能读写工作区，不能联网、不能起子进程，改动在跑完后写回，超时的不写；标准库和 openpyxl、pypdf、PIL(Pillow) 可用，没有 numpy；用户装了 Python 加料包时还有 bs4、tabulate、dateutil、markdown（import 失败就是没装）；大文件只写在 files/ 下；一次脚本尽量多做事（把要查的东西一次全打印出来），别每次只查一点；测试用 assert 或 unittest，unittest 记得写 unittest.main(exit=False)；出错给文件名和行号）；否则按下面的 JavaScript 方式运行：先按顺序加载 libs 里的文件，再运行 main。同步代码，不能联网，10 秒上限；用 console.log 输出，return 返回结果。" +
             "内置小测试：test('名字', function(){ assertEq(实际, 期望) })，也可以用 assert(条件, 说明)；运行结束会自动汇总“通过 x/y”，失败会列出原因。" +
             "出错时返回报错所在的文件名、行号和那一行的内容：照着改，改完再运行，直到通过。每次运行前都会请用户确认。" +
             "临时查一下、跑一次就丢的小脚本：直接把代码放在 code 里（main 可以不写，默认 _run.py），写文件和运行一步完成，不用先 code.write。",
@@ -356,6 +356,9 @@ class CodeExecTool(private val context: Context) : Tool {
         risk = RiskLevel.MEDIUM, requiredCapabilities = setOf(Capability.LAUNCH_APPS),
         approval = ApprovalMode.NEVER, timeoutMs = 30_000, readOnly = false
     )
+
+    /** 入口拿到登记号以后，在 Core 外面运行（见 [FdsScript]）。 */
+    override fun runFds(job: FdsScript.Job, totalMs: Long, host: FdsScript.Host): JsonObject = FdsScript.run(context, job, totalMs, host)
 
     private fun libs(a: JsonObject): List<String> = (a["libs"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
 
@@ -385,20 +388,13 @@ class CodeExecTool(private val context: Context) : Tool {
         if (mainName.endsWith(".py")) {
             val f = CodeWorkspace.resolve(context, mainName)
             if (inline == null && !f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "工作区里没有 $mainName，先用 code.write 写好，或用 code.ls 看看有哪些")
+            if (FdsScript.uses(inline ?: try { f.readText() } catch (_: Exception) { "" }))
+                return FdsScript.offer(CodeWorkspace.root(context).path, CodeWorkspace.rel(context, f), inline)
             val j = PySandbox.run(context, CodeWorkspace.root(context).path, CodeWorkspace.rel(context, f), 20_000, inlineSource = inline)
             val src = try { f.readText() } catch (e: Exception) { "" }
             val touchesPhone = Regex("""["'](/storage/|/sdcard)""").containsMatchIn(src)
-            return buildJsonObject {
-                if (touchesPhone) put("warning", "代码在隔离区里运行，读写不了手机存储（/storage、/sdcard）：写到那里的东西不会出现在手机上。正确做法：ws.import 把手机文件导入（得到 files/xxx），代码只读写 files/ 下的路径，最后用 ws.export 存回手机。")
-                if (!j.optBoolean("ok")) throw ToolException(ErrorCodes.EXECUTION_FAILED,
-                    CodeWorkspace.failText(j.optString("error", "没有结果"), j.optString("where", ""), j.optString("source_line", ""), j.optString("output", "")))
-                put("ok", true)
-                for (k in listOf("output", "error", "where", "source_line")) {
-                    val v = j.optString(k, "")
-                    // 1.9.47：太长时留开头和结尾（最后的结果和报错在尾巴上，以前被截掉）
-                    if (v.isNotEmpty()) put(k, if (v.length <= 4000) v else v.take(1500) + "\n…（中间省略 " + (v.length - 4000) + " 字，只打印关键结果就不会被省）…\n" + v.takeLast(2500))
-                }
-            }
+            val r = FdsScript.result(j)
+            return if (!touchesPhone) r else JsonObject(mapOf("warning" to JsonPrimitive("代码在隔离区里运行，open() 读写不了手机存储（/storage、/sdcard）。读写手机文件：代码里 import fds，用 fds.file.cat(路径)、fds.file.write(路径, 内容)；表格、图片这类用 fds.import_file(路径) 拷进来，做好再 fds.export_file(名字, 手机路径)。")) + r)
         }
         val order = libs(arguments) + mainName
         val sb = StringBuilder()

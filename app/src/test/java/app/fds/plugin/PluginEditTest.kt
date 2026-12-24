@@ -42,6 +42,6 @@ class PluginEditTest {
         for (line in (inCode + listed).filter { it != "命令" }) { val (ok, out) = run.run(line); assertTrue("$line → $out", ok || "没有执行" !in out && "写法不对" !in out); assertTrue(line, CommandLine.split(line).size == 1) }
         for (line in listOf("file ls /sdcard", "file find /sdcard a", "app list", "screen read")) assertTrue(line, run.run("$line --json").first)
         // 能用 json 的，说明书里都写了
-        assertEquals(setOf("file ls", "file find", "app list", "screen read"), FdsCommand.VERBS.filter { "json" in it.flags }.map { it.noun + " " + it.name }.toSet())
+        assertEquals(setOf("file ls", "file find", "file cat", "app list", "screen read", "screen ocr"), FdsCommand.VERBS.filter { "json" in it.flags }.map { it.noun + " " + it.name }.toSet())
     }
 }

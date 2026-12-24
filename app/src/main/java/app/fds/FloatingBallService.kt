@@ -53,6 +53,8 @@ class FloatingBallService : Service(), AssistantHost {
     private var skin: AssistantSkin? = null
     private var panel: View? = null
     private var panelInput: EditText? = null
+    /** 没发出去就关掉的话，下次打开还在。任务前的和补充的分开留。 */
+    private val drafts = arrayOf("", ""); private var draftAt = 0
     private var bubble: TextView? = null
     private var bubbleFull = ""
     private var bubbleExpanded = false
@@ -477,6 +479,7 @@ class FloatingBallService : Service(), AssistantHost {
         val run = ViewLook.button(this, true)
         run.text = "执行"
         run.setOnClickListener { submit(edit.text.toString()) }
+        draftAt = 0; edit.setText(drafts[0]); edit.setSelection(edit.text.length)
         val close = ViewLook.button(this)
         close.text = "关闭"
         close.setOnClickListener { hidePanel() }
@@ -753,6 +756,7 @@ class FloatingBallService : Service(), AssistantHost {
         edit.setBackgroundColor(ViewLook.field())
         edit.setPadding(dp(12), dp(8), dp(12), dp(8))
 
+        draftAt = 1; edit.setText(drafts[1]); edit.setSelection(edit.text.length)
         val add = ViewLook.button(this, true)
         add.text = "补充"
         add.setOnClickListener {
@@ -786,10 +790,8 @@ class FloatingBallService : Service(), AssistantHost {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.END
-        row.addView(close)
-        row.addView(stop)
-        row.addView(pause)
-        row.addView(add)
+        fun share() = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        for (b in listOf(close, stop, pause)) { b.minWidth = 0; b.minimumWidth = 0; b.textSize = 13f; row.addView(b, share()) }
 
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
@@ -798,9 +800,12 @@ class FloatingBallService : Service(), AssistantHost {
             setColor(ViewLook.panel()); setStroke(2, ViewLook.stroke())
             cornerRadius = dp(16).toFloat()
         }
+        val wide = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         box.addView(title)
-        box.addView(edit)
-        box.addView(row)
+        box.addView(edit, LinearLayout.LayoutParams(wide).apply { topMargin = dp(8) })
+        box.addView(row, LinearLayout.LayoutParams(wide))
+        // 和输入面板一样单独占一行：四个按钮挤在一排，最后一个会被压扁
+        box.addView(add, LinearLayout.LayoutParams(wide))
 
         // 可以输入文字，所以不能带 FLAG_NOT_FOCUSABLE
         val lp = overlayParams(
@@ -820,6 +825,7 @@ class FloatingBallService : Service(), AssistantHost {
         val p = panel ?: return
         val input = panelInput
         if (input != null) {
+            drafts[draftAt] = input.text.toString()
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.hideSoftInputFromWindow(input.windowToken, 0)
         }
@@ -833,6 +839,7 @@ class FloatingBallService : Service(), AssistantHost {
     }
 
     private fun submit(text: String) {
+        if (text.isNotBlank()) panelInput?.setText("")
         hidePanel()
         submitCommand(text)
     }

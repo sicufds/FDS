@@ -121,7 +121,8 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
                 "tool" -> turns.add("<tool_response>\n" + str(m, "content").take(MAX_RESULT) + "\n</tool_response>")
             }
         }
-        sb.append("你现在是手机助手的大脑。下面是规则和工具，请严格遵守。\n\n").append(PROTOCOL).append(if (AgentLoop.COMMAND_ID in toolNames(tools)) COMMANDS else "").append("\n\n").append(system).append("\n\n").append(describe(tools))
+        val commands = AgentLoop.COMMAND_ID in toolNames(tools)
+        sb.append("你现在是手机助手的大脑。下面是规则和工具，请严格遵守。\n\n").append(if (commands) INTRO + COMMANDS + app.fds.core.command.FdsCommand.help(verbs = app.fds.core.command.FdsCommand.VERBS.filter { it.noun != "wait" }) + OTHERS else INTRO + PROTOCOL).append("\n\n").append(system).append("\n\n").append(describe(tools))
         sb.append("\n\n以下是目前的对话与进展（请接着往下做）：\n")
         val tail = turns.takeLast(12)
         if (tail.size < turns.size) sb.append("（更早的内容已省略）\n")
@@ -154,18 +155,20 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
     }
 
     private fun describe(tools: JsonArray): String {
-        val sb = StringBuilder("可用工具（名字(参数:类型，带*必填) — 作用）：\n")
+        // 命令能做的，不再把旧工具也列一遍：同一件事两种写法，它会挑麻烦的那种。照旧工具名写来的仍然认
+        val commands = AgentLoop.COMMAND_ID in toolNames(tools)
+        val sb = StringBuilder(if (commands) "命令以外的工具（名字(参数:类型，带*必填) — 作用）：\n" else "可用工具（名字(参数:类型，带*必填) — 作用）：\n")
         for (el in tools) {
             val f = (el as? JsonObject)?.get("function") as? JsonObject ?: continue
             val name = str(f, "name")
-            if (name.isEmpty()) continue
+            if (name.isEmpty() || commands && (name == AgentLoop.COMMAND_ID || name in COVERED)) continue
             val params = f["parameters"] as? JsonObject
             val props = params?.get("properties") as? JsonObject
             val req = (params?.get("required") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.toSet() ?: emptySet()
             val args = props?.entries?.joinToString("，") { (k, v) ->
                 k + (if (k in req) "*" else "") + ":" + (((v as? JsonObject)?.get("type") as? JsonPrimitive)?.contentOrNull ?: "string")
             } ?: ""
-            sb.append("- ").append(name).append('(').append(args).append(") — ").append(str(f, "description").take(if (name == AgentLoop.COMMAND_ID) 600 else 140)).append('\n')
+            sb.append("- ").append(name).append('(').append(args).append(") — ").append(str(f, "description").take(140)).append('\n')
         }
         sb.append("\n要用工具时，把调用写在一个 ``` 代码块里（这样代码的缩进不会丢），每个调用一行：<tool_call>{\"name\":\"工具名\",\"arguments\":{参数}}</tool_call>。")
         sb.append("互不依赖的几步（比如写几个文件、先读几个文件）可以在同一轮一起发，最多 5 个，我按顺序执行后把结果一起发回；要看上一步结果才能决定的，就等结果。")
@@ -231,17 +234,24 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
 
     companion object {
         /** 1.9.118：网页版的调用协议放在最前面（以前压在一万多字规则后面，ChatGPT 会把工具当成普通文字，说自己用不了手机）。 */
-        const val PROTOCOL = "【FDS 工具调用协议（最重要，先读）】\n" +
-            "你在一部真实的安卓手机上干活。下文「可用工具」里的每个工具都由手机上的 FDS 客户端真实执行（打开应用、点屏幕、读写文件、跑代码都行）。" +
-            "它们不是你自己平台的原生工具：你自己的工具列表里没有它们，不代表用不了。不要说「我无法操作手机」，直接调用。\n" +
-            "调用方法：在回复里输出一行 <tool_call>{\"name\":\"工具名\",\"arguments\":{参数}}</tool_call>，FDS 会执行并把真实结果用 <tool_response> 发回给你。" +
-            "工具名写成 screen.read 或 screen_read 都可以。是否做成，以 FDS 发回的结果为准。\n" +
+        const val INTRO = "【先读这一段】\n" +
+            "你在一部真实的安卓手机上干活。下面的命令和工具都由手机上的 FDS 客户端真实执行（打开应用、点屏幕、读写文件、跑代码都行）。" +
+            "它们不是你自己平台的原生工具：你自己的工具列表里没有它们，不代表用不了。不要说「我无法操作手机」，直接写。是否做成，以 FDS 发回的 <tool_response> 为准。\n"
+        const val PROTOCOL = "【FDS 工具调用协议】\n" +
+            "调用方法：在回复里输出一行 <tool_call>{\"name\":\"工具名\",\"arguments\":{参数}}</tool_call>，FDS 会执行并把真实结果发回给你。" +
+            "工具名写成 screen.read 或 screen_read 都可以。\n" +
             "例子（用户要你打开计算器）：先输出 <tool_call>{\"name\":\"device_list_apps\",\"arguments\":{\"query\":\"计算器\"}}</tool_call>，" +
             "收到结果里的包名后再输出 <tool_call>{\"name\":\"device_open_app\",\"arguments\":{\"package\":\"包名\"}}</tool_call>。"
-        /** 1.9.295：命令写法。比 JSON 好写，网页也不会吞掉花括号。 */
-        const val COMMANDS = "\n【更简单的写法：命令】手机存储里的文件、打开应用、看屏幕和点屏幕、撤回改动，不用写 <tool_call>，在回复最后写一个 fds 代码块就行：\n" +
+        /** 1.9.295：命令写法。比 JSON 好写，网页也不会吞掉花括号。1.9.306 起手机上的事只教这一种。 */
+        const val COMMANDS = "【怎么操作手机：写 fds 命令】手机存储里的文件、打开应用、看屏幕和点屏幕、撤回改动，都在回复最后写一个 fds 代码块：\n" +
             "```fds\nfds app open 计算器\nfds screen read\n```\n" +
-            "一行一条，前一条失败后面就不执行。每次回复只写一个 fds 代码块，后面不要再写别的，也不要和 <tool_call> 一起用。文件写真实路径，如 /sdcard/Download/a.txt。全部命令看 fds help。"
+            "一行一条，前一条失败后面就不执行。每次回复只写一个 fds 代码块，后面不要再写别的，也不要和 <tool_call> 一起用。" +
+            "规则里提到 screen.read、device.open_app、fs.list 这类名字时，写对应的命令。\n"
+        private const val OTHERS = "\n\n命令做不了的（跑代码、工作区文件、定时、记忆这些），才用后面列出的工具：输出一行 <tool_call>{\"name\":\"工具名\",\"arguments\":{参数}}</tool_call>。"
+        /** 命令完全能代替的工具。参数更多、命令写不出来的（等文字消失、工作区文件）不在里面。 */
+        internal val COVERED = setOf("fs.list", "fs.search", "fs.hash", "fs.write", "fs.edit", "fs.mkdir", "fs.move", "fs.copy", "fs.delete", "fs.open", "device.open_app", "device.list_apps", "web.fetch", "undo",
+            "screen.read", "screen.elements", "screen.tap", "screen.tap_point", "screen.long_press", "screen.type_text", "screen.scroll", "screen.swipe", "screen.back", "screen.nav", "screen.wait_text", "screen.read_image", "screen.capture")
+            .map { it.replace('.', '_') }.toSet()
         /** 这次任务里用户发的图，等第一次问网页 AI 时一起发。 */
         @Volatile var pendingImages: List<java.io.File> = emptyList()
 
