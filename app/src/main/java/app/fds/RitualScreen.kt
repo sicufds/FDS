@@ -148,8 +148,7 @@ fun RitualScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("每日陪伴", style = MaterialTheme.typography.headlineSmall)
-        Button(onClick = onBack) { Text("返回") }
+        SkinHead("每日陪伴", onBack)
         if (!canAsk) Text("提示：要先在「模型」里配好 AI，并且 AI 现在不忙，下面需要 AI 的按钮才能点。", style = MaterialTheme.typography.bodySmall)
 
         TitleHint("今日抽签", "一天一签，签文是内置的，不耗 token。")

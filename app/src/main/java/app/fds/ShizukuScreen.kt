@@ -54,14 +54,14 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
         modifier = Modifier.systemBarsPadding().padding(24.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("高级权限", style = MaterialTheme.typography.headlineSmall)
-        Button(onClick = onBack) { Text("返回") }
+        SkinHead("高级权限", onBack)
         Text(
             "开启后 AI 可以：强制停止应用、开关 WLAN/蓝牙/移动数据/飞行模式、列出全部应用。" +
                 "每个动作仍会先问你，支付、银行类应用不会被碰。通过 Shizuku（没 root）或 Root（已 root）任选一种即可。",
             style = MaterialTheme.typography.bodySmall
         )
-        BridgeGuideSection { openBridgeSetupSettings(context) }
+        // 内置启动器还不能用，只在测试包里显示
+        if (context.packageName == BridgeDiagnostics.TEST_PACKAGE) BridgeGuideSection { openBridgeSetupSettings(context) }
         Text("Shizuku", style = MaterialTheme.typography.titleSmall)
         when (state) {
             ShizukuState.NOT_INSTALLED -> {

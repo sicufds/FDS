@@ -91,7 +91,7 @@ object SelfCheck {
             val p = prefs.getString("provider", "deepseek") ?: "deepseek"
             val has = try { KeyVault(c).hasKey(Providers.slot(p)) } catch (e: Throwable) { false }
             out.add(Item("AI 钥匙", has, Providers.byId(p).name + if (has) " 已保存（能否连通请在钱包里查余额或跑一次任务）" else " 还没有钥匙", if (has) "" else "wallet"))
-        } else out.add(Item("AI 接入", true, if (src == "web") "用的是网页版 AI（预览）" else "用的是手机本地模型（预览）"))
+        } else out.add(Item("AI 接入", true, if (src == "web") "用的是网页版 AI" else "用的是手机本地模型"))
         // 读屏
         val a11y = try { app.fds.tools.screen.A11yHealth.state(c) } catch (e: Throwable) { "off" }
         out.add(Item("读屏幕与点按（无障碍）", a11y == app.fds.tools.screen.A11yHealth.OK,

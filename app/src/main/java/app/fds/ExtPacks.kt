@@ -102,7 +102,7 @@ fun ExtPacksPanel() {
     var msg by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("编程环境", style = MaterialTheme.typography.titleMedium)
-        Text("想用哪个装哪个。装好后 AI 写代码会自动用上。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("按需要安装，装好后 AI 写代码会自动用上。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (p in ExtPacks.ALL) {
             val on = remember(tick) { ExtPacks.installed(c, p.id) }
             Column(Modifier.fillMaxWidth()) {
@@ -125,6 +125,6 @@ fun ExtPacksPanel() {
             }
         }
         if (msg.isNotEmpty() && busy.isEmpty()) Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        Text("以后还会有：网页预览、Lua 小游戏、安卓 App（云端打包）。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("网页预览、JavaScript 和 Lua 已经内置，不用安装。安卓应用在「无电脑构建应用」里做。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -69,9 +69,9 @@ fun LogScreen(log: ActivityLog, initialTask: Pair<String, String>? = null, onBac
         modifier = Modifier.systemBarsPadding().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        PageHeader(if (focus == null) "任务记录" else "任务详情", "记录仅保存在本机")
+        SkinHead(if (focus == null) "任务记录" else "任务详情", onBack)
+        Text("记录仅保存在本机", style = Type.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton(onClick = onBack) { Text("‹ 返回") }
             TextButton(onClick = { text = log.readAll(); msg = ""; open = -1; askDel = null }) { Text("刷新") }
             if (focus != null) TextButton(onClick = { focus = null; open = -1; askDel = null }) { Text("全部日志") }
             else TextButton(onClick = { managing = !managing; askClear = false }) { Text(if (managing) "收起管理" else "管理") }

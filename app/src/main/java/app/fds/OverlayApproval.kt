@@ -15,13 +15,20 @@ import java.util.concurrent.atomic.AtomicReference
  * Asks the user "allow this action?" with a small dialog drawn OVER whatever app is open,
  * so the user can see and answer it even while the AI is working in another app.
  * Without overlay permission it is shown as a full page plus a notification.
- * Fail-closed: no answer within a minute, or any error means "no".
+ * Fail-closed: any error means "no". 手机里的智能体的任务，一分钟没人回应就收起弹窗，在通知栏里再等 10 分钟；其他情况到时间就算拒绝。
  */
-class OverlayApproval(context: Context) : Approver {
+class OverlayApproval(context: Context, private val popupSec: Long = 60L) : Approver {
     private val appContext = context.applicationContext
     private val ui = Handler(Looper.getMainLooper())
 
-    override fun reset() = Unit
+    /** 这个任务已经白等过一次：用户不在，后面的不再等 10 分钟。 */
+    @Volatile private var absent = false
+    private val waits = java.util.concurrent.ConcurrentHashMap.newKeySet<CompletableFuture<Int>>()
+
+    override fun reset() { absent = false }
+
+    /** 用户按了停止：正在等的确认当场作废，不用等到时间。 */
+    override fun abort() { for (w in waits) w.complete(ApprovalCard.DENY) }
 
     override fun ask(toolId: String, summary: String): Boolean {
         if (socialBlocked(toolId, summary)) return false
@@ -52,7 +59,37 @@ class OverlayApproval(context: Context) : Approver {
     fun socialBlocked(toolId: String, summary: String): Boolean = SocialGuard.blockedHere(appContext, toolId, summary)
 
     /** 手机里的角色显示它的头像和级别；外部智能体只显示名字，级别由调用方写明。 */
-    private fun card(toolId: String, summary: String, check: String = "", note: String = ""): Int = show(spec(toolId, summary, check, note, null))
+    private fun card(toolId: String, summary: String, check: String = "", note: String = ""): Int {
+        val s = spec(toolId, summary, check, note, null)
+        // 插件运行时用户就在旁边；外部智能体的等待由它自己的入口负责
+        if (app.fds.RemoteCaller.active || app.fds.plugin.Plugins.running != null) return show(s)
+        val first = app.fds.core.kernel.SelfGuard.during { guarded(s, ApprovalCard.UNANSWERED, true) }
+        return if (first != ApprovalCard.UNANSWERED) first else hold(s)
+    }
+
+    /** 没人回应：任务停在这一步，请求留在通知栏里，内容和弹窗是同一份。用户点了才继续，权限在执行前由 Core 重新核对。 */
+    private fun hold(spec: ApprovalCard.Spec): Int {
+        if (absent || !HeldApprovals.canShow(appContext)) return ApprovalCard.DENY
+        val decision = CompletableFuture<Int>()
+        val item = HeldApprovals.requests.add(HeldApprovals.TASK, java.util.UUID.randomUUID().toString(), spec, { !decision.isDone }) { c -> decision.complete(c); true to "" }
+            ?: return ApprovalCard.DENY
+        waits.add(decision); HeldApprovals.post(appContext, item)
+        AssistantSignals.waiting?.invoke(true)
+        try {
+            while (true) {
+                try { return decision.get(500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) { }
+                when (HeldApprovals.requests.state(item.id)) {
+                    app.fds.relay.HeldRequests.State.WAITING, app.fds.relay.HeldRequests.State.RUNNING, app.fds.relay.HeldRequests.State.DONE -> {}
+                    app.fds.relay.HeldRequests.State.REFUSED -> return ApprovalCard.DENY
+                    else -> { absent = true; return ApprovalCard.DENY }
+                }
+            }
+        } catch (_: Exception) { return ApprovalCard.DENY } finally {
+            waits.remove(decision); decision.complete(ApprovalCard.DENY)
+            HeldApprovals.requests.withdraw(item.id); HeldApprovals.cancel(appContext, item.id)
+            AssistantSignals.waiting?.invoke(false)
+        }
+    }
 
     private fun spec(toolId: String, summary: String, check: String, note: String, who: String?): ApprovalCard.Spec {
         val (headline, body) = ApprovalCard.split(summary)
@@ -67,21 +104,22 @@ class OverlayApproval(context: Context) : Approver {
     /** 弹出并等用户回答，见 [ApprovalCard]。没有悬浮窗权限时改用整页确认；一分钟没回答、出错，都算拒绝。只能在后台线程调用。 */
     internal fun show(spec: ApprovalCard.Spec): Int = app.fds.core.kernel.SelfGuard.during { guarded(spec, ApprovalCard.DENY) }
 
-    /** silent：到时间没人回应时返回什么。 */
-    private fun guarded(spec: ApprovalCard.Spec, silent: Int): Int {
+    /** silent：到时间没人回应时返回什么。task：手机里的智能体的任务，用户按停止时一起作废。 */
+    private fun guarded(spec: ApprovalCard.Spec, silent: Int, task: Boolean = false): Int {
         if (Looper.myLooper() == Looper.getMainLooper()) return ApprovalCard.DENY
         app.fds.tools.screen.TouchShield.releaseForUser(appContext)
         val decision = CompletableFuture<Int>()
+        if (task) { waits.add(decision); decision.whenComplete { _, _ -> waits.remove(decision) } }
         val req = PromptBridge.Req(spec.title, card = spec, approval = decision)
         // 没有悬浮窗权限时改用整页确认和通知，不能不声不响地当成用户拒绝
-        if (!Settings.canDrawOverlays(appContext) || PromptBridge.overlaysHidden()) return PromptBridge.show(appContext, req, decision, 60, silent)
+        if (!Settings.canDrawOverlays(appContext) || PromptBridge.overlaysHidden()) return PromptBridge.show(appContext, req, decision, popupSec, silent)
         val holder = AtomicReference<View?>(null)
         AssistantSignals.waiting?.invoke(true)
         ui.post {
             try { holder.set(attach(spec, decision)) } catch (e: Exception) { decision.complete(ApprovalCard.DENY) }
         }
         return try {
-            PromptBridge.awaitOverlay(appContext, decision, 60, silent, { holder.get() }, req) {
+            PromptBridge.awaitOverlay(appContext, decision, popupSec, silent, { holder.get() }, req) {
                 ui.post { holder.getAndSet(null)?.let { v -> try { wm().removeView(v) } catch (e: Exception) { } } }
             }
         } catch (e: Exception) {

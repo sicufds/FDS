@@ -31,6 +31,9 @@ interface Approver {
 
     /** Forget any "allowed until you switch app" grants. Called when a task starts and ends. */
     fun reset()
+
+    /** 用户按了停止：正在等的确认当场作废。 */
+    fun abort() {}
 }
 
 class AgentRunner(
@@ -153,6 +156,7 @@ class AgentRunner(
         app.fds.tools.device.PySandbox.stopAll = true
         // 1.9.26：正在跑的工具（等网页、等弹窗、等子任务…）也当场中断
         try { app.fds.core.execution.RequestCoordinator.cancelEverything() } catch (e: Throwable) { }
+        approver.abort()
         val hook = stopHook
         stopHook = null
         try { hook?.invoke() } catch (e: Throwable) { }

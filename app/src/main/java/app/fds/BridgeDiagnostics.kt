@@ -96,7 +96,7 @@ fun BridgeDiagnosticsCard() {
     var running by remember { mutableStateOf(false) }
     FdsCard {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("实验：新隔离计算", style = MaterialTheme.typography.titleMedium)
+            Text("隔离计算（实验）", style = MaterialTheme.typography.titleMedium)
             if (c.packageName != BridgeDiagnostics.TEST_PACKAGE) {
                 val p = remember { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
                 var on by remember { mutableStateOf(p.getBoolean("exp_isolated_compute", false)) }

@@ -17,6 +17,8 @@ internal object HeldApprovals {
     private const val CHANNEL = "fds_confirm"
     private const val BASE = 4300
     const val EXTRA = "held"
+    /** 手机里的智能体自己的任务：它停在这一步等，同意后由任务自己接着做，不另外报告结果。 */
+    const val TASK = "task"
 
     private fun manager(c: Context) = c.getSystemService(NotificationManager::class.java)
 
@@ -37,9 +39,14 @@ internal object HeldApprovals {
 
     /** 执行完告诉用户结果：这时智能体可能已经不在等了。 */
     fun done(c: Context, item: HeldRequests.Item) {
+        if (item.owner == TASK) return
         val (ok, text) = item.result ?: return
         show(c, item.id, if (ok) "已执行" else "没有执行成功", what(item) + if (ok) "" else "\n" + text.take(200), if (ok) 60_000L else HeldRequests.KEEP_MS, null)
     }
+
+    /** 正在等用户的那一步，给行动页显示。点开看到的和通知是同一页。 */
+    fun open(c: Context, item: HeldRequests.Item) = c.startActivity(Intent(c, HeldApprovalActivity::class.java).putExtra(EXTRA, item.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    fun title(item: HeldRequests.Item) = what(item)
 
     fun cancel(c: Context, id: Int) { try { manager(c).cancel(BASE + id) } catch (_: Exception) { } }
 

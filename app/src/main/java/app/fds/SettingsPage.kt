@@ -268,7 +268,6 @@ internal fun SettingsPage(
                 SkinLink("AI 权限", value = levels.groupingBy { it }.eachCount().toSortedMap(compareByDescending { it }).entries.let { m -> m.joinToString(" · ") { (l, n) -> if (m.size > 2) CageAccess.code(l) + " $n 个" else "$n 个 ${CageAccess.code(l)} 级" } }, icon = Glyph.shield, first = true) { onOpen("toolbox") }
                 SkinLink("外观与通用", value = when (Look.mode) { "night" -> "深色"; "system" -> "跟随系统"; else -> "浅色" }, icon = Glyph.look) { FdsNav.sub.value = "look"; onOpen("allsettings") }
             } }
-            BridgeDiagnosticsCard()
         }
         else if (sub.isEmpty()) {
             // 设置首页：只有 7 项，每项点进去是一页

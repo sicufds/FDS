@@ -64,7 +64,7 @@ while (true) {
 ## 参与
 
 - 遇到问题或有想法：[提一个 Issue](https://github.com/sicufds/FDS/issues/new/choose)
-- 想改代码：先看 [CONTRIBUTING.md](CONTRIBUTING.md)
+- 想改代码：先看 [CONTRIBUTING.md](CONTRIBUTING.md) 和[文档目录](docs/README.md)
 - 发现安全问题：按 [SECURITY.md](SECURITY.md) 私下告诉我们，不要公开发
 
 FDS 免费，不按功能收费，以 [Apache License 2.0](LICENSE) 开源。

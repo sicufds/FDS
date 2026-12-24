@@ -421,4 +421,26 @@ class CageCoreDeviceTest {
             assertTrue(prefs.edit().putString(key, "坏").commit()); assertTrue(wx in CageAccess.declined(ctx))
         } finally { prefs.edit().apply { if (old == null) remove(key) else putStringSet(key, old) }.commit() }
     }
+
+    /** 没看到弹窗不等于拒绝：弹窗收起后任务停在这一步，用户点了通知才接着做；按停止当场结束；一直没人理就算没同意。 */
+    @Test fun aMissedPopupKeepsTheTaskWaiting() {
+        val ui = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        if (android.os.Build.VERSION.SDK_INT >= 33) ui.grantRuntimePermission(ctx.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        assertTrue(app.fds.HeldApprovals.canShow(ctx))
+        val held = app.fds.HeldApprovals.requests; val approver = app.fds.OverlayApproval(ctx, 1)
+        fun ask(then: (Int) -> Unit): Int {
+            var got = -9; val t = Thread { got = approver.askTask("fs.move", "移动 3 个文件", "下载文件夹") }.apply { start() }
+            val until = android.os.SystemClock.elapsedRealtime() + 20_000; var item = held.waiting(app.fds.HeldApprovals.TASK)
+            while (item == null && android.os.SystemClock.elapsedRealtime() < until) { Thread.sleep(50); item = held.waiting(app.fds.HeldApprovals.TASK) }
+            assertNotNull("popup was treated as an answer: $got", item); assertTrue(t.isAlive); assertFalse(app.fds.core.kernel.SelfGuard.active())
+            then(item!!.id); t.join(5_000); assertFalse("still waiting", t.isAlive); assertNull(held.waiting(app.fds.HeldApprovals.TASK)); return got
+        }
+        assertEquals(app.fds.ApprovalCard.ALLOW, ask { held.answer(it, app.fds.ApprovalCard.ALLOW) })
+        assertEquals(app.fds.ApprovalCard.ALLOW_CHECKED, ask { held.answer(it, app.fds.ApprovalCard.ALLOW_CHECKED) })
+        assertEquals(app.fds.ApprovalCard.DENY, ask { held.answer(it, app.fds.ApprovalCard.DENY) })
+        assertEquals(app.fds.ApprovalCard.DENY, ask { approver.abort() })
+        // 按停止时弹窗还在：不用等到时间
+        val slow = app.fds.OverlayApproval(ctx, 60); var got = -9; val t = Thread { got = slow.askTask("fs.move", "移动 3 个文件", "下载文件夹") }.apply { start() }
+        Thread.sleep(1_500); assertTrue(t.isAlive); slow.abort(); t.join(5_000); assertFalse(t.isAlive); assertEquals(app.fds.ApprovalCard.DENY, got)
+    }
 }

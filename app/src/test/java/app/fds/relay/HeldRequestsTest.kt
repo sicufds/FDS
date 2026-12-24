@@ -30,6 +30,15 @@ class HeldRequestsTest {
         assertSame(i, h.same("ext:a", "k")); assertEquals(true to "完成1", h.result("ext:a", i.id, 0)); assertNull(h.same("ext:a", "k"))
     }
 
+    /** 手机里的智能体自己等：能看到还在不在等，别的来源看不到。 */
+    @Test fun theTaskCanSeeWhetherItIsStillWaiting() {
+        val i = add(owner = "task")!!
+        assertSame(i, h.waiting("task")); assertNull(h.waiting("ext:a")); assertEquals(State.WAITING, h.state(i.id))
+        h.answer(i.id, ApprovalCard.DENY); assertNull(h.waiting("task")); assertEquals(State.REFUSED, h.state(i.id))
+        val x = add(owner = "task")!!; t += HeldRequests.KEEP_MS; assertEquals(State.EXPIRED, h.state(x.id)); assertNull(h.waiting("task"))
+        t += HeldRequests.KEEP_MS + 1; assertNull(h.state(x.id))
+    }
+
     @Test fun silenceNeverBecomesConsent() {
         val i = add()!!; t = HeldRequests.KEEP_MS - 1; assertNotNull(h.open(i.id)); t++
         assertNull(h.open(i.id)); assertNull(h.answer(i.id, ApprovalCard.ALLOW)); assertEquals(State.EXPIRED, i.state)

@@ -55,8 +55,7 @@ fun MemoryScreen(memory: MemoryStore, onBack: () -> Unit) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("记忆", style = MaterialTheme.typography.headlineSmall)
-        Button(onClick = onBack) { Text("返回") }
+        SkinHead("记忆", onBack)
         if (message.isNotEmpty()) Text(message)
 
         Text("铁律（绝对不忘）", style = MaterialTheme.typography.titleMedium)
@@ -236,8 +235,7 @@ fun PersonaScreen(persona: PersonaStore, characters: @Composable () -> Unit = {}
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("角色", style = MaterialTheme.typography.headlineSmall)
-        Button(onClick = onBack) { Text("返回") }
+        SkinHead("角色", onBack)
         characters()
         Text("当前角色的人设", style = MaterialTheme.typography.titleMedium)
         val ctx = androidx.compose.ui.platform.LocalContext.current

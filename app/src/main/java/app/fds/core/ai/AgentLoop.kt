@@ -163,6 +163,9 @@ class AgentLoop(
         private set
     /** 这次任务问了 AI 几次。 */
     private var asked = 0
+    /** 等用户确认花掉的时间，不算进任务和命令的时限。waitedAll 从不清零，给命令计时用。 */
+    private var waitedMs = 0L
+    private var waitedAll = 0L
 
     /** [history] = earlier turns of the same conversation (plain user/assistant messages). [recipe] = 上次做成功的步骤，先照着做。 */
     internal fun runAuxiliary(goal: String, history: List<JsonElement>): String {
@@ -304,6 +307,7 @@ class AgentLoop(
             if (r != null) return r
         }
         var deadline = System.currentTimeMillis() + maxSeconds * 1000L
+        waitedMs = 0
         var stepCap = maxSteps
         // 1.9.192：步数和时间到了不再替用户停，问用户要不要继续（用户不在、没回答才停）
         var extensions = 0
@@ -313,7 +317,7 @@ class AgentLoop(
             extensions++
             term("sys", why + "，问你要不要继续")
             val ok = try { askApproval("task.continue", why + "。已经问了 AI $asked 次、用了 " + recorded.size + " 次工具。要继续吗？") } catch (e: Throwable) { false }
-            if (ok) { stepCap += maxSteps; deadline = System.currentTimeMillis() + maxSeconds * 1000L }
+            if (ok) { stepCap += maxSteps; deadline = System.currentTimeMillis() + maxSeconds * 1000L; waitedMs = 0 }
             return ok
         }
         var step = 0
@@ -322,7 +326,7 @@ class AgentLoop(
             if (step > stepCap && !keepGoing("已经做了 $stepCap 步")) return "已经做了 $stepCap 步，你选择不继续（或没有回答）。做完的步骤都留着，说「继续」就接着做。"
             waitIfPaused()
             if (stopped()) return "已停止或角色权限已变化"
-            if (System.currentTimeMillis() > deadline && !keepGoing("已经做了 " + (maxSeconds / 60) + " 分钟")) return "已经做了很久，你选择不继续（或没有回答）。做完的步骤都留着，说「继续」就接着做。"
+            if (System.currentTimeMillis() > deadline + waitedMs && !keepGoing("已经做了 " + (maxSeconds / 60) + " 分钟")) return "已经做了很久，你选择不继续（或没有回答）。做完的步骤都留着，说「继续」就接着做。"
             while (true) {
                 val extra = pollSupplement() ?: break
                 messages.add(message("user", "【用户补充】" + extra + "\n请根据这句补充调整接下来的做法；和原来的目标冲突时，以补充为准。"))
@@ -410,7 +414,7 @@ class AgentLoop(
             for (element in calls) {
                 waitIfPaused()
                 if (isCancelled()) return "已停止"
-                if (System.currentTimeMillis() > deadline && !keepGoing("已经做了 " + (maxSeconds / 60) + " 分钟")) return "已经做了很久，你选择不继续（或没有回答）。做完的步骤都留着，说「继续」就接着做。"
+                if (System.currentTimeMillis() > deadline + waitedMs && !keepGoing("已经做了 " + (maxSeconds / 60) + " 分钟")) return "已经做了很久，你选择不继续（或没有回答）。做完的步骤都留着，说「继续」就接着做。"
                 val call = element as? JsonObject ?: continue
                 val callId = (call["id"] as? JsonPrimitive)?.contentOrNull ?: UUID.randomUUID().toString()
                 val function = call["function"] as? JsonObject
@@ -677,7 +681,7 @@ class AgentLoop(
                 // 没走到执行就被拦下的，原因在返回的文字里
                 got ?: (false to reasonOf(out))
             }
-        val cmd = FdsCommand(::step, COMMAND_BUDGET_MS)
+        val cmd = FdsCommand(::step, COMMAND_BUDGET_MS) { System.currentTimeMillis() - waitedAll }
         cmd.local = true
         cmd.peek = FdsCommand.Port { id, a -> if (closed(id, a) == null) peekTool(id, a) else false to "" }
         cmd.apps = { name ->
@@ -830,6 +834,7 @@ class AgentLoop(
                 if (released && !toolId.startsWith("screen.") && registry.get(toolId)?.descriptor?.approval != app.fds.core.tool.ApprovalMode.ALWAYS) true
                 else if (first.grants.isNotEmpty() && askTask != null) askTask.invoke(toolId, first.summary, first.grants).let { forTask = it == 2; it > 0 }
                 else askApproval(toolId, first.summary)
+            (System.currentTimeMillis() - t0).let { waitedMs += it; waitedAll += it }
             // 1.9.45：「本任务不再问」时是自动同意的，日志里说清楚，不算“等你批准”
             if (yes && System.currentTimeMillis() - t0 < 400) onEvent("已自动同意（不用你点）")
             if (yes && !stopped()) (if (forTask) coordinator.approveForTask(requestId) else coordinator.approve(requestId)) else coordinator.deny(requestId)

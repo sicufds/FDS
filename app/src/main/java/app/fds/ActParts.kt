@@ -69,8 +69,10 @@ internal fun ActRunning(task: String, toolNames: Map<String, String>, onBench: (
     val prefs = remember { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
     var steps by remember { mutableStateOf(StepList.fromJson(prefs.getString(TaskStepsTool.KEY, null))) }
     var sec by remember { mutableStateOf(0L) }
+    var held by remember { mutableStateOf(HeldApprovals.requests.waiting(HeldApprovals.TASK)) }
     LaunchedEffect(Unit) {
         while (true) {
+            held = HeldApprovals.requests.waiting(HeldApprovals.TASK)
             steps = StepList.fromJson(prefs.getString(TaskStepsTool.KEY, null))
             sec = AiTerminal.runStart.let { if (it > 0) (System.currentTimeMillis() - it) / 1000 else 0L }
             kotlinx.coroutines.delay(1000)
@@ -85,6 +87,7 @@ internal fun ActRunning(task: String, toolNames: Map<String, String>, onBench: (
             LevelIcon(level, s.primary, 14); Text(PersonaStore.shown + " · " + CageAccess.code(level) + " 级", style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+    held?.let { h -> SkinCard { SkinLink("等你确认", HeldApprovals.title(h), first = true, waiting = true) { HeldApprovals.open(c, h) } } }
     SkinCard {
         if (steps.isNotEmpty()) Spacer(Modifier.height(6.dp))
         for (x in steps) Row(Modifier.fillMaxWidth().background(if (x.state == "doing") Color(s.tone.soft) else Color.Transparent).heightIn(min = 46.dp).padding(horizontal = 16.dp, vertical = 8.dp),

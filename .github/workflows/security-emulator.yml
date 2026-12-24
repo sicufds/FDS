@@ -187,6 +187,8 @@ jobs:
                       ('app.fds.core.cage.CageCoreDeviceTest', 'redirectsObeySiteBansAndUnreadableScreensStayUsable'),
                       ('app.fds.core.cage.CageCoreDeviceTest', 'askingAStrongerOutsideAiDoesNotLendItsPermissions'),
                       ('app.fds.core.cage.CageCoreDeviceTest', 'commonBansCoverEveryAgentAtEveryLevel'),
+                      ('app.fds.core.cage.CageCoreDeviceTest', 'declinedAppsFollowTheUsersChoice'),
+                      ('app.fds.core.cage.CageCoreDeviceTest', 'aMissedPopupKeepsTheTaskWaiting'),
                       ('app.fds.core.cage.PermissionPageDeviceTest', 'openPickLevelAndSave'),
                       ('app.fds.core.cage.HeldApprovalDeviceTest', 'unansweredRequestWaitsInTheShadeAndRunsOnceWhenAllowed'),
                       ('app.fds.plugin.PluginDeviceTest', 'codeRunsInTheSandboxAndMistakesPointToTheLine'),

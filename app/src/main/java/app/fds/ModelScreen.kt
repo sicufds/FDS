@@ -98,7 +98,7 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
             }
             Column(Modifier.weight(1f)) {
                 Text("AI 模型", style = MaterialTheme.typography.headlineSmall)
-                Text("选一个干活的 AI，其余的留着备用", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("选择正在使用的 AI，其余的备用", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -189,7 +189,7 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
                             if (!isMain || source != "cloud") Button(onClick = {
                                 prefs.edit().putString("provider", p.id).putString("ai_source", "cloud").apply()
                                 GptChan.sync(prefs); editing = ""; refresh()
-                            }) { Text("用它干活") }
+                            }) { Text("使用它") }
                             TextButton(onClick = { core.keyVault.clear(Providers.slot(p.id)); editing = ""; refresh() }) { Text("删除钥匙") }
                         }
                     }

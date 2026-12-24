@@ -53,6 +53,11 @@ internal class HeldRequests(private val now: () -> Long, private val keepMs: Lon
     /** 用户点开时看的内容。已经作废、已经回答过的返回空。 */
     fun open(id: Int): Item? = synchronized(lock) { sweep(); items[id]?.takeIf { it.state == State.WAITING } }
 
+    fun state(id: Int): State? = synchronized(lock) { sweep(); items[id]?.state }
+
+    /** 这个来源正在等用户的那一项。 */
+    fun waiting(owner: String): Item? = synchronized(lock) { sweep(); items.values.lastOrNull { it.owner == owner && it.state == State.WAITING } }
+
     /** 用户的回答。只有第一次算数；返回空 = 已经作废。允许时在当前线程执行，只能在后台线程调用。 */
     fun answer(id: Int, choice: Int): Item? {
         val item = synchronized(lock) {

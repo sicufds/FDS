@@ -35,7 +35,7 @@ fun HowRow() {
         Triple("AI 团队", team, { v: Boolean -> team = v; prefs.edit().putBoolean("team_on", v).apply() }),
         Triple("AI 议会", council, { v: Boolean -> council = v; prefs.edit().putBoolean(app.fds.team.Council.PREF_ON, v).apply() })
     )
-    Text("做事方式", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    Text("执行方式", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         for ((label, on, set) in items) {
             app.fds.OutlinedButton(onClick = { set(!on) }, modifier = Modifier.padding(end = 6.dp),

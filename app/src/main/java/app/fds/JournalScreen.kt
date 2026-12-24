@@ -38,11 +38,7 @@ fun JournalScreen(onBack: () -> Unit) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("${PersonaStore.shown}做了什么", style = MaterialTheme.typography.headlineSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onBack) { Text("返回") }
-            TextButton(onClick = { Journal.clear(prefs); entries = emptyList() }) { Text("清空") }
-        }
+        SkinHead("${PersonaStore.shown}做了什么", onBack) { TextButton(onClick = { Journal.clear(prefs); entries = emptyList() }) { Text("清空") } }
         Text("每次任务一条，最近 40 条，只存在这部手机上。想查技术细节请看“设置 → 日志”。", style = MaterialTheme.typography.bodySmall)
         Text("用量（token）", style = MaterialTheme.typography.titleSmall)
         Text(Usage.summary(prefs), style = MaterialTheme.typography.bodySmall)

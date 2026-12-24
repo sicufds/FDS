@@ -16,7 +16,7 @@ fun OptionalFeaturesPanel(onChanged: (String, Boolean) -> Unit = { _, _ -> }) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("可选功能", fontSize = 20.sp, style = MaterialTheme.typography.titleLarge)
-        Text("这些功能默认关闭。关掉后，AI 看不到、也调不了它们的工具，定时任务也一起停。以后会变成可下载的模块，不用就不占空间。",
+        Text("这些功能默认关闭。关掉后，AI 看不到、也调不了它们的工具，定时任务也一起停。",
             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (f in OptionalFeatures.ALL) {
             var on by remember(f.id) { mutableStateOf(OptionalFeatures.isOn(ctx, f.id)) }

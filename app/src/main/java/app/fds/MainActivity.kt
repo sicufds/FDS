@@ -986,7 +986,7 @@ fun HomeScreen(
                     "gh" -> GitHubCard(startOpen = true)
                     "relay" -> app.fds.relay.RelayCard()
                     "own" -> OwnAccountsPanel()
-                    "env" -> { DevModeRow(); ExtPacksPanel() }
+                    "env" -> { DevModeRow(); ExtPacksPanel(); BridgeDiagnosticsCard() }
                     "dev" -> DevModeRow()
                     "wf" -> WorkflowCard(onRun = { t -> conn = ""; tab = 0; goal = t; runAi() })
                 }

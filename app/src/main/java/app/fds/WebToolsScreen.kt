@@ -68,8 +68,7 @@ fun WebToolsScreen(onBack: () -> Unit) {
         modifier = Modifier.systemBarsPadding().padding(24.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("我的小工具", style = MaterialTheme.typography.headlineSmall)
-        Button(onClick = onBack) { Text("返回") }
+        SkinHead("我的小工具", onBack)
         Text(
             "对 AI 说「帮我做一个倒计时/记账/计算器小工具」，做好后会出现在这里。小工具只在 FDS 里运行，不能联网，也不能访问手机功能。",
             style = MaterialTheme.typography.bodySmall
