@@ -226,7 +226,7 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
 
 /** 按名字找已安装的应用，点一下选中。不要求用户知道包名。 */
 @Composable
-private fun AppPicker(label: String, onPick: (String) -> Unit) {
+internal fun AppPicker(label: String, onPick: (String) -> Unit) {
     val c = LocalContext.current
     var q by remember { mutableStateOf("") }
     val apps = remember { launcherApps(c) }

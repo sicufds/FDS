@@ -1,5 +1,6 @@
 package app.fds.plugin
 
+import app.fds.core.cage.ToolEffects
 import app.fds.core.command.FdsCommand
 import app.fds.modules.ContentArchive
 import app.fds.modules.ModuleKeyPolicy
@@ -63,8 +64,15 @@ class PluginTest {
         fun url(u: String) = m.refuse("web.fetch", buildJsonObject { put("url", u) })
         assertNull(m.refuse("fs.list", none)); assertNull(m.refuse("doc.read", none)); assertNull(m.refuse("undo", none))
         for (t in listOf("screen.read", "screen.tap", "device.open_app", "device.list_apps")) assertTrue(t, m.refuse(t, none)!!.contains("没有申请"))
-        // 清单以外的一律不行，包括以后新加的工具
-        for (t in listOf("shizuku.run", "root.exec", "code.exec", "web.ask_ai", "web.download", "sms.send", "perm.request", "trust.request", "notifications.read", "brand.new")) assertNotNull(t, m.refuse(t, none))
+        // 别的工具要写明「更多能力」；没有这个工具的照实说
+        val ids = ToolEffects.ids; val more = m.copy(permissions = setOf(PluginPermission.TOOLS))
+        for (t in listOf("web.ask_ai", "web.download", "notifications.read", "code.exec", "system.run", "clipboard.read", "fs.share")) { assertTrue(t, t in ids && m.refuse(t, none)!!.contains("没有申请「更多能力」")); assertNull(t, more.refuse(t, none)) }
+        assertNotNull(more.refuse("brand.new", none)); assertNotNull("更多能力不包括文件", more.refuse("fs.list", none)); assertNull(more.refuse("web.fetch", buildJsonObject { put("url", "https://evil.net") }))
+        // 换别人的身份做事、给自己要权限，写明了也不行
+        val all = m.copy(permissions = PluginPermission.values().toSet())
+        for (t in listOf("fds.task", "agent.spawn", "schedule.add", "task.later", "workflow", "project", "playbook", "remote.run", "perm.request", "trust.request", "workspace.request")) { assertTrue(t, t in ids); assertNotNull(t, all.refuse(t, none)) }
+        // 以后新加的「会产生后续步骤」的工具，要先想清楚后续用谁的身份
+        assertEquals(setOf("media", "ai_app.ask", "plan.run", "code.phone"), ids.filter { id -> ToolEffects.of(id) { "" }?.delegates == true && all.refuse(id, none) == null }.toSet())
         assertNull(url("https://example.com/a")); assertNull(url("https://api.example.com/a?b=1"))
         for (u in listOf("https://example.com.evil.net/", "https://evil.net/?u=example.com", "https://example.com@evil.net/", "https://notexample.com", "file:///sdcard/a", "x")) assertNotNull(u, url(u))
     }
@@ -73,7 +81,7 @@ class PluginTest {
         assertEquals(setOf("example.com", "api.b.cn"), PluginManifest.sites("https://Example.com/a/b, api.b.cn"))
         assertEquals(emptySet<String>(), PluginManifest.sites("  "))
         for (s in listOf("192.168.1.1", "localhost", "http://127.0.0.1:8080", "*.com", "ex ample", "https://")) assertNull(s, PluginManifest.sites(s))
-        assertTrue(Author().manifest(sites = setOf("a.com")).canLeak); assertFalse(Author().manifest().canLeak); assertFalse(Author().manifest(permissions = setOf(PluginPermission.APPS), sites = setOf("a.com")).canLeak)
+        assertTrue(Author().manifest(sites = setOf("a.com")).canLeak); assertFalse(Author().manifest().canLeak); assertFalse(Author().manifest(permissions = setOf(PluginPermission.APPS), sites = setOf("a.com")).canLeak); assertTrue(Author().manifest(permissions = setOf(PluginPermission.TOOLS)).canLeak)
     }
 
     // ---- 运行 ----
@@ -107,6 +115,35 @@ class PluginTest {
         assertEquals(PluginSession.STOPPED, s.run("x")); assertEquals(listOf("a"), d.did); assertTrue(e.closed)
         // 停止时隔离环境被关掉，正在等的那一步会报错，不能说成插件自己出错
         assertEquals(PluginSession.STOPPED, PluginSession(Script(fail = mapOf("__next" to "closed")), "", Desk(true)).run("x"))
+    }
+
+    /** 有界面时，等待不能占住：用户点了按钮，排在后面的事马上能做。 */
+    @Test fun aPressIsNotHeldUpByWaiting() {
+        val e = object : PluginSession.Engine { val seen = java.util.Collections.synchronizedList(ArrayList<String>()); val q = java.util.concurrent.LinkedBlockingQueue<String>(); override fun close() {}
+            override fun eval(code: String): String { seen.add(code); if (code.startsWith("__event")) q.add("""[{"id":3,"kind":"tool","text":"[\"a.b\",{}]"}]"""); if (code.startsWith("__reply(3")) q.add("""[{"kind":"done"}]"""); return if (code == "__next()") q.take() else "" } }
+        e.q.add("""[{"id":1,"kind":"panel","text":"{\"op\":\"open\"}"},{"id":2,"kind":"sleep","text":"60"}]"""); val d = Desk(); var tell: ((String, JsonPrimitive) -> Unit)? = null
+        val s = PluginSession(e, "", object : PluginSession.Host by d { override fun panel(ask: kotlinx.serialization.json.JsonObject, tell0: (String, JsonPrimitive) -> Unit): Pair<Boolean, String> { tell = tell0; return true to "{}" }
+            override fun tool(ask: kotlinx.serialization.json.JsonArray, list: Boolean) = true to ask.toString() })
+        Thread { Thread.sleep(300); tell!!("go", JsonPrimitive(true)) }.start(); val t = System.currentTimeMillis()
+        assertEquals(PluginSession.Outcome(true), s.run("x")); assertTrue(System.currentTimeMillis() - t < 10_000); assertTrue(e.seen.toString(), """__event("go",true)""" in e.seen); assertTrue(d.did.isEmpty())
+    }
+
+    // ---- 自己的界面 ----
+
+    private fun panel(json: String) = PluginPanel.parse(Json.parseToJsonElement(json).jsonArray)
+    @Test fun aPanelIsCheckedBeforeItIsShown() {
+        val l = panel("""[{"type":"text","text":"你好","size":"big","color":"#ff0000"},{"type":"row","items":[{"type":"button","id":"a","text":"开始","main":true},{"type":"switch","id":"b","value":true}]},{"type":"slider","id":"c","min":0,"max":1,"value":0.333},{"type":"choice","id":"d","options":["快","慢"],"value":"慢"}]""")
+        assertEquals(4, l.size); assertTrue(l[1].items[0].main); assertEquals("true", l[1].items[1].value.content); assertEquals("0.33", PluginPanel.show(l[2].value.content.toDouble())); assertEquals("慢", l[3].value.content)
+        fun bad(json: String, why: String) { val e = assertThrows(Exception::class.java) { panel(json) }; assertTrue("$why · ${e.message}", why in e.message!!) }
+        bad("[]", "空的"); bad("[1]", "清单"); bad("""[{"type":"web"}]""", "没有「web」"); bad("""[{"type":"button"}]""", "要写 id"); bad("""[{"type":"text","id":"a"},{"type":"button","id":"a"}]""", "两次")
+        bad("""[{"type":"slider","id":"a","min":5,"max":5}]""", "min"); bad("""[{"type":"choice","id":"a","options":["x"]}]""", "2 到 8"); bad("""[{"type":"row","items":[{"type":"row","items":[]}]}]""", "不能再放"); bad("""[{"type":"text","color":"红"}]""", "颜色")
+        bad((1..41).joinToString(",", "[", "]") { """{"type":"text"}""" }, "40")
+        assertEquals(7.5, PluginPanel.snap(7.4, 0.0, 10.0, 2.5), 0.0); assertEquals(9.0, PluginPanel.snap(99.0, 0.0, 10.0, 3.0), 0.0); assertEquals("0.1", PluginPanel.show(0.1)); assertEquals("20", PluginPanel.show(20.0))
+    }
+
+    @Test fun itStartsOnlyOnArriving() {
+        val m = mapOf("x" to PluginAuto.Rule(setOf("game", "game2")), "y" to PluginAuto.Rule(setOf("chat"), false)); assertEquals(m, PluginAuto.decode(PluginAuto.encode(m))); assertTrue(PluginAuto.decode("坏的").isEmpty())
+        assertEquals("x", PluginAuto.pick(m, "", "game")); assertEquals("y", PluginAuto.pick(m, "game", "chat")); assertNull(PluginAuto.pick(m, "game", "game2")); assertNull(PluginAuto.pick(m, "chat", "home"))
     }
 
     @Test fun mistakesPointToTheLineInPlainWords() {

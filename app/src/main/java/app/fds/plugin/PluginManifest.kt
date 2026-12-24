@@ -22,7 +22,8 @@ enum class PluginPermission(val key: String, val label: String, val note: String
     FILES("files", "手机文件", "读取、新建、修改和删除手机存储里的文件"),
     APPS("apps", "打开应用", "查看装了哪些应用，并打开它们"),
     SCREEN("screen", "屏幕", "看屏幕上的内容（包括连续看），代你点击和输入"),
-    MODEL("model", "本地模型", "用你手机里的模型文件识别画面，全在手机上算。需要另外下载「模型运行模块」");
+    MODEL("model", "本地模型", "用你手机里的模型文件识别画面，全在手机上算。需要另外下载「模型运行模块」"),
+    TOOLS("tools", "更多能力", "FDS 的其他工具：系统命令、通知、剪贴板、日程、上网搜索、问 AI 等。可能把内容发到任何网站");
 
     companion object { fun of(key: String) = values().firstOrNull { it.key == key } }
 }
@@ -30,17 +31,23 @@ enum class PluginPermission(val key: String, val label: String, val note: String
 /** 插件的说明。sites：允许联网的网站，空 = 不联网。 */
 data class PluginManifest(val id: String, val title: String, val summary: String, val version: Int, val permissions: Set<PluginPermission>, val sites: Set<String>) {
     /** 既能看到你的内容，又能联网：有能力把内容传出去，安装时单独提醒。 */
-    val canLeak: Boolean get() = sites.isNotEmpty() && (PluginPermission.SCREEN in permissions || PluginPermission.FILES in permissions)
+    val canLeak: Boolean get() = PluginPermission.TOOLS in permissions || sites.isNotEmpty() && (PluginPermission.SCREEN in permissions || PluginPermission.FILES in permissions)
 
-    /** 没写明这项能力时返回理由，写给写插件的人看。 */
+    /**
+     * 没写明这项能力时返回理由，写给写插件的人看。写明了的能不能真的做，由 FDS-cage 按这个插件的级别判断。
+     * 始终不给的只有两类：换成别的智能体的身份去做事，和自己给自己要权限。
+     */
     fun refuse(tool: String, args: JsonObject): String? {
         fun need(p: PluginPermission) = if (p in permissions) null else "这个插件没有申请「${p.label}」权限。写插件的人要在「设置」里勾上，再运行。"
         return when {
-            tool.startsWith("screen.") -> need(PluginPermission.SCREEN)
+            tool in OTHERS -> "这项能力会用别的智能体的身份做事，插件不能用。"
+            tool in ASKING -> "插件不能自己申请权限。级别由用户在插件页的「信任级别」里调。"
+            tool == "user.ask" -> null
+            tool.startsWith("screen.") || tool == "user.help" -> need(PluginPermission.SCREEN)
             tool == "model.open" -> need(PluginPermission.MODEL)
             tool == "device.open_app" || tool == "device.list_apps" -> need(PluginPermission.APPS)
-            tool.startsWith("fs.") || tool in FILE_TOOLS -> need(PluginPermission.FILES)
-            tool == "web.fetch" -> {
+            tool.startsWith("fs.") && tool != "fs.share" || tool in FILE_TOOLS -> need(PluginPermission.FILES)
+            tool == "web.fetch" && PluginPermission.TOOLS !in permissions -> {
                 val host = host((args["url"] as? JsonPrimitive)?.contentOrNull.orEmpty())
                 when {
                     host == null -> "网址格式不对。"
@@ -48,13 +55,19 @@ data class PluginManifest(val id: String, val title: String, val summary: String
                     else -> "这个插件没有申请访问 $host。写插件的人要在「设置」的「联网的网站」里加上它，再运行。"
                 }
             }
-            else -> "插件不能用这项能力。"
+            tool !in app.fds.core.cage.ToolEffects.ids -> "FDS 没有叫 $tool 的工具。用 await fds.tools(\"词\") 查有哪些。"
+            else -> need(PluginPermission.TOOLS)
         }
     }
 
     companion object {
         const val MAX_CODE = 200_000
         const val MAX_SITES = 20
+        /** 派活、约定以后的任务、指挥另一台手机：后续步骤用的是手机里智能体的身份，不是插件自己的。 */
+        private val OTHERS = setOf("agent.spawn", "fds.task", "fds.task_result", "schedule.add", "schedule.remove", "task.later", "workflow", "project", "playbook", "remote.run", "remote.list")
+        private val ASKING = setOf("perm.request", "trust.request", "workspace.request")
+        /** 要和插件的画面、手指配合着用，有自己的写法。 */
+        val PAIRED = mapOf("screen.watch" to "watch()", "screen.hold" to "hold()", "fs.picture_read" to "picture()", "fs.picture_write" to "save()", "model.open" to "model()")
         private val FILE_TOOLS = setOf("doc.read", "file.inspect", "undo")
         private val SITE = Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
 

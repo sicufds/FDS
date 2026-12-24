@@ -249,7 +249,7 @@ private fun Asks(m: PluginManifest) {
     val s = LocalSkin.current
     SkinSection("它申请的权限") {
         SkinCard { asks(m).forEachIndexed { n, (name, note) -> if (n > 0) SkinLine(); Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { Text(name, style = Type.bodyStrong); Text(note, style = Type.small, color = Color(s.muted)) } } }
-        if (m.canLeak) Text("注意：它既能看到你的内容，又能联网，有能力把内容传出去。", Modifier.padding(top = 10.dp), style = Type.bodyStrong, color = Color(s.blocked))
+        if (m.canLeak) Text("注意：它能看到你的内容，也能联网，有能力把内容传出去。", Modifier.padding(top = 10.dp), style = Type.bodyStrong, color = Color(s.blocked))
     }
 }
 
@@ -272,6 +272,7 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
     // 要运行模型、手机上还没有那个模块：先带用户去下载，不让他运行到一半才报错
     var fetch by remember(id) { mutableStateOf(false) }
     var level by remember(id) { mutableStateOf(false) }
+    var auto by remember(id) { mutableStateOf(false) }
     val lacking = { PluginPermission.MODEL in p.manifest.permissions && !OptionalPackage.MODEL.ready(c) }
     var turn by remember(id) { mutableStateOf(0) }       // 第几次点运行
     fun go() {
@@ -315,7 +316,8 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
             "use" -> {
                 val about = p.manifest.summary.ifEmpty { if (edit.text.isBlank()) "还没有写代码，先到「代码」里写。" else if (mine) "" else "在别的应用里用，点「浮窗」；在这里试，点「运行」，结果显示在下面。" }
                 if (about.isNotEmpty()) { Text(about, style = Type.body); Spacer(Modifier.height(14.dp)) }
-                SkinCard { SkinLink("信任级别", "决定哪些步骤要先问你", remember(level, version) { CageAccess.summary(c, p.subject) }, first = true) { level = true } }
+                SkinCard { SkinLink("信任级别", "决定哪些步骤要先问你", remember(level, version) { CageAccess.summary(c, p.subject) }, first = true) { level = true }
+                    SkinLink("自动启动", "打开你选的应用时，它自己开始", remember(auto, version) { PluginAuto.get(c, p.id)?.let { "${it.apps.size} 个应用" } ?: "关" }) { auto = true } }
                 if (mine) Output(if (fault != null && fault.line > 0) ({ tab = "code" }) else null, { fetch = true }) { tab = "about" }
             }
             "code" -> {
@@ -331,7 +333,28 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
         }
     }
     if (fetch) ModelModulePage { fetch = false }
+    if (auto) AutoPage(p) { auto = false }
     if (level) PrincipalPage(Principals.Principal(p.subject, p.manifest.title, false)) { level = false }
+}
+
+/** 自动启动：选应用。只有用户能改，安装包里带不进来。 */
+@Composable
+internal fun AutoPage(p: Plugins.Plugin, onBack: () -> Unit) {
+    val c = LocalContext.current; val s = LocalSkin.current; var rule by remember { mutableStateOf(PluginAuto.get(c, p.id) ?: PluginAuto.Rule(emptySet())) }
+    fun put(r: PluginAuto.Rule) { rule = r; PluginAuto.put(c, p.id, r) }
+    SkinPage("自动启动", onBack) {
+        ProtectSelf()
+        Text("打开下面的应用时，「${p.manifest.title}」会自己开始，屏幕边上出现它的圆钮。它的权限不变，该问你的照样问。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
+        val apps = rule.apps.map { it to app.fds.CageRuntime.appName(c, it) }.sortedBy { it.second }
+        if (apps.isNotEmpty()) { SkinCard {
+            apps.forEachIndexed { n, (pkg, name) -> app.fds.SkinItem(name, "应用", "移除", n == 0) { put(rule.copy(apps = rule.apps - pkg)) } }
+            SkinSwitch("离开时停止", "切到别的应用，它就停下", rule.leave) { put(rule.copy(leave = it)) }
+        }; Spacer(Modifier.height(12.dp)) }
+        if (rule.apps.size < 20) app.fds.AppPicker("添加应用（输入名字查找）") { if (it != c.packageName) put(rule.copy(apps = rule.apps + it)) }
+        val lack = remember(rule) { listOfNotNull(if (app.fds.tools.screen.FdsAccessibilityService.instance == null) "无障碍服务" else null, if (!android.provider.Settings.canDrawOverlays(c)) "「显示在其他应用上层」" else null) }
+        if (lack.isNotEmpty()) Text("还要打开" + lack.joinToString("和") + "，不然它不知道你打开了什么应用。", Modifier.padding(top = 12.dp), style = Type.bodyStrong, color = Color(s.blocked))
+        Text("你手动停掉之后，离开这个应用再回来才会再次开始。智能体正在做任务时不会开始。", Modifier.padding(top = 12.dp), style = Type.small, color = Color(s.muted))
+    }
 }
 
 @Composable
@@ -416,7 +439,7 @@ private fun About(p: Plugins.Plugin, onClose: () -> Unit, onModule: () -> Unit) 
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(sites, { sites = it }, Modifier.fillMaxWidth(), label = { Text("联网的网站，一行一个；不联网就空着") }, isError = wrong,
                 supportingText = if (wrong) ({ Text("写成 example.com 这样，最多 ${PluginManifest.MAX_SITES} 个") }) else null)
-            if (m.canLeak) Text("别人安装时会看到提醒：它既能看到内容，又能联网。", Modifier.padding(top = 8.dp), style = Type.small, color = Color(s.muted))
+            if (m.canLeak) Text("别人安装时会看到提醒：它有能力把内容传出去。", Modifier.padding(top = 8.dp), style = Type.small, color = Color(s.muted))
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(m.summary, Modifier.weight(1f, fill = false), style = Type.body); Pill("未经审核", s.selected, s.ink) }

@@ -64,8 +64,9 @@ class PluginFloatService : Service() {
         foreground()
         if (i?.action == CLOSE) { close(); return START_NOT_STICKY }
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
-        id = pick(this, i?.getStringExtra(ID)); open = true; choosing = false; wasRunning = PluginConsole.running
-        draw(); ui.removeCallbacks(tick); ui.post(tick)
+        id = pick(this, i?.getStringExtra(ID)); val run = i?.getBooleanExtra(RUN, false) == true
+        open = !run; choosing = false; wasRunning = PluginConsole.running
+        if (run) start() else draw(); ui.removeCallbacks(tick); ui.post(tick)
         return START_NOT_STICKY
     }
 
@@ -97,11 +98,12 @@ class PluginFloatService : Service() {
     /** 状态没变就不重画。 */
     private fun draw() {
         val p = id?.let { Plugins.get(this, it) }
-        val state = PluginFloat.State(p?.manifest?.title, PluginConsole.running, if (PluginConsole.of == id) PluginFloat.tail() else emptyList(), if (choosing) Plugins.all(this).filter { Plugins.code(this, it.id).isNotBlank() }.map { it.id to it.manifest.title } else null)
-        val key = if (open) state else state.running; if (drawn == key && shell != null) return
+        val panel = if (PluginConsole.running && PluginConsole.of == id) PluginPanel.now else null
+        val state = PluginFloat.State(p?.manifest?.title, PluginConsole.running, if (panel == null && PluginConsole.of == id) PluginFloat.tail() else emptyList(), if (choosing) Plugins.all(this).filter { Plugins.code(this, it.id).isNotBlank() }.map { it.id to it.manifest.title } else null, panel)
+        val key = if (open) state else state.running to (panel != null); if (drawn == key && shell != null) return
         val moved = shell?.wide != open || drawn == null; drawn = key
         val s = shell ?: FloatShell(this, { x, y -> move(x, y) }).also { shell = it }
-        s.wide = open; s.tap = if (open) null else ({ if (PluginConsole.running) stop() else start() }); s.hold = if (open) null else ({ hush(); open = true; draw() })
+        s.wide = open; s.tap = if (open) null else if (panel != null) ({ hush(); open = true; draw() }) else ({ if (PluginConsole.running) stop() else start() }); s.hold = if (open) null else ({ hush(); open = true; draw() })
         s.show(if (open) PluginFloat.card(this, state, object : PluginFloat.Acts {
             override fun toggle() { if (PluginConsole.running) stop() else start() }
             override fun choose() { choosing = !choosing; draw() }
@@ -131,6 +133,9 @@ class PluginFloatService : Service() {
         a.x += dx; a.y += dy; keepInside(a); at = a.x to a.y
         try { wm.updateViewLayout(s, a) } catch (_: Exception) { }
     }
+
+    /** 插件要显示界面：展开。 */
+    private fun raise(want: String) { if (id != want) { id = want; remember(this, want) }; choosing = false; open = true; hush(); draw() }
 
     private fun stop() { (application as FdsApp).runner.cancel() }
 
@@ -169,10 +174,11 @@ class PluginFloatService : Service() {
     /** 测试用：现在在屏幕上的位置。 */
     internal fun bounds(): android.graphics.Rect? = shell?.takeIf { it.isLaidOut }?.let { v -> val p = IntArray(2); v.getLocationOnScreen(p); android.graphics.Rect(p[0], p[1], p[0] + v.width, p[1] + v.height) }
     internal val folded get() = !open
+    internal fun root(): View? = shell
 
     companion object {
         private const val CHANNEL = "plugin_float"; private const val NOTE = 7297
-        private const val CLOSE = "app.fds.FLOAT_CLOSE"; private const val ID = "id"; private const val LAST = "plugin_float"
+        private const val CLOSE = "app.fds.FLOAT_CLOSE"; private const val ID = "id"; private const val RUN = "run"; private const val LAST = "plugin_float"
         @Volatile internal var now: PluginFloatService? = null
         /** 上次放的位置，关了再开还在那里。 */
         private var at: Pair<Int, Int>? = null
@@ -185,6 +191,12 @@ class PluginFloatService : Service() {
             val all = Plugins.all(c).filter { Plugins.code(c, it.id).isNotBlank() }; val last = prefs(c).getString(LAST, null)
             return (all.firstOrNull { it.id == last } ?: all.firstOrNull())?.id
         }
+
+        /** 插件的界面要用浮窗。从 FDS 页面里运行时浮窗可能还没开。 */
+        fun raise(c: Context, id: String) { Handler(Looper.getMainLooper()).post { val s = now; if (s != null) s.raise(id) else try { c.startForegroundService(Intent(c, PluginFloatService::class.java).putExtra(ID, id)) } catch (_: Exception) { } } }
+        /** 打开了用户选好的应用：收成圆钮直接运行。返回有没有开始。 */
+        fun auto(c: Context, id: String): Boolean = Settings.canDrawOverlays(c) && try { c.startForegroundService(Intent(c, PluginFloatService::class.java).putExtra(ID, id).putExtra(RUN, true)); true } catch (_: Exception) { false }
+        fun dismiss() { now?.stopSelf() }
 
         /** 打开浮窗并让 FDS 退到后面。返回要告诉用户的话；空表示已经打开。 */
         fun open(c: Context, id: String?): String? {
@@ -244,7 +256,7 @@ internal class FloatShell(c: Context, private val move: (Int, Int) -> Unit) : Fr
 
 internal object PluginFloat {
     const val DOT = 48
-    data class State(val title: String?, val running: Boolean, val lines: List<String>, val list: List<Pair<String, String>>?)
+    data class State(val title: String?, val running: Boolean, val lines: List<String>, val list: List<Pair<String, String>>?, /** 插件自己的界面。 */ val panel: List<PluginPanel.Item>? = null)
     interface Acts { fun toggle(); fun choose(); fun pick(id: String); fun fold(); fun close(); fun fds() }
 
     /** 无障碍服务发出的触摸带有 0x800 标记，设备号是 0。 */
@@ -294,9 +306,10 @@ internal object PluginFloat {
         if (st.list != null) {
             for ((id, name) in st.list) body.addView(text(name, 15f, s.ink).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = dp(48); setOnClickListener { a.pick(id) } }, lp())
             if (st.list.isEmpty()) body.addView(text("还没有写好的插件，先在 FDS 里写或导入。", 15f, s.ink), lp(top = 4))
-        } else if (st.lines.isEmpty()) body.addView(text(if (st.running) "正在运行" else "运行后会收成一个小圆钮：点一下停止或再运行，按住展开，可以拖动。", 13f, s.muted), lp())
+        } else if (st.panel != null) body.addView(PluginPanel.view(c, st.panel), lp(top = 4))
+        else if (st.lines.isEmpty()) body.addView(text(if (st.running) "正在运行" else "运行后会收成一个小圆钮：点一下停止或再运行，按住展开，可以拖动。", 13f, s.muted), lp())
         else for (l in st.lines) body.addView(text(l, 13f, s.ink).apply { typeface = Typeface.MONOSPACE; maxLines = 4; ellipsize = TextUtils.TruncateAt.END }, lp())
-        box.addView(MaxHeightScrollView(c, minOf(dp(200), c.resources.displayMetrics.heightPixels / 3)).apply { addView(body) }, lp(top = 2))
+        box.addView(MaxHeightScrollView(c, if (st.list == null && st.panel != null) c.resources.displayMetrics.heightPixels / 2 else minOf(dp(200), c.resources.displayMetrics.heightPixels / 3)).apply { addView(body) }, lp(top = 2))
         if (st.list == null && st.title != null) box.addView(text(if (st.running) "停止" else "运行", 15f, if (st.running) s.ink else s.onPrimary, true).apply {
             gravity = Gravity.CENTER; background = GradientDrawable().apply { cornerRadius = 12 * d; if (st.running) setStroke(dp(1), s.outline) else setColor(s.primary) }; setOnClickListener { a.toggle() }
         }, lp(h = dp(48), top = 12))

@@ -661,6 +661,8 @@ class AgentLoop(
         return got ?: (false to reasonOf(out))
     }
 
+    internal fun pluginTools(): List<app.fds.core.tool.ToolDescriptor> = registry.descriptors()
+
     /** 插件连续看屏幕时，每换一个应用都按它自己的权限重新判断。 */
     internal fun pluginVerdict(id: String): app.fds.core.cage.CageGate.Decision = rolePin?.let { coordinator.preview(id, it) } ?: app.fds.core.cage.CageGate.Decision(app.fds.core.cage.CageGate.Verdict.DENY, "权限不可用")
     internal fun <T> pluginScope(block: () -> T): T = rolePin?.let { coordinator.asRole(it, block) } ?: block()

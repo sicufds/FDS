@@ -109,7 +109,7 @@ internal object Plugins {
         val old = get(c, o.manifest.id); val p = Plugin(o.manifest, false, o.author.fingerprint)
         val d = dir(c, p.id); d.mkdirs(); File(d, "pack.fdsmod").writeBytes(bytes)
         write(c, p, o.code)
-        if (old == null || !old.manifest.permissions.containsAll(p.manifest.permissions) || !old.manifest.sites.containsAll(p.manifest.sites)) fresh(c, p.subject)
+        if (old == null || !old.manifest.permissions.containsAll(p.manifest.permissions) || !old.manifest.sites.containsAll(p.manifest.sites)) { fresh(c, p.subject); PluginAuto.put(c, p.id, null) }
         else Principals.invalidate(p.subject)
         return p
     }
@@ -118,6 +118,7 @@ internal object Plugins {
         val p = get(c, id)
         dir(c, id).deleteRecursively()
         if (p != null) Principals.remove(c, p.subject)
+        PluginAuto.put(c, id, null)
         changes.value++
     }
 

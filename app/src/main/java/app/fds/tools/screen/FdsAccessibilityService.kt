@@ -55,6 +55,7 @@ class FdsAccessibilityService : AccessibilityService() {
                 return
             }
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) app.fds.ForegroundApp.seen(pkg)
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) app.fds.plugin.PluginAuto.changed(this) { rootInActiveWindow?.packageName?.toString() }
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
                 getSharedPreferences("fds_prefs", MODE_PRIVATE).getBoolean("app_react", false)
             ) {

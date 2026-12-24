@@ -386,7 +386,74 @@ const out = await m.run([0.5, 1, 2])
 
 觉得慢，换一种算法再试：model("位置", { use: "xnnpack" })，或者 { use: "nnapi" }，后面这个会用手机的 AI 芯片。哪种快要看手机和模型，有的模型换了反而更慢。
 
-## 18. 全部写法
+## 18. 做自己的界面
+
+点「浮窗」运行的插件，可以在浮窗里放自己的按钮、开关和滑块，不用一直弹窗问：
+
+```
+const ui = await panel([
+  { type: "text", id: "state", text: "还没开始", size: "big" },
+  { type: "slider", id: "speed", text: "速度", min: 1, max: 10, value: 5 },
+  { type: "row", items: [
+    { type: "button", id: "go", text: "开始", main: true },
+    { type: "button", id: "quit", text: "结束" }
+  ] }
+])
+let on = false
+ui.on("go", () => {
+  on = !on
+  ui.set("go", on ? "暂停" : "开始")
+})
+ui.on("quit", () => ui.close())
+let n = 0
+while (!ui.shut) {
+  if (on) ui.set("state", "第 " + (++n) + " 次，速度 " + ui.value("speed"))
+  await sleep(0.5)
+}
+```
+
+能放的东西：
+
+- text：文字。size: "big" 是大字，color: "#ff3b30" 换颜色。
+- button：按钮。main: true 是实心的那种。
+- switch：开关，value 写 true 或 false。
+- slider：滑块，写 min、max，还可以写 step（一格多少）。
+- choice：几个里选一个，options 写 2 到 8 个选项。
+- row：把最多 4 样排成一行，滑块和单选不能放进去。
+
+除了 text 和 row，每样都要写 id。界面开着，插件就一直在，写 ui.close() 才结束。
+
+- ui.on("id", 函数)：用户动了它就做这件事，函数里能拿到现在的值。
+- ui.value("id")：现在的值。
+- ui.set("id", 新的文字或值)：改掉它。写 { text: "请稍等", off: true } 可以同时改几样，off 是点不了。
+- await ui.next()：等用户动一下，得到 { id, value }。没有写 ui.on 的才会到这里。
+- 再写一次 panel([…]) 就换成新的一套。
+
+界面只认你的手，手机里的智能体点不到。有界面时 print 的内容不显示在浮窗里，回到插件页能看到。
+
+## 19. 用 FDS 的其他工具
+
+命令里没有的能力，可以直接用工具。先在「设置」里打开「更多能力」，再查有什么：
+
+```
+for (const t of await fds.tools("剪贴板")) print(t.id, t.about)
+```
+
+然后用它的 id，参数写在后面：
+
+```
+const r = await fds.tool("clipboard.read")
+print(r)
+await fds.tool("clipboard.write", { text: "你好" })
+```
+
+能不能真的做，由你给这个插件的信任级别决定，该弹窗的照样弹窗。t.args 里写着每个工具要什么参数，t.open 是 false 表示还没在「设置」里打开。
+
+## 20. 自动启动
+
+在插件页的「使用」里点「自动启动」，选几个应用。以后打开这些应用，插件就自己开始，离开时停下。这一项只有你能设，分享给别人时不会带过去。
+
+## 21. 全部写法
 
 - print(内容)：显示，可以用逗号写好几个。
 - await fds("命令")：执行命令，得到文字。
@@ -404,13 +471,16 @@ const out = await m.run([0.5, 1, 2])
 - press(x, y, 毫秒) 长按；taps(x, y, 几下, 间隔) 连点；drag(x1, y1, x2, y2, 毫秒, 先按多久) 拖动。
 - swipeHold(x1, y1, x2, y2, 毫秒, 停多久)；draw(位置清单, 毫秒)；pinch(x, y, 从, 到, 毫秒)；rotate(x, y, 半径, 角度, 毫秒)。前面都要写 await。
 - await model("位置")：打开一个模型；await m.run(画面)：运行；await m.close()：关掉。
+- const ui = await panel([…])：在浮窗里显示界面；ui.on、ui.value、ui.set、await ui.next()、ui.close()。
+- await fds.tools("词")：查有哪些工具；await fds.tool("工具", { 参数 })：用一个工具。
 
 其余就是普通的 JavaScript，网上的教程都适用。不能用的有：网页专用的东西（document、window）、fetch、setTimeout、import。
 
-## 19. 插件不能做什么
+## 22. 插件不能做什么
 
 - 付款、银行类应用、密码和验证码。
 - 看或点微信、淘宝这类公开说过不接受 AI 操作的应用。它们默认在全局禁令里，用户自己解除后才行。
 - 改 FDS 自己的设置和权限。
-- 在后台自己启动：只有你点了「运行」或浮窗的圆钮才会跑。
+- 自己决定什么时候启动：只有你点了「运行」、浮窗的圆钮，或者给它设了「自动启动」才会跑。
+- 派别的智能体去做事、约定以后的任务、指挥你的另一台手机，或者给自己要权限。
 - 用没有申请的权限，或者访问没写上的网站。

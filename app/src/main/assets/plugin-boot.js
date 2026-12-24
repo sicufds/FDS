@@ -7,6 +7,8 @@ const str=v=>{if(v instanceof Promise)return LOST;if(typeof v==='string')return 
 const call=(kind,text)=>{const at=new Error();return new Promise((ok,no)=>{const id=++n;open++;wait[id]=[ok,no,at];send({id,kind,text:String(text)})})};
 const fds=c=>call('fds',str(c));
 fds.json=async c=>{const t=await call('fds',str(c)+' --json');try{return JSON.parse(t)}catch(e){throw new Error('这条命令不能用 fds.json，请改用 fds：'+c)}};
+fds.tool=(id,a)=>call('tool',JSON.stringify([str(id),a||{}])).then(t=>{try{return JSON.parse(t)}catch(e){return t}});
+fds.tools=w=>call('tools',w===undefined?'':str(w)).then(JSON.parse);
 const box=a=>a==null?null:(Array.isArray(a)?a:[a.left,a.top,a.right,a.bottom]).map(Number);
 const hue=c=>Array.isArray(c)?'#'+c.slice(0,3).map(v=>(256+Math.max(0,Math.min(255,Math.round(v)))).toString(16).slice(1)).join(''):str(c);
 const ask=(op,o)=>call('live',JSON.stringify({op,...o})).then(JSON.parse);
@@ -47,8 +49,19 @@ up(){return ask('up',{hand:this.hand}).then(()=>undefined)}}
 const hold=async(...a)=>{const at=where(a);return new Finger(await ask('hold',{at}),at)};
 const withHold=async(at,f)=>{const h=await hold(at);try{await f(h)}finally{await h.up()}};
 const turn=(x,y,r,d)=>{const a=d*Math.PI/180;return[[x+r*Math.cos(a),y+r*Math.sin(a)],[x-r*Math.cos(a),y-r*Math.sin(a)]]};
+let pan=null;
+const bad=e=>{ended=null;open=0;send({kind:'fail',text:e instanceof Error?(e.name==='FdsError'?'':e.name+': ')+e.message:str(e),stack:e instanceof Error?String(e.stack):''})};
+class Panel{constructor(v,k){const h=(n,value)=>Object.defineProperty(this,n,{value,writable:true});h('v',v);h('k',k);h('f',{});h('busy',{});h('again',{});h('past',[]);h('w',[]);h('shut',false)}
+value(id){return this.v[id]}
+on(id,f){if(!(id in this.k))throw new Error('界面里没有 id 是「'+id+'」的东西');this.f[id]=f;return this}
+set(id,x){if(this.shut)return;if(!(id in this.k))throw new Error('界面里没有 id 是「'+id+'」的东西');const o=x!==null&&typeof x==='object'&&!(x instanceof Promise)?x:typeof x==='boolean'||(typeof x==='number'&&this.k[id]==='slider')||this.k[id]==='choice'?{value:x}:{text:str(x)};if(o.value!==undefined&&id in this.v)this.v[id]=o.value;send({kind:'panel',text:JSON.stringify({...o,op:'set',id})})}
+next(){return this.past.length?Promise.resolve(this.past.shift()):new Promise(r=>this.w.push(r))}
+close(){if(this.shut)return Promise.resolve();this.shut=true;pan=null;return call('panel',JSON.stringify({op:'close'})).then(()=>{open--;end()})}}
+const fire=(p,id)=>{p.busy[id]=true;Promise.resolve().then(()=>p.f[id](p.v[id],p)).then(()=>{p.busy[id]=false;if(p.again[id]){p.again[id]=false;fire(p,id)}},bad)};
+const panel=async l=>{if(l instanceof Promise)throw new Error('界面'+LOST);const k={};for(const i of Array.isArray(l)?l:[]){if(!i)continue;if(i.id!==undefined)k[i.id]=i.type;for(const j of Array.isArray(i.items)?i.items:[])if(j&&j.id!==undefined)k[j.id]=j.type}
+const v=JSON.parse(await call('panel',JSON.stringify({op:'open',items:l})));if(pan)pan.shut=true;else open++;return pan=new Panel(v,k)};
 const cam={next:()=>ask('next').then(o=>new Picture(o)),stop:()=>ask('close')};
-const api={fds,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
+const api={fds,panel,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
 tap:(x,y)=>{if(x&&typeof x==='object'){y=x.y;x=x.x}return call('fds','screen tap '+Math.round(x)+','+Math.round(y)+' --quick')},
 swipe:(...a)=>{const p=[];while(p.length<4&&a.length){const v=a.shift();if(v&&typeof v==='object')p.push(v.x,v.y);else p.push(v)}const n=p.map(v=>Math.round(v));return call('fds','screen swipe '+n[0]+','+n[1]+' '+n[2]+','+n[3]+' --quick'+(a[0]===undefined?'':' --ms '+Math.round(a[0])))},
 hold,
@@ -67,6 +80,9 @@ for(const k in api)Object.defineProperty(globalThis,k,{value:api[k]});
 const hide=(k,value)=>Object.defineProperty(globalThis,k,{value,enumerable:false});
 hide('__next',()=>q.length?Promise.resolve(JSON.stringify(q.splice(0))):new Promise(r=>{wake=r}));
 hide('__reply',(id,ok,text)=>{const w=wait[id];if(!w)return'';delete wait[id];open--;if(ok)w[0](text);else{const e=w[2];e.message=text;e.name='FdsError';w[1](e)}Promise.resolve().then(()=>Promise.resolve()).then(end);return''});
-hide('__go',main=>{main().then(()=>{ended={kind:'done'};end()},e=>{ended=null;open=0;send({kind:'fail',text:e instanceof Error?(e.name==='FdsError'?'':e.name+': ')+e.message:str(e),stack:e instanceof Error?String(e.stack):''})});return''});
+hide('__event',(id,value)=>{const p=pan;if(!p)return'';const press=p.k[id]==='button';if(!press)p.v[id]=value;
+if(p.f[id]){if(!p.busy[id])fire(p,id);else if(!press)p.again[id]=true}
+else{const e={id,value};if(p.w.length)p.w.shift()(e);else{p.past.push(e);if(p.past.length>100)p.past.shift()}}return''});
+hide('__go',main=>{main().then(()=>{ended={kind:'done'};end()},bad);return''});
 })();''
 //# sourceURL=fds-boot

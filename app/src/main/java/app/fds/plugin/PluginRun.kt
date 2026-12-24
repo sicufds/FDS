@@ -64,8 +64,20 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
                 override fun sleep(seconds: Double) { val end = System.currentTimeMillis() + (seconds * 1000).toLong(); while (!over() && System.currentTimeMillis() < end) Thread.sleep(minOf(200L, maxOf(1L, end - System.currentTimeMillis()))) }
                 override fun print(text: String) = PluginConsole.line(text)
                 override fun live(ask: JsonObject) = desk.run(ask)
+                override fun tool(ask: JsonArray, list: Boolean): Pair<Boolean, String> { pause(); val id = (ask.getOrNull(0) as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
+                    if (list) return true to JsonArray(loop.pluginTools().filter { d -> d.id !in PluginManifest.PAIRED && plugin.manifest.copy(permissions = PluginPermission.values().toSet()).refuse(d.id, JsonObject(emptyMap())) == null && (id.isEmpty() || listOf(d.id, d.name, d.description).any { it.contains(id, true) }) }
+                        .map { d -> buildJsonObject { put("id", d.id); put("name", d.name); put("about", d.description.take(300)); put("args", d.inputSchema); put("open", plugin.manifest.refuse(d.id, JsonObject(emptyMap())) == null) } }).toString()
+                    PluginManifest.PAIRED[id]?.let { return false to "请用 $it，它和画面、手指是一套的。" }
+                    val args = ask.getOrNull(1) as? JsonObject ?: JsonObject(emptyMap())
+                    return plugin.manifest.refuse(id, args)?.let { false to it } ?: loop.pluginStep(id, args) }
+                override fun panel(ask: JsonObject, tell: (String, JsonPrimitive) -> Unit): Pair<Boolean, String> = try { when ((ask["op"] as? JsonPrimitive)?.contentOrNull) {
+                    "open" -> { if (!android.provider.Settings.canDrawOverlays(c)) false to "要先在插件页点一次「浮窗」，允许 FDS 显示在其他应用上层，才能显示界面。"
+                        else { val v = PluginPanel.open(ask["items"] as? JsonArray ?: JsonArray(emptyList()), tell); PluginFloatService.raise(c, plugin.id); true to v.toString() } }
+                    "set" -> { PluginPanel.set(ask); true to "" }
+                    else -> { PluginPanel.close(); true to "" }
+                } } catch (e: PluginPanel.Bad) { false to e.message.orEmpty() } catch (e: IllegalArgumentException) { false to e.message.orEmpty() }
             }).run(code)
-        } catch (e: Exception) { if (over()) PluginSession.STOPPED else PluginSession.Outcome(false, e.message ?: "运行环境出错") } finally { engine?.close(); desk.close(); if (runner.isInitialized()) runner.value.close(); LiveDesk.now = null }
+        } catch (e: Exception) { if (over()) PluginSession.STOPPED else PluginSession.Outcome(false, e.message ?: "运行环境出错") } finally { engine?.close(); PluginPanel.close(); desk.close(); if (runner.isInitialized()) runner.value.close(); LiveDesk.now = null }
         PluginConsole.end(out)
         return out
     }
