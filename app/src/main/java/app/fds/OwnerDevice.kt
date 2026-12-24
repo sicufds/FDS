@@ -74,7 +74,7 @@ internal fun OwnerSection() {
             Text("把一台不放个人东西的手机整个交给 AI。设好以后，权限管理里才能选 DPM 级。条件：上面的高级权限正在运行，手机没有登录任何账号，没有应用分身。", style = small, color = dim)
             TextButton(enabled = !busy, onClick = { clear = false; if (!OwnerDevice.ready()) said = "先在上面启动高级权限，三种任选一种" else work { OwnerDevice.blockers().let { b -> clear = b.isEmpty(); if (b.isEmpty()) "这台手机可以设" else "还不能设：\n" + b.joinToString("\n") { "· $it" } } } }) { Text("检查这台手机能不能设") }
             if (clear) TextButton(enabled = !busy, onClick = { SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "设为专用设备",
-                "FDS 会成为这台手机的设备所有者。\n· 之后不能直接卸载 FDS，要先在这个页面退出\n· 以后登录账号仍然可以，但不建议登录银行和支付\n· 哪个智能体能用 DPM 级，仍由你在权限管理里选\n\n随时可以在这个页面退出，不用恢复出厂。", { "" }, { r -> if (r.isEmpty()) work { OwnerDevice.enable(c) } else said = r }) }) { Text("设为专用设备") }
+                "FDS 会成为这台手机的设备所有者。\n· 之后不能直接卸载 FDS，要先在这个页面退出\n· 以后登录账号仍然可以，但不建议登录银行和支付\n· 哪个智能体能用 DPM 级，仍由你在权限管理里选；选了以后，它停用应用、改系统设置、开关网络都不再问你\n\n随时可以在这个页面退出，不用恢复出厂。", { "" }, { r -> if (r.isEmpty()) work { OwnerDevice.enable(c) } else said = r }) }) { Text("设为专用设备") }
         }
         if (said.isNotEmpty()) Text(said, style = small)
     }

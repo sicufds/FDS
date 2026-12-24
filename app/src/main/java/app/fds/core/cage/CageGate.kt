@@ -283,7 +283,8 @@ internal object CageGate {
 
         if (q.id == "code.phone" && (!s.network || !s.readNotifications || r.bans.isNotEmpty()))
             return deny("旧脚本环境不能落实当前限制，请使用逐步检查的计划。")
-        val once = alwaysAsk(q.id, q.targets)
+        // 专用设备上的系统命令不逐次问（创始人 2026-12-24）；删文件、发短信、打电话照旧
+        val once = alwaysAsk(q.id, q.targets) && !(level == Level.DPM && e.main == Cls.C2)
         val rules = ToolEffects.rules(level, e) ?: return deny("当前级别（${level.name}）不提供系统命令。")
         val asks = HashSet<Cls>()
         for ((c, rule) in rules) {

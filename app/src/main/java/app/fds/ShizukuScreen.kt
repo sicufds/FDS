@@ -58,7 +58,7 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
         SkinHead("高级权限", onBack)
         Text(
             "开启后 AI 可以：停用或强制停止应用、限制后台、改系统设置、开关网络、查看电池和占用。" +
-                "每个动作仍会先问你，支付、银行类应用不会被碰。下面三种任选一种，优先用 FDS 自带的。",
+                "每次改动仍会先问你（DPM 级除外），支付、银行类应用不会被碰。下面三种任选一种，优先用 FDS 自带的。",
             style = MaterialTheme.typography.bodySmall
         )
         app.fds.launcher.LauncherSection()
@@ -155,7 +155,7 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
         val undoSummary = remember(undoTick) { app.fds.tools.shizuku.RootUndo.summary(context) }
         Text(
             "AI 通过高级权限改过的系统设置、卸载过的预装应用都会记在这里：$undoSummary。" +
-                "护栏：核心系统文件、关键系统应用、锁屏安全类设置，AI 碰不了；每个动作都会先问你。",
+                "护栏：核心系统文件、关键系统应用、锁屏安全类设置，AI 碰不了。",
             style = MaterialTheme.typography.bodySmall
         )
         TextButton(onClick = {

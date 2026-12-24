@@ -25,7 +25,7 @@ import kotlinx.serialization.json.put
 class SystemRunTool(private val context: Context, private val changes: Boolean) : Tool {
     override val descriptor = ToolDescriptor(
         id = if (changes) "system.run" else "system.look", version = 1, name = if (changes) "执行系统命令" else "查看系统信息",
-        description = (if (changes) "用高级权限执行一条会改动手机的系统命令，每次都会先问用户；能还原的会记下来，用户可在「高级权限」页一键还原。" else "用高级权限执行一条只查看、不改动的系统命令。") +
+        description = (if (changes) "用高级权限执行一条会改动手机的系统命令，除专用设备（DPM 级）外每次都会先问用户；能还原的会记下来，用户可在「高级权限」页一键还原。" else "用高级权限执行一条只查看、不改动的系统命令。") +
             "只认这些写法（<app> 写包名）：" + SystemCommand.brief(!changes),
         inputSchema = buildJsonObject {
             put("type", "object"); put("properties", buildJsonObject { put("command", buildJsonObject { put("type", "string"); put("maxLength", 300) }) })

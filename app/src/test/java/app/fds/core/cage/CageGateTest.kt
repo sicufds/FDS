@@ -89,6 +89,17 @@ class CageGateTest {
         assertEquals(DENY, decide("social.reply", g.copy(e3 = true, e4 = setOf("social" to "qq#1")), account = acc).verdict)
     }
 
+    /** 专用设备上系统命令不逐次问；其他必须确认的、禁令、退出专用设备之后都不变。 */
+    @Test fun dedicatedDeviceRunsSystemCommandsWithoutAsking() {
+        val d = CageRecord(Level.DPM, fallback = Level.G); val off = args("command" to "pm disable-user --user 0 a.b")
+        for (id in listOf("root.settings_put", "root.debloat", "root.restore_app", "shizuku.force_stop", "shizuku.set_radio")) assertEquals(id, DIRECT, decide(id, d, args("package" to "a.b"), owner = true).verdict)
+        assertEquals(DIRECT, decide("system.run", d, off, owner = true).verdict); assertEquals(ASK, decide("system.run", t, off).verdict); assertEquals(DIRECT, decide("system.look", t, args("command" to "dumpsys battery")).verdict)
+        assertEquals("不是专用设备就按回落的级别", ASK, decide("system.run", d, off).verdict)
+        for (id in listOf("fs.delete", "sms.compose", "phone.dial")) assertEquals(id, ASK, decide(id, d, args("path" to "Download/a", "package" to "a.b"), owner = true).verdict)
+        assertEquals(DENY, decide("system.run", d.copy(bans = setOf(Ban("ALL", Kind.APP, "a.b"))), off, owner = true).verdict)
+        assertEquals(DENY, decide("system.run", d.copy(bans = setOf(Ban("ALL", Kind.APP, "a.b"))), args("command" to "认不出来"), owner = true).verdict)
+    }
+
     @Test fun bansBeatEveryLevelAndNeverPrompt() {
         val app = Ban("ALL", Kind.APP, "b.app")
         for (r in listOf(z, g, t, CageRecord(Level.DPM))) {
