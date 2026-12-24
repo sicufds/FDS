@@ -7,20 +7,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StrokesTest {
-    private fun joined(from: List<P>, frames: List<List<P>>, ms: Int) = Strokes.plan(from, frames, ms).also { l ->
-        assertEquals(ms, l.sumOf { it.ms }); assertTrue(l.all { it.ms <= Strokes.PIECE })
-        // 系统只认起点等于上一段终点的
-        for (f in from.indices) { assertEquals(from[f], l.first().paths[f].first()); assertEquals(frames.last()[f], l.last().paths[f].last()); l.zipWithNext { a, b -> assertEquals(a.paths[f].last(), b.paths[f].first()) } }
-    }
-    @Test fun aShortMoveIsOnePiece() { val l = joined(listOf(P(10, 10)), listOf(listOf(P(50, 30))), 25); assertEquals(listOf(P(10, 10), P(50, 30)), l.single().paths.single()) }
-    @Test fun aLongMoveIsCutSoItCanStopQuickly() { val l = joined(listOf(P(0, 0)), listOf(listOf(P(1000, 0))), 1000); assertEquals(listOf(200, 400, 600, 800, 1000), l.map { it.paths[0].last().x }) }
-    @Test fun aRouteKeepsItsCornersAndSpeed() {
-        val l = joined(listOf(P(0, 0)), listOf(listOf(P(300, 0)), listOf(P(300, 100))), 400)
-        assertEquals(listOf(P(0, 0), P(200, 0)), l[0].paths[0]); assertEquals(listOf(P(200, 0), P(300, 0), P(300, 100)), l[1].paths[0])
-    }
+    /** 按固定的一小段走完，像真的那样一段接一段。 */
+    private fun walked(from: List<P>, frames: List<List<P>>, ms: Int, step: Int): List<List<List<P>>> { val t = Strokes.Track(from, frames, ms); var here = from; var n = 0; val out = ArrayList<List<List<P>>>()
+        while (n < ms) { val to = minOf(ms, n + step); val l = t.leg(here, n.toDouble(), to.toDouble()); for (f in from.indices) assertEquals(here[f], l[f].first()); out.add(l); here = l.map { it.last() }; n = to }
+        assertEquals(frames.last(), here); return out }
+    @Test fun aMoveGoesAtAnEvenSpeed() { assertEquals(listOf(200, 400, 600, 800, 1000), walked(listOf(P(0, 0)), listOf(listOf(P(1000, 0))), 1000, 200).map { it[0].last().x }) }
+    @Test fun aRouteKeepsItsCornersAndSpeed() { val l = walked(listOf(P(0, 0)), listOf(listOf(P(300, 0)), listOf(P(300, 100))), 400, 200)
+        assertEquals(listOf(P(0, 0), P(200, 0)), l[0][0]); assertEquals(listOf(P(200, 0), P(300, 0), P(300, 100)), l[1][0]) }
     @Test fun stayingAndSeveralFingers() {
-        assertEquals(listOf(P(5, 5)), joined(listOf(P(5, 5)), listOf(listOf(P(5, 5))), 100).single().paths.single())
-        val two = joined(listOf(P(0, 0), P(100, 100)), listOf(listOf(P(0, 50), P(100, 300))), 300); assertEquals(2, two.size); assertEquals(listOf(P(0, 25), P(100, 200)), two[0].paths.map { it.last() })
+        assertEquals(listOf(P(5, 5)), walked(listOf(P(5, 5)), listOf(listOf(P(5, 5))), 100, 100).single().single())
+        val two = walked(listOf(P(0, 0), P(100, 100)), listOf(listOf(P(0, 50), P(100, 300))), 300, 150); assertEquals(listOf(P(0, 25), P(100, 200)), two[0].map { it.last() })
+    }
+    /** 正走着时挪开一点：剩下的路照走，整体偏过去；没有跳变。 */
+    @Test fun aSmallCorrectionShiftsWhatIsLeft() {
+        val r = Strokes.Route(listOf(P(0, 0), P(100, 0), P(200, 0)), intArrayOf(0, 100, 200)); val (stops, at) = r.shifted(50.0, 0, 40, 20) { it }
+        assertEquals(listOf(20, 50, 150), at); assertEquals(listOf(P(70, 40), P(100, 40), P(200, 40)), stops)
+        val n = Strokes.Route(listOf(P(50, 0)) + stops, intArrayOf(0) + at); assertEquals(P(60, 20), n.spot(10.0)); assertEquals(P(150, 40), n.spot(100.0))
+        // 再挪一次，两次加在一起
+        val (more, _) = n.shifted(10.0, 0, -40, 20) { it }; assertEquals(P(200, 0), more.last())
+        assertEquals(P(200, 9), r.shifted(50.0, 0, 40, 20) { P(it.x, minOf(9, it.y)) }.first.last())
     }
 
     @Test fun aGlideKeepsEachStopAtItsOwnMoment() {

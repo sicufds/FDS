@@ -87,13 +87,14 @@ object BuiltInShell {
     private fun meet(c: Socket, key: ByteArray) {
         c.soTimeout = 8_000; c.tcpNoDelay = true
         val i = DataInputStream(c.inputStream.buffered()); val o = DataOutputStream(c.outputStream.buffered())
-        if (i.readInt() != ShellWire.VERSION) { c.close(); return }
+        val hello = i.readInt(); if (hello != ShellWire.VERSION && hello != TouchWire.HELLO) { c.close(); return }
         val theirs = ByteArray(32).also(i::readFully); val mine = ShellWire.nonce()
         o.write(mine); o.write(ShellWire.mac(key, "app", theirs, mine)); o.flush()
         val uid = i.readInt(); val proof = Settings.Global.getString(app.contentResolver, ShellWire.PROOF).orEmpty()
         val right = ShellWire.hex(ShellWire.mac(key, "service", theirs, mine))
         if (uid !in setOf(0, 2000) || !MessageDigest.isEqual(proof.toByteArray(), right.toByteArray())) { c.close(); return }
         o.writeInt(1); o.flush(); c.soTimeout = 0
+        if (hello == TouchWire.HELLO) { TouchLink.meet(c, i, o); return }
         val old = live; live = Live(c, i, o); try { old?.s?.close() } catch (_: Exception) { }
     }
 
@@ -120,6 +121,9 @@ object BuiltInShell {
             if (r.first < 0) throw java.io.IOException(String(r.second)); return r
         } finally { lock.release() }
     }
+    /** 让那一头另开一条连接来读触摸屏，见 [ShellTouch]。 */
+    internal fun touch() { if (!ready()) throw java.io.IOException(TouchLink.NEED); lock.acquire()
+        try { val l = live ?: throw java.io.IOException(TouchLink.NEED); try { l.o.writeInt(ShellWire.TOUCH); l.o.flush() } catch (e: java.io.IOException) { drop(l); throw java.io.IOException("FDS 的高级权限服务断开了") } } finally { lock.release() } }
     internal fun openScreen(w: Int, h: Int, dpi: Int): Int = screen(ShellWire.OPEN, w, h, dpi).first
     internal fun frame(id: Int, quality: Int): ByteArray? = screen(ShellWire.FRAME, id, quality).let { (n, b) -> b.takeIf { n == 1 } }
     internal fun closeScreen(id: Int) { screen(ShellWire.CLOSE, id) }

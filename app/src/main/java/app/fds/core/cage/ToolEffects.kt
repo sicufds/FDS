@@ -116,6 +116,7 @@ internal object ToolEffects {
         // 圈出一个地方请用户自己动手；只带回「做了没有」
         put("user.help", Cls.B)
         put("screen.watch", Cls.B, holds = setOf(Holds.SCREEN))
+        put("screen.touch", Cls.B, holds = setOf(Holds.SCREEN))
         put("screen.scroll screen.back screen.nav screen.label_icon playbook", Cls.B)
         put("plan.run code.phone", Cls.B, holds = setOf(Holds.SCREEN, Holds.NOTIFICATION), delegates = true, touchesFds = true)
         // P 个人信息

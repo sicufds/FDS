@@ -68,7 +68,7 @@ data class PluginManifest(val id: String, val title: String, val summary: String
         private val OTHERS = setOf("agent.spawn", "fds.task", "fds.task_result", "schedule.add", "schedule.remove", "task.later", "workflow", "project", "playbook", "remote.run", "remote.list")
         private val ASKING = setOf("perm.request", "trust.request", "workspace.request")
         /** 要和插件的画面、手指配合着用，有自己的写法。 */
-        val PAIRED = mapOf("screen.watch" to "watch()", "screen.hold" to "hold()", "fs.picture_read" to "picture()", "fs.picture_write" to "save()", "model.open" to "model()")
+        val PAIRED = mapOf("screen.watch" to "watch()", "screen.hold" to "hold()", "screen.touch" to "touch.observe()", "fs.picture_read" to "picture()", "fs.picture_write" to "save()", "model.open" to "model()")
         private val FILE_TOOLS = setOf("doc.read", "file.inspect", "undo")
         private val SITE = Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
 

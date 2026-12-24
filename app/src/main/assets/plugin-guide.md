@@ -291,7 +291,7 @@ await rotate(540, 1200, 300, 90, 500)
 
 多根手指自己控制：hold([[300, 900], [700, 900]])，之后 move 也给同样多的位置。最多 10 根。
 
-这些情况会自动松开：插件结束或停止、换了应用、弹出别的窗口、3 秒没有新动作、又调用了 tap 或 swipe、你自己碰了屏幕。松开后再 move 会报错「手指已经松开」。
+这些情况会自动松开：插件结束或停止、换了应用、弹出别的窗口、3 秒没有新动作、又调用了 tap 或 swipe、你自己碰了屏幕（用了 touch.concurrent 就不会）。松开后再 move 会报错「手指已经松开」。
 
 只看画面的一部分会快很多，加上 area：
 
@@ -301,7 +301,59 @@ const f = await cam.next()
 print(await f.find("#ffffff", { area: [0, 0, 1080, 600] }))
 ```
 
-## 16. 自己处理像素
+## 16. 和真实的手指一起操作
+
+手指正在走的时候，随时可以叫停或者挪一点：
+
+```
+const h = await hold(540, 1200)
+await h.glide([[540, 700, 400]])
+await h.moveBy(12, 0, 30)
+const p = await h.cancel()
+print(p.x, p.y)
+await h.up()
+```
+
+moveBy 在 30 毫秒里把手指往右挪 12，没走完的路线跟着一起挪，不会作废。后两个数写负的就是往左、往上；毫秒 8 到 2000，不写是 30。cancel 让手指马上停在原地，还按着，返回停下的位置。
+
+想知道用户什么时候按下、松开，用 touch.observe。先在「设置」里打开「屏幕」：
+
+```
+const t = await touch.observe([0, 1200, 1080, 2400])
+while (true) {
+  const e = await t.next()
+  print(e.kind, e.x, e.y, e.timestamp)
+}
+```
+
+方括号里是左、上、右、下，不写就是整个屏幕。e.kind 是 "down"（按下）或 "up"（松开），e.id 用来分清是哪一根手指。只算真实的手指，插件自己的不算。也可以写 t.on("down", f)，每次按下就运行 f；t.pressed 是现在有没有按着；await t.stop() 停止。
+
+想让插件的手指和用户的手同时按在屏幕上，用 touch.concurrent：
+
+```
+const both = await touch.concurrent()
+const h = await hold(300, 1800)
+await h.stay(3000)
+await h.up()
+await both.stop()
+```
+
+打开以后，用户碰屏幕不会让插件的手指松开，插件动手也不会打断用户。这段时间用户的触摸由 FDS 转给应用；插件停止、FDS 退出，触摸屏马上还给系统。打开的那一刻用户的手要先离开屏幕。
+
+算一算画面慢了多少，用 timestamp。画面、手指和 touch 用的是同一个钟，单位毫秒：
+
+```
+const cam = await watch()
+const h = await hold(540, 1200)
+const f = await cam.next()
+print("隔了 " + (f.timestamp - h.timestamp) + " 毫秒")
+```
+
+f.timestamp 是这一帧拍下的时刻，h.timestamp 是上一个动作做到的时刻，await touch.now() 是现在。
+
+touch.observe 和 touch.concurrent 要安卓 12 以上，并且先启动 FDS 自带的高级权限服务（「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限）。用户打字时、锁屏时、在 FDS 和受保护的应用里，touch.observe 什么也不给。
+
+## 17. 自己处理像素
 
 前面几种不够用时，可以把像素拿出来自己算。每个点四个数：红、绿、蓝、透明，从 0 到 255：
 
@@ -322,7 +374,7 @@ f.changed(以前的画面) 告诉你有多少变了，0 是没变，1 是全变�
 
 f.age 是这一帧从出现到你拿到，过了多少毫秒，用它看快不快。
 
-## 17. 用模型认东西
+## 18. 用模型认东西
 
 颜色和图案认不出来的东西，可以交给一个训练好的小模型。模型在手机上算，不联网。大部分插件用不到这一节。
 
@@ -386,7 +438,7 @@ const out = await m.run([0.5, 1, 2])
 
 觉得慢，换一种算法再试：model("位置", { use: "xnnpack" })，或者 { use: "nnapi" }，后面这个会用手机的 AI 芯片。哪种快要看手机和模型，有的模型换了反而更慢。
 
-## 18. 做自己的界面
+## 19. 做自己的界面
 
 点「浮窗」运行的插件，可以在浮窗里放自己的按钮、开关和滑块，不用一直弹窗问：
 
@@ -431,7 +483,7 @@ while (!ui.shut) {
 
 界面只认你的手，手机里的智能体点不到。有界面时 print 的内容不显示在浮窗里，回到插件页能看到。
 
-## 19. 用 FDS 的其他工具
+## 20. 用 FDS 的其他工具
 
 命令里没有的能力，可以直接用工具。先在「设置」里打开「更多能力」，再查有什么：
 
@@ -449,11 +501,11 @@ await fds.tool("clipboard.write", { text: "你好" })
 
 能不能真的做，由你给这个插件的信任级别决定，该弹窗的照样弹窗。t.args 里写着每个工具要什么参数，t.open 是 false 表示还没在「设置」里打开。
 
-## 20. 自动启动
+## 21. 自动启动
 
 在插件页的「使用」里点「自动启动」，选几个应用。以后打开这些应用，插件就自己开始，离开时停下。这一项只有你能设，分享给别人时不会带过去。
 
-## 21. 全部写法
+## 22. 全部写法
 
 - print(内容)：显示，可以用逗号写好几个。
 - await fds("命令")：执行命令，得到文字。
@@ -468,6 +520,9 @@ await fds.tool("clipboard.write", { text: "你好" })
 - await tap(x, y)：点一下。
 - await swipe(x1, y1, x2, y2, 毫秒)：从一个位置滑到另一个位置，毫秒可以不写。
 - const h = await hold(x, y)：按住；h.move(x, y, 毫秒)、h.stay(毫秒)、h.path(位置清单, 毫秒)、h.glide([[x, y, 毫秒], …]) 边走边看、h.up()。
+- await h.cancel()：马上停在原地；await h.moveBy(横, 竖, 毫秒)：挪一点；h.timestamp、f.timestamp：发生的时刻。
+- const t = await touch.observe([左, 上, 右, 下])：看真实的手指；await t.next()、t.on("down", f)、t.on("up", f)、t.pressed、t.stop()。
+- const both = await touch.concurrent()：和用户的手同时操作；await both.stop()；await touch.now()：现在的时刻。
 - press(x, y, 毫秒) 长按；taps(x, y, 几下, 间隔) 连点；drag(x1, y1, x2, y2, 毫秒, 先按多久) 拖动。
 - swipeHold(x1, y1, x2, y2, 毫秒, 停多久)；draw(位置清单, 毫秒)；pinch(x, y, 从, 到, 毫秒)；rotate(x, y, 半径, 角度, 毫秒)。前面都要写 await。
 - await model("位置")：打开一个模型；await m.run(画面)：运行；await m.close()：关掉。
@@ -476,7 +531,7 @@ await fds.tool("clipboard.write", { text: "你好" })
 
 其余就是普通的 JavaScript，网上的教程都适用。不能用的有：网页专用的东西（document、window）、fetch、setTimeout、import。
 
-## 22. 插件不能做什么
+## 23. 插件不能做什么
 
 - 付款、银行类应用、密码和验证码。
 - 看或点微信、淘宝这类公开说过不接受 AI 操作的应用。它们默认在全局禁令里，用户自己解除后才行。

@@ -38,15 +38,26 @@ close(){return ask('forget',{model:this.id})}}
 const pt=v=>{if(v instanceof Promise)throw new Error('位置'+LOST);if(Array.isArray(v))return[v[0],v[1]].map(Number);if(v&&typeof v==='object')return[Number(v.x),Number(v.y)];throw new Error('位置写成 [横, 竖]')};
 const many=v=>Array.isArray(v)&&typeof v[0]==='object';
 const where=a=>{const v=a.shift();if(many(v))return v.map(pt);if(v&&typeof v==='object')return[pt(v)];return[[Number(v),Number(a.shift())]]};
-class Finger{constructor(n,at){Object.defineProperty(this,'hand',{value:n});this.at=at}
-go(to,ms){return ask('go',{hand:this.hand,to,ms}).then(()=>{this.at=to[to.length-1];return this})}
+class Finger{constructor(o,at){Object.defineProperty(this,'hand',{value:o.hand});Object.defineProperty(this,'q',{value:null,writable:true});this.at=at;this.timestamp=o.timestamp}
+wait(p){this.q=p.catch(()=>undefined);return p.then(o=>{this.at=o.at;return this})}
+go(to,ms){return this.wait(ask('go',{hand:this.hand,to,ms}))}
 move(...a){const to=where(a);return this.go([to],a[0])}
 path(l,ms){return this.go(l.map(v=>many(v)?v.map(pt):[pt(v)]),ms)}
-stay(ms){return ask('stay',{hand:this.hand,ms}).then(()=>this)}
+stay(ms){return this.wait(ask('stay',{hand:this.hand,ms}))}
+cancel(){return ask('cut',{hand:this.hand}).then(o=>{this.at=o.at;return{x:o.at[0][0],y:o.at[0][1],timestamp:o.timestamp}})}
+moveBy(dx,dy,ms){return ask('nudge',{hand:this.hand,dx:Number(dx),dy:Number(dy),ms}).then(o=>{this.at=[[o.x,o.y]];return o})}
 glide(l){if(l instanceof Promise)throw new Error('路线'+LOST);return ask('glide',{hand:this.hand,to:(Array.isArray(l)?l:[]).map(v=>Array.isArray(v)?v.map(Number):[Number(v.x),Number(v.y),Number(v.ms)])}).then(o=>{this.at=[[o.x,o.y]];return o})}
 cost(){return ask('cost',{hand:this.hand})}
-up(){return ask('up',{hand:this.hand}).then(()=>undefined)}}
+up(){return Promise.resolve(this.q).then(()=>ask('up',{hand:this.hand})).then(()=>undefined)}}
 const hold=async(...a)=>{const at=where(a);return new Finger(await ask('hold',{at}),at)};
+const eyes={};
+class Watch{constructor(id){const h=(n,value)=>Object.defineProperty(this,n,{value,writable:true});h('id',id);h('f',{});h('past',[]);h('w',[]);h('line',Promise.resolve());h('kept',false);this.fingers=[];eyes[id]=this}
+get pressed(){return this.fingers.length>0}
+on(kind,f){if(kind!=='down'&&kind!=='up')throw new Error('on 的第一个写 "down"（按下）或 "up"（松开）');this.f[kind]=f;if(!this.kept){this.kept=true;open++}return this}
+next(){return this.past.length?Promise.resolve(this.past.shift()):new Promise(r=>this.w.push(r))}
+stop(){if(!eyes[this.id])return Promise.resolve();delete eyes[this.id];this.fingers=[];return ask('unobserve',{watch:this.id}).then(()=>{if(this.kept){this.kept=false;open--;end()}})}}
+const touch={observe:a=>{if(a instanceof Promise)throw new Error('区域'+LOST);return ask('observe',{area:box(a)}).then(id=>new Watch(id))},
+concurrent:()=>ask('together').then(()=>({stop:()=>ask('apart').then(()=>undefined)})),now:()=>ask('now')};
 const withHold=async(at,f)=>{const h=await hold(at);try{await f(h)}finally{await h.up()}};
 const turn=(x,y,r,d)=>{const a=d*Math.PI/180;return[[x+r*Math.cos(a),y+r*Math.sin(a)],[x-r*Math.cos(a),y-r*Math.sin(a)]]};
 let pan=null;
@@ -64,7 +75,7 @@ const cam={next:()=>ask('next').then(o=>new Picture(o)),stop:()=>ask('close')};
 const api={fds,panel,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
 tap:(x,y)=>{if(x&&typeof x==='object'){y=x.y;x=x.x}return call('fds','screen tap '+Math.round(x)+','+Math.round(y)+' --quick')},
 swipe:(...a)=>{const p=[];while(p.length<4&&a.length){const v=a.shift();if(v&&typeof v==='object')p.push(v.x,v.y);else p.push(v)}const n=p.map(v=>Math.round(v));return call('fds','screen swipe '+n[0]+','+n[1]+' '+n[2]+','+n[3]+' --quick'+(a[0]===undefined?'':' --ms '+Math.round(a[0])))},
-hold,
+hold,touch,
 press:(...a)=>{const at=where(a);return withHold(at,h=>h.stay(a[0]===undefined?600:a[0]))},
 taps:(...a)=>{const at=where(a);const[times=2,gap,ms]=a;return ask('taps',{at,times,gap,ms}).then(()=>undefined)},
 drag:(...a)=>{const p=where(a),q=where(a);const[ms=400,wait=600]=a;return withHold(p,async h=>{await h.stay(wait);await h.go([q],ms);await h.stay(60)})},
@@ -83,6 +94,8 @@ hide('__reply',(id,ok,text)=>{const w=wait[id];if(!w)return'';delete wait[id];op
 hide('__event',(id,value)=>{const p=pan;if(!p)return'';const press=p.k[id]==='button';if(!press)p.v[id]=value;
 if(p.f[id]){if(!p.busy[id])fire(p,id);else if(!press)p.again[id]=true}
 else{const e={id,value};if(p.w.length)p.w.shift()(e);else{p.past.push(e);if(p.past.length>100)p.past.shift()}}return''});
+hide('__hand',m=>{const t=eyes[m.watch];if(!t)return'';const e={kind:m.kind,id:m.id,x:m.x,y:m.y,timestamp:m.timestamp};t.fingers=t.fingers.filter(v=>v.id!==e.id);if(e.kind==='down')t.fingers.push({id:e.id,x:e.x,y:e.y});
+const f=t.f[e.kind];if(f)t.line=t.line.then(()=>f(e)).catch(bad);else if(t.w.length)t.w.shift()(e);else{t.past.push(e);if(t.past.length>100)t.past.shift()}return''});
 hide('__go',main=>{main().then(()=>{ended={kind:'done'};end()},bad);return''});
 })();''
 //# sourceURL=fds-boot

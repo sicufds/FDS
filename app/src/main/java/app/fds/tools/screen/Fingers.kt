@@ -15,12 +15,14 @@ import kotlin.math.roundToInt
 
 /** 把一次移动拆成一段一段。只算数，不碰手机。坐标全用整数：系统要求下一段的起点和上一段的终点完全一样。 */
 internal object Strokes {
-    /** 一段最多这么长：点了停止、换了应用，最多等这么久就能松开。 */
-    const val PIECE = 200
     const val MIN = 8
     data class P(val x: Int, val y: Int)
     /** 边走边改的路线：第一个位置是收下那一刻手指在哪，之后每个位置各有自己的时刻（毫秒）。 */
     class Route(private val stops: List<P>, private val at: IntArray) {
+        /** 走到 t 时整体再挪开 (dx, dy)，用 ms 毫秒挪到位；剩下的路照走。 */
+        fun shifted(t: Double, dx: Int, dy: Int, over: Int, fit: (P) -> P): Pair<List<P>, List<Int>> {
+            val left = (at.filter { it > t }.map { maxOf(1, Math.ceil(it - t).toInt()) } + over).distinct().sorted()
+            return left.map { n -> val p = spot(t + n); val k = minOf(1.0, n.toDouble() / over); fit(P((p.x + dx * k).roundToInt(), (p.y + dy * k).roundToInt())) } to left }
         val ms get() = at.last(); val end get() = stops.last()
         fun spot(t: Double): P { if (t >= ms) return end; var i = 1; while (at[i] <= t) i++
             val a = stops[i - 1]; val b = stops[i]; val k = (t - at[i - 1]) / (at[i] - at[i - 1]); return P((a.x + (b.x - a.x) * k).roundToInt(), (a.y + (b.y - a.y) * k).roundToInt()) }
@@ -36,24 +38,22 @@ internal object Strokes {
     /** paths：每根手指在这一段里依次经过的点，第一个是起点。 */
     class Piece(val ms: Int, val paths: List<List<P>>)
 
-    /** from：每根手指现在在哪。frames：依次要到的位置，每一项里每根手指一个点。时间按走得最远的那根手指分配。 */
-    fun plan(from: List<P>, frames: List<List<P>>, ms: Int): List<Piece> {
-        val stops = listOf(from) + frames
+    /** 每到一处是什么时刻：按走得最远的那根手指分配，匀速走完。 */
+    fun times(stops: List<List<P>>, ms: Int): DoubleArray {
         val far = stops.zipWithNext { a, b -> a.indices.maxOf { hypot((b[it].x - a[it].x).toDouble(), (b[it].y - a[it].y).toDouble()) } }
         val total = far.sum(); val at = DoubleArray(stops.size)
         for (i in far.indices) at[i + 1] = at[i] + if (total > 0) far[i] / total * ms else ms.toDouble() / far.size
-        at[at.size - 1] = ms.toDouble()
-        fun spot(finger: Int, t: Double): P { var i = 0; while (i < far.size - 1 && t > at[i + 1]) i++
-            val a = stops[i][finger]; val b = stops[i + 1][finger]; val k = if (at[i + 1] > at[i]) ((t - at[i]) / (at[i + 1] - at[i])).coerceIn(0.0, 1.0) else 1.0
+        at[at.size - 1] = ms.toDouble(); return at
+    }
+    /** 几根手指一起走的路。from：现在在哪。frames：依次要到的位置，每一项里每根手指一个点。 */
+    class Track(from: List<P>, frames: List<List<P>>, val ms: Int) {
+        private val stops = listOf(from) + frames; private val at = times(stops, ms)
+        private fun spot(f: Int, t: Double): P { if (t >= ms) return stops.last()[f]; var i = 0; while (i < stops.size - 2 && t > at[i + 1]) i++
+            val a = stops[i][f]; val b = stops[i + 1][f]; val k = if (at[i + 1] > at[i]) ((t - at[i]) / (at[i + 1] - at[i])).coerceIn(0.0, 1.0) else 1.0
             return P((a.x + (b.x - a.x) * k).roundToInt(), (a.y + (b.y - a.y) * k).roundToInt()) }
-        val n = maxOf(1, (ms + PIECE - 1) / PIECE)
-        return (0 until n).map { i ->
-            val t0 = ms.toDouble() * i / n; val t1 = ms.toDouble() * (i + 1) / n
-            Piece((t1.roundToInt() - t0.roundToInt()).coerceAtLeast(1), from.indices.map { f ->
-                val mid = (1 until stops.size - 1).filter { at[it] > t0 && at[it] < t1 }.map { stops[it][f] }
-                (listOf(if (i == 0) from[f] else spot(f, t0)) + mid + (if (i == n - 1) stops.last()[f] else spot(f, t1))).fold(ArrayList<P>()) { l, p -> if (l.lastOrNull() != p) l.add(p); l }
-            })
-        }
+        /** 从手指现在的位置出发，到 t1 为止各自要经过哪些位置。 */
+        fun leg(here: List<P>, t0: Double, t1: Double): List<List<P>> = here.indices.map { f ->
+            (listOf(here[f]) + (1 until stops.size - 1).filter { at[it] > t0 && at[it] < t1 }.map { stops[it][f] } + spot(f, t1)).fold(ArrayList<P>()) { l, p -> if (l.lastOrNull() != p) l.add(p); l } }
     }
 }
 
@@ -94,7 +94,8 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
 
     /** 发一段并等它走完。返回空 = 成功。只在拿着 [turn] 时调用。 */
     private fun send(piece: Strokes.Piece): String? {
-        if (strokes.isNotEmpty() && piece.paths.all { it.size == 1 }) return rest(piece.ms)
+        if (down && piece.paths.all { it.size == 1 }) return rest(piece.ms)
+        if (joined) return blend(piece)
         val next = piece.paths.mapIndexed { i, l -> if (strokes.isEmpty()) GestureDescription.StrokeDescription(path(l), 0, piece.ms.toLong(), true) else strokes[i].continueStroke(path(l), 0, piece.ms.toLong(), true) }
         val done = CountDownLatch(1); var ok = false; val t0 = System.nanoTime(); var t1 = t0; var t2 = t0; var t3 = 0L
         val sent = try { CageRuntime.within(scope) {
@@ -107,44 +108,94 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
         } } catch (e: ToolException) { e.message ?: "这里不能按" }
         if (sent != null) { leg = null; return sent }
         done.await(piece.ms + 1_500L, TimeUnit.MILLISECONDS)
-        if (!ok) { leg = null; strokes = emptyList(); return CANCELLED }
-        strokes = next; at = piece.paths.map { it.last() }; leg = null; last = System.nanoTime()
+        if (!ok) { leg = null; strokes = emptyList(); down = false; return CANCELLED }
+        strokes = next; down = true; at = piece.paths.map { it.last() }; leg = null; last = System.nanoTime()
         pieces++; checking += t1 - t0; sending += t2 - t1; waiting += t3 - t2 - piece.ms * 1_000_000L; if (ended > 0 && t0 - ended < 100_000_000L) between += t0 - ended; ended = System.nanoTime(); return null
+    }
+    /** 和用户的手合在一起发：位置直接交给 [app.fds.launcher.TouchLink]，每 8 毫秒一次，随时能停在半路。检查和别的手势一样。 */
+    private fun blend(piece: Strokes.Piece): String? {
+        val t0 = System.nanoTime(); var t1 = t0
+        val stop = try { CageRuntime.within(scope) { val seen = look(); t1 = System.nanoTime()
+            if (app.fds.core.kernel.SelfGuard.active()) "FDS 的弹窗或权限页打开了" else if (seen == null) "前面的应用换了" else seen.covered(piece.paths.map { it[0].x to it[0].y }) } } catch (_: Exception) { "看不清前面是什么应用" }
+        if (stop != null) return stop
+        val ticket = app.fds.update.confirmationGate.beginInput() ?: return "现在不能操作屏幕"
+        try {
+            leg = Leg(piece.paths[0], t1, piece.ms); val end = t1 + piece.ms * 1_000_000L
+            while (true) {
+                val now = System.nanoTime(); val k = if (now >= end) 1.0 else (now - t1).toDouble() / (end - t1); val p = piece.paths.map { Strokes.along(it, k) }
+                if (!app.fds.launcher.TouchLink.fingers(p.withIndex().associate { it.index to it.value })) { down = false; return "「一起操作」停了" }
+                at = p; down = true; if (k >= 1.0 || cutting || asked != null) break
+                java.util.concurrent.locks.LockSupport.parkNanos(minOf(8_000_000L, end - now))
+            }
+        } finally { leg = null; app.fds.update.confirmationGate.endInput(ticket) }
+        last = System.nanoTime(); pieces++; checking += t1 - t0; if (ended > 0 && t0 - ended < 100_000_000L) between += t0 - ended; ended = last; return null
     }
     /** 原地不动：手指本来就按着，不用再发。系统会把没有动静的一段算成失败。检查一样要做。 */
     private fun rest(ms: Int): String? {
         val end = System.nanoTime() + ms * 1_000_000L
         try { CageRuntime.within(scope) { if (!shield()) "「屏蔽触摸」没有放行" else blocked() } } catch (_: Exception) { "看不清前面是什么应用" }?.let { return it }
-        while (asked == null) { val left = (end - System.nanoTime()) / 1_000_000; if (left <= 0) break; try { Thread.sleep(minOf(left, 20)) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return "已停止" } }
+        while (asked == null && !cutting) { val left = (end - System.nanoTime()) / 1_000_000; if (left <= 0) break; try { Thread.sleep(minOf(left, 20)) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return "已停止" } }
         last = System.nanoTime(); return asked
     }
     private fun blocked(): String? { if (app.fds.core.kernel.SelfGuard.active()) return "FDS 的弹窗或权限页打开了"; return (look() ?: return "前面的应用换了").covered(at.map { it.x to it.y }) }
     private fun build(l: List<GestureDescription.StrokeDescription>) = GestureDescription.Builder().apply { l.forEach(::addStroke) }.build()
 
-    /** 走到这些位置。没走成就抛出原因，手指这时已经松开。 */
-    fun go(frames: List<List<Strokes.P>>, ms: Int) { route = null; synchronized(turn) {
-        for (p in Strokes.plan(at, frames, ms)) {
+    fun where() = at
+    /** 手指真的按着。 */
+    private var down = false
+    /** 按下那一刻已经和用户的手合在一起了；整根手指从头到尾走同一条路。 */
+    private var joined = false
+    /** 有人要正在走的这一程马上停下，手指不松开。 */
+    @Volatile private var cutting = false
+
+    /** 马上停在半路，手指继续按着。返回停在哪。 */
+    fun cancel(): List<Strokes.P> { over?.let { throw Lost(it) }
+        synchronized(bell) { cutting = true; route = null; bell.notifyAll() }
+        return synchronized(turn) { cutting = false; last = System.nanoTime(); over?.let { throw Lost(it) }; at } }
+
+    /** 走到这些位置，走完才返回；被 [cancel] 或新的路线打断时提前返回。没走成就抛出原因，手指这时已经松开。 */
+    fun go(frames: List<List<Strokes.P>>, ms: Int) {
+        if (at.size == 1) { val stops = frames.map { it[0] }; val job = follow { here -> stops to Strokes.times(listOf(listOf(here)) + frames, ms).drop(1).map { it.roundToInt() } }.second
+            synchronized(bell) { while (over == null && route?.job === job) bell.wait(50) }; over?.let { throw Lost(it) }; return }
+        route = null; synchronized(turn) {
             over?.let { throw Lost(it) }
-            val why = asked ?: check(false) ?: send(p) ?: continue
-            lift(why); throw Lost(over!!)
+            val track = Strokes.Track(at, frames, ms); val t0 = System.nanoTime(); var been = 0.0
+            while (true) {
+                val t = (System.nanoTime() - t0) / 1e6; if (been >= ms) break
+                val step = step(ms - t); val to = t + step
+                val why = asked ?: check(false) ?: send(Strokes.Piece(step, track.leg(at, been, to))); been = to
+                if (why != null) { lift(why); throw Lost(over!!) }
+                if (cutting) break
+            }
         }
-    } }
+    }
+    /** 这一小段走多久：剩得不多就一次走完。 */
+    private fun step(left: Double) = (if (left <= STEP + MIN_STEP) left else STEP.toDouble()).roundToInt().coerceAtLeast(MIN_STEP)
 
     // ---- 自己沿着路线走，不让插件等 ----
 
-    private class Way(val r: Strokes.Route, val from: Long)
+    /** job：同一程。中途微调不算换了一程。 */
+    private class Way(val r: Strokes.Route, val from: Long, val job: Any)
     @Volatile private var route: Way? = null
     private var walker: Thread? = null; private val bell = Object()
 
-    /** 收下路线就返回，手指在另一条线程里走。stops 各带自己的时刻。没走完的旧路线作废。返回手指此刻的位置。 */
-    fun glide(stops: List<Strokes.P>, times: List<Int>): Strokes.P {
+    /** 换一条路线。make 拿到手指此刻的位置，返回要经过的位置和各自的时刻。 */
+    private fun follow(job: Any = Any(), make: (Strokes.P) -> Pair<List<Strokes.P>, List<Int>>): Pair<Strokes.P, Any> {
         over?.let { throw Lost(it) }
         synchronized(bell) {
-            val now = System.nanoTime(); val here = leg?.let { Strokes.along(it.path, (now - it.from) / 1e6 / it.ms) } ?: at[0]
-            route = Way(Strokes.Route(listOf(here) + stops, intArrayOf(0) + times), now); bell.notifyAll()
+            val now = System.nanoTime(); val here = leg?.let { Strokes.along(it.path, (now - it.from) / 1e6 / it.ms) } ?: at[0]; val (stops, times) = make(here)
+            route = Way(Strokes.Route(listOf(here) + stops, intArrayOf(0) + times), now, job); bell.notifyAll()
             if (walker == null) walker = Thread({ walk() }, "fds-fingers-walk").apply { isDaemon = true; priority = Thread.MAX_PRIORITY; start() }
-            return here
+            return here to job
         }
+    }
+    /** 收下路线就返回，手指在另一条线程里走。stops 各带自己的时刻。没走完的旧路线作废。返回手指此刻的位置。 */
+    fun glide(stops: List<Strokes.P>, times: List<Int>): Strokes.P = follow { stops to times }.first
+    /** 在现在的基础上再挪 (dx, dy)，用 ms 毫秒挪到位。正在走的路线整体跟着挪，剩下的照走。收下就返回手指此刻的位置。 */
+    fun moveBy(dx: Int, dy: Int, ms: Int, fit: (Strokes.P) -> Strokes.P): Strokes.P = synchronized(bell) {
+        val w = route; val t = if (w == null) 0.0 else (System.nanoTime() - w.from) / 1e6
+        if (w == null || t >= w.r.ms) { val from = w?.r?.end; follow { here -> val p = from ?: here; listOf(fit(Strokes.P(p.x + dx, p.y + dy))) to listOf(ms) }.first }
+        else { val (stops, times) = w.r.shifted(t, dx, dy, ms, fit); follow(w.job) { stops to times }.first }
     }
     /** 每一小段都按时钟取终点：某一段慢了，下一段自己追上，不会越落越远。 */
     private fun walk() {
@@ -155,8 +206,8 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
                 if (over != null || route !== w) return@synchronized
                 if (on !== w) { on = w; been = 0.0 }
                 val t = (System.nanoTime() - w.from) / 1e6
-                if (t >= r.ms && at[0] == r.end) { last = System.nanoTime(); if (route === w) route = null; return@synchronized }
-                val ms = (if (t < r.ms) minOf(STEP.toDouble(), r.ms - t) else MIN_STEP.toDouble()).roundToInt().coerceAtLeast(MIN_STEP); val to = t + ms
+                if (t >= r.ms && at[0] == r.end) { last = System.nanoTime(); synchronized(bell) { if (route === w) route = null; bell.notifyAll() }; return@synchronized }
+                val ms = step(r.ms - t); val to = t + ms
                 val why = asked ?: try { check(false) } catch (_: Exception) { "看不清前面是什么应用" } ?: send(Strokes.Piece(ms, listOf(r.leg(at[0], been, to)))); been = to
                 if (why != null) lift(why)
             }
@@ -165,8 +216,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
     /** 平均每一小段花在哪，毫秒。 */
     fun cost(): Map<String, Double> = synchronized(turn) { val n = maxOf(1, pieces) * 1e6; mapOf("pieces" to pieces.toDouble(), "check" to checking / n, "send" to sending / n, "wait" to waiting / n, "gap" to between / n) }
     /** 停在原地。 */
-    fun stay(ms: Int) = synchronized(turn) { val end = System.nanoTime() + ms * 1_000_000L
-        do { val left = ((end - System.nanoTime()) / 1_000_000).toInt(); if (left >= Strokes.MIN) go(listOf(at), minOf(left, Strokes.PIECE)) } while (left > Strokes.PIECE) }
+    fun stay(ms: Int) = go(listOf(at), ms)
 
     /** 松开。已经松开就什么也不做。 */
     fun release(why: String = "已经调用过 up()") { if (over != null) return; if (asked == null) asked = why; synchronized(turn) { lift(asked!!) } }
@@ -174,6 +224,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
     private fun lift(why: String) {
         if (over != null) return
         over = "手指已经松开：$why"; route = null; synchronized(bell) { bell.notifyAll() }
+        if (joined) { app.fds.launcher.TouchLink.fingers(emptyMap()); down = false }
         if (strokes.isNotEmpty()) {
             val done = CountDownLatch(1)
             try {
@@ -219,7 +270,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
         /** 按下。手指真的按下后才返回；没按下就抛出原因。 */
         fun press(s: FdsAccessibilityService, points: List<Strokes.P>, scope: CageRuntime.Scope?, check: (Boolean) -> String?): HeldFingers {
             now?.release("又按下了新的手指")
-            val h = HeldFingers(s, scope, check); h.at = points; h.last = System.nanoTime()
+            val h = HeldFingers(s, scope, check); h.joined = app.fds.launcher.TouchLink.ready(); h.at = points; h.last = System.nanoTime()
             synchronized(h.turn) { h.send(Strokes.Piece(10, points.map { listOf(it) }))?.let { h.lift(it); throw Lost("没有按下去：$it") } }
             now = h; Thread({ h.watch() }, "fds-fingers-watch").apply { isDaemon = true; start() }
             return h

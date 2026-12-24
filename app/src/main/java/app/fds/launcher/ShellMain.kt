@@ -12,13 +12,14 @@ import javax.crypto.spec.SecretKeySpec
 
 /** 两边说话的格式。只在本机回环上。 */
 internal object ShellWire {
-    /** 2：能单独开一块屏幕。装了新版而服务还是旧的，对不上就要重新启动一次。 */
-    const val VERSION = 2
+    /** 2：能单独开一块屏幕。3：能读触摸屏。装了新版而服务还是旧的，对不上就要重新启动一次。 */
+    const val VERSION = 3
     const val PROOF = "fds_launcher_proof"
     const val STOP = -1
     const val OPEN = -2
     const val FRAME = -3
     const val CLOSE = -4
+    const val TOUCH = -5
     const val MAX_FRAME = 8 shl 20
     fun mac(key: ByteArray, who: String, a: ByteArray, b: ByteArray): ByteArray = Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(key, "HmacSHA256")); update(who.toByteArray()); update(a); update(b); doFinal() }
     fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
@@ -47,20 +48,32 @@ internal object ShellMain {
     }
     private fun now() = System.nanoTime() / 1_000_000
 
-    /** 返回 true：FDS 让它停。 */
-    private fun serve(s: Socket, key: ByteArray, met: () -> Unit): Boolean {
+    /** 互相核对身份。对不上返回空。 */
+    private fun shake(s: Socket, key: ByteArray, hello: Int): Pair<DataInputStream, DataOutputStream>? {
         s.soTimeout = 5_000; s.tcpNoDelay = true
         val i = DataInputStream(s.inputStream.buffered()); val o = DataOutputStream(s.outputStream.buffered())
-        val mine = ShellWire.nonce(); o.writeInt(ShellWire.VERSION); o.write(mine); o.flush()
+        val mine = ShellWire.nonce(); o.writeInt(hello); o.write(mine); o.flush()
         val theirs = ByteArray(32).also(i::readFully); val proof = ByteArray(32).also(i::readFully)
-        if (!MessageDigest.isEqual(proof, ShellWire.mac(key, "app", mine, theirs))) return false
+        if (!MessageDigest.isEqual(proof, ShellWire.mac(key, "app", mine, theirs))) return null
         // 只有系统 shell 能写这一项：FDS 读到它，才相信对面真的是 shell，不是冒充的应用
         exec("settings put global ${ShellWire.PROOF} " + ShellWire.hex(ShellWire.mac(key, "service", mine, theirs)), 5_000)
         o.writeInt(android.os.Process.myUid()); o.flush()
         i.readInt(); exec("settings delete global ${ShellWire.PROOF}", 5_000)
-        met(); s.soTimeout = 0
+        s.soTimeout = 0; return i to o
+    }
+
+    @Volatile private var touch: Socket? = null
+    /** 触摸单独走一条连接：它要一直有消息来往，不能等别的命令做完。 */
+    private fun touch(port: Int, key: ByteArray) { try { touch?.close() } catch (_: Exception) { }
+        Thread({ try { Socket(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port).use { s -> touch = s; shake(s, key, TouchWire.HELLO)?.let { (i, o) -> ShellTouch(i, o).serve() } } } catch (_: Exception) { } }, "fds-touch").apply { isDaemon = true; priority = Thread.MAX_PRIORITY; start() } }
+
+    /** 返回 true：FDS 让它停。 */
+    private fun serve(s: Socket, key: ByteArray, met: () -> Unit): Boolean {
+        val (i, o) = shake(s, key, ShellWire.VERSION) ?: return false
+        met()
         while (true) {
             val limit = i.readInt(); if (limit == ShellWire.STOP) return true
+            if (limit == ShellWire.TOUCH) { touch(s.port, key); met(); continue }
             if (limit <= ShellWire.OPEN) { screen(limit, i, o); o.flush(); met(); continue }
             val command = String(ShellWire.get(i, 65_536))
             val (code, out) = ShellGuard.refuse(command)?.let { 126 to it.toByteArray() } ?: exec(command, limit.toLong())

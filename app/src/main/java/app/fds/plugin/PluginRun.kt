@@ -34,7 +34,12 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
     fun go(c: Context, loop: AgentLoop, pause: () -> Unit, stopped: () -> Boolean): PluginSession.Outcome {
         val over = { aborted || stopped() }
         val runner = lazy { ModelRunner(c.applicationContext) }; models = { if (runner.isInitialized()) runner.value.stop() }
+        // 画面和手指在别的线程上取，问权限时仍然是这个插件的身份，一次一件
+        val agent = app.fds.Workspaces.currentId(); val turn = Any(); var tell: (String) -> Unit = {}
+        fun <T> mine(block: () -> T): T = synchronized(turn) { app.fds.Workspaces.withAgent(agent, block) }
         val desk = LiveDesk(plugin.subject, object : LiveDesk.Hands {
+            override val context get() = c.applicationContext
+            override fun hand(json: String) = tell(json)
             /** 先看写没写明要用模型，再看模块装没装。 */
             override fun models(): ModelRunner = refuse("model.open", JsonObject(emptyMap()))?.let { throw IllegalStateException(it) } ?: if (app.fds.OptionalPackage.MODEL.ready(c)) runner.value else throw IllegalStateException(ModelRunner.MISSING)
             override val stopped get() = over()
@@ -44,7 +49,7 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
                 // 短边 540 左右：看得清，也算得快
                 return LiveScreen.open(c, plugin.manifest.title, if (scale > 0) scale else LiveScreen.size(c).let { (w, h) -> maxOf(1, minOf(w, h) / 540).toFloat() }, over) }
             override fun verdict(tool: String) = loop.pluginVerdict(tool)
-            override fun step(tool: String, args: JsonObject): Pair<Boolean, String> { pause(); return refuse(tool, args)?.let { false to it } ?: loop.pluginStep(tool, args) }
+            override fun step(tool: String, args: JsonObject): Pair<Boolean, String> { pause(); return refuse(tool, args)?.let { false to it } ?: mine { loop.pluginStep(tool, args) } }
             override fun give(name: String, data: ByteArray) { engine?.give(name, data) }
             override fun say(text: String) = PluginConsole.line(text)
             override fun <T> within(block: () -> T): T = loop.pluginScope(block)
@@ -54,9 +59,9 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
             val e = PluginSandbox.open(c); engine = e
             if (over()) { e.close(); PluginSession.STOPPED } else PluginSession(e, PluginSandbox.boot(c), object : PluginSession.Host {
                 override val stopped get() = over()
-                override fun command(text: String): Pair<Boolean, String> { pause(); return loop.pluginCommand(text, plugin.manifest::refuse) }
+                override fun command(text: String): Pair<Boolean, String> { pause(); return mine { loop.pluginCommand(text, plugin.manifest::refuse) } }
                 override fun ask(question: String, options: List<String>): Pair<Boolean, String> {
-                    val (ok, t) = loop.pluginStep("user.ask", buildJsonObject { put("question", question.ifBlank { "请输入" }); if (options.size > 1) put("options", options.joinToString("|") { it.replace('|', ' ') }) })
+                    val (ok, t) = mine { loop.pluginStep("user.ask", buildJsonObject { put("question", question.ifBlank { "请输入" }); if (options.size > 1) put("options", options.joinToString("|") { it.replace('|', ' ') }) }) }
                     val o = if (ok) try { Json.parseToJsonElement(t) as? JsonObject } catch (_: Exception) { null } else null
                     return if ((o?.get("answered") as? JsonPrimitive)?.contentOrNull == "true") true to (o["answer"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                         else false to (if (ok) "用户没有回答" else t)
@@ -64,12 +69,13 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
                 override fun sleep(seconds: Double) { val end = System.currentTimeMillis() + (seconds * 1000).toLong(); while (!over() && System.currentTimeMillis() < end) Thread.sleep(minOf(200L, maxOf(1L, end - System.currentTimeMillis()))) }
                 override fun print(text: String) = PluginConsole.line(text)
                 override fun live(ask: JsonObject) = desk.run(ask)
+                override fun hands(tell0: (String) -> Unit) { tell = tell0 }
                 override fun tool(ask: JsonArray, list: Boolean): Pair<Boolean, String> { pause(); val id = (ask.getOrNull(0) as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
                     if (list) return true to JsonArray(loop.pluginTools().filter { d -> d.id !in PluginManifest.PAIRED && plugin.manifest.copy(permissions = PluginPermission.values().toSet()).refuse(d.id, JsonObject(emptyMap())) == null && (id.isEmpty() || listOf(d.id, d.name, d.description).any { it.contains(id, true) }) }
                         .map { d -> buildJsonObject { put("id", d.id); put("name", d.name); put("about", d.description.take(300)); put("args", d.inputSchema); put("open", plugin.manifest.refuse(d.id, JsonObject(emptyMap())) == null) } }).toString()
                     PluginManifest.PAIRED[id]?.let { return false to "请用 $it，它和画面、手指是一套的。" }
                     val args = ask.getOrNull(1) as? JsonObject ?: JsonObject(emptyMap())
-                    return plugin.manifest.refuse(id, args)?.let { false to it } ?: loop.pluginStep(id, args) }
+                    return plugin.manifest.refuse(id, args)?.let { false to it } ?: mine { loop.pluginStep(id, args) } }
                 override fun panel(ask: JsonObject, tell: (String, JsonPrimitive) -> Unit): Pair<Boolean, String> = try { when ((ask["op"] as? JsonPrimitive)?.contentOrNull) {
                     "open" -> { if (!android.provider.Settings.canDrawOverlays(c)) false to "要先在插件页点一次「浮窗」，允许 FDS 显示在其他应用上层，才能显示界面。"
                         else { val v = PluginPanel.open(ask["items"] as? JsonArray ?: JsonArray(emptyList()), tell); PluginFloatService.raise(c, plugin.id); true to v.toString() } }

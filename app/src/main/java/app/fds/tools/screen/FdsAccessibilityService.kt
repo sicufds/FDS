@@ -146,10 +146,20 @@ class FdsAccessibilityService : AccessibilityService() {
                                 handler: android.os.Handler?, wait: Boolean = true): Boolean {
         // 在自己的屏幕上：和用户的手、插件按住的手指都不相干
         if (app.fds.side.SideScreen.display != 0) return dispatchChecked(gesture, callback, handler, false)
-        if (wait) HandWatch.handsOff(this) else HandWatch.arm(this)
+        if (app.fds.launcher.TouchLink.wanted) { } else if (wait) HandWatch.handsOff(this) else HandWatch.arm(this)
+        // 说好了和用户一起操作：和用户的手合在一条触摸流里发，不走系统的手势通道，否则两边会互相取消
+        val together = try { app.fds.launcher.TouchLink.ready() } catch (_: HeldFingers.Lost) { return false }
+        if (together) { HeldFingers.letGo("插件又点了或滑了屏幕"); return blend(gesture, callback) }
         // 按住的手指和新的手势不能同时在屏幕上
         HeldFingers.letGo("插件又点了或滑了屏幕")
         return dispatchChecked(gesture, callback, handler, true)
+    }
+
+    private fun blend(g: GestureDescription, callback: GestureResultCallback): Boolean {
+        if (app.fds.core.kernel.SelfGuard.active() || !app.fds.CageRuntime.touchAllowed()) return false
+        app.fds.CageRuntime.covered(this, starts(g))?.let { throw app.fds.core.tool.ToolException(app.fds.core.tool.ErrorCodes.TARGET_NOT_ALLOWED, "没有点下去：$it。先重新看一下屏幕再决定。") }
+        val ticket = confirmationGate.beginInput() ?: return false
+        return app.fds.launcher.TouchLink.play(g) { ok -> confirmationGate.endInput(ticket); if (ok) callback.onCompleted(g) else callback.onCancelled(g) }.also { if (!it) confirmationGate.endInput(ticket) }
     }
 
     /** 按住不放的手指走的每一段：同样的检查，只是「屏蔽触摸」的放行由 [HeldFingers] 从按下管到松开。 */

@@ -28,6 +28,8 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
         fun print(text: String)
         /** 看屏幕和处理图片。 */
         fun live(ask: JsonObject): Pair<Boolean, String> = false to "这里不能看屏幕"
+        /** 用户的手有动静时，用 tell 告诉插件。 */
+        fun hands(tell: (String) -> Unit) {}
         /** 直接用一个工具。list：只查有哪些。 */
         fun tool(ask: JsonArray, list: Boolean): Pair<Boolean, String> = false to "这里不能用工具"
         /** 浮窗里的界面。用户动了哪一样，就用 tell 告诉它；可以来自别的线程。 */
@@ -40,8 +42,13 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
     private var lively = false
     private val clock = lazy { java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fds-plugin-clock").apply { isDaemon = true } } }
 
+    /** 这几件事要花时间，放在单独的线程上：等的时候，插件还能马上叫停、微调、松开。同一条线上的仍然一件一件做。 */
+    private val lanes = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ExecutorService>()
+    private fun lane(name: String) = lanes.getOrPut(name) { java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "fds-plugin-$name").apply { isDaemon = true } } }
+
     fun run(code: String): Outcome {
         try {
+            host.hands { json -> try { clock.value.execute { try { engine.eval("__hand($json)") } catch (_: Exception) { } } } catch (_: java.util.concurrent.RejectedExecutionException) { } }
             engine.eval(boot)
             // 第一行前面加的字不换行，行号和用户看到的一致
             try { engine.eval("globalThis.__main=async()=>{$code\n};''\n//# sourceURL=main.js") } catch (e: ScriptError) { return PluginErrors.syntax(e.message.orEmpty(), code) }
@@ -59,13 +66,16 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
                         "fds" -> reply(o, host.command(text))
                         "input" -> reply(o, (Json.parseToJsonElement(text) as JsonArray).let { a ->
                             host.ask((a[0] as JsonPrimitive).content.take(200), (a[1] as JsonArray).map { (it as JsonPrimitive).content.take(40) }.take(4)) })
-                        "live" -> reply(o, host.live(Json.parseToJsonElement(text) as JsonObject))
+                        "live" -> { val a = Json.parseToJsonElement(text) as JsonObject; val op = (a["op"] as? JsonPrimitive)?.contentOrNull
+                            if (op == "hold" || op == "observe") lively = true
+                            val slow = when (op) { "next" -> "eyes"; "go", "stay" -> "fingers"; else -> null }
+                            if (slow == null) reply(o, host.live(a)) else lane(slow).execute { try { reply(o, try { host.live(a) } catch (e: Exception) { false to "运行环境出错：" + (e.message ?: e.javaClass.simpleName).take(200) }) } catch (_: Exception) { } } }
                         "tool" -> reply(o, host.tool(Json.parseToJsonElement(text) as JsonArray, false))
                         "tools" -> reply(o, host.tool(JsonArray(listOf(JsonPrimitive(text))), true))
                         "panel" -> { val a = Json.parseToJsonElement(text) as JsonObject; val op = (a["op"] as? JsonPrimitive)?.contentOrNull
                             // 从界面线程来的：脚本正忙时送不进去，不能让界面等它
                             val r = host.panel(a) { id, v -> try { clock.value.execute { try { engine.eval("__event(${JsonPrimitive(id)},$v)") } catch (_: Exception) { } } } catch (_: java.util.concurrent.RejectedExecutionException) { } }
-                            if (r.first && op != "set") lively = op == "open"; reply(o, r) }
+                            if (r.first && op == "open") lively = true; reply(o, r) }
                         // 有界面时，等待不能占住这条线程，不然用户点了按钮要等它睡醒才有反应
                         "sleep" -> { val s = (text.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 3600.0)
                             if (lively) clock.value.schedule({ try { reply(o, true to "") } catch (_: Exception) { } }, (s * 1000).toLong(), java.util.concurrent.TimeUnit.MILLISECONDS) else { host.sleep(s); reply(o, true to "") } }
@@ -77,7 +87,7 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
             return if (host.stopped) STOPPED else Outcome(false, PluginErrors.explain(e.message.orEmpty()))
         } catch (e: Exception) {
             return if (host.stopped) STOPPED else Outcome(false, "运行环境出错：" + (e.message ?: e.javaClass.simpleName).take(200))
-        } finally { if (clock.isInitialized()) clock.value.shutdownNow(); try { engine.close() } catch (_: Exception) { } }
+        } finally { if (clock.isInitialized()) clock.value.shutdownNow(); lanes.values.forEach { it.shutdownNow() }; try { engine.close() } catch (_: Exception) { } }
     }
 
     private fun reply(o: JsonObject, r: Pair<Boolean, String>) {

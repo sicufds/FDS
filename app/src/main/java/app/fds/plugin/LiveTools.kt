@@ -67,6 +67,20 @@ internal class HoldTool : Tool {
     }
 }
 
+/** 用户同意之后，这次运行里可以知道他的手指在当前应用的哪里按下、松开，或者和他同时操作。位置本身不从这里走，见 [LiveDesk]。 */
+internal class TouchTool(private val c: Context) : Tool {
+    override val descriptor = ToolDescriptor(id = "screen.touch", version = 1, name = "感知手指", description = "插件知道用户的手指在当前应用的哪里按下、松开，或者和用户的手同时操作。",
+        inputSchema = buildJsonObject { put("type", "object"); put("properties", buildJsonObject { put("mode", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { add(JsonPrimitive("observe")); add(JsonPrimitive("together")) }) }) }); put("additionalProperties", false) },
+        risk = RiskLevel.MEDIUM, requiredCapabilities = emptySet(), approval = ApprovalMode.NEVER, timeoutMs = 10_000, readOnly = true)
+    override fun describeAction(arguments: JsonObject): String { val apps = CageRuntime.visibleApps().orEmpty().joinToString("、") { CageRuntime.appName(c, it) }.ifEmpty { "当前应用" }
+        return if (arguments.text("mode") == "together") "在「$apps」里和你的手同时操作。这段时间你的触摸由 FDS 转给应用，插件停止就恢复" else "知道你的手指在「$apps」里哪里按下、松开，直到插件停止。打字时不看" }
+    override fun execute(arguments: JsonObject): JsonObject {
+        val d = desk(); val apps = CageRuntime.visibleApps()
+        if (apps.isNullOrEmpty() || !CageRuntime.touchAllowed()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "前面的应用换了，请重新开始")
+        d.allowTouch(apps); return NotificationFrame.markClear(buildJsonObject { put("ok", true) })
+    }
+}
+
 /** 从手机文件里读一张图，给插件拿去在画面里找。 */
 internal class PictureReadTool(private val c: Context) : Tool {
     override val descriptor = ToolDescriptor(id = "fs.picture_read", version = 1, name = "读取图片", description = "插件读一张图片，用来在画面里找它。", inputSchema = path(),
