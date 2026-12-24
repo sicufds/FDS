@@ -68,6 +68,6 @@ jobs:
           print('passed', n)
           pathlib.Path('out/passed').write_text(str(n))
           PY
-          if [ $code != 0 ] || [ "$(cat out/passed)" = 0 ]; then grep -hE 'adbd|AdbDebugging|AdbService|fds_launcher|AndroidRuntime|avc: ' out/device.log | tail -60 | sed 's/^/FAILED log /' | cut -c1-300; fi
+          if [ $code != 0 ] || [ "$(cat out/passed)" = 0 ]; then grep -hE 'adbd  *\(|AdbDebugging|AdbService|fds_launcher|FdsLive|avc: .*securitytest' out/device.log | grep -v jdwp | tail -45 | sed 's/^/FAILED log /' | cut -c1-300; fi
           [ "$(cat out/passed)" != 0 ] || code=1
           exit $code

@@ -48,11 +48,13 @@ class LauncherDeviceTest {
         sh("settings put global adb_wifi_enabled 1"); Thread.sleep(1_500); sh("service call adb 4 i32 1 s16 $bssid"); Thread.sleep(500); sh("settings put global adb_wifi_enabled 1")
         var wifi = 0; note("supported ${sh("service call adb 12")} enabled ${sh("settings get global adb_wifi_enabled")} server '${sh("getprop persist.adb.tls_server.enable")}' port '${sh("getprop service.adb.tls.port")}' asked ${sh("service call adb 10")}")
         // 端口属性不一定让 shell 读，问系统服务
-        until("wireless debugging is on") { wifi = Regex("Parcel\\(00000000 ([0-9a-f]{8})").find(sh("service call adb 10"))?.groupValues?.get(1)?.toInt(16) ?: 0; wifi in 1024..65535 }
+        until("wireless debugging is on", 60_000) { wifi = Regex("Parcel\\(00000000 ([0-9a-f]{8})").find(sh("service call adb 10"))?.groupValues?.get(1)?.toLong(16)?.toInt() ?: 0; if (wifi !in 1024..65535) wifi = find(false) ?: 0; wifi in 1024..65535 }
         note("connect port ok, found by broadcast: ${find(false) == wifi}")
 
         // 没配对过：系统不认；码不对：配不上
-        val stranger = runCatching { AdbLink.run(AdbIdentity.create(), wifi, "id", ByteArray(0)) }.exceptionOrNull(); assertTrue("$stranger", stranger is AdbLink.NotPaired)
+        // 模拟器的系统可能不核对钥匙（ro.adb.secure=0），那时陌生的钥匙也能连
+        val strict = sh("getprop ro.adb.secure") == "1"; note("system checks keys: $strict")
+        val stranger = runCatching { AdbLink.run(AdbIdentity.create(), wifi, "id", ByteArray(0)) }.exceptionOrNull(); if (strict) assertTrue("$stranger", stranger is AdbLink.NotPaired) else assertEquals(null, stranger)
         val (one, p1) = window(); val wrong = (if (one[0] == '9') "1" else "9") + one.drop(1)
         val bad = runCatching { BuiltInShell.pair(p1, wrong.toCharArray()) }.exceptionOrNull(); assertTrue("$bad", bad is AdbLink.WrongCode); assertEquals(BuiltInShell.State.UNPAIRED, BuiltInShell.state())
         sh("service call adb 11"); Thread.sleep(1_000)
