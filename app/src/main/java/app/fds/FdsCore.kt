@@ -233,6 +233,7 @@ class FdsCore(context: Context) {
         register(app.fds.tools.device.RemoteRunTool(context))
         register(app.fds.tools.shizuku.SystemRunTool(context, false))
         register(app.fds.side.SideTool(context))
+        app.fds.browse.BrowserTool.all(context).forEach(::register)
         register(app.fds.tools.shizuku.SystemRunTool(context, true))
         register(app.fds.tools.shizuku.RootSettingsPutTool(context))
         register(app.fds.tools.shizuku.RootSettingsGetTool())

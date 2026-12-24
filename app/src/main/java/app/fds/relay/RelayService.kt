@@ -313,7 +313,7 @@ class RelayService : Service() {
             ?: return false to "没有这个工具：${mapped.toolId}（用 fds_tools 查有哪些）"
         loadSwitches(core)
         val d = fdsTool.descriptor
-        val described = try { fdsTool.describeAction(mapped.args) } catch (e: Exception) { mapped.toolId }
+        val described = try { CageRuntime.calledBy(principal, lease) { fdsTool.describeAction(mapped.args) } } catch (e: Exception) { mapped.toolId }
         // 参数里可能带着通知内容时，日志和通知栏只写工具名；确认弹窗里仍显示完整内容
         val summary = if (carry) mapped.toolId else described
         if (!lease.publish { announceRemote(agent, summary) }) return false to "连接已失效"
@@ -409,7 +409,7 @@ class RelayService : Service() {
                 val item = if (seen == null || !active() || !HeldApprovals.canShow(this)) null else
                     held.add(principal, key, card("\n$askedAt 提出，当时没有回应。"), { active() }) { choice -> RemoteCaller.run(agent) {
                         // 等的时间长，看到的内容和要执行的必须还是同一份
-                        val same = (try { fdsTool.describeAction(mapped.args) } catch (e: Exception) { mapped.toolId }) == described &&
+                        val same = (try { CageRuntime.calledBy(principal, lease) { fdsTool.describeAction(mapped.args) } } catch (e: Exception) { mapped.toolId }) == described &&
                             HeldStamp.of(this, mapped.toolId, mapped.args) == seen
                         val why = if (!active()) "授权已失效" else if (!same) "等待期间内容有变化" else changed()
                         if (why != null) { log("同意后没有执行：$why"); false to "用户同意了，但没有执行：$why。请核对后重新提交。" }

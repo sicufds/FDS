@@ -20,6 +20,8 @@ object ToolGroups {
         // 操作屏幕是技能包：说到“打开/点/某个应用”才带上，平时不占 AI 的注意力
         Group("screen", "操作手机屏幕和别的应用", setOf("device.open_app", "plan.run", "fds.open", "device.list_apps", "device.open_url", "device.open_link", "device.open_settings", "device.open_app_info", "code.phone", "playbook"), listOf("screen.", "notifications.", "clipboard."),
             listOf("打开", "点", "屏幕", "应用", "app", "微信", "淘宝", "支付宝", "浏览器", "计算器", "通知", "剪贴板", "复制", "粘贴", "帮我在", "登录", "搜索框", "界面", "滑", "输入")),
+        Group("browser", "内置电脑版浏览器（打开网页、点、填，用用户登录过的账号）", emptySet(), listOf("browser."),
+            listOf("网页", "网站", "网址", "浏览器", "电脑版", "后台", "登录", "http", "x.com", "推特", "twitter", "b站", "bilibili", "微博", "知乎", "github", "邮箱", "表单")),
         Group("webtool", "做小工具", emptySet(), listOf("webtool."),
             listOf("小工具", "做个", "做一个", "网页工具")),
         Group("project", "项目、工作流、跨应用协作", setOf("project", "workflow", "media"), listOf("ai_app."),

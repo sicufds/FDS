@@ -1,0 +1,207 @@
+package app.fds.browse
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Presentation
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import app.fds.core.tool.ErrorCodes
+import app.fds.core.tool.ToolException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * 内置电脑版浏览器：每个智能体一个页面，放在 FDS 自己的一块看不见的屏幕上（宽 1280，和电脑一样；比电脑高，一屏能看更多），不占用户的屏幕，也不挡他的手。
+ * 登录由用户自己做，登录状态存在手机里，下次还在。用户随时能打开看、伸手接着做、关掉。
+ * 能不能进这个网站、能不能按这个按钮：先由权限管理判断，再过 [PageRules]。
+ */
+object Browser {
+    const val W = 1280; const val H = 1600
+    private const val MOST = 3
+    private const val IDLE = 30 * 60_000L
+    private const val CHANNEL = "fds_browser"; private const val NOTE = 4310
+    /** 用户自己打开的那一页。 */
+    const val USER = "user"
+
+    internal val main = Handler(Looper.getMainLooper())
+    private val pages = ConcurrentHashMap<String, Page>()
+    /** 收起来的页面：下次用时从这里重新打开。 */
+    private val left = ConcurrentHashMap<String, String>()
+    private lateinit var ctx: Context
+    private lateinit var script: String
+
+    fun list(): List<Page> = pages.values.sortedByDescending { it.used }
+    fun of(subject: String): Page? = pages[subject]
+    /** 权限判断要知道现在在哪个网站。 */
+    fun urlOf(subject: String): String = pages[subject]?.place ?: left[subject].orEmpty()
+
+    @Synchronized fun open(c: Context, subject: String, name: String): Page {
+        ctx = c.applicationContext; if (!::script.isInitialized) script = ctx.assets.open("page-read.js").use { it.readBytes().decodeToString() }
+        pages[subject]?.let { if (!it.dead) return it.also { p -> p.used = System.currentTimeMillis() }; close(subject) }
+        while (pages.size >= MOST) { val old = pages.values.filter { !it.watched && !it.keep }.minByOrNull { it.used } ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "已经开着 $MOST 个页面，都在用。请用户关掉一个"); put(old) }
+        val p = onMain { Page(ctx, subject, name, script) }; pages[subject] = p; note(); main.removeCallbacks(tick); main.postDelayed(tick, 60_000); return p
+    }
+    /** 收起来，记住停在哪。 */
+    private fun put(p: Page) { if (p.place.isNotEmpty()) left[p.subject] = p.place; pages.remove(p.subject); main.post { p.destroy() } }
+    fun lastOf(subject: String): String? = left.remove(subject)
+    fun close(subject: String) { left.remove(subject); pages.remove(subject)?.let { p -> main.post { p.destroy() } }; if (::ctx.isInitialized) note() }
+    fun closeAll() { left.clear(); pages.keys.toList().forEach(::close) }
+    private val tick: Runnable = Runnable { val now = System.currentTimeMillis(); pages.values.filter { !it.watched && !it.keep && now - it.used > IDLE }.forEach(::put); note(); if (pages.isNotEmpty()) main.postDelayed(tick, 60_000) }
+
+    internal fun <T> onMain(block: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        val l = CountDownLatch(1); var v: Result<T>? = null; main.post { v = runCatching(block); l.countDown() }
+        if (!l.await(15, TimeUnit.SECONDS)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "浏览器没有响应，稍后再试"); return v!!.getOrThrow()
+    }
+
+    internal fun note() { try {
+        val nm = ctx.getSystemService(NotificationManager::class.java); val l = list(); if (l.isEmpty()) { nm.cancel(NOTE); return }
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "内置浏览器", NotificationManager.IMPORTANCE_LOW))
+        fun go(code: Int, close: Boolean) = PendingIntent.getActivity(ctx, code, Intent(ctx, BrowserActivity::class.java).putExtra("close", close).putExtra("page", l[0].subject).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(NOTE, Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).setOnlyAlertOnce(true).setContentTitle("内置浏览器开着 ${l.size} 个网页")
+            .setContentText(l.joinToString("；") { it.name + "：" + it.host.ifEmpty { "空白页" } }).setContentIntent(go(11, false)).addAction(Notification.Action.Builder(null, "全部关掉", go(12, true)).build()).build())
+    } catch (_: Exception) { } }
+
+    /** 一个页面。除了写明的，都要在主线程调用。 */
+    @SuppressLint("SetJavaScriptEnabled")
+    class Page internal constructor(private val c: Context, val subject: String, val name: String, private val script: String) {
+        @Volatile var used = System.currentTimeMillis()
+        /** 用户正打开着看。 */
+        @Volatile var watched = false
+        /** 用户伸过手了：他离开之前，智能体不动。 */
+        @Volatile var yours = false
+        /** 用户要它一直开着。 */
+        @Volatile var keep = false
+        @Volatile var dead = false; private set
+        @Volatile var url = ""; private set
+        @Volatile var title = ""; private set
+        /** 最后一个真正的网址。空白页、网页自己拼出来的页面，都算在它原来的网站头上。 */
+        @Volatile var place = ""; private set
+        val host: String get() = CageHost.of(place)
+        private fun at(u: String) { url = u; if (u.startsWith("http")) place = u }
+        /** 用户自己在用时，网页问「确定吗」就给他看。 */
+        @Volatile internal var asker: ((String, (Boolean) -> Unit) -> Unit)? = null
+        /** 这个智能体不能去的网站，每次动手前更新。空 = 用户自己在用，不限制。 */
+        @Volatile internal var banned: (String) -> String? = { null }
+        /** 上一次被拦下的跳转、网页弹过的话，说一次就清掉。 */
+        @Volatile internal var said = ""
+        @Volatile private var starts = 0
+
+        private val sink = ImageReader.newInstance(W, H, PixelFormat.RGBA_8888, 2).apply { setOnImageAvailableListener({ r -> try { r.acquireLatestImage()?.close() } catch (_: Exception) { } }, back) }
+        private val display: VirtualDisplay = c.getSystemService(DisplayManager::class.java).createVirtualDisplay("fds-browser", W, H, 160, sink.surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION)
+        private val room = Presentation(c, display.display, android.R.style.Theme_Material_Light_NoActionBar)
+        internal val web: WebView
+
+        init {
+            web = WebView(room.context)
+            web.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false; setSupportMultipleWindows(false); mediaPlaybackRequiresUserGesture = true
+                useWideViewPort = true; loadWithOverviewMode = true; builtInZoomControls = true; displayZoomControls = false; setGeolocationEnabled(false); mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                // 按电脑上的 Chrome 来，网站才会给电脑版页面。版本号用手机上这个内核真实的
+                val v = Regex("Chrome/([\\d.]+)").find(userAgentString)?.groupValues?.get(1) ?: "130.0.0.0"
+                userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$v Safari/537.36" }
+            CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) }
+            web.webViewClient = object : WebViewClient() {
+                override fun onPageStarted(v: WebView, u: String, icon: Bitmap?) { starts++; at(u) }
+                override fun doUpdateVisitedHistory(v: WebView, u: String, reload: Boolean) { at(u); title = v.title.orEmpty() }
+                override fun onPageFinished(v: WebView, u: String) { at(v.url ?: u); title = v.title.orEmpty(); CookieManager.getInstance().flush(); note() }
+                override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean { val u = r.url
+                    if (u.scheme != "https" && u.scheme != "http") { said = "网页想打开别的应用，没有让它打开"; return true }
+                    if (!r.isForMainFrame) return false
+                    val no = stop(u.host.orEmpty()) ?: return false; said = "没有去 ${u.host}：$no"; return true }
+                override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? =
+                    if (PageRules.inside(r.url.host.orEmpty()) && (r.url.scheme == "http" || r.url.scheme == "https")) WebResourceResponse("text/plain", "utf-8", 403, "No", emptyMap(), "".byteInputStream()) else null
+                override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean { dead = true; return true }
+            }
+            web.webChromeClient = object : WebChromeClient() {
+                override fun onReceivedTitle(v: WebView, t: String?) { title = t.orEmpty() }
+                override fun onPermissionRequest(r: PermissionRequest) = r.deny()
+                override fun onJsAlert(v: WebView, u: String, m: String, r: JsResult): Boolean { if (yours) asker?.invoke(m.take(500)) { } else said = "网页弹出：" + m.take(200); r.confirm(); return true }
+                // 智能体在用时，网页问「确定吗」一律当作取消：多半是删除、离开这类不好恢复的事
+                override fun onJsConfirm(v: WebView, u: String, m: String, r: JsResult): Boolean { val a = asker; if (yours && a != null) { a(m.take(500)) { if (it) r.confirm() else r.cancel() }; return true }; said = "网页问「${m.take(200)}」，已经替你选了取消。要确定的话请用户自己来"; r.cancel(); return true }
+                override fun onJsPrompt(v: WebView, u: String, m: String, d: String?, r: android.webkit.JsPromptResult): Boolean { said = "网页要你填：" + m.take(200) + "，已经取消"; r.cancel(); return true }
+                override fun onJsBeforeUnload(v: WebView, u: String, m: String, r: JsResult): Boolean { r.confirm(); return true }
+            }
+            room.window!!.apply { setFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE); setBackgroundDrawable(android.graphics.drawable.ColorDrawable(-1)) }
+            room.setContentView(web, android.view.ViewGroup.LayoutParams(-1, -1)); room.show()
+        }
+        /** 这个网站进不进得去。用户自己动手时只拦本机和局域网。 */
+        internal fun stop(h: String): String? = if (PageRules.inside(h)) "不能访问本机或局域网地址" else if (yours || subject == USER) null else PageRules.site(CageHost.normal(h)) ?: banned(CageHost.normal(h))
+
+        internal fun destroy() { dead = true; CookieManager.getInstance().flush(); try { web.stopLoading(); room.setContentView(android.view.View(c)); web.destroy() } catch (_: Exception) { }
+            try { room.dismiss() } catch (_: Exception) { }; display.release(); sink.close() }
+
+        /** 把画面接到用户正看着的地方；空 = 收回来。 */
+        fun showOn(s: Surface?) { if (!dead) try { display.surface = s ?: sink.surface } catch (_: Exception) { } }
+        /** 用户的手。坐标已经换算成页面这块屏幕上的。 */
+        fun touch(e: MotionEvent) { if (!dead) web.dispatchTouchEvent(e) }
+
+        // ---- 下面这些在后台线程调用 ----
+
+        internal fun js(code: String): JsonObject {
+            val l = CountDownLatch(1); var out: String? = null; val at = starts
+            main.post { try { web.evaluateJavascript(script) { }; web.evaluateJavascript("(function(){try{return $code}catch(e){return JSON.stringify({error:String(e)})}})()") { out = it; l.countDown() } } catch (_: Exception) { l.countDown() } }
+            if (!l.await(12, TimeUnit.SECONDS)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页没有响应，可以用 browser.go 重新载入")
+            val s = try { (Json.parseToJsonElement(out ?: "null") as? JsonPrimitive)?.contentOrNull } catch (_: Exception) { null }
+            return try { Json.parseToJsonElement(s!!) as JsonObject } catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, if (at != starts) "页面刚刚换了，重新读一次" else "这个页面读不出来") }
+        }
+        /** 等页面载入、内容不再大变。最多等 most 毫秒。 */
+        internal fun settle(most: Long, first: Long = 250) { val end = SystemClock.uptimeMillis() + most; Thread.sleep(first); var last = -1; var calm = 0
+            while (SystemClock.uptimeMillis() < end) { if (dead) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这个页面崩溃了，重新打开试试")
+                val o = try { js("__fdsp.state()") } catch (_: ToolException) { null }; val n = o?.num("moved")?.toInt() ?: -2
+                if (o?.str("ready") == "complete" && kotlin.math.abs(n - last) <= 3) { if (++calm >= 2) return } else calm = 0
+                last = n; Thread.sleep(200) } }
+        internal fun load(u: String) { val before = starts; onMain { web.loadUrl(u) }; val end = SystemClock.uptimeMillis() + 8_000; while (starts == before && said.isEmpty() && SystemClock.uptimeMillis() < end) Thread.sleep(50); settle(12_000) }
+        /** 像手指点了一下。 */
+        internal fun tap(x: Float, y: Float) { val t = SystemClock.uptimeMillis()
+            fun send(act: Int, at: Long) = onMain { MotionEvent.obtain(t, at, act, x, y, 0).let { it.source = android.view.InputDevice.SOURCE_TOUCHSCREEN; web.dispatchTouchEvent(it); it.recycle() } }
+            send(MotionEvent.ACTION_DOWN, t); Thread.sleep(60); send(MotionEvent.ACTION_UP, SystemClock.uptimeMillis()) }
+        internal fun key(code: Int) = onMain { web.requestFocus(); web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
+        internal fun shot(): Bitmap? { val b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888); val l = CountDownLatch(1); var ok = false
+            main.post { try { android.view.PixelCopy.request(room.window!!, b, { ok = it == android.view.PixelCopy.SUCCESS; l.countDown() }, back) } catch (_: Exception) { l.countDown() } }
+            l.await(5, TimeUnit.SECONDS); return b.takeIf { ok } }
+    }
+    private val back by lazy { Handler(HandlerThread("fds-browser").apply { start() }.looper) }
+
+    internal fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    internal fun JsonObject.num(k: String) = (this[k] as? JsonPrimitive)?.doubleOrNull
+    internal fun JsonObject.yes(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull == true
+    internal fun JsonObject.item() = PageRules.Item(str("kind"), str("label"), str("value"), yes("secret"), yes("search"), yes("submit"), str("to"), yes("off"), if (this["on"] is JsonPrimitive) yes("on") else null)
+}
+
+internal object CageHost {
+    fun normal(h: String) = h.lowercase().trimEnd('.')
+    fun of(url: String): String = try { android.net.Uri.parse(url).host?.let(::normal).orEmpty() } catch (_: Exception) { "" }
+}

@@ -28,7 +28,7 @@ class TrustGate {
 
     companion object {
         /** 读外部内容的工具：用完之后算“被污染” */
-        val READS_OUTSIDE = setOf("web.fetch", "web.search", "web.call", "web.ask_ai", "web.ask_result", "screen.read", "screen.read_image", "screen.capture", "image.view",
+        val READS_OUTSIDE = setOf("web.fetch", "web.search", "web.call", "web.ask_ai", "web.ask_result", "browser.open", "browser.read", "browser.click", "browser.go", "browser.shot", "screen.read", "screen.read_image", "screen.capture", "image.view",
             "screen.elements", "notifications.read", "clipboard.read", "inbox.read", "doc.read", "file.inspect", "video.understand")
         /** 往外发东西（你的数据会离开手机或交到别人手里） */
         val SENDS_OUT = setOf("share.text", "fs.share", "sms.compose", "phone.dial", "clipboard.write", "ai_app.ask", "vision.look", "image.edit")
@@ -37,6 +37,7 @@ class TrustGate {
         /** 1.9.95：「钱/密码」只看真正会动手的操作（点屏幕、输入、往外发、打开网址），
          *  读文件、写代码、问别的 AI 时文字里出现这些词不算——以前见词就拦，连查资料都被拦。 */
         fun actsOnWorld(toolId: String) = toolId.startsWith("screen.") || toolId.startsWith("device.") || toolId.startsWith("store.") ||
+            toolId == "browser.click" || toolId == "browser.type" ||
             toolId == "code.phone" || toolId == "playbook" || toolId == "web.call" ||
             (toolId in SENDS_OUT && toolId !in setOf("ai_app.ask", "vision.look", "image.edit"))
         val MONEY = Regex("付款|支付|转账|收款|红包|充值|购买|下单|提现|银行|密码|验证码")

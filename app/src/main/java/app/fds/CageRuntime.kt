@@ -120,8 +120,14 @@ internal object CageRuntime {
         } catch (_: Exception) { CageGate.Decision(CageGate.Verdict.DENY, "权限判断出错，为了安全先不执行。") }
     }
 
-    private fun alone(c: Context, subject: String, holder: Any?, d: ToolDescriptor, a: JsonObject): CageGate.Decision = try {
-        val e = ToolEffects.of(d.id) { (a[it] as? JsonPrimitive)?.contentOrNull.orEmpty() }
+    /** 浏览器里的每一步都算在它现在所在的网站头上；参数里没有网址，由这里补，智能体改不了。 */
+    private fun placed(subject: String, id: String, a: JsonObject): JsonObject = if (!id.startsWith("browser.") || id == "browser.open") a
+        else JsonObject(a + ("url" to kotlinx.serialization.json.JsonPrimitive(app.fds.browse.Browser.urlOf(subject))))
+
+    private fun alone(c: Context, subject: String, holder: Any?, d: ToolDescriptor, raw: JsonObject): CageGate.Decision = try {
+        val a = placed(subject, d.id, raw)
+        // 还没有打开网页：这一步只会得到「先打开」，没有可问的
+        val e = if (d.id.startsWith("browser.") && d.id != "browser.open" && app.fds.browse.Browser.urlOf(subject).isEmpty()) ToolEffects.of("browser.close") { "" } else ToolEffects.of(d.id) { (a[it] as? JsonPrimitive)?.contentOrNull.orEmpty() }
         val generation = CageAccess.generation(subject)
         val snap = CageAccess.snapshot(c, subject)
         // 插件是别人写的代码，虽然跑在手机里，也按外部智能体那一套更严的规则判断
@@ -227,6 +233,8 @@ internal object CageRuntime {
     /** 网页跳转的每一站都按网站禁令再查。没有主体（用户自己操作）时不限制。 */
     fun siteAllowed(host: String): Boolean = sites.get()?.none { CageTarget.within(Kind.SITE, host.lowercase().trimEnd('.'), it) } ?: true
     private val sites = ThreadLocal<Set<String>>()
+    /** 正在用的这个智能体不能去的网站。 */
+    fun sitesNow(): Set<String> = sites.get().orEmpty()
     /** 通知按来源应用过滤。 */
     fun sourceAllowed(pkg: String): Boolean = sources.get()?.none { it.equals(pkg, true) } ?: true
     private val sources = ThreadLocal<Set<String>>()

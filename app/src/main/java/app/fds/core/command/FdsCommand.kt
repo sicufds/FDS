@@ -148,6 +148,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
         return r
     }
     /** 屏幕动作：flag 是工具用来表示「真的做了」的字段；工具说没做就是没做，工具没核实的也照实写。 */
+    private fun number(t: String) = t.trim('[', ']', '#').toIntOrNull()?.takeIf { it > 0 } ?: throw CommandError("编号写网页里 [ ] 中的数字，例如 fds browser click 12。")
+    private fun page(r: JsonObject) = r.str("title") + "\n" + r.str("url") + "\n" + r.str("notice").let { if (it.isEmpty()) "" else "注意：$it\n" } + "\n" + r.str("text") + r.str("next_offset").let { if (it.isEmpty()) "" else "\n（还有内容。接着读：fds browser read --offset $it）" }
     private fun act(tool: String, args: JsonObject, flag: String, done: String, failed: String): String {
         val r = call(tool, args); if (r.str(flag) == "false") throw Stop(failed)
         val more = listOf("popup_closed", "note", "account").map { asCommands(r.str(it)) }.filter { it.isNotEmpty() }
@@ -309,6 +311,13 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
                 { val r = call("user.help", JsonObject(at + o("request" to a.text(0), "seconds" to if (local) s else minOf(s, HELP_FAR_S)))); if (r.str("done") != "true") throw Stop(r.str("note")); "用户做好了。先用 fds screen read 重新看屏幕。" } }
             "web get" -> { val url = a.text(0).let { if ("://" in it) it else "https://$it" }; val from = int("offset");
                 { val r = call("web.fetch", o("url" to url, "offset" to from)); r.str("text") + r.str("next_offset").let { if (it.isEmpty()) "" else "\n（还有内容。接着读加 --offset $it）" } } }
+            "browser open" -> { val url = a.text(0).let { if ("://" in it) it else "https://$it" }; { page(call("browser.open", o("url" to url))) } }
+            "browser read" -> { val from = int("offset"); { page(call("browser.read", o("offset" to from))) } }
+            "browser click" -> { val n = number(a.text(0)); { page(call("browser.click", o("n" to n))) } }
+            "browser type" -> { val n = number(a.text(0)); val more = "append" in a.opts; { val r = call("browser.type", o("n" to n, "text" to a.text(1), "append" to if (more) true else null)); if (r.str("typed") != "true") throw Stop(r.str("note").ifEmpty { "没有填进去。" }); "已经填好，现在是「${r.str("now")}」。要提交再点按钮，或者 fds browser go enter。" } }
+            "browser go" -> { val d = a.text(0).lowercase(); { val r = call("browser.go", o("action" to d)); if (r["moved"] != null) (if (r.str("moved") == "true") "翻了一屏。" else "没有动，已经到头。") + "看画面用 fds browser shot，看文字用 fds browser read。" else page(r) } }
+            "browser shot" -> ({ "已截图：" + call("browser.shot", o()).str("path") })
+            "browser close" -> ({ call("browser.close", o()); "页面关掉了，登录还在。" })
             "screen tap" -> { val (xy, t0) = target(a, true); val quick = "quick" in a.opts; if (quick && !xy) throw CommandError("--quick 只能和坐标一起用，例如 fds screen tap 500,800 --quick。")
                 val t = if (quick) JsonObject(t0 + ("quick" to JsonPrimitive(true))) else t0; { act(if (xy) "screen.tap_point" else "screen.tap", t, "tapped", "已点 ${a.text(0)}", "没有点到 ${a.text(0)}。") } }
             "screen press" -> { val (_, t) = target(a, false); { act("screen.long_press", t, "pressed", "已长按 ${a.text(0)}", "没有长按到 ${a.text(0)}。") } }
@@ -357,7 +366,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
         const val ROOT = "/sdcard"
         private val HELP = setOf("help", "--help", "-h", "-help")
         private val MISSING = listOf("不存在", "找不到", "not_found")
-        private val NOUNS = mapOf("files" to "file", "fs" to "file", "apps" to "app", "screens" to "screen", "ui" to "screen", "文件" to "file", "应用" to "app", "屏幕" to "screen", "system" to "sys", "shell" to "sys", "adb" to "sys", "系统" to "sys", "网页" to "web", "http" to "web", "url" to "web", "撤回" to "undo")
+        private val NOUNS = mapOf("files" to "file", "fs" to "file", "apps" to "app", "screens" to "screen", "ui" to "screen", "文件" to "file", "应用" to "app", "屏幕" to "screen", "system" to "sys", "shell" to "sys", "adb" to "sys", "系统" to "sys", "网页" to "web", "浏览器" to "browser", "http" to "web", "url" to "web", "撤回" to "undo")
         /** 要用 file.inspect 读的格式。 */
         private val PACKED = setOf("zip", "apk", "jar", "aar", "rwmod", "gguf", "7z")
         /** 系统设置里能一步打开的页面，中文名也认。 */
@@ -401,6 +410,13 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("screen", "shot", "", "截图，返回图片路径。", 0, 0, "fds screen shot", setOf("screenshot", "capture")),
             Verb("screen", "own", "[open|close|status]", "打开或关掉你自己的屏幕。打开后你的 fds screen 和 fds app open 都在那里，不占用户的屏幕，用户照常用手机。事情要好几步时先打开，做完关掉。", 0, 1, "fds screen own open && fds app open 计算器 && fds screen read", setOf("self", "virtual")),
             Verb("user", "hand", "<要他做什么>", "请用户亲手做一小步，等他做完。自己点不中、要输密码或过人机验证时用。不要请他替你付款或授权。", 1, 1, "fds user hand \"点一下圈住的图标\" --at 540,1200", setOf("do", "assist"), mapOf("at" to "圈出位置：屏幕上的文字、#编号或 x,y", "seconds" to "最多等几秒，10 到 150，不写是 $HELP_S")),
+            Verb("browser", "open", "<网址>", "在 FDS 内置的电脑版浏览器里打开网页，用用户在里面登录过的账号，不占用户的屏幕。能点能填的前面有 [编号]。只要公开网页的文字用 fds web get 更快。", 1, 1, "fds browser open https://github.com", setOf("goto", "start")),
+            Verb("browser", "read", "", "重新读现在这一页。", 0, 0, "fds browser read", setOf("look", "dump"), mapOf("offset" to "从第几个字开始读"), reads = true),
+            Verb("browser", "click", "<编号>", "点网页里的一个东西，返回点完以后的页面。", 1, 1, "fds browser click 12", setOf("tap")),
+            Verb("browser", "type", "<编号> <文字>", "在输入框里填字，或在下拉里选一项。不会自动提交。", 2, 2, "fds browser type 3 \"要搜的字\"", setOf("fill", "input"), mapOf("append" to "接在原来的后面")),
+            Verb("browser", "go", "<down|up|back|forward|reload|enter|escape>", "翻一屏、后退、前进、重新载入、按回车、关掉弹层。", 1, 1, "fds browser go down"),
+            Verb("browser", "shot", "", "截下现在这一屏，存进工作区。", 0, 0, "fds browser shot", setOf("capture", "screenshot")),
+            Verb("browser", "close", "", "关掉你的页面，登录会留着。", 0, 0, "fds browser close"),
             Verb("web", "get", "<网址>", "读一个公开网页或接口的文字，不带登录信息。", 1, 1, "fds web get https://example.com", setOf("fetch", "read", "open", "curl"), mapOf("offset" to "从第几个字开始读"), reads = true),
             Verb("sys", "", "<系统命令>", "用高级权限执行一条系统命令，例如停用应用、限制后台、看电池。只认列出的写法。" + SystemCommand.list(), 1, 1, "fds sys pm disable-user --user 0 com.example.app"),
             Verb("on", "", "<设备> <命令>", "让用户的另一台手机执行一条 fds 命令，写法和本机一样；不写内容就列出有哪些设备。需要确认时弹窗在那台手机上。", 0, 100, "fds on 备用机 screen read"),

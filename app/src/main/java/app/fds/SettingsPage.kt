@@ -216,6 +216,7 @@ internal fun SettingsPage(
             val p = context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
             (if (Tiers.current(p) == Tiers.ALL) "完全控制" else "外部 AI 信任、档位") + " · 防误触、文件访问"
         }) { onOpen("toolbox") },
+        Entry(I.Home, "内置浏览器", "电脑版网页，登录一次，智能体就能在里面做事") { context.startActivity(android.content.Intent(context, app.fds.browse.BrowserActivity::class.java)) },
         Entry(I.Build, "插件与扩展", remember(showMods) { val n = app.fds.plugin.Plugins.all(context).size; if (n == 0) "写一个，或者导入别人的" else "$n 个插件" }) { showMods = true }
     ), "AI 在这台手机上能做什么")
     collectSection("隐私与安全", listOf(

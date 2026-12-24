@@ -1,0 +1,84 @@
+(function(){
+if(window.__fdsp&&window.__fdsp.v===1)return;
+const P={v:1,els:[],moved:0};
+try{new MutationObserver(()=>{P.moved++}).observe(document,{childList:true,subtree:true,characterData:true,attributes:true})}catch(e){}
+const one=s=>String(s||'').replace(/\s+/g,' ').trim();
+const up=e=>(e.tagName||'').toUpperCase();
+const SKIP={SCRIPT:1,STYLE:1,NOSCRIPT:1,TEMPLATE:1,HEAD:1,META:1,LINK:1,OBJECT:1,EMBED:1};
+const secret=e=>up(e)==='INPUT'&&(e.type==='password'||/cc-|one-time-code|password/.test(e.getAttribute('autocomplete')||''));
+const label=e=>{const t=up(e);let s=e.getAttribute('aria-label');
+if(!s&&e.getAttribute('aria-labelledby'))s=e.getAttribute('aria-labelledby').split(/\s+/).map(i=>{const x=e.ownerDocument.getElementById(i);return x?x.innerText:''}).join(' ');
+if(!s&&t==='INPUT'&&/^(submit|button|reset)$/.test(e.type))s=e.value;
+if(!s&&e.labels&&e.labels.length)s=e.labels[0].innerText;
+if(!s&&!/^(INPUT|TEXTAREA|SELECT)$/.test(t))s=e.innerText;
+if(!one(s)&&e.querySelector){const i=e.querySelector('img[alt],[aria-label],svg title');if(i)s=i.getAttribute('alt')||i.getAttribute('aria-label')||i.textContent}
+return one(one(s)||e.placeholder||e.title||e.getAttribute('data-placeholder')||e.name||'')};
+const kind=e=>{const t=up(e),r=(e.getAttribute('role')||'').toLowerCase();
+if(t==='A'&&e.hasAttribute('href'))return'链接';
+if(t==='INPUT'){const y=e.type;if(y==='hidden')return'';if(y==='checkbox'||r==='switch')return'勾选';if(y==='radio')return'单选';if(y==='file')return'选文件';if(/^(submit|button|reset|image)$/.test(y))return'按钮';if(y==='range')return'滑块';return'输入框'}
+if(t==='TEXTAREA'||r==='textbox'||r==='searchbox')return'输入框';
+if(e.isContentEditable&&!(e.parentElement&&e.parentElement.isContentEditable))return'输入框';
+if(t==='SELECT')return'下拉';
+if(t==='BUTTON'||t==='SUMMARY'||r==='button')return'按钮';
+if(r==='link')return'链接';if(r==='tab')return'标签页';if(r==='checkbox'||r==='switch')return'勾选';if(r==='radio')return'单选';
+if(/^(menuitem|menuitemcheckbox|menuitemradio|option|treeitem)$/.test(r))return'选项';
+if(t==='VIDEO'||t==='AUDIO')return'播放器';
+if(e.hasAttribute('onclick'))return'按钮';return''};
+const search=e=>e.type==='search'||(e.getAttribute('role')||'')==='searchbox'||/search|搜/i.test([e.name,e.id,e.placeholder,e.getAttribute('aria-label'),e.getAttribute('aria-placeholder'),e.closest('form')&&e.closest('form').getAttribute('action'),e.closest('[role=search]')?'search':''].join(' '));
+const shown=e=>{const s=getComputedStyle(e);if(s.display==='none'||s.visibility==='hidden'||Number(s.opacity)<0.02)return false;return true};
+const what=e=>{const k=kind(e),o={kind:k,label:label(e).slice(0,80)};
+if(k==='输入框'){if(secret(e))o.secret=true;else{const v=one('value'in e?e.value:e.innerText);if(v)o.value=v.slice(0,80);if(search(e))o.search=true}}
+if(k==='下拉'){const c=e.options[e.selectedIndex];o.value=c?one(c.text):'';o.options=[...e.options].slice(0,30).map(x=>one(x.text))}
+if(k==='勾选'||k==='单选')o.on=!!(e.checked||e.getAttribute('aria-checked')==='true');
+if(k==='标签页')o.on=e.getAttribute('aria-selected')==='true';
+if(k==='链接'){try{const u=new URL(e.href||e.getAttribute('href'),e.baseURI);o.to=u.origin===location.origin?u.pathname+u.search:u.href;o.to=o.to.slice(0,160)}catch(x){}}
+const t=up(e);if(t==='INPUT'&&/^(submit|image)$/.test(e.type)||t==='BUTTON'&&e.form&&e.type==='submit')o.submit=true;
+if(e.disabled||e.getAttribute('aria-disabled')==='true')o.off=true;return o};
+P.look=()=>{P.els=[];const out=[];let line='',left=30000,frames=0;
+const br=()=>{if(line.trim())out.push(line.trim());line=''};
+const walk=n=>{if(--left<0)return;
+if(n.nodeType===3){const t=one(n.data);if(t)line+=(line&&!line.endsWith(' ')?' ':'')+t;return}
+if(n.nodeType!==1&&n.nodeType!==11)return;
+if(n.nodeType===1){const t=up(n);if(SKIP[t]||t==='SVG'||t==='CANVAS')return;if(!shown(n))return;
+if(t==='BR'){br();return}
+if(t==='IFRAME'){let d=null;try{d=n.contentDocument}catch(e){}if(d&&d.body)walk(d.body);else{const r=n.getBoundingClientRect();if(r.width>60&&r.height>30)frames++}return}
+const k=kind(n);let r=null;
+if(k){r=n.getBoundingClientRect();if(r.width>=1&&r.height>=1||n.type==='checkbox'||n.type==='radio'){
+const o=what(n),i=P.els.push(n);const full=k==='输入框'||k==='下拉'?o.label:label(n);const deep=full.length>80||(k!=='输入框'&&k!=='下拉'&&n.querySelector&&n.querySelector('a[href],button,input,textarea,[role=button]'));
+br();line='['+i+'] '+k+(o.label?'「'+(deep?o.label.slice(0,40)+(o.label.length>40?'…':''):o.label)+'」':'（没有文字）')+(o.secret?' 要用户自己填':'')+(o.value?' 现在是「'+o.value+'」':'')+(o.options?' 可选：'+o.options.join('、').slice(0,300):'')+('on'in o?(o.on?' 已选':' 未选'):'')+(o.off?' 不能点':'')+(o.to&&k==='链接'?' → '+o.to:'');br();
+if(!deep)return}else return}
+const h=/^H[1-6]$/.test(t);const d=getComputedStyle(n).display;const b=!/^(inline|inline-block|inline-flex|contents)$/.test(d);
+if(b)br();if(h)line='## ';
+const root=n.shadowRoot||n;for(const c of(t==='SLOT'&&n.assignedNodes().length?n.assignedNodes():root.childNodes))walk(c);
+if(b||h){if(line==='## ')line='';br()}return}
+for(const c of n.childNodes)walk(c)};
+walk(document.body||document.documentElement);br();
+if(frames)out.push('（还有 '+frames+' 块嵌在别的网站里的内容，读不出来，可以截图看）');
+return JSON.stringify({title:document.title||'',url:location.href,text:out.join('\n'),count:P.els.length,cut:left<0,busy:document.readyState!=='complete'})};
+P.tell=i=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});return JSON.stringify(what(e))};
+P.state=()=>JSON.stringify({ready:document.readyState,moved:P.moved,url:location.href});
+P.at=i=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});
+e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const o=what(e);
+let x=0,y=0,f=e.ownerDocument.defaultView;const all=[...e.getClientRects()].filter(r=>r.width>0&&r.height>0);const r=all[0]||e.getBoundingClientRect();
+const cx=r.left+r.width/2,cy=r.top+r.height/2;const hit=(e.getRootNode().elementFromPoint||document.elementFromPoint).call(e.getRootNode().elementFromPoint?e.getRootNode():document,cx,cy);
+if(hit&&hit!==e&&!e.contains(hit)&&!hit.contains(e)&&!(e.labels&&[...e.labels].some(l=>l.contains(hit))))o.under=label(hit).slice(0,40)||up(hit).toLowerCase();
+x=cx;y=cy;while(f!==window&&f.frameElement){const q=f.frameElement.getBoundingClientRect();x+=q.left+f.frameElement.clientLeft;y+=q.top+f.frameElement.clientTop;f=f.parent}
+const v=window.visualViewport;const s=v?v.scale:1;o.x=(x-(v?v.offsetLeft:0))*s*devicePixelRatio;o.y=(y-(v?v.offsetTop:0))*s*devicePixelRatio;
+o.inside=x>=0&&y>=0&&x<innerWidth&&y<innerHeight;return JSON.stringify(o)};
+P.type=(i,text,more)=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});const o=what(e);
+if(o.secret)return JSON.stringify({secret:true});
+if(o.kind==='下拉'){const c=[...e.options].find(x=>one(x.text)===one(text))||[...e.options].find(x=>one(x.text).includes(one(text)));if(!c)return JSON.stringify({none:true});e.value=c.value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:true,now:one(c.text)})}
+if(o.kind!=='输入框')return JSON.stringify({wrong:o.kind});
+const d=e.ownerDocument;e.focus();
+if('value'in e){try{e.setSelectionRange(more?e.value.length:0,e.value.length)}catch(x){if(!more)e.select()}}
+else{const s=d.getSelection(),r=d.createRange();r.selectNodeContents(e);if(more)r.collapse(false);s.removeAllRanges();s.addRange(r)}
+const want='value'in e?(more?e.value+text:text):null;
+let ok=false;try{ok=text===''?d.execCommand('delete'):d.execCommand('insertText',false,text)}catch(x){}
+if(want!==null&&e.value!==want&&!(e.value&&ok)){const p=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value');p&&p.set?p.set.call(e,want):e.value=want;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}
+const now='value'in e?e.value:e.innerText;return JSON.stringify({ok:text===''?!one(now):one(now).includes(one(text)),now:one(now).slice(0,120)})};
+P.active=()=>{let e=document.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e||e===document.body)return JSON.stringify({none:true});return JSON.stringify(what(e))};
+P.scroll=d=>{const c=document.scrollingElement||document.documentElement;const f=e=>e&&e.scrollHeight>e.clientHeight+40&&/(auto|scroll)/.test(getComputedStyle(e).overflowY);
+let t=c.scrollHeight>innerHeight+40?c:null;if(!t){let e=document.elementFromPoint(innerWidth/2,innerHeight/2);while(e&&!f(e))e=e.parentElement;t=e||c}
+const a=t.scrollTop;t.scrollBy({top:d*(t===c?innerHeight:t.clientHeight)*0.85,behavior:'instant'});return JSON.stringify({moved:Math.abs(t.scrollTop-a)>2,end:t.scrollTop+(t===c?innerHeight:t.clientHeight)>=t.scrollHeight-4})};
+Object.defineProperty(window,'__fdsp',{value:P,configurable:true});
+})()

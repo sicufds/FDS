@@ -26,9 +26,9 @@ internal object Remember {
         "debug.echo", "debug.needs_approval"
     )
     /** 按网站记：只对这一个网站长期允许；上传文件单独算。 */
-    val SITE = setOf("web.call")
+    val SITE = setOf("web.call", "browser.open", "browser.read", "browser.shot", "browser.click", "browser.type", "browser.go")
     val TOOL = setOf(
-        "agent.spawn", "ai_app.ask", "alarm.set", "app.find", "calc.eval", "calendar.add_event", "calendar.query",
+        "agent.spawn", "ai_app.ask", "alarm.set", "app.find", "browser.close", "calc.eval", "calendar.add_event", "calendar.query",
         "clipboard.read", "clipboard.write", "code.check", "code.edit", "code.exec", "code.grep", "code.js", "code.ls",
         "code.lua", "code.phone", "code.read", "code.run", "code.symbol", "code.write", "compute.python", "contacts.find",
         "dev.ship", "device.get_info", "device.list_apps", "device.open_app", "device.open_app_info", "device.open_link",
