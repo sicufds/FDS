@@ -16,7 +16,9 @@ import app.fds.core.cage.Cage
 import app.fds.core.cage.CageNetworkPolicy.Level
 import app.fds.core.cage.CageRecord
 import app.fds.core.cage.Kind
+import app.fds.core.tool.ToolException
 import app.fds.tools.screen.FdsAccessibilityService
+import app.fds.tools.screen.ScreenPrivacy
 import app.fds.tools.screen.SwipeTool
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -128,8 +130,10 @@ class LiveScreenDeviceTest {
             fun swipe(ms: Int): Long { seen.clear(); val t = android.os.SystemClock.elapsedRealtime()
                 SwipeTool().execute(kotlinx.serialization.json.buildJsonObject { for ((k, v) in mapOf("x1" to from, "y1" to y, "x2" to to, "y2" to y, "duration_ms" to ms)) put(k, JsonPrimitive(v)); put("quick", JsonPrimitive(true)) })
                 return android.os.SystemClock.elapsedRealtime() - t }
+            // 快，但不跳过权限：没有级别、前面的应用也不在名单里，一样被拦
+            val no = runCatching { swipe(100) }.exceptionOrNull(); assertTrue("$no", no is ToolException); assertTrue("$seen", seen.isEmpty())
             for (ms in listOf(100, 40, 20)) {
-                val took = swipe(ms); until("finger up") { seen.lastOrNull()?.first == android.view.MotionEvent.ACTION_UP }
+                val took = ScreenPrivacy.underCage(true) { swipe(ms) }; until("finger up") { seen.lastOrNull()?.first == android.view.MotionEvent.ACTION_UP }
                 android.util.Log.i("FdsLive", "swipe $ms took $took: $seen")
                 assertEquals("$seen", Triple(android.view.MotionEvent.ACTION_DOWN, from.toFloat(), y.toFloat()), seen.first()); assertEquals("$seen", to.toFloat(), seen.last().second, 1f); assertEquals("$seen", y.toFloat(), seen.last().third, 1f)
                 assertTrue("$ms took $took", took < ms + 700)

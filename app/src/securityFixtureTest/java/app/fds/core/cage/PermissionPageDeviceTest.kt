@@ -95,7 +95,7 @@ class PermissionPageDeviceTest {
         click("添加禁令"); wait("选择应用"); click(name); click("禁止「$name」"); wait("已生效，禁止：$name")
         CageAccess.record(ctx, subject)!!.let { assertEquals(setOf(Ban(Ban.ALL, Kind.APP, pkg)), it.bans); assertNull(it.level) }
         assertEquals(Level.Z, CageAccess.effective(ctx, subject))
-        wait("时限"); wait("联网与通知"); wait("特别授予"); wait("以后都允许的工具")
+        wait("时限"); wait("联网与通知"); wait("特别授予"); wait("不再询问的工具")
         // 级别只是打了勾，还没保存：底部写明，直接返回要先问；选「不保存」就真的不生效
         wait("改动还没有生效"); inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         wait("改动还没有保存"); click("不保存"); wait("closed")
