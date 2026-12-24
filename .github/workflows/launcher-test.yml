@@ -66,7 +66,8 @@ jobs:
                   for e in bad:
                       print('FAILED', c.attrib['name'], ' '.join((e.text or '').split())[:1500])
           print('passed', n)
-          raise SystemExit(0 if n else 'Error: no test passed')
+          pathlib.Path('out/passed').write_text(str(n))
           PY
-          if [ $code != 0 ]; then grep -hE 'adbd|AdbDebugging|fds_launcher|AndroidRuntime|avc: ' out/device.log | tail -60 | sed 's/^/FAILED log /' | cut -c1-300; fi
+          if [ $code != 0 ] || [ "$(cat out/passed)" = 0 ]; then grep -hE 'adbd|AdbDebugging|AdbService|fds_launcher|AndroidRuntime|avc: ' out/device.log | tail -60 | sed 's/^/FAILED log /' | cut -c1-300; fi
+          [ "$(cat out/passed)" != 0 ] || code=1
           exit $code

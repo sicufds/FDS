@@ -46,7 +46,9 @@ class LauncherDeviceTest {
         sh("svc wifi enable"); until("wifi", 40_000) { "is connected to" in sh("cmd wifi status") }
         val bssid = Regex("BSSID: ([0-9a-f:]{17})").find(sh("cmd wifi status"))?.groupValues?.get(1); note("wifi $bssid")
         sh("settings put global adb_wifi_enabled 1"); Thread.sleep(1_500); sh("service call adb 4 i32 1 s16 $bssid"); Thread.sleep(500); sh("settings put global adb_wifi_enabled 1")
-        var wifi = 0; until("wireless debugging is on; enabled=" + sh("settings get global adb_wifi_enabled")) { wifi = sh("getprop service.adb.tls.port").toIntOrNull() ?: 0; wifi > 0 }
+        var wifi = 0; note("supported ${sh("service call adb 12")} enabled ${sh("settings get global adb_wifi_enabled")} server '${sh("getprop persist.adb.tls_server.enable")}' port '${sh("getprop service.adb.tls.port")}' asked ${sh("service call adb 10")}")
+        // 端口属性不一定让 shell 读，问系统服务
+        until("wireless debugging is on") { wifi = Regex("Parcel\\(00000000 ([0-9a-f]{8})").find(sh("service call adb 10"))?.groupValues?.get(1)?.toInt(16) ?: 0; wifi in 1024..65535 }
         note("connect port ok, found by broadcast: ${find(false) == wifi}")
 
         // 没配对过：系统不认；码不对：配不上
