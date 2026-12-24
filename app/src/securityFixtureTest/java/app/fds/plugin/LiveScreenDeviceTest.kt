@@ -122,11 +122,11 @@ class LiveScreenDeviceTest {
         val pad = java.util.concurrent.atomic.AtomicReference<View>()
         inst.runOnMainSync {
             val v = View(ctx).apply { setBackgroundColor(Color.GRAY); setOnTouchListener { _, e -> seen.add(Triple(e.actionMasked, e.rawX, e.rawY)); true } }; pad.set(v)
-            wm.addView(v, WindowManager.LayoutParams(600, 400, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.OPAQUE))
+            wm.addView(v, WindowManager.LayoutParams(280, 200, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.OPAQUE))
         }
         try {
             until("pad placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
-            val y = at[1] + 200; val from = at[0] + 100; val to = at[0] + 480
+            val y = at[1] + 100; val from = at[0] + 40; val to = at[0] + 240
             fun swipe(ms: Int): Long { seen.clear(); val t = android.os.SystemClock.elapsedRealtime()
                 SwipeTool().execute(kotlinx.serialization.json.buildJsonObject { for ((k, v) in mapOf("x1" to from, "y1" to y, "x2" to to, "y2" to y, "duration_ms" to ms)) put(k, JsonPrimitive(v)); put("quick", JsonPrimitive(true)) })
                 return android.os.SystemClock.elapsedRealtime() - t }
@@ -139,8 +139,8 @@ class LiveScreenDeviceTest {
                 assertTrue("$ms took $took", took < ms + 700)
             }
         } finally { inst.runOnMainSync { wm.removeViewImmediate(pad.get()) } }
-        val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T))
-        assertEquals("插件运行完成", start(p, "const t = Date.now()\nfor (let i = 0; i < 10; i++) await swipe({ x: 300, y: 900 }, { x: 380, y: 900 }, 60)\nprint((Date.now() - t) / 10)")())
+        val (w, h) = LiveScreen.size(ctx); val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T))
+        assertEquals("插件运行完成", start(p, "const t = Date.now()\nfor (let i = 0; i < 10; i++) await swipe({ x: ${w / 2 - 40}, y: ${h / 2} }, { x: ${w / 2 + 40}, y: ${h / 2} }, 60)\nprint((Date.now() - t) / 10)")())
         android.util.Log.i("FdsLive", "plugin swipe ${lines()}"); assertTrue("${lines()}", lines().single().toDouble() < 900)
     }
 
