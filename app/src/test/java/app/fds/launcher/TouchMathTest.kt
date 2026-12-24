@@ -30,7 +30,8 @@ add device 3: /dev/input/event1
   input props:
     INPUT_PROP_DIRECT
 """
-    @Test fun findsTheTouchScreenOnly() { assertEquals(listOf(TouchMath.Panel("/dev/input/event2", 0, 10799, 0, 23999)), TouchMath.panels(list)); assertTrue(TouchMath.panels("").isEmpty()) }
+    @Test fun findsTheTouchScreenOnly() { assertEquals(listOf(TouchMath.Panel("/dev/input/event2", 0, 10799, 0, 23999)), TouchMath.panels(list))
+        assertEquals("有的手机不写明是触摸屏", 1, TouchMath.panels(list.replace("INPUT_PROP_DIRECT", "<none>")).size); assertTrue("触摸板不算", TouchMath.panels(list.replace("INPUT_PROP_DIRECT", "INPUT_PROP_POINTER")).isEmpty()); assertTrue(TouchMath.panels("").isEmpty()) }
 
     @Test fun rawPlacesBecomeScreenPlacesHoweverThePhoneIsTurned() {
         val p = TouchMath.Panel("x", 0, 10799, 0, 23999); fun at(turn: Int) = p.at(2700, 18000, 1080, 2400, turn).let { Math.round(it.x) to Math.round(it.y) }

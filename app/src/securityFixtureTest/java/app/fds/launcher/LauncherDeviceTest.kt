@@ -87,7 +87,7 @@ class LauncherDeviceTest {
             SideScreen.byUser(side, 300, 900, 300, 900, 50); assertEquals(dialer, front())
 
             SideScreen.close(me); assertEquals(null, SideScreen.lost(ctx, me, "screen.read")); until("the screen is gone") { ctx.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(side.id) == null }
-            dump("after close"); assertEquals(dialer, front())
+            dump("after close"); until("the user's app is still in front") { front() == dialer }
 
             // 用户关掉、服务停掉：先说清楚一次；中途没了的那一步什么也点不到
             val again = SideScreen.open(ctx, me, "测试"); SideScreen.within(me) { SideScreen.close(me, "用户关掉了你自己的屏幕"); Thread.sleep(500)
@@ -99,7 +99,7 @@ class LauncherDeviceTest {
     /** 真的从触摸屏来的手指（模拟器里用 root 往触摸屏设备里写），和插件的手指同时在一个窗口里：感知、合流、叫停、微调、归还。 */
     private fun twoHands() {
         val s0 = app.fds.tools.screen.FdsAccessibilityService::class.java.name; val wm = ctx.getSystemService(android.view.WindowManager::class.java)
-        val rooted = "uid=0" in sh("su 0 id"); val panels = TouchMath.panels(sh("getevent -pl")); note("touch: root $rooted panels $panels"); assertTrue("root $rooted panels $panels", rooted && panels.isNotEmpty())
+        val rooted = "uid=0" in sh("su 0 id"); val panels = TouchMath.panels(sh("getevent -pl")); note("touch: root $rooted panels $panels"); assertTrue("root $rooted panels $panels " + sh("getevent -pl").replace(Regex("\\s+"), " ").take(1200), rooted && panels.isNotEmpty())
         class Seen(val act: Int, val at: List<Triple<Int, Int, Int>>, val dev: Int)
         val seen = java.util.Collections.synchronizedList(ArrayList<Seen>()); val hands = java.util.Collections.synchronizedList(ArrayList<TouchLink.Hand>()); val at = IntArray(2); var pad: android.view.View? = null
         val P = app.fds.tools.screen.Strokes::P; fun s() = app.fds.tools.screen.FdsAccessibilityService.instance!!

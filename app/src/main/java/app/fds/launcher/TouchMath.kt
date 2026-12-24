@@ -13,11 +13,11 @@ internal object TouchMath {
         }
     }
 
-    /** 从 getevent -pl 的输出里挑出触摸屏：直接按在屏幕上的、能分清几根手指的。 */
-    fun panels(text: String): List<Panel> = text.split(Regex("(?m)^add device ")).drop(1).mapNotNull { d ->
+    /** 从 getevent -pl 的输出里挑出触摸屏：能分清几根手指的。触摸板不算；有写明「直接按在屏幕上」的，就只要那些。 */
+    fun panels(text: String): List<Panel> = text.split(Regex("(?m)^add device ")).drop(1).filter { "INPUT_PROP_POINTER" !in it }.let { l -> l.filter { "INPUT_PROP_DIRECT" in it && "ABS_MT_SLOT" in it }.ifEmpty { l } }.mapNotNull { d ->
         val path = Regex("^\\d+: (/dev/input/event\\d+)").find(d)?.groupValues?.get(1) ?: return@mapNotNull null
         fun range(n: String) = Regex("$n\\s*: value -?\\d+, min (-?\\d+), max (-?\\d+)").find(d)?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }?.takeIf { it.second > it.first }
-        if ("INPUT_PROP_DIRECT" !in d || range("ABS_MT_SLOT") == null || !Regex("ABS_MT_TRACKING_ID").containsMatchIn(d)) return@mapNotNull null
+        if (range("ABS_MT_SLOT") == null || !Regex("ABS_MT_TRACKING_ID").containsMatchIn(d)) return@mapNotNull null
         val x = range("ABS_MT_POSITION_X") ?: return@mapNotNull null; val y = range("ABS_MT_POSITION_Y") ?: return@mapNotNull null
         Panel(path, x.first, x.second, y.first, y.second)
     }
