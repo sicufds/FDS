@@ -249,7 +249,7 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
             "规则里提到 screen.read、device.open_app、fs.list 这类名字时，写对应的命令。\n"
         private const val OTHERS = "\n\n命令做不了的（跑代码、工作区文件、定时、记忆这些），才用后面列出的工具：输出一行 <tool_call>{\"name\":\"工具名\",\"arguments\":{参数}}</tool_call>。"
         /** 命令完全能代替的工具。参数更多、命令写不出来的（等文字消失、工作区文件）不在里面。 */
-        internal val COVERED = setOf("fs.list", "fs.search", "fs.hash", "fs.write", "fs.edit", "fs.mkdir", "fs.move", "fs.copy", "fs.delete", "fs.open", "system.look", "system.run", "device.open_app", "device.list_apps", "web.fetch", "undo",
+        internal val COVERED = setOf("fs.list", "fs.search", "fs.hash", "fs.write", "fs.edit", "fs.mkdir", "fs.move", "fs.copy", "fs.delete", "fs.open", "system.look", "system.run", "remote.list", "remote.run", "device.open_app", "device.list_apps", "web.fetch", "undo",
             "screen.read", "screen.elements", "screen.tap", "screen.tap_point", "screen.long_press", "screen.type_text", "screen.scroll", "screen.swipe", "screen.back", "screen.nav", "screen.wait_text", "screen.read_image", "screen.capture")
             .map { it.replace('.', '_') }.toSet()
         /** 这次任务里用户发的图，等第一次问网页 AI 时一起发。 */

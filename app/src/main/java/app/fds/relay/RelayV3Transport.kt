@@ -77,9 +77,18 @@ interface RelayV3Handler {
     fun call(tool: String, args: JSONObject, auth: String, resource: String, gen: Int): Pair<Boolean, String>
 }
 
+/** 其他手机的设备通道，和外部 AI 共用这一条连接。这些方法都在传输的锁里调用，不能等待。 */
+interface RelayV3Link {
+    fun online(text: (String) -> Unit, bytes: (ByteArray) -> Unit, gen: Int)
+    fun offline()
+    fun frame(b: ByteArray)
+    fun slot(slot: String, ok: Boolean)
+}
+
 class RelayV3Transport(
     private val origin: String,
     private val handler: RelayV3Handler = Reject,
+    private val link: RelayV3Link? = null,
     private val sign: (origin: String, nonce: String) -> String = { o, n -> DeviceTrustKey.signRelayHello(o, n) },
     private val spki: () -> String = { DeviceTrustKey.publicKey() },
     private val deviceId: () -> String = { DeviceTrustKey.deviceId() },
@@ -118,6 +127,7 @@ class RelayV3Transport(
         gen = 0
         channel?.disconnected()
         channel = null
+        link?.offline()
     }
 
     @Synchronized fun start() {
@@ -134,6 +144,9 @@ class RelayV3Transport(
                     if (key !== attempt || stopped) return
                     handle({ check(webSocket.send(it)) }, { code -> webSocket.close(code, "") }, id, text)
                 }
+            }
+            override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                synchronized(this@RelayV3Transport) { if (key === attempt && !stopped && connected) link?.frame(bytes.toByteArray()) }
             }
             // 对方主动断开：马上当作断线处理。不接这个回调的话，界面会一直显示「已连上」，要等心跳超时才发现
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -202,7 +215,11 @@ class RelayV3Transport(
                 connected = true
                 failures = 0
                 onState("已连上")
+                val socket = ws
+                link?.online({ t -> synchronized(this) { check(key === attempt && connected && g == gen); send(t) } },
+                    { b -> synchronized(this) { check(key === attempt && connected && g == gen && socket?.send(okio.ByteString.of(*b)) == true) } }, g)
             }
+            "link_slot" -> if (connected && m.optInt("gen") == gen) link?.slot(m.optString("slot"), m.optBoolean("ok"))
             "oauth" -> {
                 if (!connected || m.optInt("gen") != gen) return
                 val rid = m.optString("requestId")

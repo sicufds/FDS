@@ -85,6 +85,7 @@ class RelayService : Service() {
     override fun onCreate() {
         super.onCreate()
         app.fds.relay.pair.PairedTools.host = ::runPaired
+        app.fds.relay.link.Devices.runner = ::runDevice
     }
 
     // 已配对连接：每个通行证一个独立队列和授权记录；通行证失效即作废
@@ -107,13 +108,24 @@ class RelayService : Service() {
         }
     }
 
+    /** 另一台手机发来的一步。由它自己的线程调用，一步一步来；检查、弹窗、日志和外部 AI 完全相同。 */
+    private fun runDevice(link: String, name: String, tool: String, args: JsonObject, stopped: () -> Boolean): app.fds.relay.link.LinkHost.Done {
+        val lease = LegacyRelaySession(); var image: Pair<String, String>? = null
+        val watch = Thread { try { while (lease.live()) { if (stopped()) { lease.revoke(); break }; Thread.sleep(150) } } catch (_: InterruptedException) { } }.apply { isDaemon = true; start() }
+        return try {
+            val (ok, out) = RemoteCaller.run(name) { handle(tool, args, lease, name, Principals.deviceId(link)) { image = it } }
+            val text = if (tool == "fds_tools" || RelayLogic.command(tool, args) != null) RelayLogic.clip(out, 20000) else RelayLogic.deliver(out)
+            app.fds.relay.link.LinkHost.Done(ok, text, image?.first, image?.second, if (lease.notificationSensitive) setOf("NOTIFICATION") else emptySet())
+        } finally { watch.interrupt(); lease.revoke() }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "AI 连接", NotificationManager.IMPORTANCE_LOW))
         startForeground(NOTE_ID, note(READY), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        if (!app.fds.relay.pair.PairingHost.on(this)) {
+        if (!app.fds.relay.pair.PairingHost.wanted(this)) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -124,6 +136,7 @@ class RelayService : Service() {
 
     override fun onDestroy() {
         if (app.fds.relay.pair.PairedTools.host != null) app.fds.relay.pair.PairedTools.host = null
+        app.fds.relay.link.Devices.runner = null
         paired.values.forEach { it.revoke() }; paired.clear()
         app.fds.tools.screen.TouchShield.releaseForUser(this)
         if (running === this) running = null
@@ -154,7 +167,7 @@ class RelayService : Service() {
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
                 .setContentTitle("$agent 正在使用你的手机")
                 .setStyle(Notification.BigTextStyle().bigText("第一步：" + summary.take(80) +
-                    "\n不是你让它做的？去「我的 → 外部 AI 连接」撤销它，立刻失效。"))
+                    "\n不是你让它做的？去「设置 → 外部 AI 连接」或「我的设备」撤销它，立刻失效。"))
                 .setContentText("第一步：" + summary.take(60))
                 .setAutoCancel(true)
                 .build()

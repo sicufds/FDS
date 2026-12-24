@@ -41,7 +41,8 @@ object Later {
     private const val KEY_DAY = "later_day"
     private const val KEY_COUNT = "later_count"
 
-    class Item(val id: Int, val at: Long, val note: String, val goal: String, val tries: Int = 0)
+    class Item(val id: Int, val at: Long, val note: String, val goal: String, val tries: Int = 0,
+        /** 定下它的那个任务来自手机外面。旧数据没写的按来自外面算。 */ val far: Boolean = true)
 
     // ---------- 纯逻辑，方便测试 ----------
 
@@ -69,7 +70,7 @@ object Later {
             "\n先看看现在的情况（比如 screen.read、读文件），再接着把事做完；做完简单告诉用户结果。"
 
     fun encode(items: List<Item>): String = buildJsonArray {
-        for (i in items) add(buildJsonObject { put("id", i.id); put("at", i.at); put("note", i.note); put("goal", i.goal); put("tries", i.tries) })
+        for (i in items) add(buildJsonObject { put("id", i.id); put("at", i.at); put("note", i.note); put("goal", i.goal); put("tries", i.tries); put("far", i.far) })
     }.toString()
 
     fun parse(s: String?): List<Item> = try {
@@ -77,7 +78,7 @@ object Later {
             val o = e as? JsonObject ?: return@mapNotNull null
             fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull ?: ""
             Item((o["id"] as? JsonPrimitive)?.intOrNull ?: 0, (o["at"] as? JsonPrimitive)?.longOrNull ?: 0L, str("note"), str("goal"),
-                (o["tries"] as? JsonPrimitive)?.intOrNull ?: 0)
+                (o["tries"] as? JsonPrimitive)?.intOrNull ?: 0, str("far") != "false")
         }
     } catch (e: Exception) { emptyList() }
 
@@ -107,11 +108,11 @@ object Later {
     }
 
     @Synchronized
-    fun schedule(c: Context, minutes: Int, note: String, goal: String): Item {
+    fun schedule(c: Context, minutes: Int, note: String, goal: String, far: Boolean): Item {
         val items = list(c)
         refuse(items.size, usedToday(c), minutes)?.let { throw ToolException(ErrorCodes.INVALID_ARGUMENTS, it) }
         val id = ((items.maxOfOrNull { it.id } ?: 0) + 1) % 10_000
-        val item = Item(id, awake(System.currentTimeMillis() + minutes * 60_000L), note.take(300), goal.take(1500))
+        val item = Item(id, awake(System.currentTimeMillis() + minutes * 60_000L), note.take(300), goal.take(1500), far = far)
         saveList(c, items + item)
         prefs(c).edit().putString(KEY_DAY, today()).putInt(KEY_COUNT, usedToday(c) + 1).apply()
         arm(c, item)
@@ -129,7 +130,7 @@ object Later {
         val item = list(c).firstOrNull { it.id == id } ?: return
         if (app.runner.running) {
             if (item.tries >= 5) { cancel(c, id); try { app.log.add("【回来接着做】AI 一直在忙，放弃了：" + item.note) } catch (e: Exception) { }; return }
-            val next = Item(item.id, System.currentTimeMillis() + 3 * 60_000L, item.note, item.goal, item.tries + 1)
+            val next = Item(item.id, System.currentTimeMillis() + 3 * 60_000L, item.note, item.goal, item.tries + 1, item.far)
             saveList(c, list(c).map { if (it.id == id) next else it })
             arm(c, next)
             return
@@ -137,7 +138,7 @@ object Later {
         saveList(c, list(c).filter { it.id != id })
         notify(c, item)
         try { app.log.add("【回来接着做】" + item.note) } catch (e: Exception) { }
-        app.runner.start(goal(item, System.currentTimeMillis()), { }, { })
+        app.runner.comeBack(goal(item, System.currentTimeMillis()), item.far)
     }
 
     private fun notify(c: Context, item: Item) {
@@ -189,7 +190,7 @@ class LaterTool(context: Context) : Tool {
         if (RemoteCaller.active) throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
             "task.later 只能叫醒 FDS 手机里的 AI，叫不醒通过连接接入的你。请用你自己平台的定时/稍后提醒功能；没有的话，如实告诉用户到时需要他来叫你。")
         val goal = (appContext as? FdsApp)?.runner?.currentGoal.orEmpty().removePrefix(Later.TAG)
-        val item = Later.schedule(appContext, minutes, note, goal)
+        val item = Later.schedule(appContext, minutes, note, goal, (appContext as? FdsApp)?.runner?.far != false)
         return buildJsonObject {
             put("scheduled", true)
             put("back_at", TimeSense.now(item.at))

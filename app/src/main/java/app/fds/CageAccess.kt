@@ -45,6 +45,7 @@ internal object CageAccess {
             subject.startsWith("local:") -> subject.removePrefix("local:").let { app.fds.plugin.Plugins.knows(c, it) || it in Characters.ids(prefs(c)) }
             subject.startsWith("ext:") -> subject.removePrefix("ext:").let { id ->
                 id.isNotEmpty() && app.fds.relay.ExternalPairing.current.connections().any { it.id == id } }
+            subject.startsWith("device:") -> app.fds.relay.link.Devices.controllers(c).any { Principals.deviceId(it.id) == subject }
             else -> false
         }
     } catch (_: Exception) { false }
@@ -215,7 +216,7 @@ internal object CageAccess {
         val root = all(c)
         val whole = root == null
         val subjects = if (!whole) listOf(subject) else ((Characters.ids(prefs(c)) + app.fds.plugin.Plugins.roles(c)).map { Principals.localId(it) } +
-            app.fds.relay.ExternalPairing.current.connections().map { Principals.externalId(it.id) } + subject).distinct()
+            app.fds.relay.ExternalPairing.current.connections().map { Principals.externalId(it.id) } + app.fds.relay.link.Devices.controllers(c).map { Principals.deviceId(it.id) } + subject).distinct()
         val lost = subjects.flatMap { Principals.get(c, it).let { p -> p.apps + p.folders + p.repos } }.distinct()
         subjects.forEach { Principals.put(c, it, Principals.Policy(level = Principals.Level.CHAT)) }
         val fresh = subjects.associateWith { Cage.encode(CageRecord(level = Level.CHAT, fallback = Level.CHAT)) }
@@ -310,7 +311,7 @@ internal object CageAccess {
 
     /** 设置页显示用：这个智能体现在用的服务商。执行时须以实际请求地址为准，不用这里的值。 */
     fun currentProvider(c: Context, subject: String): String? = try {
-        if (app.fds.plugin.Plugins.isRole(subject.removePrefix("local:"))) null else if (subject.startsWith("ext:")) Cage.PAIRED else {
+        if (app.fds.plugin.Plugins.isRole(subject.removePrefix("local:"))) null else if (Principals.remote(subject)) Cage.PAIRED else {
             val p = prefs(c)
             val id = Characters.providerOf(c, subject.removePrefix("local:")) ?: p.getString("provider", "deepseek")
             val provider = app.fds.core.ai.Providers.byId(id)

@@ -51,6 +51,10 @@ object Principals {
     fun localId(agentId: String) = "local:$agentId"
     fun has(c: Context, id: String) = all(c).has(id)
     fun externalId(connectionId: String) = "ext:$connectionId"
+    /** 本人的另一台手机（配对编号）。规则和外部智能体一样严，但各管各的。 */
+    fun deviceId(link: String) = "device:$link"
+    /** 不在这台手机里的：外部智能体，或另一台手机。 */
+    fun remote(id: String) = id.startsWith("ext:") || id.startsWith("device:")
 
     /** Only the original built-in role keeps its previous ASK default. */
     internal fun defaultPolicy(id: String): Policy =

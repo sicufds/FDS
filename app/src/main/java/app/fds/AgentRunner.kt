@@ -290,13 +290,22 @@ class AgentRunner(
         task: String,
         onEvent: (String) -> Unit,
         onDone: (String) -> Unit
-    ): Boolean = admit(task, onEvent, onDone, null)
+    ): Boolean = admit(task, onEvent, onDone, null, RemoteCaller.active)
+
+    /** 到点回来接着做。far：当初那件事追到头是不是手机外面的 AI 派的。 */
+    fun comeBack(task: String, far: Boolean): Boolean = admit(task, { }, { }, null, far)
+
+    /** 用户点了停止，任务正在收尾。 */
+    val stopping get() = cancelRequested
+    /** 正在做的任务来自手机外面。它不能再去控制另一台手机（docs/DEVICE-LINK.md 第 8 节）。 */
+    @Volatile var far = false
+        private set
 
     /** 用户点了插件的「运行」。和智能体的任务共用同一个运行槽、停止按钮和收尾，只是身份换成这个插件自己。 */
     internal fun startPlugin(run: app.fds.plugin.PluginRun, onDone: (String) -> Unit): Boolean =
         admit("运行插件「" + run.plugin.manifest.title + "」", { }, onDone, run)
 
-    private fun admit(task: String, onEvent: (String) -> Unit, onDone: (String) -> Unit, plugin: app.fds.plugin.PluginRun?): Boolean {
+    private fun admit(task: String, onEvent: (String) -> Unit, onDone: (String) -> Unit, plugin: app.fds.plugin.PluginRun?, from: Boolean = false): Boolean {
         val once = java.util.concurrent.atomic.AtomicBoolean(false)
         // 1.9.142：可信入口只在新任务开始时签发句柄；结束/停止只收回当时那一个
         // 1.9.143：先原子拿到唯一运行槽，再签发这次任务的句柄。没拿到槽的请求（忙碌被拒等）
@@ -326,6 +335,7 @@ class AgentRunner(
             return false
         }
         if (owner) {
+            far = from
             taskHandle = handle
             taskRole = role
             OnBehalf.task = role?.let { Principals.localId(it.roleId) }

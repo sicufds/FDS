@@ -161,6 +161,7 @@ internal fun SettingsPage(
     var showEdit by remember { mutableStateOf(false) }
     var showOpt by remember { mutableStateOf(false) }
     var showMods by remember { mutableStateOf(false) }
+    var showDevices by remember { mutableStateOf(false) }
     var showStorage by remember { mutableStateOf(false) }
     var showBin by remember { mutableStateOf(false) }
     var showSched by remember { mutableStateOf(false) }
@@ -184,6 +185,7 @@ internal fun SettingsPage(
     PopPanel(visible = showFiles, onDismiss = { showFiles = false }) { MyFilesPanel() }
     PopPanel(visible = showEdit, onDismiss = { showEdit = false }) { PhoneEditPanel() }
     if (showMods) app.fds.plugin.PluginsPage { showMods = false }
+    if (showDevices) DevicesPage { showDevices = false }
     PopPanel(visible = showOpt, onDismiss = { showOpt = false }) { OptionalFeaturesPanel { id, on -> if (id == "companion") onCompanion(on) } }
     // 1.9.165：存储与数据——占了多少、在哪、上限多少，都由用户看和定
     PopPanel(visible = showStorage, onDismiss = { showStorage = false }) { StorageCard() }
@@ -192,6 +194,7 @@ internal fun SettingsPage(
         Entry(I.Star, "AI 模型与接入", remember(showWallet) { try { currentAiLabel(context, (context.applicationContext as FdsApp).core) } catch (e: Throwable) { "" } }) { onOpen("model") },
         // 公测版关闭外部连接（只是入口，执行层由安全内核封锁）
         Entry(I.Send, "外部 AI 连接", app.fds.relay.relaySummaryState(context)) { onOpen("relay") },
+        Entry(I.Send, "我的设备", remember(refreshTick, showDevices) { devicesSummary(context) }) { showDevices = true },
         Entry(I.Person, "AI 团队", remember { teamLabel(context) }) { onOpen("team") },
         Entry(I.Edit, "记忆", "人设、铁律、AI 记下的事") { onOpen("memory") }
     ), "余额不足、钥匙失效、想换一家 AI，都在这里")
@@ -299,7 +302,7 @@ internal fun SettingsPage(
                 } }
             } }
             EntryGroup("", listOf(
-                Entry(Glyph.act, "AI 模型", "换 AI、钥匙、外部 AI、团队") { sub = "ai" },
+                Entry(Glyph.act, "AI 模型", "换 AI、钥匙、外部 AI、我的设备") { sub = "ai" },
                 Entry(Glyph.folder, "文件与备份", status("files").ifBlank { "文件、撤回、存储" }) { sub = "files" },
                 Entry(Glyph.plug, "工具与扩展", "工作流、插件、GitHub、高级权限") { sub = "tools" },
                 Entry(Glyph.eye, "记忆与隐私", "记忆、隐私、账号与备份") { sub = "memory" },
@@ -308,7 +311,7 @@ internal fun SettingsPage(
             ))
         } else {
             val groups = mapOf(
-                "ai" to listOf("AI 模型与接入", "钥匙钱包 · API 密钥", "外部 AI 连接", "AI 团队"),
+                "ai" to listOf("AI 模型与接入", "钥匙钱包 · API 密钥", "外部 AI 连接", "我的设备", "AI 团队"),
                 "files" to listOf("我的文件", "直接改手机文件", "撤回改动与备份", "回收站", "存储占用与上限"),
                 "tools" to listOf("定时任务", "工作流", "我的工具", "插件与扩展", "GitHub", "无电脑构建应用", "编程环境与开发模式", "高级权限"),
                 "memory" to listOf("记忆", "隐私", "账号、安全与备份"),

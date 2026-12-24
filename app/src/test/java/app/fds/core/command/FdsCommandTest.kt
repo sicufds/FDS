@@ -152,7 +152,7 @@ class FdsCommandTest {
         val changing = setOf("fs.write", "fs.edit", "fs.move", "fs.copy", "fs.delete", "fs.mkdir", "fs.open", "device.open_app", "screen.tap", "screen.tap_point", "screen.long_press", "screen.type_text",
             "screen.scroll", "screen.swipe", "screen.back", "screen.nav", "screen.capture")
         for (v in FdsCommand.VERBS) {
-            val p = Phone(); p.cmd.readOnly = true; p.cmd.apps = { listOf("设置" to "com.android.settings") }; val out = p.run(v.example)
+            val p = Phone(); p.cmd.readOnly = true; p.cmd.local = v.noun == "on"; p.cmd.apps = { listOf("设置" to "com.android.settings") }; val out = p.run(v.example)
             assertTrue(v.head, p.tools().none { it in changing }); assertTrue(v.head, p.calls.none { it.first == "undo" && it.second["action"]!!.jsonPrimitive.content != "list" })
             assertEquals(v.head, v.reads, !out.second.contains("会改动手机"))
         }
@@ -214,10 +214,20 @@ class FdsCommandTest {
         assertTrue(half, half.contains("已移动 2 个到 /sdcard/安装包/") && half.contains("还有 1 个没有处理，请接着发：/sdcard/Download/命令测试/记事本_3.0.apk"))
     }
 
+    /** 交给另一台手机的那一段，拆开再拼回去意思不能变。 */
+    @Test fun aCommandForAnotherPhoneArrivesUnchanged() {
+        fun words(s: String) = CommandLine.split(s).map { l -> l.words.map { it.text } to l.body }
+        for (c in listOf("fds screen tap 关于手机", "screen tap \"#3\"", "fds file write \"/sdcard/a b.txt\" \"it's \\\"好\\\" & | ; \$5\"", "fds file mv /sdcard/*.apk /sdcard/x/", "fds file write /sdcard/a.txt <<'EOF'\n第一行\nEOF2\n  第二行\nEOF", "sys pm disable-user --user 0 com.a.b")) {
+            val got = ArrayList<String>(); val f = FdsCommand({ t, a -> assertEquals("remote.run", t); assertEquals("备用机", a["device"]!!.jsonPrimitive.content); got.add(a["command"]!!.jsonPrimitive.content); true to "{\"text\":\"好\"}" }).apply { local = true }
+            assertEquals(c, true to "好", f.run("fds on 备用机 $c")); assertEquals(c, words(c), words(got.single()))
+        }
+        val p = Phone(); assertTrue("外部 AI 看不到也用不了", !p.run("fds on 备用机 screen read").first && p.calls.isEmpty() && "fds on" !in FdsCommand.help())
+    }
+
     /** 命令只能翻译成已经归入权限类别的工具，否则会被 cage 整个拒绝。 */
     @Test fun everyCommandUsesAKnownToolAndItsOwnExample() {
         for (v in FdsCommand.VERBS) {
-            val p = Phone(); p.cmd.apps = { listOf("设置" to "com.android.settings") }
+            val p = Phone(); p.cmd.local = v.noun == "on"; p.cmd.apps = { listOf("设置" to "com.android.settings") }
             p.run(v.example.replace("<编号>", "1"))
             assertFalse(v.head, p.run(v.example).second.startsWith("写法不对")); assertFalse(v.head, p.run(v.example).second.startsWith("没有执行"))
             for (t in p.tools()) assertTrue("$t from ${v.head}", t in ToolEffects.ids || t == "approval.result")

@@ -180,6 +180,7 @@ jobs:
                       ('app.fds.core.cage.CageCoreDeviceTest', 'unreadableOldRulesStopEverythingUntilReset'),
                       ('app.fds.core.cage.CageCoreDeviceTest', 'approvingInTheRealPopupActuallyRunsTheStep'),
                       ('app.fds.core.cage.CageCoreDeviceTest', 'coveredTapIsRefusedAndPicturesCanBeSent'),
+                      ('app.fds.core.cage.LinkFlowDeviceTest', 'twoPhonesPairWorkReconnectAndPart'),
                       ('app.fds.core.cage.LinkTlsDeviceTest', 'pairThenReconnectWithTheSameKeyAndMoveAPicture'),
                       ('app.fds.core.cage.LinkTlsDeviceTest', 'strangersWrongDevicesAndTamperingGetNothing'),
                       ('app.fds.core.cage.CageCoreDeviceTest', 'rememberedGrantsMoveOnlyToTheOneMatchingPairing'),

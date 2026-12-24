@@ -39,7 +39,7 @@ internal object Remember {
         "gh.create_repo", "gh.diff", "gh.dispatch", "gh.pull", "gh.push", "gh.run_log", "gh.runs", "gh.whoami",
         "image.edit", "image.gen", "image.view", "inbox.list", "inbox.read", "maps.search", "media", "media.control", "memory.forget",
         "memory.recall", "memory.save", "methods", "model.open", "notes.read", "notes.write", "notifications.read", "perm.request",
-        "plan.run", "playbook", "project", "root.settings_get", "schedule.add", "schedule.list", "screen.back", "screen.capture",
+        "plan.run", "playbook", "project", "remote.list", "remote.run", "root.settings_get", "schedule.add", "schedule.list", "screen.back", "screen.capture",
         "screen.elements", "screen.hold", "screen.label_icon", "screen.long_press", "screen.nav", "screen.read", "screen.read_image",
         "screen.scroll", "screen.swipe", "screen.tap", "screen.tap_keys", "screen.tap_point", "screen.type_text", "screen.watch",
         "screen.wait", "screen.wait_for", "screen.wait_text", "settings.set_brightness", "settings.set_dnd",

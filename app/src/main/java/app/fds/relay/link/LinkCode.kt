@@ -35,5 +35,6 @@ internal object LinkCode {
         val h = sha("FDS-LINK-SAS-v1", pinA.sized(), pinB.sized(), nA.sized(), nB.sized())
         return java.lang.Long.remainderUnsigned(ByteBuffer.wrap(h).long, 1_000_000L).toString().padStart(6, '0')
     }
+    fun pretty4(code: String) = code.take(4) + " " + code.drop(4)
     fun pretty(check: String) = check.take(3) + " " + check.drop(3)
 }

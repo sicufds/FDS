@@ -46,6 +46,8 @@ internal object LinkKeys {
         }.generateKeyPair()
         return requireNotNull(pin(alias))
     }
+    /** 删掉不在 keep 里的控制端钥匙。 */
+    @Synchronized fun sweep(keep: Set<String>) { val s = store(); s.aliases().toList().filter { it.startsWith(PREFIX) && it !in keep }.forEach(s::deleteEntry) }
     @Synchronized fun delete(alias: String) { mine(alias); store().deleteEntry(alias) }
 
     /** 只会交出这一把钥匙。 */
@@ -66,13 +68,16 @@ internal object LinkKeys {
     }
 }
 
+/** 通道只用到这几样；测试里换成不加密的。 */
+internal interface LinkPipe : AutoCloseable { val peer: ByteArray?; fun pump(cipher: ByteArray = ByteArray(0), plain: ByteArray = ByteArray(0)): LinkTls.Out }
+
 /**
  * 一条 TLS 1.3 双向认证通道，只做加解密，不管怎么传。每条通道新建，不恢复会话。
  * accept 判断对方的公钥摘要是否可信；握手和核对都完成之前，不交出任何明文。
  * 注意：TLS 1.3 里控制端会先于被控端认为握手完成，对方是否认可自己要等第一条消息。
  * 同一条通道的调用由本类串行；任何错误之后都不能再用。
  */
-internal class LinkTls(client: Boolean, alias: String, private val alpn: String, private val accept: (ByteArray) -> Boolean) : AutoCloseable {
+internal class LinkTls(client: Boolean, alias: String, private val alpn: String, private val accept: (ByteArray) -> Boolean) : LinkPipe {
     class Closed(why: String, cause: Throwable? = null) : IOException(why, cause)
     /** send 要原样交给对方；plain 是解出来的明文。 */
     class Out(val send: ByteArray, val plain: ByteArray)
@@ -103,7 +108,7 @@ internal class LinkTls(client: Boolean, alias: String, private val alpn: String,
     private var pending = ByteArray(0)
     private var dead = false
     /** 对方的公钥摘要。非空表示握手和核对都已完成。 */
-    @Volatile var peer: ByteArray? = null
+    @Volatile override var peer: ByteArray? = null
         private set
 
     private fun established(): ByteArray {
@@ -115,7 +120,7 @@ internal class LinkTls(client: Boolean, alias: String, private val alpn: String,
     }
 
     /** 收到的密文和要发的明文都从这里过。两者都可以为空；刚创建时先调用一次。 */
-    @Synchronized fun pump(cipher: ByteArray = NONE, plain: ByteArray = NONE): Out {
+    @Synchronized override fun pump(cipher: ByteArray, plain: ByteArray): Out {
         if (dead) throw Closed("通道已关闭")
         try {
             pending += cipher

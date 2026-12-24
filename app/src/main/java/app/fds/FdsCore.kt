@@ -228,6 +228,8 @@ class FdsCore(context: Context) {
         register(app.fds.tools.files.FsMkdirTool(context))
         register(app.fds.tools.files.FsZipTool(context))
         register(app.fds.tools.files.FsEditTool(context))
+        register(app.fds.tools.device.RemoteListTool(context))
+        register(app.fds.tools.device.RemoteRunTool(context))
         register(app.fds.tools.shizuku.SystemRunTool(context, false))
         register(app.fds.tools.shizuku.SystemRunTool(context, true))
         register(app.fds.tools.shizuku.RootSettingsPutTool(context))

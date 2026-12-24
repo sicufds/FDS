@@ -106,7 +106,7 @@ jobs:
             sleep 2
           done
           test "$(adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" = "${{ matrix.api }}"
-          gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=app.fds.core.cage.LinkTlsDeviceTest" --stacktrace
+          gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=app.fds.core.cage.LinkTlsDeviceTest,app.fds.core.cage.LinkFlowDeviceTest" --stacktrace
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           passed = set()

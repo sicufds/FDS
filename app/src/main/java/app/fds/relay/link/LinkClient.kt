@@ -1,0 +1,148 @@
+package app.fds.relay.link
+
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.*
+
+/**
+ * 控制端：把一步交给另一台手机，等它做完。断线后只查询，不重做（docs/DEVICE-LINK.md 6.1）。
+ * [Dialer] 负责真正的网络连接，测试里换成内存里的。
+ */
+internal class LinkClient(
+    private val registry: LinkRegistry, private val counter: (String) -> StepCounter, private val tag: (String) -> String?,
+    private val dialer: Dialer, private val pipe: (alias: String, pairing: Boolean, accept: (ByteArray) -> Boolean) -> LinkPipe,
+    private val name: () -> String, private val model: String, private val version: String, private val sdk: Int
+) {
+    interface Wire { fun send(b: ByteArray); fun close() }
+    interface Dialer {
+        /** 返回之前必须已经连上；连不上抛出 [Offline]。got、gone 可能来自别的线程。 */
+        fun dial(path: String, tag: String?, got: (ByteArray) -> Unit, gone: (String) -> Unit): Wire
+    }
+    class Offline(message: String) : Exception(message)
+    /** state 用 [StepLedger.State] 的名字，另有 EXPIRED 和 LOST（断线后一直没联系上）。 */
+    class Answer(val state: String, val text: String, val image: ByteArray? = null, val mime: String? = null, val holds: List<String> = emptyList()) { val ok get() = state == StepLedger.State.SUCCEEDED.name }
+
+    private inner class Line(val row: LinkRegistry.Row) {
+        val bell = Object(); val answers = HashMap<Long, Answer>(); val seen = HashMap<Long, String>(); var tools: String? = null
+        var ready = false; var over: String? = null; var images = false
+        lateinit var wire: Wire; lateinit var channel: LinkChannel
+        val usable get() = ready && over == null
+        fun end(why: String) = synchronized(bell) { if (over == null) over = why.ifEmpty { "连接断开" }; bell.notifyAll() }
+        fun open(): Line {
+            val pin = row.pin; val alias = row.extra.getValue("alias")
+            val early = ArrayList<ByteArray>(); var set = false
+            channel = LinkChannel(pipe(alias, false) { LinkCode.encode(it) == pin }, false) { wire.send(it) }
+            channel.ready = { channel.say("hello") { put("proto", 1); put("fds", version.take(40)); put("sdk", sdk); put("max_message", LinkWire.MAX); put("max_inflight", 1); put("features", buildJsonArray { add("image") }) } }
+            channel.got = { m -> message(m) }
+            channel.gone = { w -> end(w); try { wire.close() } catch (_: Exception) { } }
+            val w = dialer.dial("/link/" + row.extra.getValue("device"), tag(row.id) ?: throw Offline("这台设备的配对信息丢失了，请重新配对"),
+                { b -> val now = synchronized(early) { if (!set) { early.add(b); false } else true }; if (now) channel.receive(b) }, { why -> channel.close(why); end(why) })
+            wire = w; channel.start()
+            // 连上之后、准备好之前收到的，按顺序补进去
+            synchronized(early) { early.forEach(channel::receive); set = true }
+            synchronized(bell) { val until = System.nanoTime() + 15_000_000_000L; while (!ready && over == null) { val left = (until - System.nanoTime()) / 1_000_000; if (left <= 0) break; bell.wait(left) } }
+            if (!usable) { val why = over ?: "那台手机没有回应"; channel.close(why); throw Offline(why) }
+            registry.arrive(pin); return this
+        }
+        private fun message(m: LinkWire.Message) = synchronized(bell) {
+            when (m.type) {
+                "hello" -> if (m.long("proto") == 1L) { ready = true; images = (m.body["features"] as? JsonArray)?.contains(JsonPrimitive("image")) == true } else { over = "两台手机的 FDS 版本不能互通，请都更新到最新" }
+                "progress" -> seen[m.long("seq")!!] = m.text("state")!!
+                "tool_list" -> tools = m.text("text")
+                "revoked" -> over = "那台手机撤销了配对，请重新配对"
+                "result" -> answers[m.long("seq")!!] = Answer(m.text("state")!!, (if (m.flag("withheld")) "结果被扣留。" else "") + m.text("text")!!,
+                    m.text("image")?.let { java.util.Base64.getMimeDecoder().decode(it) }, m.text("mime"), (m.body["holds"] as? JsonArray).orEmpty().map { (it as JsonPrimitive).content })
+                "ping" -> {}
+                else -> over = "对方发来了不该出现的消息"
+            }
+            bell.notifyAll()
+        }
+    }
+    private val lines = HashMap<String, Line>()
+    /** 一台设备同时只有一条连接。 */
+    private fun line(id: String): Line = synchronized(lines) { lines[id]?.takeIf { it.usable } }
+        ?: synchronized(gate(id)) { synchronized(lines) { lines[id]?.takeIf { it.usable } } ?: Line(registry.all().firstOrNull { it.id == id } ?: throw Offline("这台设备已经不在列表里")).open().also { l -> synchronized(lines) { lines[id] = l } } }
+    private val gates = HashMap<String, Any>()
+    private fun gate(id: String) = synchronized(gates) { gates.getOrPut(id) { Any() } }
+
+    fun connected(id: String) = synchronized(lines) { lines[id]?.usable == true }
+    /** 用完了就断开，不一直占着。 */
+    fun rest(idleMs: Long = 180_000) { synchronized(lines) { lines.entries.filter { (_, l) -> !l.usable || System.nanoTime() - l.channel.last > idleMs * 1_000_000 }.also { x -> x.forEach { lines.remove(it.key) } } }.forEach { it.value.channel.close() } }
+    fun drop(id: String) { synchronized(lines) { lines.remove(id) }?.channel?.close() }
+    /** 试着连一次。返回空 = 连得上。 */
+    fun check(id: String): String = try { line(id); "" } catch (e: Offline) { e.message.orEmpty() }
+
+    /**
+     * 做一步并等结果，只能在后台线程调用。stopped 变为 true 时请对方停下。
+     * 换了连接只会问「那一步怎么样了」，绝不换个编号重做。
+     */
+    fun call(id: String, tool: String, args: JsonObject, limitMs: Long, stopped: () -> Boolean): Answer {
+        var l = line(id)
+        val seq = counter(id).next()
+        val end = System.nanoTime() + limitMs * 1_000_000; var asked = 0L; var lostAt = 0L
+        if (!l.channel.say(LinkWire.message("call") { put("seq", seq); put("tool", tool); put("args", args) })) { /* 可能已经发出去一半：当作不知道，往下走查询 */ }
+        while (true) {
+            synchronized(l.bell) {
+                l.answers.remove(seq)?.let { return it }
+                if (l.over == null) l.bell.wait(200)
+                l.answers.remove(seq)?.let { return it }
+            }
+            val t = System.nanoTime()
+            val halt = try { stopped() || Thread.currentThread().isInterrupted } catch (_: Exception) { true }
+            if (asked == 0L && (halt || t > end)) { Thread.interrupted(); asked = t; l.channel.say("stop") { put("seq", seq) } }
+            if (asked != 0L && t - asked > 8_000_000_000L) return Answer("LOST", "已经请那台手机停下，但没有等到它确认。请到那台手机上看一下。")
+            if (l.usable) { lostAt = 0; continue }
+            if (lostAt == 0L) lostAt = t
+            if (t - lostAt > RECONNECT_NS) return Answer("LOST", "和那台手机断开了，不知道这一步有没有做完。请到那台手机上看一下，不要直接重做。")
+            try { Thread.sleep(1_000) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+            l = try { line(id) } catch (e: Offline) { if (registry.all().none { it.id == id }) return Answer("LOST", "配对已经解除，不知道这一步有没有做完。"); continue }
+            l.channel.say(if (asked != 0L) LinkWire.message("stop") { put("seq", seq) } else LinkWire.message("status") { put("seq", seq) })
+        }
+    }
+
+    // ---- 配对 ----
+
+    enum class Phase { DIALING, CHECK, WAITING, DONE, FAILED }
+    /** 一次配对。界面隔一会儿看一眼这里的字段。 */
+    inner class Joining(private val alias: String, private val myPin: ByteArray, private val random: (Int) -> ByteArray, private val now: () -> Long, private val save: (LinkRegistry.Row, String) -> Unit) {
+        @Volatile var phase = Phase.DIALING; private set
+        @Volatile var problem = ""; private set
+        @Volatile var check = ""; private set
+        @Volatile var who = ""; private set
+        private var side: LinkPairing.Controller? = null; private var pin = ""; private var channel: LinkChannel? = null; private var wire: Wire? = null
+        private val began = now()
+        private fun raw(s: String?) = java.util.Base64.getUrlDecoder().decode(s)
+
+        /** 阻塞到连上为止。 */
+        fun dial(code: String) {
+            try {
+                val ch = LinkChannel(pipe(alias, true) { true }, true) { b -> wire!!.send(b) }; channel = ch
+                ch.ready = { p -> pin = LinkCode.encode(p); val s = LinkPairing.Controller(myPin, p, random, now); side = s
+                    ch.say("pair1") { put("name", name().take(80)); put("model", model.take(80)); put("commit", LinkCode.encode(s.commit()!!)) } }
+                ch.got = { m -> step(ch, m) }
+                ch.gone = { w -> end(w.ifEmpty { LinkPairing.End.DISCONNECTED.text }) }
+                val early = ArrayList<ByteArray>(); var set = false
+                wire = dialer.dial("/link-pair/" + LinkCode.slot(code), null, { b -> val go = synchronized(early) { if (!set) { early.add(b); false } else true }; if (go) ch.receive(b) }, { w -> ch.close(w) })
+                ch.start(); synchronized(early) { early.forEach(ch::receive); set = true }
+            } catch (e: Offline) { end(e.message.orEmpty()) } catch (e: Exception) { end("没有连上：" + (e.message ?: e.javaClass.simpleName).take(100)) }
+        }
+        private fun step(ch: LinkChannel, m: LinkWire.Message) {
+            val s = side ?: return ch.close("顺序不对")
+            when (m.type) {
+                "pair2" -> { who = LinkHost.clean(m.text("name")).ifEmpty { "另一台手机" }; val n = s.reveal(raw(m.text("n"))) ?: return ch.close(s.end!!.text); check = s.check!!
+                    if (ch.say("pair3") { put("n", LinkCode.encode(n)) }) phase = Phase.CHECK }
+                "linked" -> { if (!s.linked()) return ch.close(s.end?.text ?: "顺序不对")
+                    try { val link = m.text("link")!!; val device = m.text("device")!!
+                        registry.all().filter { it.pin == pin }.forEach { registry.remove(it.id); drop(it.id) }
+                        save(registry.commit(link, pin, who, mapOf("alias" to alias, "device" to device)), m.text("tag")!!); phase = Phase.DONE
+                    } catch (_: Exception) { return ch.close(LinkPairing.End.STORAGE.text) }
+                    ch.close() }
+                else -> ch.close("不该出现的消息")
+            }
+        }
+        /** 本人核对过两边的数字一致。 */
+        fun confirm(): Boolean { val ch = channel ?: return false; if (phase != Phase.CHECK || side?.confirm() != true) { end(side?.end?.text ?: "已取消"); return false }; phase = Phase.WAITING; return ch.say("confirm") }
+        fun end(why: String) { synchronized(this) { if (phase == Phase.DONE || phase == Phase.FAILED) return; problem = why; phase = Phase.FAILED }; try { channel?.close(); wire?.close() } catch (_: Exception) { } }
+        fun tick() { if (now() - began > LinkPairing.LIMIT_MS + 15_000) end(LinkPairing.End.EXPIRED.text) }
+    }
+    companion object { private const val RECONNECT_NS = 60_000_000_000L }
+}

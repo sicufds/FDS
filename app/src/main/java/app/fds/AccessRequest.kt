@@ -77,7 +77,7 @@ internal object AccessRequest {
         ask.problem(record, current, CageAccess.snapshot(c, subject).blocked, CageAccess.declined(c))?.let { return Outcome(false, "没有弹窗：$it") }
         if (ask.longTerm && refused[holder] == true) return Outcome(false, "用户在这次任务里已经拒绝过长期权限，不要再申请。需要时逐步操作，由用户逐次确认。")
         val generation = CageAccess.generation(subject)
-        val external = subject.startsWith("ext:")
+        val external = Principals.remote(subject)
         val here = if (external) "本次连接" else "本次任务"
         val reason = (args["reason"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty().filter { !it.isISOControl() }.take(200)
         val names = Kind.values().filter { ask.lists.of(it).isNotEmpty() }.joinToString("\n") { k ->

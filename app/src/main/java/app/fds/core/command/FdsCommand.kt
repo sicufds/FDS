@@ -35,7 +35,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
     var local = false
     /** 脚本在用：内容是程序拼好的，原样写，不猜它是不是把换行写错了。 */
     var exact = false
-    private val verbs get() = if (local) VERBS.filter { it.noun != "wait" } else VERBS
+    private val verbs get() = VERBS.filter { it.noun != if (local) "wait" else "on" }
 
     private class Stop(message: String) : Exception(message)
 
@@ -94,6 +94,15 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             verb = own.firstOrNull { it.name == second || second in it.alias } ?: throw CommandError("fds $n 没有「$second」。可以用：" + own.joinToString("、") { it.name } + "。" + close(second, own.map { it.name }))
             tail = w.drop(2)
         }
+        if (n == "on" && tail.isNotEmpty() && (tail.size > 1 || tail[0].text !in HELP)) {
+            // 后面整段原样交给另一台手机，由它解析
+            if (tail.size < 2) throw CommandError("要写设备和命令。" + verb.usage())
+            if (readOnly) throw CommandError("fds on 会改动手机，这个工具只能看。请改用 fds 工具执行同一条命令。")
+            val rest = tail.drop(1); val text = if (rest.size == 1 && rest[0].quoted) rest[0].text else rest.joinToString(" ") { if (it.quoted || it.text.any { c -> c.isWhitespace() || c in "\"'&|;<>\\$`" }) "'" + it.text.replace("'", "'\\''") + "'" else it.text }
+            val command = text + (line.body?.let { b -> var end = "EOF"; while (b.lines().any { it == end }) end += "_"; " <<'$end'\n$b$end" } ?: "")
+            return Job("fds on ${tail[0].text} ${text.take(60)}") { plain(call("remote.run", o("device" to tail[0].text, "command" to command))) }
+        }
+        if (n == "on" && tail.isEmpty()) return Job("fds on") { plain(call("remote.list", o())) }
         if (n == "sys" && tail.isEmpty()) return Job("fds sys") { verb.full() }
         if (n == "sys" && (tail.size > 1 || tail[0].text !in HELP)) {
             // 后面整段都是系统命令，里面的 --user 这些不是 fds 的选项
@@ -375,11 +384,12 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("screen", "shot", "", "截图，返回图片路径。", 0, 0, "fds screen shot", setOf("screenshot", "capture")),
             Verb("web", "get", "<网址>", "读一个公开网页或接口的文字，不带登录信息。", 1, 1, "fds web get https://example.com", setOf("fetch", "read", "open", "curl"), mapOf("offset" to "从第几个字开始读"), reads = true),
             Verb("sys", "", "<系统命令>", "用高级权限执行一条系统命令，例如停用应用、限制后台、看电池。只认列出的写法。" + SystemCommand.list(), 1, 1, "fds sys pm disable-user --user 0 com.example.app"),
+            Verb("on", "", "<设备> <命令>", "让用户的另一台手机执行一条 fds 命令，写法和本机一样；不写内容就列出有哪些设备。需要确认时弹窗在那台手机上。", 0, 100, "fds on 备用机 screen read"),
             Verb("undo", "", "[编号…]", "不写编号：列出最近的文件改动。写编号：撤回那几条。", 0, 20, "fds undo 12 13"),
             Verb("wait", "", "<编号>", "等用户回应一个还没回应的请求，返回它的结果，一次最多等 40 秒。编号写在那一步的输出里。", 1, 1, "fds wait 3", reads = true)
         )
 
-        fun help(about: List<String> = emptyList(), verbs: List<Verb> = VERBS): String {
+        fun help(about: List<String> = emptyList(), verbs: List<Verb> = VERBS.filter { it.noun != "on" }): String {
             val n = about.firstOrNull()?.lowercase()?.let { NOUNS[it] ?: it }
             val own = verbs.filter { it.noun == n }
             if (own.size == 1 && own[0].name.isEmpty()) return own[0].full()

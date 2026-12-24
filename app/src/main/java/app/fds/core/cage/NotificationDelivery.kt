@@ -85,7 +85,7 @@ internal object NotificationDelivery {
                 private val address: String?, private val live: () -> Boolean) {
         private fun snapshot(url: String?): Policy.Snapshot {
             val provider = when (to) {
-                Recipient.EXTERNAL_AGENT -> Cage.PAIRED.takeIf { subject.startsWith("ext:") }
+                Recipient.EXTERNAL_AGENT -> Cage.PAIRED.takeIf { app.fds.Principals.remote(subject) }
                 Recipient.OWN_CLOUD_MODEL -> url?.let { host(it) }?.takeIf { subject.startsWith("local:") }
                 else -> null
             }

@@ -66,8 +66,10 @@ fun PrincipalsSection() {
         Group("本地智能体", local, "尚未创建智能体。")
         if (plugins.isNotEmpty()) Group("插件", plugins, "")
         Group("外部智能体", external, "尚未配对。在「外部 AI 连接」中开启配对登录。")
+        val phones = remember(tick) { app.fds.relay.link.Devices.controllers(c).map { Principals.Principal(Principals.deviceId(it.id), it.name, true) } }
+        if (phones.isNotEmpty()) Group("我的设备", phones, "")
         // 连接已经不在了，记录还留着：不起作用，但要能看见、能清掉
-        val stale = grants.filter { g -> external.none { it.id == g.agent } }
+        val stale = grants.filter { g -> (external + phones).none { it.id == g.agent } }
         if (stale.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("已断开的连接留下 ${stale.size} 项「不再询问」，已不起作用。", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             androidx.compose.material3.TextButton(onClick = { stale.forEach { AgentGrants.remove(c, it.agent, it.tool) }; tick++ }) { Text("清除") }
@@ -188,8 +190,9 @@ private fun PrincipalDetail(p: Principals.Principal, edit: CageEdit, onClose: ()
             val df = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
             SkinSection("连接", if (conn != null) "配对于 " + df.format(Date(conn.createdAt)) + "，最近活动 " + df.format(Date(conn.lastUsed)) else "") { SkinCard {
                 SkinText("撤销配对", skin.blocked) { confirm.ask("撤销「${p.name}」的配对？", "它会立刻断开，权限一起收回。以后要用得重新配对。") {
-                    runCatching { app.fds.relay.ExternalPairing.current.revoke(p.id.removePrefix("ext:")) }
-                    Principals.remove(c, p.id); onClose()
+                    if (p.id.startsWith("device:")) Thread { runCatching { app.fds.relay.link.Devices.revoke(c, p.id.removePrefix("device:")) } }.start()
+                    else { runCatching { app.fds.relay.ExternalPairing.current.revoke(p.id.removePrefix("ext:")) }; Principals.remove(c, p.id) }
+                    onClose()
                 } }
             } }
         }

@@ -85,6 +85,9 @@ internal object ToolEffects {
         put("vision.look vision.detect", Cls.E2, Cls.D1, Cls.D2, net = SEND, holds = setOf(Holds.FILE))
         put("share.text", Cls.E2, Cls.C1, net = SEND)
         put("fs.share", Cls.E2, Cls.D2, Cls.C1, net = SEND)
+        // 本人的另一台手机：命令和结果都会离开这台。通知内容由那台手机按它自己的授权决定给不给，这里不再标
+        put("remote.run", Cls.E2, net = SEND, holds = setOf(Holds.WEB, Holds.SCREEN, Holds.FILE), delegates = true)
+        put("remote.list", Cls.A)
         // F 开发
         put("gh.diff", Cls.F, Cls.D1, holds = setOf(Holds.FILE))
         put("gh.whoami gh.runs gh.run_log", Cls.F, Cls.E1, net = GET, holds = setOf(Holds.WEB), userAccount = true)

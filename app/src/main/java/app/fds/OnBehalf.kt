@@ -75,7 +75,8 @@ internal object OnBehalf {
     }
 
     fun name(c: Context, subject: String): String? = try {
-        if (subject.startsWith("ext:")) ExternalPairing.current.connections().firstOrNull { "ext:" + it.id == subject }?.name
+        if (subject.startsWith("device:")) app.fds.relay.link.Devices.controllers(c).firstOrNull { Principals.deviceId(it.id) == subject }?.name
+        else if (subject.startsWith("ext:")) ExternalPairing.current.connections().firstOrNull { "ext:" + it.id == subject }?.name
         else Characters.nameOf(c, subject.removePrefix("local:"))
     } catch (_: Exception) { null }
 }

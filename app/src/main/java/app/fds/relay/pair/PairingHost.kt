@@ -5,6 +5,7 @@ import app.fds.relay.DeviceTrustKey
 import app.fds.relay.ExternalPairing
 import app.fds.relay.RelayLogic
 import app.fds.relay.RelayV3Transport
+import app.fds.relay.link.Devices
 
 /**
  * 配对登录：开关 [KEY] 打开时连中转站的 v3 通道。外部 AI 只有这一种接入方式。
@@ -18,10 +19,17 @@ object PairingHost {
     @Volatile var state = "没开"
         private set(v) { field = v; app.fds.relay.RelayService.refresh() }
 
+    /** 外部 AI 能不能连进来。 */
     fun on(c: Context) = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getBoolean(KEY, false)
+    /** 其他手机能不能控制这台。两样共用一条到中转站的连接，各开各的。 */
+    fun devices(c: Context) = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getBoolean(app.fds.relay.link.Devices.KEY, false)
+    fun wanted(c: Context) = on(c) || devices(c)
+    /** 现在这条连接是按哪几样开的。 */
+    private var mode = false to false
 
     @Synchronized fun sync(c: Context) {
-        if (on(c)) {
+        if (wanted(c)) {
+            if ((transport != null || launch != null) && mode != (on(c) to devices(c))) stop()
             start(c)
             try { app.fds.relay.RelayService.start(c) } catch (_: Exception) { }
         } else {
@@ -37,6 +45,7 @@ object PairingHost {
         if (launch != null) return
         val mine = Any()
         launch = mine
+        val (ai, phones) = (on(c) to devices(c)).also { mode = it }
         watchNetwork(c.applicationContext)
         val app = c.applicationContext
         state = "正在启动…"
@@ -46,14 +55,14 @@ object PairingHost {
                 val origin = "https://" + TEST_HOST
                 val resource = origin + "/mcp-v3/" + DeviceTrustKey.deviceId()
                 val core = (app as app.fds.FdsApp).core.coordinator
-                val bridge = PairingBridge.create(app, resource, VerifiedTools.onPhone(app, core))
-                val t = RelayV3Transport(origin, bridge, onState = { state = it })
+                val bridge = if (ai) PairingBridge.create(app, resource, VerifiedTools.onPhone(app, core)) else null
+                val t = RelayV3Transport(origin, bridge ?: RelayV3Transport.Reject, if (phones) Devices.host(app) else null, onState = { state = it })
                 synchronized(this) {
                     // 启动途中被关掉（或关了又开）：这一条作废，不留没人管的连接
                     if (launch !== mine) return@Thread
                     launch = null
-                    if (!on(app)) return@Thread
-                    ExternalPairing.current = Revoking(app, bridge)
+                    if (!wanted(app)) return@Thread
+                    if (bridge != null) ExternalPairing.current = Revoking(app, bridge)
                     transport = t
                     t.start()
                 }

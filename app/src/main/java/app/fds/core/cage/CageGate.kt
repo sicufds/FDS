@@ -132,7 +132,8 @@ internal object CageTarget {
         if (id.startsWith("gh.") || id == "dev.ship") {
             if (Cls.F in e.classes && id != "gh.whoami") add(Kind.REPO, normal(Kind.REPO, s("repo")))
         } else if (id.startsWith("code.")) s("path").split('/').let { if (it.size >= 2 && it[0] == "repos" && it[1].isNotBlank()) add(Kind.REPO, it[1]) }
-        if (e.network.any { it == Effect.NETWORK }) when {
+        // 目的地是用户自己配对的手机，不是网站
+        if (e.network.any { it == Effect.NETWORK } && id != "remote.run") when {
             id.startsWith("gh.") || id == "dev.ship" -> add(Kind.SITE, "github.com")
             id == "web.search" -> add(Kind.SITE, "cn.bing.com")
             args.containsKey("url") -> { val h = host(s("url")); if (h != null || Cls.E2 in e.classes || id.startsWith("web.")) add(Kind.SITE, h) }
@@ -252,6 +253,7 @@ internal object CageGate {
         // 没有级别的记录不该走到这里：换算在 CageAccess.enforcementRecord 里完成
         if (r.level == null) return deny("该智能体还没有信任级别。请用户在权限管理中选择。")
         val e = q.effect ?: return deny("这个工具还没有归入权限类别，不能使用。")
+        if (q.id.startsWith("remote.") && !q.local) return deny("只有手机里的智能体能让另一台手机干活。")
         if (Cls.FORBIDDEN in e.classes) return deny("任何级别都不提供这个操作。")
 
         banned(q.id, e, q.targets, r.bans)?.let { return deny(it) }
@@ -369,6 +371,7 @@ internal object CageGate {
 
     /** 「本次任务」能记住的范围；对象不明返回 null。 */
     private fun grantsFor(q: Query, c: Cls): List<Grant>? {
+        if (q.id == "remote.run") return listOf(Grant(c, null, q.id))
         val k = CageTarget.kindOf(c, q.id) ?: return listOf(Grant(c, null, q.id))
         val items = q.targets.known[k].orEmpty()
         // 发往用户自己配置的固定服务，目的地不会变；其余不知道发往哪里的，逐次确认

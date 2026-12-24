@@ -278,7 +278,7 @@ class RequestCoordinator(
 
     internal fun submitLegacyRelay(call: ToolCall, screenAllowed: ((String) -> Boolean)? = null,
                                    folders: Set<String>? = null, subject: Subject? = null, live: () -> Boolean): ToolResult {
-        if (cage != null && (subject == null || !subject.id.startsWith("ext:")))
+        if (cage != null && (subject == null || !app.fds.Principals.remote(subject.id)))
             return authorizationDenied(call.requestId)
         if (!app.fds.RemoteCaller.active || external.get() != null ||
             call.requestId.startsWith("relay-v3:") || scopedId(call.requestId))

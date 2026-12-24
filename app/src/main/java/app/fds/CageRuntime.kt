@@ -107,7 +107,7 @@ internal object CageRuntime {
     private fun remembered(c: Context, subject: String, id: String, a: JsonObject): Boolean {
         fun s(k: String) = (a[k] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
         val key = app.fds.relay.Remember.key(id, s("url"), s("upload").isNotBlank()) ?: return false
-        if (!subject.startsWith("ext:")) return false
+        if (!Principals.remote(subject)) return false
         return AgentGrants.has(c, subject, key)
     }
 
