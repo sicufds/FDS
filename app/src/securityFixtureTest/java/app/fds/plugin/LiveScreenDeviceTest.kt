@@ -67,7 +67,9 @@ class LiveScreenDeviceTest {
         val end = System.currentTimeMillis() + 5000; while (FdsAccessibilityService.instance != null && System.currentTimeMillis() < end) Thread.sleep(100)
     }
     private fun other(): String? = CageRuntime.visibleApps()?.singleOrNull()?.takeIf { it != ctx.packageName && "settings" !in it }
-    private fun dial() { sh("am start -W -a android.intent.action.DIAL"); until("dialer in front") { other() != null } }
+    private fun dial() { sh("am start -W -a android.intent.action.DIAL"); until("dialer in front") { other() == phone } }
+    /** 拨号应用的包名。切换动画里桌面也会短暂算「前面的应用」，要等的是它，不是随便哪个。 */
+    private val phone by lazy { ctx.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_DIAL), 0)!!.activityInfo.packageName }
     /** 不能加「不可触摸」：安卓 12 起会把这种悬浮窗变成半透明，颜色就不准了。 */
     private fun paint(c: Int) = inst.runOnMainSync {
         val v = mark ?: View(ctx).also { mark = it; wm.addView(it, WindowManager.LayoutParams(300, 200, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.OPAQUE)) }
@@ -253,7 +255,7 @@ class LiveScreenDeviceTest {
             dial(); val gone = start(p, move + "try { while (true) await h.move(${w / 2}, ${h / 3}, 25) } catch (e) { print(e.message) }"); until("down") { "down" in lines() }; Thread.sleep(300)
             sh("am start -W -a android.settings.SETTINGS"); assertEquals("插件运行完成", gone()); assertTrue("${lines()}", lines().last().contains("手指已经松开")); assertNull(HeldFingers.now)
             // 禁止的应用、没申请权限
-            dial(); level(p, CageRecord(Level.T, bans = setOf(Ban(Ban.ALL, Kind.APP, dialer)))); assertFalse(start(p, move)() == "插件运行完成"); assertFalse("down" in lines())
+            dial(); level(p, CageRecord(Level.T, bans = setOf(Ban(Ban.ALL, Kind.APP, dialer)))); start(p, move)().let { assertFalse("banned $dialer, in front ${CageRuntime.visibleApps()}: $it ${lines()}", it == "插件运行完成" || "down" in lines()) }
             assertTrue(start(plugin(), move)().contains("没有申请「屏幕」权限"))
         } finally { prefs.edit().putBoolean("allow_touch", had).commit() }
     }
