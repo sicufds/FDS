@@ -75,4 +75,12 @@ class LiveDeskTest {
         assertTrue(c.run("fds screen tap 500,800 --quick").first); assertTrue(c.run("fds screen tap 500,800").first); assertFalse(c.run("fds screen tap 确定 --quick").first)
         assertEquals(listOf("""screen.tap_point {"x":500,"y":800,"quick":true}""", """screen.tap_point {"x":500,"y":800}"""), seen)
     }
+
+    @Test fun aSwipeCanBeQuickAndTimed() {
+        val seen = ArrayList<String>(); val c = FdsCommand({ t, a -> seen.add("$t $a"); true to """{"swiped":true}""" })
+        for (x in listOf("", " --quick", " --quick --ms 40", " --ms=800")) assertTrue(c.run("fds screen swipe 540,1200 740,1200$x").first)
+        val p = """screen.swipe {"x1":540,"y1":1200,"x2":740,"y2":1200"""
+        assertEquals(listOf("$p}", "$p,\"quick\":true}", "$p,\"duration_ms\":40,\"quick\":true}", "$p,\"duration_ms\":800}"), seen)
+        for (x in listOf("--ms 5", "--ms 2000", "--ms 快")) assertFalse(c.run("fds screen swipe 540,1200 740,1200 $x").first); assertEquals(4, seen.size)
+    }
 }

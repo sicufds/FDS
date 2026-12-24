@@ -37,6 +37,7 @@ fun PrincipalsSection() {
             Principals.Principal(Principals.externalId(it.id), it.name.ifBlank { "外部智能体" } + " #" + it.id.take(4), true)
         } }.getOrDefault(emptyList())
     }
+    val grants = remember(tick) { AgentGrants.all(c) }
     FdsCard {
         Text("权限管理", style = MaterialTheme.typography.titleLarge)
         Text("按智能体分别设置信任级别、名单和禁令。全局禁令对所有智能体生效。", style = MaterialTheme.typography.bodySmall,
@@ -47,7 +48,11 @@ fun PrincipalsSection() {
             if (list.isEmpty()) Text(empty, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             for (p in list) Row(Modifier.fillMaxWidth().clickable { open = p }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(p.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, style = MaterialTheme.typography.bodyLarge)
+                    val free = if (p.external) grants.count { it.agent == p.id } else 0
+                    if (free > 0) Text("$free 个工具不再询问", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Text(remember(tick, p.id) { CageAccess.summary(c, p.id) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("  ›", color = MaterialTheme.colorScheme.primary)
             }
@@ -61,6 +66,12 @@ fun PrincipalsSection() {
         Group("本地智能体", local, "尚未创建智能体。")
         if (plugins.isNotEmpty()) Group("插件", plugins, "")
         Group("外部智能体", external, "尚未配对。在「外部 AI 连接」中开启配对登录。")
+        // 连接已经不在了，记录还留着：不起作用，但要能看见、能清掉
+        val stale = grants.filter { g -> external.none { it.id == g.agent } }
+        if (stale.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("已断开的连接留下 ${stale.size} 项「不再询问」，已不起作用。", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.material3.TextButton(onClick = { stale.forEach { AgentGrants.remove(c, it.agent, it.tool) }; tick++ }) { Text("清除") }
+        }
     }
     open?.let { p -> PrincipalPage(p) { open = null; tick++ } }
     if (common) SkinPage("全局禁令", { common = false; tick++ }) { CommonBans() }
@@ -151,7 +162,7 @@ private fun PrincipalDetail(p: Principals.Principal, edit: CageEdit, onClose: ()
     Column(Modifier.fillMaxWidth()) {
         CageSection(p.id, p.name, edit)
 
-        SkinSection("以后都允许的工具", if (p.external) "这些工具不再询问。删除等操作始终逐次确认。" else "手机里的智能体按级别和名单放行，不按单个工具。") {
+        SkinSection("不再询问的工具", if (p.external) "这个智能体用它们时不再问你。删除等操作始终逐次确认。" else "手机里的智能体按级别和名单放行，不按单个工具。") {
             if (p.external) {
                 val grants = remember(grantTick, p.id) { AgentGrants.all(c).filter { it.agent == p.id } }
                 var adding by remember { mutableStateOf(false) }
@@ -160,6 +171,7 @@ private fun PrincipalDetail(p: Principals.Principal, edit: CageEdit, onClose: ()
                     grants.forEachIndexed { n, g -> SkinItem(toolName(c, g.tool), "", "撤销", n == 0) { AgentGrants.remove(c, g.agent, g.tool); grantTick++ } }
                     if (grants.isNotEmpty() && !adding) SkinLine()
                     if (!adding) SkinText("添加工具") { adding = true; msg = "" }
+                    if (grants.size > 1 && !adding) { SkinLine(); SkinText("全部撤销", skin.blocked) { confirm.ask("撤销全部 ${grants.size} 个？", "以后「${p.name}」用这些工具，每次都会先问你。") { grants.forEach { AgentGrants.remove(c, it.agent, it.tool) }; grantTick++ } } }
                 }
                 if (adding) ToolPicker(grants.map { it.tool }.toSet(), { adding = false }) { id ->
                     app.fds.update.SensitiveConfirm.request(app.fds.update.SensitivePolicy.OPTIONAL, c, "放宽「${p.name}」的权限",

@@ -17,9 +17,11 @@ import app.fds.core.cage.CageNetworkPolicy.Level
 import app.fds.core.cage.CageRecord
 import app.fds.core.cage.Kind
 import app.fds.tools.screen.FdsAccessibilityService
+import app.fds.tools.screen.SwipeTool
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,6 +112,32 @@ class LiveScreenDeviceTest {
         for ((k, v) in mapOf("left" to at[0], "top" to at[1], "right" to at[0] + 300, "bottom" to at[1] + 200)) assertTrue("$k $v in $out", kotlin.math.abs(r.getValue(k) - v) <= 6)
         assertTrue("$out", "raw 16 255,0,0,255" in out && "match true" in out && out.any { it.startsWith("blue after") })
         assertNull(LiveDesk.now)
+    }
+
+    /** 快速滑动：起点、终点、时长都准，滑完就返回，不等着看画面。 */
+    @Test fun aQuickSwipeIsExactAndDoesNotWait() {
+        val seen = java.util.Collections.synchronizedList(ArrayList<Triple<Int, Float, Float>>()); val at = IntArray(2)
+        val pad = java.util.concurrent.atomic.AtomicReference<View>()
+        inst.runOnMainSync {
+            val v = View(ctx).apply { setBackgroundColor(Color.GRAY); setOnTouchListener { _, e -> seen.add(Triple(e.actionMasked, e.rawX, e.rawY)); true } }; pad.set(v)
+            wm.addView(v, WindowManager.LayoutParams(600, 400, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.OPAQUE))
+        }
+        try {
+            until("pad placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
+            val y = at[1] + 200; val from = at[0] + 100; val to = at[0] + 480
+            fun swipe(ms: Int): Long { seen.clear(); val t = android.os.SystemClock.elapsedRealtime()
+                SwipeTool().execute(kotlinx.serialization.json.buildJsonObject { for ((k, v) in mapOf("x1" to from, "y1" to y, "x2" to to, "y2" to y, "duration_ms" to ms)) put(k, JsonPrimitive(v)); put("quick", JsonPrimitive(true)) })
+                return android.os.SystemClock.elapsedRealtime() - t }
+            for (ms in listOf(100, 40, 20)) {
+                val took = swipe(ms); until("finger up") { seen.lastOrNull()?.first == android.view.MotionEvent.ACTION_UP }
+                android.util.Log.i("FdsLive", "swipe $ms took $took: $seen")
+                assertEquals("$seen", Triple(android.view.MotionEvent.ACTION_DOWN, from.toFloat(), y.toFloat()), seen.first()); assertEquals("$seen", to.toFloat(), seen.last().second, 1f); assertEquals("$seen", y.toFloat(), seen.last().third, 1f)
+                assertTrue("$ms took $took", took < ms + 700)
+            }
+        } finally { inst.runOnMainSync { wm.removeViewImmediate(pad.get()) } }
+        val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T))
+        assertEquals("插件运行完成", start(p, "const t = Date.now()\nfor (let i = 0; i < 10; i++) await swipe({ x: 300, y: 900 }, { x: 380, y: 900 }, 60)\nprint((Date.now() - t) / 10)")())
+        android.util.Log.i("FdsLive", "plugin swipe ${lines()}"); assertTrue("${lines()}", lines().single().toDouble() < 900)
     }
 
     @Test fun nothingIsGivenOnPagesThatAreNotAllowed() {

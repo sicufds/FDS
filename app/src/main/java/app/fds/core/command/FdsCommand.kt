@@ -286,7 +286,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             "screen press" -> { val (_, t) = target(a, false); { act("screen.long_press", t, "pressed", "已长按 ${a.text(0)}", "没有长按到 ${a.text(0)}。") } }
             "screen type" -> ({ act("screen.type_text", o("text" to a.text(0)), "typed", "已输入「${a.text(0).take(40)}」", "没有输入成功。") })
             "screen scroll" -> { val d = (a.list.firstOrNull()?.text ?: "down").lowercase(); if (d !in setOf("up", "down")) throw CommandError("方向只能是 up 或 down。" + v.usage()); { act("screen.scroll", o("direction" to d), "scrolled", if (d == "down") "已向下翻一页" else "已向上翻一页", "没有滚动：已经到头，或这一屏不能滚动。") } }
-            "screen swipe" -> { val s = point(a.text(0)); val e = point(a.text(1)); { act("screen.swipe", o("x1" to s.first, "y1" to s.second, "x2" to e.first, "y2" to e.second), "swiped", "已滑动", "没有滑动成功。") } }
+            "screen swipe" -> { val s = point(a.text(0)); val e = point(a.text(1)); val ms = int("ms"); if (ms != null && ms !in 20..1500) throw CommandError("--ms 是滑多久，写 20 到 1500。"); { act("screen.swipe", o("x1" to s.first, "y1" to s.second, "x2" to e.first, "y2" to e.second, "duration_ms" to ms, "quick" to if ("quick" in a.opts) true else null), "swiped", "已滑动", "没有滑动成功。") } }
             "screen back" -> ({ act("screen.back", o(), "pressed", "已返回", "返回键没有生效。") })
             "screen home", "screen recents" -> ({ act("screen.nav", o("action" to v.name), "performed", if (v.name == "home") "已回到桌面" else "已打开最近任务", "系统没有执行。") })
             "screen wait" -> { val s = int("seconds"); { call("screen.wait_text", o("text" to a.text(0), "seconds" to s)).let { r -> if (r.str("appeared") == "false") throw Stop("等了一会儿，屏幕上还没有「${a.text(0)}」。用 fds screen read 看现在是什么。"); "屏幕上有「${a.text(0)}」了" } } }
@@ -354,7 +354,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("screen", "press", "<文字|#编号|x,y>", "长按。", 1, 1, "fds screen press #3", setOf("long", "longpress", "long-press", "hold"), mapOf("nth" to "有几个相同文字时长按第几个")),
             Verb("screen", "type", "<文字>", "在当前输入框里输入，会替换原有内容。", 1, 1, "fds screen type \"铁锈战争\"", setOf("input", "text")),
             Verb("screen", "scroll", "[up|down]", "翻一页，不写就是向下。", 0, 1, "fds screen scroll down"),
-            Verb("screen", "swipe", "<x1,y1> <x2,y2>", "从一点滑到另一点。", 2, 2, "fds screen swipe 540,1600 540,600"),
+            Verb("screen", "swipe", "<x1,y1> <x2,y2>", "从一点滑到另一点。", 2, 2, "fds screen swipe 540,1600 540,600", options = mapOf("ms" to "滑多久，20 到 1500 毫秒，不写是 400，加了 --quick 是 100"), flags = mapOf("quick" to "只滑，不核对结果，最快")),
             Verb("screen", "back", "", "返回上一页。", 0, 0, "fds screen back"),
             Verb("screen", "home", "", "回到桌面。", 0, 0, "fds screen home"),
             Verb("screen", "recents", "", "打开最近任务。", 0, 0, "fds screen recents"),

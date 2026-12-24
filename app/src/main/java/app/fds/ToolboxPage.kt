@@ -152,24 +152,6 @@ internal fun ToolboxPage(
             Entry(TI1.Person, "通讯录与日程", "联系人、日程访问") { toolSel = "personal" }
         ))
     }
-    // 谁被默认允许了什么
-    var grantTick by remember { mutableStateOf(0) }
-    val grants = remember(grantTick) { app.fds.AgentGrants.all(context) }
-    FdsCard {
-        Text("已默认允许", style = MaterialTheme.typography.titleMedium)
-        if (grants.isEmpty()) Text("还没有。在权限管理里选一个外部智能体，可以添加不再询问的工具。",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        for ((agent, list) in grants.groupBy { it.agent }) {
-            Text(agent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-            for (g in list) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(g.tool, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { app.fds.AgentGrants.remove(context, g.agent, g.tool); grantTick++ }) { Text("取消") }
-            }
-        }
-        if (grants.isNotEmpty()) TextButton(onClick = { app.fds.AgentGrants.clear(context); grantTick++ }) {
-            Text("全部清空", color = MaterialTheme.colorScheme.error)
-        }
-    }
     ProtectCard()
     TextButton(onClick = { showCustom = !showCustom }) {
         Text(if (showCustom) "收起逐项设置" else "逐项设置（高级）" + if (tierNow == Tiers.CUSTOM) "，正在使用" else "", style = MaterialTheme.typography.bodySmall)

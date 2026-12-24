@@ -11,6 +11,7 @@ import app.fds.core.tool.ToolDescriptor
 import app.fds.core.tool.ToolException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -114,11 +115,12 @@ class LongPressTool : Tool {
 class SwipeTool : Tool {
     override val descriptor = ToolDescriptor(
         id = "screen.swipe", version = 1, name = "滑动屏幕",
-        description = "从 (x1,y1) 滑到 (x2,y2)（屏幕像素），可选 duration_ms（100~1500，默认 400）。用来拖动、横向滑动、拖到指定位置；普通上下翻页请用 screen.scroll。每次都需要用户确认。",
+        description = "从 (x1,y1) 滑到 (x2,y2)（屏幕像素），可选 duration_ms（20~1500，默认 400，quick 时默认 100）。用来拖动、横向滑动、拖到指定位置；普通上下翻页请用 screen.scroll。每次都需要用户确认。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
                 put("x1", intProp()); put("y1", intProp()); put("x2", intProp()); put("y2", intProp()); put("duration_ms", intProp())
+                put("quick", buildJsonObject { put("type", "boolean"); put("description", "只滑，不等画面变化，也不核对结果；准确从起点滑到终点") })
             })
             put("required", kotlinx.serialization.json.buildJsonArray {
                 add(JsonPrimitive("x1")); add(JsonPrimitive("y1")); add(JsonPrimitive("x2")); add(JsonPrimitive("y2"))
@@ -149,7 +151,12 @@ class SwipeTool : Tool {
                 throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "a position is outside the screen")
             }
         }
-        val duration = (intArg(arguments, "duration_ms") ?: 400).coerceIn(100, 1500).toLong()
+        val quick = (arguments["quick"] as? JsonPrimitive)?.booleanOrNull == true
+        val duration = (intArg(arguments, "duration_ms") ?: if (quick) 100 else 400).coerceIn(20, 1500).toLong()
+        if (quick) {
+            if (!service.swipeBetween(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration, exact = true)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "the swipe was not accepted")
+            return buildJsonObject { put("swiped", true) }
+        }
         val before = ScreenChange.snap(service, image = true)
         if (!service.swipeBetween(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration)) {
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "the swipe was not accepted")

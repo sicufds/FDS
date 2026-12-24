@@ -241,6 +241,15 @@ if (list.length > 0) await tap(list[0])
 
 tap 点一个位置，可以写 tap(x, y)，也可以直接给它找到的那一项。它只管点，不核对结果，所以很快。
 
+swipe 从一个位置滑到另一个位置，也不核对结果：
+
+```
+await swipe(540, 1200, 740, 1200)
+await swipe(540, 1200, 740, 1200, 40)
+```
+
+前两个数是起点，后两个数是终点。最后一个数是滑多久，单位毫秒，20 到 1500，不写是 100。数字越小越快；太小的话，有的应用可能反应不过来，自己试一个合适的。
+
 只看画面的一部分会快很多，加上 area：
 
 ```
@@ -347,6 +356,7 @@ const out = await m.run([0.5, 1, 2])
 - 画面和图片都能用：color、find、match、cut、changed、pixels、save、drop，前面都要写 await。
 - await picture("位置")：读一张图片。
 - await tap(x, y)：点一下。
+- await swipe(x1, y1, x2, y2, 毫秒)：从一个位置滑到另一个位置，毫秒可以不写。
 - await model("位置")：打开一个模型；await m.run(画面)：运行；await m.close()：关掉。
 
 其余就是普通的 JavaScript，网上的教程都适用。不能用的有：网页专用的东西（document、window）、fetch、setTimeout、import。

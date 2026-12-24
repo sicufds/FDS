@@ -36,6 +36,7 @@ close(){return ask('forget',{model:this.id})}}
 const cam={next:()=>ask('next').then(o=>new Picture(o)),stop:()=>ask('close')};
 const api={fds,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
 tap:(x,y)=>{if(x&&typeof x==='object'){y=x.y;x=x.x}return call('fds','screen tap '+Math.round(x)+','+Math.round(y)+' --quick')},
+swipe:(...a)=>{const p=[];while(p.length<4&&a.length){const v=a.shift();if(v&&typeof v==='object')p.push(v.x,v.y);else p.push(v)}const n=p.map(v=>Math.round(v));return call('fds','screen swipe '+n[0]+','+n[1]+' '+n[2]+','+n[3]+' --quick'+(a[0]===undefined?'':' --ms '+Math.round(a[0])))},
 print:(...a)=>{send({kind:'print',text:a.map(str).join(' ')})},
 input:(t,o)=>call('input',JSON.stringify([str(t===undefined?'':t),Array.isArray(o)?o.map(str):[]])),
 sleep:s=>call('sleep',Number(s)||0),

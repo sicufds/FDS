@@ -212,13 +212,14 @@ class FdsAccessibilityService : AccessibilityService() {
     }
 
     /** Swipes from one point to another (used to replay a recorded swipe). Blocks up to 3 s. */
-    fun swipeBetween(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
-        val j = if (humanTouch()) 4f else 0f
+    /** exact：不加随机偏移，准确从起点到终点。 */
+    fun swipeBetween(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long, exact: Boolean = false): Boolean {
+        val j = if (humanTouch() && !exact) 4f else 0f
         val path = Path()
         path.moveTo(x1 + wobble() * j, y1 + wobble() * j)
         path.lineTo(x2 + wobble() * j, y2 + wobble() * j)
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(80, 1500)))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(20, 1500)))
             .build()
         val latch = CountDownLatch(1)
         val completed = AtomicBoolean(false)

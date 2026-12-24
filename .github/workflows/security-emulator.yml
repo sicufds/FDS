@@ -199,6 +199,7 @@ jobs:
                       ('app.fds.plugin.PluginPageDeviceTest', 'runIsReachableWithAFingerWithAndWithoutTheKeyboard'),
                       ('app.fds.plugin.LiveScreenDeviceTest', 'aPluginSeesTheScreenAsItChangesAndPointsToTheRightPlace'),
                       ('app.fds.plugin.LiveScreenDeviceTest', 'nothingIsGivenOnPagesThatAreNotAllowed'),
+                      ('app.fds.plugin.LiveScreenDeviceTest', 'aQuickSwipeIsExactAndDoesNotWait'),
                       ('app.fds.plugin.ModelDeviceTest', 'aPluginRunsItsOwnModelAndIsToldToDownloadTheModule'),
                       ('app.fds.TextReadingDeviceTest', 'readsTextWithoutAnywhereToReportUsage'),
                       ('app.fds.update.UpdateCancelTest', 'cancelStopsTheDownloadAndSwitchTakesTheNewerVersion'),
