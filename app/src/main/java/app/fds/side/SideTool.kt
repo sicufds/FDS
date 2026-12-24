@@ -25,7 +25,7 @@ class SideTool(private val context: Context) : Tool {
         when (action(arguments)) {
             "open" -> {
                 if (!BuiltInShell.supported) throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "要安卓 12 以上才能有自己的屏幕。接着用用户的屏幕做")
-                if (!BuiltInShell.ready()) throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "FDS 自带的高级权限服务没有运行。告诉用户：到「我的 → 高级权限」最上面启动它。用 Shizuku 或 Root 不行")
+                if (!BuiltInShell.ready()) throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "FDS 自带的高级权限服务没有运行。告诉用户：到「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限，在最上面启动它。用 Shizuku 或 Root 不行")
                 val s = try { SideScreen.open(context, who, app.fds.OnBehalf.name(context, who) ?: app.fds.PersonaStore.shown) } catch (e: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "没能打开：" + (e.message ?: e.javaClass.simpleName).take(200)) }
                 return buildJsonObject { put("on", "own"); put("width", s.metrics.widthPixels); put("height", s.metrics.heightPixels)
                     put("next", "现在是空的，先打开要用的应用")

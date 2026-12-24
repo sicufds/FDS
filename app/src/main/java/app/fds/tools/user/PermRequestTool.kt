@@ -24,7 +24,7 @@ object PermSwitches {
         Sw("files", "文件管理", listOf("fs.", "doc.", "image."), true, ""),
         Sw("web", "联网查资料", listOf("web."), false, "用户已关闭联网，停止联网操作，不要请求重开"),
         Sw("stage", "桌面特效", listOf("stage."), true, ""),
-        Sw("shizuku", "Shizuku 高级权限", listOf("shizuku."), false, "要先装好 Shizuku 并授权，请到 「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限 里开"),
+        Sw("shizuku", "Shizuku 高级权限", listOf("shizuku."), false, "要先启动 FDS 自带的服务（或装好 Shizuku 并授权），请到 「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限 里开"),
         Sw("root", "Root", listOf("root."), false, "要手机已 Root，请到 「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限 里开")
     )
 
