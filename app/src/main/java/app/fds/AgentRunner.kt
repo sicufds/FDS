@@ -388,6 +388,19 @@ class AgentRunner(
         } finally { life.exit() }
     }
 
+    /** 用户在 FDS 里设的开关。每次开始任务、运行插件都重新读，不能沿用上一次留下的。 */
+    private fun loadSwitches() {
+        core.screenReadAllowed = prefs.getBoolean("allow_read", false)
+        core.typingAllowed = prefs.getBoolean("allow_type", false)
+        core.touchAllowed = prefs.getBoolean("allow_touch", false)
+        core.settingsAllowed = prefs.getBoolean("allow_settings", false)
+        core.clipboardAllowed = prefs.getBoolean("allow_clipboard", false)
+        core.notificationsAllowed = prefs.getBoolean("allow_notif", false)
+        core.screenImageAllowed = prefs.getBoolean("allow_ocr", false)
+        core.shizukuAllowed = prefs.getBoolean("allow_shizuku", false)
+        app.fds.tools.shizuku.ShizukuShell.rootEnabled = prefs.getBoolean("root_ok", false)
+    }
+
     private fun runPlugin(run: app.fds.plugin.PluginRun, task: String, finish: (String) -> Unit): Boolean {
         val pin = checkNotNull(taskRole); val role = run.plugin.role
         currentGoal = task; lastResult = ""
@@ -401,6 +414,7 @@ class AgentRunner(
             askTask = { id, summary, grants -> approver.askTask(id, summary, grantScope(id, grants)) },
             onEvent = say, isCancelled = { cancelRequested }, waitIfPaused = { waitWhilePaused() }, isPaused = { paused }, rolePin = pin
         )
+        loadSwitches()
         paused = false
         approver.reset()
         log.add("—— 新任务：$task")
@@ -606,15 +620,7 @@ class AgentRunner(
         } else {
             provider.url
         }
-        core.screenReadAllowed = prefs.getBoolean("allow_read", false)
-        core.typingAllowed = prefs.getBoolean("allow_type", false)
-        core.touchAllowed = prefs.getBoolean("allow_touch", false)
-        core.settingsAllowed = prefs.getBoolean("allow_settings", false)
-        core.clipboardAllowed = prefs.getBoolean("allow_clipboard", false)
-        core.notificationsAllowed = prefs.getBoolean("allow_notif", false)
-        core.screenImageAllowed = prefs.getBoolean("allow_ocr", false)
-        core.shizukuAllowed = prefs.getBoolean("allow_shizuku", false)
-        app.fds.tools.shizuku.ShizukuShell.rootEnabled = prefs.getBoolean("root_ok", false)
+        loadSwitches()
 
         val steps = java.util.Collections.synchronizedList(ArrayList<String>())
         Usage.resetTask()
@@ -1657,15 +1663,7 @@ class AgentRunner(
             onDone("这个模型的类型（" + (arch ?: "未知") + "）内置引擎可能不支持，强行加载可能导致闪退。建议换 Qwen2.5 / Qwen3 / Llama / Gemma 的 GGUF；想冒险尝试，可在“本地模型”页打开“仍然尝试”。")
             return false
         }
-        core.screenReadAllowed = prefs.getBoolean("allow_read", false)
-        core.typingAllowed = prefs.getBoolean("allow_type", false)
-        core.touchAllowed = prefs.getBoolean("allow_touch", false)
-        core.settingsAllowed = prefs.getBoolean("allow_settings", false)
-        core.clipboardAllowed = prefs.getBoolean("allow_clipboard", false)
-        core.notificationsAllowed = prefs.getBoolean("allow_notif", false)
-        core.screenImageAllowed = prefs.getBoolean("allow_ocr", false)
-        core.shizukuAllowed = prefs.getBoolean("allow_shizuku", false)
-        app.fds.tools.shizuku.ShizukuShell.rootEnabled = prefs.getBoolean("root_ok", false)
+        loadSwitches()
         val steps = java.util.Collections.synchronizedList(ArrayList<String>())
         val loop = AgentLoop(
             registry = core.registry,

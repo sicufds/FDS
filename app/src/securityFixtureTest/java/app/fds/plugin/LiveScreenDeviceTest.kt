@@ -140,7 +140,13 @@ class LiveScreenDeviceTest {
             }
         } finally { inst.runOnMainSync { wm.removeViewImmediate(pad.get()) } }
         val (w, h) = LiveScreen.size(ctx); val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T))
-        assertEquals("插件运行完成", start(p, "const t = Date.now()\nfor (let i = 0; i < 10; i++) await swipe({ x: ${w / 2 - 40}, y: ${h / 2} }, { x: ${w / 2 + 40}, y: ${h / 2} }, 60)\nprint((Date.now() - t) / 10)")())
+        val code = "const t = Date.now()\nfor (let i = 0; i < 10; i++) await swipe({ x: ${w / 2 - 40}, y: ${h / 2} }, { x: ${w / 2 + 40}, y: ${h / 2} }, 60)\nprint((Date.now() - t) / 10)"
+        val had = prefs.getBoolean("allow_touch", false)
+        try {
+            // 听用户的「点击与滑动」开关：关着就不动，打开后马上能用，不沿用上一次的
+            prefs.edit().putBoolean("allow_touch", false).commit(); assertTrue(start(p, code)().contains("尚未在 FDS 中开启"))
+            prefs.edit().putBoolean("allow_touch", true).commit(); assertEquals("插件运行完成", start(p, code)())
+        } finally { prefs.edit().putBoolean("allow_touch", had).commit() }
         android.util.Log.i("FdsLive", "plugin swipe ${lines()}"); assertTrue("${lines()}", lines().single().toDouble() < 900)
     }
 

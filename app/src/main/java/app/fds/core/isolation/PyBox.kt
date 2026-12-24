@@ -178,8 +178,10 @@ internal object PyBox {
         Thread({ try { make(c) } catch (e: Throwable) { Log.w("FdsPython", "snapshot: " + e.message); try { store(c).mkdirs(); saved(c, k, "failed").writeText("") } catch (_: Exception) { } } finally { making.set(false) } }, "fds-python-ready").apply { priority = Thread.MIN_PRIORITY; start() }
     }
 
-    fun make(c: Context) {
+    /** 一次只做一份：两边同时做会写到同一个临时文件里。已经有了就不重做。 */
+    @Synchronized fun make(c: Context) {
         val kit = kit(c); val dir = store(c); dir.mkdirs(); val t = now()
+        if (saved(c, kit, "memory").isFile && saved(c, kit, "compiled").isFile) return
         dir.listFiles().orEmpty().filter { !it.name.endsWith(kit.id) }.forEach { it.delete() }
         start(c, kit, now() + 180_000, { false }, make = true).use { s ->
             val memory = s.pull(s.eval("__box.freeze()").toInt()); val part = File(dir, "part")
