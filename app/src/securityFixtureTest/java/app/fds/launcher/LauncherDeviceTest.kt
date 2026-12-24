@@ -103,45 +103,46 @@ class LauncherDeviceTest {
         class Seen(val act: Int, val at: List<Triple<Int, Int, Int>>, val dev: Int)
         val seen = java.util.Collections.synchronizedList(ArrayList<Seen>()); val hands = java.util.Collections.synchronizedList(ArrayList<TouchLink.Hand>()); val at = IntArray(2); var pad: android.view.View? = null
         val P = app.fds.tools.screen.Strokes::P; fun s() = app.fds.tools.screen.FdsAccessibilityService.instance!!
-        sh("settings put secure enabled_accessibility_services ${ctx.packageName}/$s0"); sh("settings put secure accessibility_enabled 1")
+        sh("settings put secure enabled_accessibility_services ${ctx.packageName}/$s0"); sh("settings put secure accessibility_enabled 1"); sh("appops set ${ctx.packageName} SYSTEM_ALERT_WINDOW allow")
         try {
             until("accessibility", 40_000) { app.fds.tools.screen.FdsAccessibilityService.instance?.rootInActiveWindow != null }
             inst.runOnMainSync { pad = android.view.View(ctx).apply { setOnTouchListener { _, e -> seen.add(Seen(e.actionMasked, (0 until e.pointerCount).map { Triple(e.getPointerId(it), e.getX(it).toInt(), e.getY(it).toInt()) }, e.deviceId)); true } }
-                wm.addView(pad, android.view.WindowManager.LayoutParams(-1, 900, android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.graphics.PixelFormat.OPAQUE)) }
+                wm.addView(pad, android.view.WindowManager.LayoutParams(-1, 500, android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.graphics.PixelFormat.OPAQUE)) }
             until("pad") { pad!!.getLocationOnScreen(at); pad!!.isLaidOut }; Thread.sleep(800)
             // 哪一块对着主屏幕：挨个按一下，看谁有反应
             val m = android.util.DisplayMetrics(); @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
+            val hx = at[0] + m.widthPixels / 5; val px = at[0] + m.widthPixels * 3 / 4; val y = at[1] + 100
             fun raw(p: TouchMath.Panel, x: Int, y: Int) = (p.x0 + x.toLong() * (p.x1 - p.x0 + 1) / m.widthPixels) to (p.y0 + y.toLong() * (p.y1 - p.y0 + 1) / m.heightPixels)
-            fun ev(p: TouchMath.Panel, vararg e: Pair<Int, Long>) = (e.map { (c, v) -> if (c == 0x14a) "sendevent ${p.path} 1 330 $v" else "sendevent ${p.path} 3 $c $v" } + "sendevent ${p.path} 0 0 0").joinToString("; ").let { val f = "/data/local/tmp/fds_ev.sh"; sh("su 0 sh -c echo"); ParcelFileDescriptor.AutoCloseOutputStream(ui.executeShellCommandRw("sh -c cat>$f")[1]).use { o -> o.write(it.toByteArray()) }; Thread.sleep(80); sh("su 0 sh $f") }
+            fun ev(p: TouchMath.Panel, vararg e: Pair<Int, Long>) = (e.map { (c, v) -> if (c == 0x14a) "sendevent ${p.path} 1 330 $v" else "sendevent ${p.path} 3 $c $v" } + "sendevent ${p.path} 0 0 0").joinToString("; ").let { val f = "/data/local/tmp/fds_ev.sh"; ParcelFileDescriptor.AutoCloseOutputStream(ui.executeShellCommandRw("sh -c cat>$f")[1]).use { o -> o.write(it.toByteArray()) }; Thread.sleep(80); sh("su 0 sh $f") }
             fun down(p: TouchMath.Panel, x: Int, y: Int) = raw(p, x, y).let { (a, b) -> ev(p, 0x2f to 0L, 0x39 to 5L, 0x35 to a, 0x36 to b, 0x14a to 1L) }
             fun move(p: TouchMath.Panel, x: Int, y: Int) = raw(p, x, y).let { (a, b) -> ev(p, 0x35 to a, 0x36 to b) }
             fun up(p: TouchMath.Panel) = ev(p, 0x39 to -1L, 0x14a to 0L)
-            val panel = panels.firstOrNull { p -> seen.clear(); down(p, at[0] + 200, at[1] + 300); Thread.sleep(300); up(p); Thread.sleep(300); note("touch: ${p.path} -> ${seen.size} events ${seen.firstOrNull()?.at}"); seen.isNotEmpty() }
+            val panel = panels.firstOrNull { p -> seen.clear(); down(p, hx, y); Thread.sleep(300); up(p); Thread.sleep(300); note("touch: ${p.path} -> ${seen.size} events ${seen.firstOrNull()?.at}"); seen.isNotEmpty() }
             if (panel == null) throw AssertionError("no panel reaches the screen: $panels")
 
             TouchLink.start(ctx); TouchLink.onHand = { hands.add(it) }; Thread.sleep(300); seen.clear()
-            down(panel, at[0] + 250, at[1] + 350); until("felt", 5_000) { hands.any { it.kind == 0 } }; val h0 = hands.first { it.kind == 0 }; note("touch: felt at ${h0.x},${h0.y}, wanted ${at[0] + 250},${at[1] + 350}")
-            assertTrue(kotlin.math.abs(h0.x - at[0] - 250) <= 3 && kotlin.math.abs(h0.y - at[1] - 350) <= 3); assertEquals("只看不接手", 1, seen.count { it.act == 0 })
+            down(panel, hx + 20, y + 30); until("felt", 5_000) { hands.any { it.kind == 0 } }; val h0 = hands.first { it.kind == 0 }; note("touch: felt at ${h0.x},${h0.y}, wanted ${hx + 20},${y + 30}")
+            assertTrue(kotlin.math.abs(h0.x - hx - 20) <= 3 && kotlin.math.abs(h0.y - y - 30) <= 3); assertEquals("只看不接手", 1, seen.count { it.act == 0 })
             // 手还按着：先不接，等它离开
             TouchLink.join(true); Thread.sleep(400); assertFalse(TouchLink.joined); up(panel); until("up felt", 5_000) { hands.any { it.kind == 1 } }; until("joined: ${TouchLink.why}", 5_000) { TouchLink.joined }; Thread.sleep(200); seen.clear()
 
             // 用户的手经过转发照样到；插件的手指在旁边画，谁也不打断谁
-            down(panel, at[0] + 200, at[1] + 300); until("hand arrives", 5_000) { seen.isNotEmpty() }; note("touch: through us ${seen[0].at} device ${seen[0].dev}")
-            val f = app.fds.tools.screen.HeldFingers.press(s(), listOf(P(at[0] + 600, at[1] + 300)), null) { null }; f.glide(listOf(P(at[0] + 600, at[1] + 700)), listOf(1_500))
-            for (n in 1..5) { move(panel, at[0] + 200 + n * 10, at[1] + 300); }; Thread.sleep(300)
-            assertEquals("只有一次按下、一次第二指按下，没有取消", listOf(0, 5), seen.toList().map { it.act }.filter { it != 2 }); assertTrue(seen.any { it.at.size == 2 && it.at[0].second > 205 && it.at[1].third > 310 })
+            down(panel, hx, y); until("hand arrives", 5_000) { seen.isNotEmpty() }; note("touch: through us ${seen[0].at} device ${seen[0].dev}")
+            val f = app.fds.tools.screen.HeldFingers.press(s(), listOf(P(px, y)), null) { null }; f.glide(listOf(P(px, y + 350)), listOf(6_000))
+            for (n in 1..5) { move(panel, hx + n * 10, y); }; Thread.sleep(300)
+            assertEquals("只有一次按下、一次第二指按下，没有取消", listOf(0, 5), seen.toList().map { it.act }.filter { it != 2 }); assertTrue(seen.any { it.at.size == 2 && it.at[0].second > hx - at[0] + 5 && it.at[1].third > 110 })
             // 叫停：停在半路，还按着
             val t = System.nanoTime(); val stop = f.cancel().single(); val took = (System.nanoTime() - t) / 1e6; Thread.sleep(150); val n0 = seen.size; Thread.sleep(200); note("touch: cancel took ${"%.1f".format(took)} ms at $stop"); assertTrue("$took", took < 60); assertEquals("停住以后不再动", n0, seen.size); assertEquals(null, f.over)
             f.moveBy(-60, 0, 40) { it }; Thread.sleep(200); assertEquals(stop.x - 60, f.where()[0].x)
             // 用户的手先离开，插件的手指还在；再点一下别处也不打断
-            up(panel); Thread.sleep(200); assertEquals(6, seen.toList().last { it.act != 2 }.act); down(panel, at[0] + 100, at[1] + 100); up(panel); Thread.sleep(200); assertEquals(null, f.over); f.release(); Thread.sleep(200); assertEquals(1, seen.last().act); assertFalse(seen.any { it.act == 3 })
+            up(panel); Thread.sleep(200); assertEquals(6, seen.toList().last { it.act != 2 }.act); down(panel, hx, y + 50); up(panel); Thread.sleep(200); assertEquals(null, f.over); f.release(); Thread.sleep(200); assertEquals(1, seen.last().act); assertFalse(seen.any { it.act == 3 })
             // 普通的点击也走这条线
-            seen.clear(); down(panel, at[0] + 200, at[1] + 300); Thread.sleep(150); assertTrue(s().tapAt(at[0] + 600, at[1] + 300, 60)); up(panel); Thread.sleep(300); assertEquals(listOf(0, 5, 6, 1), seen.toList().map { it.act }.filter { it != 2 })
+            seen.clear(); down(panel, hx, y); Thread.sleep(150); assertTrue(s().tapAt(px, y, 60)); up(panel); Thread.sleep(300); assertEquals(listOf(0, 5, 6, 1), seen.toList().map { it.act }.filter { it != 2 })
             // 还回去以后，触摸屏直接归系统
-            TouchLink.join(false); until("given back", 5_000) { !TouchLink.joined }; Thread.sleep(300); seen.clear(); down(panel, at[0] + 200, at[1] + 300); up(panel); until("native again", 5_000) { seen.size >= 2 }; note("touch: native again device ${seen[0].dev}"); assertTrue(seen[0].dev > 0)
+            TouchLink.join(false); until("given back", 5_000) { !TouchLink.joined }; Thread.sleep(300); seen.clear(); down(panel, hx, y); up(panel); until("native again", 5_000) { seen.size >= 2 }; note("touch: native again device ${seen[0].dev}"); assertTrue(seen[0].dev > 0)
             // FDS 突然没了：触摸屏自己回来
-            TouchLink.join(true); until("joined again", 5_000) { TouchLink.joined }; TouchLink.stop(); Thread.sleep(800); seen.clear(); down(panel, at[0] + 200, at[1] + 300); up(panel); until("native after a drop", 5_000) { seen.isNotEmpty() }; assertTrue(seen[0].dev > 0)
-        } finally { app.fds.tools.screen.HeldFingers.letGo("测试结束"); TouchLink.stop(); inst.runOnMainSync { pad?.let { wm.removeViewImmediate(it) } }; sh("settings put secure enabled_accessibility_services null"); sh("settings put secure accessibility_enabled 0") }
+            TouchLink.join(true); until("joined again", 5_000) { TouchLink.joined }; TouchLink.stop(); Thread.sleep(800); seen.clear(); down(panel, hx, y); up(panel); until("native after a drop", 5_000) { seen.isNotEmpty() }; assertTrue(seen[0].dev > 0)
+        } finally { app.fds.tools.screen.HeldFingers.letGo("测试结束"); TouchLink.stop(); inst.runOnMainSync { pad?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) } }; sh("settings put secure enabled_accessibility_services null"); sh("settings put secure accessibility_enabled 0") }
     }
 
     @Test fun pairsStartsRunsAndStopsWithTheSystemsOwnWirelessDebugging() {
