@@ -12,9 +12,14 @@ import javax.crypto.spec.SecretKeySpec
 
 /** 两边说话的格式。只在本机回环上。 */
 internal object ShellWire {
-    const val VERSION = 1
+    /** 2：能单独开一块屏幕。装了新版而服务还是旧的，对不上就要重新启动一次。 */
+    const val VERSION = 2
     const val PROOF = "fds_launcher_proof"
     const val STOP = -1
+    const val OPEN = -2
+    const val FRAME = -3
+    const val CLOSE = -4
+    const val MAX_FRAME = 8 shl 20
     fun mac(key: ByteArray, who: String, a: ByteArray, b: ByteArray): ByteArray = Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(key, "HmacSHA256")); update(who.toByteArray()); update(a); update(b); doFinal() }
     fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
     fun nonce() = ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -34,7 +39,7 @@ internal object ShellMain {
         val port = args[0].toInt(); val key = java.util.Base64.getDecoder().decode(System.getenv("FDS_T") ?: return)
         var last = now()
         while (now() - last < GIVE_UP) {
-            val asked = try { Socket(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port).use { serve(it, key) { last = now() } } } catch (_: Exception) { false }
+            val asked = try { Socket(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port).use { serve(it, key) { last = now() } } } catch (_: Exception) { false } finally { ShellScreens.closeAll() }
             if (asked) break
             Thread.sleep(if (now() - last < 60_000) 2_000 else 15_000)
         }
@@ -56,10 +61,22 @@ internal object ShellMain {
         met(); s.soTimeout = 0
         while (true) {
             val limit = i.readInt(); if (limit == ShellWire.STOP) return true
+            if (limit <= ShellWire.OPEN) { screen(limit, i, o); o.flush(); met(); continue }
             val command = String(ShellWire.get(i, 65_536))
             val (code, out) = ShellGuard.refuse(command)?.let { 126 to it.toByteArray() } ?: exec(command, limit.toLong())
             o.writeInt(code); ShellWire.put(o, out); o.flush(); met()
         }
+    }
+
+    /** 回答的第一个数：屏幕编号、1 有画面、0 没有；负数是没成功，后面跟原因。 */
+    private fun screen(what: Int, i: DataInputStream, o: DataOutputStream) {
+        val a = IntArray(when (what) { ShellWire.OPEN -> 3; ShellWire.FRAME -> 2; ShellWire.CLOSE -> 1; else -> throw java.io.IOException("不认识") }) { i.readInt() }
+        val (n, out) = try { when (what) {
+            ShellWire.OPEN -> ShellScreens.open(a[0], a[1], a[2]) to ByteArray(0)
+            ShellWire.FRAME -> ShellScreens.frame(a[0], a[1])?.takeIf { it.size <= ShellWire.MAX_FRAME }?.let { 1 to it } ?: (0 to ByteArray(0))
+            else -> { ShellScreens.close(a[0]); 0 to ByteArray(0) }
+        } } catch (e: Throwable) { val t = generateSequence(e) { it.cause }.last(); -1 to (t.javaClass.simpleName + " " + t.message).take(300).toByteArray() }
+        o.writeInt(n); ShellWire.put(o, out)
     }
 
     private fun exec(command: String, limitMs: Long): Pair<Int, ByteArray> = try {

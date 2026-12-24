@@ -255,6 +255,9 @@ class RequestCoordinator(
     internal fun submit(call: ToolCall, role: app.fds.Principals.LocalPin): ToolResult {
         if (app.fds.RemoteCaller.active || external.get() != null ||
             call.requestId.startsWith("relay-v3:") || scopedId(call.requestId)) return authorizationDenied(call.requestId)
+        return app.fds.side.SideScreen.within(app.fds.Principals.localId(role.roleId)) { submitRole(call, role) }
+    }
+    private fun submitRole(call: ToolCall, role: app.fds.Principals.LocalPin): ToolResult {
         val admission = RoleAdmission(role, call)
         if (!authorized { admission.identityLive() }) return authorizationDenied(call.requestId)
         if (admission.deniesAppLaunch()) {
@@ -343,7 +346,7 @@ class RequestCoordinator(
 
     private fun submitInternal(call: ToolCall, authorization: (() -> Boolean)?, screenAllowed: ((String) -> Boolean)?): ToolResult {
         val origin = Origin()
-        return origin.bind { submitBound(origin, call, authorization, screenAllowed) }
+        return origin.bind { app.fds.side.SideScreen.within(subjectOf(authorization)?.id) { submitBound(origin, call, authorization, screenAllowed) } }
     }
 
     private fun submitBound(origin: Origin, call: ToolCall, authorization: (() -> Boolean)?,
@@ -454,7 +457,7 @@ class RequestCoordinator(
             ?: return if (scopedId(requestId)) authorizationDenied(requestId) else existingOrUnknown(requestId)
         if (app.fds.RemoteCaller.active && !pending.origin.remote)
             return finish(pending.call, authorizationDenied(requestId))
-        return pending.origin.bind { approveBound(pending, forTask) }
+        return pending.origin.bind { app.fds.side.SideScreen.within(subjectOf(pending.authorization)?.id) { approveBound(pending, forTask) } }
     }
 
     private fun approveBound(pending: PendingCall, forTask: Boolean): ToolResult {
@@ -539,6 +542,7 @@ class RequestCoordinator(
             synchronized(all) { stopEpoch++ }
             val list = synchronized(all) { all.toList() }
             for (c in list) try { c.cancelAll() } catch (e: Throwable) { }
+            app.fds.side.SideScreen.closeAll("用户按了停止，你自己的屏幕已经关了")
         }
     }
 
@@ -600,8 +604,9 @@ class RequestCoordinator(
         // claim 保证只有一方释放：工作线程拿到就由它在 finally 里释放；从没开始就由这里释放。
         if (!app.fds.update.UpgradeGate.tryEnter()) return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.EXECUTION_FAILED, "正在安装更新，暂时不执行任何操作"))
         val claim = java.util.concurrent.atomic.AtomicBoolean(false)
+        val side = app.fds.side.SideScreen.current()
         // 1.9.193：是哪个智能体发的调用，带到执行线程上（决定用哪个工作区）
-        val future = try { pool.submit<kotlinx.serialization.json.JsonObject> { origin.bind {
+        val future = try { pool.submit<kotlinx.serialization.json.JsonObject> { origin.bind { app.fds.side.SideScreen.on(side) {
             if (!claim.compareAndSet(false, true)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "已取消")
             try {
                 // Recheck on the actual worker after any queueing/preparation.
@@ -660,7 +665,7 @@ class RequestCoordinator(
                     if (ticket != null) confirmationGate.endInput(ticket)
                 }
             } finally { app.fds.update.UpgradeGate.exit() }
-        } } } catch (e: java.util.concurrent.RejectedExecutionException) {
+        } } } } catch (e: java.util.concurrent.RejectedExecutionException) {
             if (claim.compareAndSet(false, true)) app.fds.update.UpgradeGate.exit()
             return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.EXECUTION_FAILED, "同时在跑的工具太多，稍后再试"))
         }

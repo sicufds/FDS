@@ -33,7 +33,7 @@ class FdsAccessibilityService : AccessibilityService() {
             info.flags = info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             serviceInfo = info
         } catch (_: Exception) { /* No window evidence means potentially visible. */ }
-        app.fds.BridgeForeground.invalidate()
+        app.fds.BridgeForeground.invalidateAll()
         instance = this
         TouchShield.releaseForUser(this)
     }
@@ -42,6 +42,9 @@ class FdsAccessibilityService : AccessibilityService() {
         // Only the name of the app that came to the front is used (for Lumi's reactions); no screen content is read.
         // 这里出错会让整个 FDS 退出，系统随后就把服务标成“出现故障”，所以什么错都不往外抛
         try {
+            // 智能体自己的屏幕上换了窗口，和用户的屏幕无关
+            if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && app.fds.side.SideScreen.any)
+                when (val at = app.fds.side.SideScreen.displayOf(this, event.windowId)) { 0 -> { }; null -> app.fds.BridgeForeground.invalidateAll(); else -> { app.fds.BridgeForeground.changed(at, event.packageName?.toString().orEmpty()); return } }
             if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
                 app.fds.SocialAccounts.onWindow(packageName, event?.packageName?.toString().orEmpty())
             if (event?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) { HandWatch.onScroll(); return }
@@ -64,15 +67,19 @@ class FdsAccessibilityService : AccessibilityService() {
         } catch (e: Throwable) { }
     }
 
-    override fun onInterrupt() { app.fds.BridgeForeground.invalidate(); TouchShield.releaseForUser(this) }
+    /** 智能体有自己的屏幕时，「当前窗口」指它正在用的那一块。 */
+    override fun getRootInActiveWindow(): AccessibilityNodeInfo? = if (app.fds.side.SideScreen.any || app.fds.side.SideScreen.display != 0) app.fds.side.SideScreen.root(this) else super.getRootInActiveWindow()
+    override fun getWindows(): List<android.view.accessibility.AccessibilityWindowInfo> = if (app.fds.side.SideScreen.display != 0) app.fds.side.SideScreen.windows(this) else super.getWindows()
+
+    override fun onInterrupt() { app.fds.BridgeForeground.invalidateAll(); TouchShield.releaseForUser(this) }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        if (instance === this) { app.fds.BridgeForeground.invalidate(); TouchShield.releaseForUser(this); instance = null }
+        if (instance === this) { app.fds.BridgeForeground.invalidateAll(); TouchShield.releaseForUser(this); instance = null }
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        if (instance === this) { app.fds.BridgeForeground.invalidate(); TouchShield.releaseForUser(this); instance = null }
+        if (instance === this) { app.fds.BridgeForeground.invalidateAll(); TouchShield.releaseForUser(this); instance = null }
         super.onDestroy()
     }
 
@@ -137,6 +144,8 @@ class FdsAccessibilityService : AccessibilityService() {
     /** wait：用户的手在屏幕上时先等它离开。要求最快的那几种不等，直接返回没点成。 */
     private fun dispatchGuarded(gesture: GestureDescription, callback: GestureResultCallback,
                                 handler: android.os.Handler?, wait: Boolean = true): Boolean {
+        // 在自己的屏幕上：和用户的手、插件按住的手指都不相干
+        if (app.fds.side.SideScreen.display != 0) return dispatchChecked(gesture, callback, handler, false)
         if (wait) HandWatch.handsOff(this) else HandWatch.arm(this)
         // 按住的手指和新的手势不能同时在屏幕上
         HeldFingers.letGo("插件又点了或滑了屏幕")
@@ -145,6 +154,10 @@ class FdsAccessibilityService : AccessibilityService() {
 
     /** 按住不放的手指走的每一段：同样的检查，只是「屏蔽触摸」的放行由 [HeldFingers] 从按下管到松开。 */
     internal fun dispatchHeld(gesture: GestureDescription, callback: GestureResultCallback, handler: android.os.Handler, sight: app.fds.CageRuntime.Sight): Boolean = dispatchChecked(gesture, callback, handler, false, sight)
+
+    /** 手势要写明落在哪块屏幕上。 */
+    private fun here(g: GestureDescription): GestureDescription { val id = app.fds.side.SideScreen.display; if (id == 0 || android.os.Build.VERSION.SDK_INT < 30) return g
+        return GestureDescription.Builder().setDisplayId(id).also { b -> for (i in 0 until g.strokeCount) b.addStroke(g.getStroke(i)) }.build() }
 
     /** 几根手指同时、或者一下接一下地点。准确点在给的位置。 */
     internal fun tapMany(points: List<Pair<Int, Int>>, times: Int, ms: Long, gap: Long): Boolean {
@@ -163,19 +176,20 @@ class FdsAccessibilityService : AccessibilityService() {
         // 前台应用没变，也可能有别的窗口刚好盖在落点上
         starts(gesture).let { p -> if (sight?.fresh == true) sight.covered(p) else app.fds.CageRuntime.covered(this, p) }?.let {
             throw app.fds.core.tool.ToolException(app.fds.core.tool.ErrorCodes.TARGET_NOT_ALLOWED, "没有点下去：$it。先重新看一下屏幕再决定。") }
+        val side = app.fds.side.SideScreen.display
         val ticket = confirmationGate.beginInput() ?: return false
         var accepted = false
         // 屏蔽人手触摸开着时，FDS 自己的手势临时放行
         try {
             if (shield && !TouchShield.beginPass(this, ticket)) return false
-            accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+            accepted = dispatchGesture(here(gesture), object : GestureResultCallback() {
                 override fun onCompleted(g: GestureDescription?) {
                     if (shield) TouchShield.endPass(this@FdsAccessibilityService, ticket)
                     confirmationGate.endInput(ticket)
                     callback.onCompleted(g)
                 }
                 override fun onCancelled(g: GestureDescription?) {
-                    HandWatch.interrupted()
+                    if (side == 0) HandWatch.interrupted()
                     if (shield) TouchShield.endPass(this@FdsAccessibilityService, ticket)
                     confirmationGate.endInput(ticket)
                     callback.onCancelled(g)
@@ -286,8 +300,10 @@ class FdsAccessibilityService : AccessibilityService() {
         fun toastsSince(t: Long): List<String> = synchronized(toasts) { toasts.filter { it.first >= t }.map { it.second } }
 
         /** The interactive elements found by the last screen.read, numbered 0..n. Used by screen.tap(element). */
-        @Volatile
-        var snapshot: List<AccessibilityNodeInfo> = emptyList()
+        var snapshot: List<AccessibilityNodeInfo>
+            get() = app.fds.side.SideScreen.current()?.nodes ?: shared
+            set(v) { val s = app.fds.side.SideScreen.current(); if (s == null) shared = v else s.nodes = v }
+        @Volatile private var shared: List<AccessibilityNodeInfo> = emptyList()
     }
 }
 

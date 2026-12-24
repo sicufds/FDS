@@ -110,6 +110,19 @@ object BuiltInShell {
             l.s.soTimeout = limitMs + 5_000; l.o.writeInt(limitMs); ShellWire.put(l.o, command.toByteArray()); l.o.flush()
             val code = l.i.readInt(); code to String(ShellWire.get(l.i, ShellMain.MAX))
         } catch (e: java.io.IOException) { drop(l); throw java.io.IOException("FDS 的高级权限服务断开了，不能确定刚才那一步有没有执行") }
+    /** 开、看、关单独的屏幕，见 [ShellScreens]。失败时抛出，message 可以给用户看。 */
+    private fun screen(what: Int, vararg a: Int): Pair<Int, ByteArray> {
+        if (!ready()) throw java.io.IOException("FDS 的高级权限服务没有运行")
+        lock.acquire()
+        try { val l = live ?: throw java.io.IOException("FDS 的高级权限服务没有运行")
+            val r = try { l.s.soTimeout = 15_000; l.o.writeInt(what); a.forEach(l.o::writeInt); l.o.flush(); l.i.readInt() to ShellWire.get(l.i, ShellWire.MAX_FRAME) }
+                catch (e: java.io.IOException) { drop(l); throw java.io.IOException("FDS 的高级权限服务断开了") }
+            if (r.first < 0) throw java.io.IOException(String(r.second)); return r
+        } finally { lock.release() }
+    }
+    internal fun openScreen(w: Int, h: Int, dpi: Int): Int = screen(ShellWire.OPEN, w, h, dpi).first
+    internal fun frame(id: Int, quality: Int): ByteArray? = screen(ShellWire.FRAME, id, quality).let { (n, b) -> b.takeIf { n == 1 } }
+    internal fun closeScreen(id: Int) { screen(ShellWire.CLOSE, id) }
     internal fun run2(command: String) = run(command, 5_000)
     private fun drop(l: Live) { if (live === l) live = null; try { l.s.close() } catch (_: Exception) { } }
     /** 真的问一声，不只看连接在不在。 */

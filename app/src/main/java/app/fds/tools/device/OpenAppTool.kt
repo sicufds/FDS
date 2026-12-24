@@ -69,7 +69,7 @@ class OpenAppTool(context: Context) : Tool {
             val intent = appContext.packageManager.getLaunchIntentForPackage(pkg)
             if (intent == null || intent.component?.packageName != pkg || !allowed())
                 throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "应用未授权或没有可用启动入口")
-            appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (!app.fds.side.SideScreen.launch(appContext, intent)) appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return buildJsonObject { put("launch_requested", true); put("package", pkg); put("verified", false) }
         }
         val instanceId = (arguments["instance_id"] as? JsonPrimitive)?.contentOrNull
@@ -89,6 +89,14 @@ class OpenAppTool(context: Context) : Tool {
         }
         if (!app.fds.tools.screen.ScreenPrivacy.requestIfNeeded(pkg)) {
             throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "the user does not allow the AI to use this app (whitelist by default). Do not try to work around it; tell the user: 这个应用不在白名单里，要让 AI 用它，请在 FDS「我的 → 右上角齿轮「设置」→ 应用黑白名单」里把它加进白名单。")
+        }
+        if (app.fds.side.SideScreen.current() != null) {
+            if (twin) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "分身应用不能在你自己的屏幕上打开")
+            val intent = appContext.packageManager.getLaunchIntentForPackage(pkg)?.takeIf { it.component?.packageName == pkg }
+                ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "这个应用没有可以打开的入口")
+            app.fds.side.SideScreen.launch(appContext, intent)
+            val service = app.fds.tools.screen.FdsAccessibilityService.instance
+            return buildJsonObject { put("launch_requested", true); put("package", pkg); put("on", "own"); if (service != null) app.fds.tools.screen.ScreenChange.glance(service, pkg, this) }
         }
         // Resolve only the requested, already authorized package through the shared system inventory.
         val inventory = app.fds.AppLaunch.inventory(appContext, includeClones = true, pkg = pkg) { it == pkg }

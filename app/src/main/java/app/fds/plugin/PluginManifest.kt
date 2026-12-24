@@ -42,6 +42,7 @@ data class PluginManifest(val id: String, val title: String, val summary: String
         return when {
             tool in OTHERS -> "这项能力会用别的智能体的身份做事，插件不能用。"
             tool in ASKING -> "插件不能自己申请权限。级别由用户在插件页的「信任级别」里调。"
+            tool == "display.own" -> "插件用的是用户的屏幕，不能另开一块。"
             tool == "user.ask" -> null
             tool.startsWith("screen.") || tool == "user.help" -> need(PluginPermission.SCREEN)
             tool == "model.open" -> need(PluginPermission.MODEL)

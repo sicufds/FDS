@@ -44,8 +44,9 @@ object HandWatch {
     @Volatile private var listening = false
     private fun now() = System.currentTimeMillis()
 
-    fun busy() = clock.busy(now())
-    fun touchedSince(at: Long) = clock.since(at)
+    /** 在自己的屏幕上时，用户的手碰不到它。 */
+    fun busy() = app.fds.side.SideScreen.display == 0 && clock.busy(now())
+    fun touchedSince(at: Long) = app.fds.side.SideScreen.display == 0 && clock.since(at)
     /** 系统取消了我们的手势，多半是手碰了屏幕。 */
     internal fun interrupted() = clock.touched(now())
     /** 无障碍服务收到画面滚动时调用，只在等手离开的时候。 */

@@ -60,9 +60,7 @@ internal object NotificationFrame {
         val res = s.resources
         val id = res.getIdentifier("status_bar_height", "dimen", "android")
         val bar = if (id > 0) res.getDimensionPixelSize(id) else (24 * res.displayMetrics.density).toInt()
-        val display = android.util.DisplayMetrics()
-        @Suppress("DEPRECATION")
-        requireNotNull(s.getSystemService(android.view.WindowManager::class.java)).defaultDisplay.getRealMetrics(display)
+        val display = app.fds.side.SideScreen.realMetrics(s)
         return s.windows.map { w ->
             val r = Rect().also { w.getBoundsInScreen(it) }
             Layer(w.type, try { w.root?.packageName?.toString() } catch (_: Exception) { null },

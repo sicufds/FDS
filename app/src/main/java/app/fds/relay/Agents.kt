@@ -19,7 +19,7 @@ internal object Remember {
     /** 每次都问：删除、系统级改动、联系他人。 */
     val ONCE = setOf(
         "code.rm", "fs.delete", "inbox.clear", "spec.delete", "schedule.remove", "ledger.undo",
-        "root.shell", "system.run", "root.settings_put", "root.debloat", "root.restore_app",
+        "root.shell", "system.run", "display.own", "root.settings_put", "root.debloat", "root.restore_app",
         "shizuku.force_stop", "shizuku.set_radio", "sms.compose", "phone.dial",
         // 标记「这是 AI 的账号」会改变社交防护的判断，属于调整权限
         "social.mark",

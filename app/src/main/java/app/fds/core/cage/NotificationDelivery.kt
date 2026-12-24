@@ -29,7 +29,7 @@ internal object NotificationDelivery {
         "screen.elements", "screen.capture", "image.view", "screen.wait_for", "screen.wait_text", "notifications.read", "fds.task_result")
     /** 参数只用来指定应用、方向或给用户看的话，带不走内容。 */
     private val navigation = setOf("screen.back", "screen.scroll", "screen.nav", "device.open_app", "device.list_apps",
-        "app.find", "user.ask", "user.help", "perm.request", "trust.request")
+        "app.find", "user.ask", "user.help", "perm.request", "trust.request", "display.own")
     private val touches = setOf("screen.tap", "screen.tap_point", "screen.long_press", "screen.swipe", "screen.hold")
 
     enum class After { DIRECT, ASK, DENY }

@@ -62,7 +62,7 @@ class OpenLinkTool(context: Context) : Tool {
             if (!allowed()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "目标权限已变化")
             intent.component = component
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try { appContext.startActivity(intent) } catch (_: Exception) {
+            if (!app.fds.side.SideScreen.launch(appContext, intent)) try { appContext.startActivity(intent) } catch (_: Exception) {
                 throw ToolException(ErrorCodes.EXECUTION_FAILED, "系统未确认启动；不自动重试。")
             }
             return buildJsonObject {
@@ -79,7 +79,7 @@ class OpenLinkTool(context: Context) : Tool {
         // 有多个应用能开、其中有不允许的：只交给允许的第一个，不弹选择框
         if (blocked.isNotEmpty() && pkg.isEmpty()) intent.setPackage(targets.first { it !in blocked })
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try { appContext.startActivity(intent) } catch (e: Exception) {
+        if (!app.fds.side.SideScreen.launch(appContext, intent)) try { appContext.startActivity(intent) } catch (e: Exception) {
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "the system refused to open the link")
         }
         return buildJsonObject {

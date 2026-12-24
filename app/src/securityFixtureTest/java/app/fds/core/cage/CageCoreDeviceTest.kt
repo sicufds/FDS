@@ -274,7 +274,7 @@ class CageCoreDeviceTest {
         val root = FdsAccessibilityService.instance!!.rootInActiveWindow
         CageRuntime.within(CageRuntime.Scope(setOf("com.android.settings"), null)) {
             assertFalse("touchAllowed ${CageRuntime.visibleApps()}", CageRuntime.touchAllowed())
-            assertFalse("node action", root.guardedAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS))
+            assertFalse("node action", root!!.guardedAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS))
             assertFalse("swipe", FdsAccessibilityService.instance!!.swipeBetween(300f, 900f, 300f, 500f, 100))
         }
         assertTrue("scope must not leak", CageRuntime.touchAllowed())

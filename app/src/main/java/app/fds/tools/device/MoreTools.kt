@@ -75,6 +75,7 @@ internal fun quickDescriptor(
 )
 
 private fun launchIntent(context: Context, intent: Intent) {
+    if (app.fds.side.SideScreen.launch(context, intent)) return
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
         context.startActivity(intent)

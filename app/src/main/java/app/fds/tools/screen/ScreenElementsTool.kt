@@ -134,7 +134,7 @@ class ScreenElementsTool : Tool {
         if (!scoped) IconLabels.last = IconLabels.Last(pkg, hashes)
         // screen.tap_point(n) taps the centre of the numbered element.
         if (!scoped) ScreenOcr.lastItems = merged.map { OcrItem(it.label, it.box.cx, it.box.cy) }
-        val metrics = service.resources.displayMetrics
+        val metrics = app.fds.side.SideScreen.metrics(service)
         return notificationFrame.result(screenshot = shot != null) {
             put("package", pkg)
             if (!scoped) {

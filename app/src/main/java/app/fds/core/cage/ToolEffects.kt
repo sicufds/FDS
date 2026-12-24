@@ -105,6 +105,8 @@ internal object ToolEffects {
         // C2 系统命令
         put("shizuku.list_packages root.settings_get system.look", Cls.C2)
         put("shizuku.force_stop shizuku.set_radio root.settings_put root.debloat root.restore_app display.color_mode system.run", Cls.C2, touchesFds = true)
+        // 只有打开要用高级权限；打开以后每一步仍按它看到的应用判断
+        put("display.own", Cls.C2)
         put("root.shell", Cls.FORBIDDEN, touchesFds = true)
         // B 操控。读屏可能读到通知栏
         put("screen.read screen.elements screen.read_image screen.wait_for screen.wait_text", Cls.B, holds = setOf(Holds.SCREEN, Holds.NOTIFICATION))
@@ -158,6 +160,7 @@ internal object ToolEffects {
             "image.edit", "image.view", "vision.look", "vision.detect" ->
                 if (arg("path").let { it.startsWith("files/") && ".." !in it } && arg("out").let { it.isEmpty() || (it.startsWith("files/") && ".." !in it) })
                     e.copy(main = if (id.startsWith("image.")) Cls.D1 else e.main, classes = e.classes - Cls.D2) else e
+            "display.own" -> if (arg("action") == "open") e else ToolEffect(Cls.A, setOf(Cls.A))
             // 打开通知栏之后读屏就能看到通知
             "screen.nav" -> if (arg("action").trim().lowercase() == "notifications")
                 e.copy(classes = e.classes + Cls.P1, network = setOf(Effect.READ_NOTIFICATION), holds = setOf(Holds.NOTIFICATION)) else e

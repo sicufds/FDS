@@ -21,11 +21,15 @@ internal object BridgeForeground {
 
     // Existing window-state callback invalidates same-package transitions too.
     // No application history, account data, or cross-role observation cache.
-    private val changes = AtomicLong()
-    fun generation(): Long = changes.get()
+    // 每块屏幕各算各的：用户换应用，不影响智能体在自己屏幕上看到的。
+    private val changes = java.util.concurrent.ConcurrentHashMap<Int, AtomicLong>()
+    private fun of(display: Int) = changes.getOrPut(display) { AtomicLong() }
+    fun generation(): Long = of(app.fds.side.SideScreen.display).get()
     /** 上一次作废是哪个包的窗口引起的，只用于说明原因。 */
     @Volatile private var cause = ""
-    fun invalidate(from: String = "") { cause = from; changes.incrementAndGet() }
+    fun invalidate(from: String = "") = changed(app.fds.side.SideScreen.display, from)
+    fun changed(display: Int, from: String) { cause = from; of(display).incrementAndGet() }
+    fun invalidateAll() { cause = ""; of(0); changes.values.forEach { it.incrementAndGet() } }
     fun why(self: String, reading: String): String = when (cause) {
         "" -> "服务状态"; self -> "FDS 自己的窗口"; reading -> "当前应用"
         else -> if (app.fds.core.cage.TouchTarget.systemUi(cause)) "系统界面" else "另一个应用"

@@ -1,0 +1,85 @@
+package app.fds.side
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import app.fds.Skin
+import app.fds.launcher.BuiltInShell
+import app.fds.plugin.PluginFloat
+
+/** 看 AI 自己的屏幕，也能伸手帮一下。只认用户的手：智能体点这个页面没有反应，不能绕过那块屏幕上的权限判断。 */
+class SideViewActivity : Activity() {
+    private var side: SideScreen.Side? = null
+    @Volatile private var running = false
+    private val hands = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "fds-side-hand").apply { isDaemon = true } }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        if (intent.getBooleanExtra("close", false)) { SideScreen.closeAll("用户关掉了你自己的屏幕"); finish(); return }
+        val s = SideScreen.list().maxByOrNull { it.used } ?: run { say("它的屏幕已经关了"); finish(); return }
+        side = s; setContentView(page(s))
+    }
+    override fun onDestroy() { hands.shutdown(); super.onDestroy() }
+    private fun say(t: String) = android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_SHORT).show()
+
+    internal fun page(s: SideScreen.Side): View {
+        val k = Skin.of(this); val d = resources.displayMetrics.density; fun dp(v: Int) = (v * d).toInt()
+        fun round(color: Int, edge: Int = 0) = android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = 14 * d; if (edge != 0) setStroke(maxOf(1, d.toInt()), edge) }
+        fun label(t: String, size: Float, color: Int) = TextView(this).apply { text = t; textSize = size; setTextColor(color) }
+        fun button(t: String, main: Boolean, go: () -> Unit) = label(t, 15f, if (main) k.onPrimary else k.ink).apply { gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(16), 0, dp(16), 0)
+            background = if (main) round(k.primary) else round(k.card, k.outline); setOnClickListener { go() } }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(k.bg); fitsSystemWindows = true; setPadding(dp(16), dp(12), dp(16), dp(12))
+            addView(label(s.name + " 的屏幕", 20f, k.ink).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER })
+            addView(label("想帮它，直接点画面就行", 13f, k.muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(10)) })
+            addView(Picture(this@SideViewActivity, s, k).also { it.id = PICTURE }, LinearLayout.LayoutParams(-1, 0, 1f))
+            val field = EditText(this@SideViewActivity).apply { hint = "替它填字：先点画面里的输入框"; textSize = 15f; setTextColor(k.ink); setHintTextColor(k.muted); background = round(k.card, k.outline); setPadding(dp(14), 0, dp(14), 0); minHeight = dp(48); isSingleLine = true }
+            addView(LinearLayout(this@SideViewActivity).apply { setPadding(0, dp(12), 0, 0)
+                addView(field, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("填进去", true) { val t = field.text.toString(); if (t.isNotEmpty()) hands.execute { val ok = SideScreen.typeByUser(s, t); runOnUiThread { if (ok) field.setText("") else say("没有找到输入框，先在画面里点一下它") } } }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) }) })
+            addView(button("关掉它的屏幕", false) { SideScreen.closeAll("用户关掉了你自己的屏幕"); finish() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+    }
+
+    override fun onStart() { super.onStart(); val s = side ?: return; val v = findViewById<View>(PICTURE) as? Picture ?: return; running = true
+        Thread({ while (running) { val t = System.currentTimeMillis()
+            if (SideScreen.of(s.subject) !== s) { runOnUiThread { if (!isFinishing) { say("它的屏幕已经关了"); finish() } }; break }
+            try { BuiltInShell.frame(s.id, 70)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.let(v::show) } } catch (_: Exception) { }
+            Thread.sleep((300 - (System.currentTimeMillis() - t)).coerceIn(50, 300)) } }, "fds-side-view").apply { isDaemon = true }.start() }
+    override fun onStop() { running = false; super.onStop() }
+
+    internal inner class Picture(c: Context, private val s: SideScreen.Side, private val k: Skin) : View(c) {
+        @Volatile private var bmp: Bitmap? = null; private val box = Rect(); private val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        private var x0 = 0f; private var y0 = 0f; private var t0 = 0L; private var mine = false
+        init { contentDescription = s.name + " 的屏幕画面" }
+        fun show(b: Bitmap) { bmp = b; postInvalidateOnAnimation() }
+        override fun onDraw(c: Canvas) {
+            val w = s.metrics.widthPixels.toFloat(); val h = s.metrics.heightPixels.toFloat(); val z = minOf(width / w, height / h)
+            val bw = (w * z).toInt(); val bh = (h * z).toInt(); box.set((width - bw) / 2, (height - bh) / 2, (width + bw) / 2, (height + bh) / 2)
+            p.color = k.card; c.drawRect(box, p); val b = bmp
+            if (b != null) c.drawBitmap(b, null, box, p) else { p.color = k.muted; p.textSize = 14 * resources.displayMetrics.density; p.textAlign = Paint.Align.CENTER; c.drawText("还没有画面", box.exactCenterX(), box.exactCenterY(), p) }
+            p.style = Paint.Style.STROKE; p.strokeWidth = resources.displayMetrics.density; p.color = k.outline; c.drawRect(box, p); p.style = Paint.Style.FILL
+        }
+        private fun sx(x: Float) = ((x - box.left) * s.metrics.widthPixels / maxOf(1, box.width())).toInt()
+        private fun sy(y: Float) = ((y - box.top) * s.metrics.heightPixels / maxOf(1, box.height())).toInt()
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { mine = PluginFloat.byHand(e.flags, e.deviceId) && box.contains(e.x.toInt(), e.y.toInt()); x0 = e.x; y0 = e.y; t0 = e.eventTime }
+                MotionEvent.ACTION_UP -> if (mine && PluginFloat.byHand(e.flags, e.deviceId)) { val a = intArrayOf(sx(x0), sy(y0), sx(e.x), sy(e.y)); val ms = e.eventTime - t0; hands.execute { SideScreen.byUser(s, a[0], a[1], a[2], a[3], ms) } }
+            }
+            return true
+        }
+    }
+    private companion object { val PICTURE = View.generateViewId() }
+}

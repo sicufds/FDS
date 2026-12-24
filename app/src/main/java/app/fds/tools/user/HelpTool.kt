@@ -52,6 +52,11 @@ class HelpTool : Tool {
         if (request.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "request is required")
         val root = s.rootInActiveWindow; val pkg = root?.packageName?.toString().orEmpty()
         if (ScreenPrivacy.isProtected(pkg)) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "这个应用里的事由用户自己决定，不能在上面请他点。需要的话直接在回答里告诉他。")
+        if (app.fds.side.SideScreen.current() != null) {
+            // 圈不到那块屏幕上：把它的画面打开给用户，他直接在画面里点
+            s.startActivity(android.content.Intent(s, app.fds.side.SideViewActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            return answer(HelpMark.ask(s, app.fds.PersonaStore.shown, request, null, (arguments.n("seconds") ?: 120).coerceIn(10, 150)))
+        }
         val at = Rect(); val text = arguments.s("text"); val x = arguments.n("x"); val y = arguments.n("y"); val element = arguments.n("element")
         fun missing(): Nothing = throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "屏幕上没有找到要圈的地方。先重新看屏幕，或者不写位置，只写要他做什么。")
         if (element != null) (FdsAccessibilityService.snapshot.getOrNull(element)?.takeIf { it.refresh() && it.isVisibleToUser && it.packageName?.toString() == pkg } ?: missing()).getBoundsInScreen(at)
@@ -59,11 +64,12 @@ class HelpTool : Tool {
         else if (x != null && y != null) { val m = s.resources.displayMetrics; if (x !in 0 until m.widthPixels || y !in 0 until m.heightPixels) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "the position is outside the screen")
             val r = (28 * m.density).toInt(); at.set(x - r, y - r, x + r, y + r) }
         val end = HelpMark.ask(s, app.fds.PersonaStore.shown, request, at.takeIf { !it.isEmpty }, (arguments.n("seconds") ?: 120).coerceIn(10, 150))
-        return buildJsonObject {
-            put("done", end == HelpMark.End.DONE)
+        return answer(end)
+    }
+    private fun answer(end: HelpMark.End) = buildJsonObject {
+        put("done", end == HelpMark.End.DONE)
             when (end) { HelpMark.End.DONE -> put("note", "用户做了。画面可能已经变了，先重新看屏幕再继续。"); HelpMark.End.DECLINED -> { put("declined", true); put("note", "用户不想做这一步。不要再请同样的忙，换别的办法，或在回答里说明。") }
                 HelpMark.End.LATE -> put("note", "等了一会儿，用户没有回应。可以先做别的，不要马上再请一次。") }
-        }
     }
 }
 

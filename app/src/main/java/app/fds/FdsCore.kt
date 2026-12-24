@@ -232,6 +232,7 @@ class FdsCore(context: Context) {
         register(app.fds.tools.device.RemoteListTool(context))
         register(app.fds.tools.device.RemoteRunTool(context))
         register(app.fds.tools.shizuku.SystemRunTool(context, false))
+        register(app.fds.side.SideTool(context))
         register(app.fds.tools.shizuku.SystemRunTool(context, true))
         register(app.fds.tools.shizuku.RootSettingsPutTool(context))
         register(app.fds.tools.shizuku.RootSettingsGetTool())
@@ -310,7 +311,8 @@ class FdsCore(context: Context) {
             // 1.9.192：外部 AI 的调用不记进手机里 AI 的任务断点
             if (main && !RemoteCaller.active) try { app.fds.Checkpoint.onStart?.invoke(app.fds.Checkpoint.label(id, a)) } catch (e: Throwable) { }
             // 1.9.133：AI 看屏幕时一定让人看得见（否则像被偷看）
-            try { app.fds.ScreenNotice.onTool(appContext, id) } catch (e: Throwable) { }
+            // 它在自己的屏幕上看，没有看用户的
+            try { if (app.fds.side.SideScreen.current() == null) app.fds.ScreenNotice.onTool(appContext, id) } catch (e: Throwable) { }
             // These tools capture the actual resolved destination under the undo lock at write time.
             if (id in PhoneOverwrite.tools) null else UndoLog.captureStrict(appContext, id, a)
         }
@@ -318,6 +320,7 @@ class FdsCore(context: Context) {
 
     private val cageHook: RequestCoordinator.Cage get() = object : RequestCoordinator.Cage {
         override fun decide(subject: RequestCoordinator.Subject, call: app.fds.core.tool.ToolCall, tool: app.fds.core.tool.Tool): app.fds.core.cage.CageGate.Decision {
+            (app.fds.side.SideScreen.lost(appContext, subject.id, tool.descriptor.id) ?: app.fds.side.SideScreen.unfit(tool.descriptor.id))?.let { return app.fds.core.cage.CageGate.Decision(app.fds.core.cage.CageGate.Verdict.DENY, it) }
             val d = CageRuntime.decide(appContext, subject.id, subject.holder, tool.descriptor, call.arguments)
             if (d.verdict == app.fds.core.cage.CageGate.Verdict.DENY) return d
             // 用户本人的社交账号里点发送、发布：任何级别都不代点，不能因为「直接」就跳过
@@ -350,7 +353,7 @@ class FdsCore(context: Context) {
         ScreenNotice.label = { toolLabel(it) }
         ScreenNotice.who = { RemoteCaller.label() }
         RequestCoordinator.onRun = { id ->
-            WorkingGlow.touch(id)
+            if (app.fds.side.SideScreen.current() == null) WorkingGlow.touch(id)
             // 1.9.141：没有在手机里跑任务时的工具调用（远程伙伴 Claude/GPT）也记进终端；只记工具名，不记参数
             // 1.9.147：写中文工具名，结果和耗时在 afterRun 里补
             try {
@@ -364,7 +367,7 @@ class FdsCore(context: Context) {
         RequestCoordinator.onDetail = { id, how ->
             try { if (RemoteCaller.active && AiTerminal.remoteOpen(id, remoteWho())) AiTerminal.add("call", TerminalText.DETAIL + TerminalText.how(how), who = remoteWho()) } catch (e: Throwable) { }
         }
-        RequestCoordinator.afterRun = { id, ok -> WorkingGlow.after(id, ok) }
+        RequestCoordinator.afterRun = { id, ok -> if (app.fds.side.SideScreen.current() == null) WorkingGlow.after(id, ok) }
         RequestCoordinator.onOutcome = { id, r ->
             try {
                 val ms = if (RemoteCaller.active) AiTerminal.remoteEnd(id, remoteWho()) else null

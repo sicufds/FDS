@@ -65,9 +65,7 @@ internal object CageRuntime {
     } catch (_: Exception) { null }
 
     private fun panes(s: FdsAccessibilityService): List<Pane> {
-        val screen = android.util.DisplayMetrics()
-        @Suppress("DEPRECATION")
-        requireNotNull(s.getSystemService(android.view.WindowManager::class.java)).defaultDisplay.getRealMetrics(screen)
+        val screen = app.fds.side.SideScreen.realMetrics(s)
         val area = (screen.widthPixels.toFloat() * screen.heightPixels).coerceAtLeast(1f)
         return s.windows.map { w ->
             val r = android.graphics.Rect().also { w.getBoundsInScreen(it) }

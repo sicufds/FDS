@@ -316,6 +316,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             "screen ocr" -> ({ val r = call("screen.read_image", o()); val l = r.arr("items").mapNotNull { it as? JsonObject }
                 if (json) table(l) { o("text" to it.str("text"), "x" to it.str("x").toIntOrNull(), "y" to it.str("y").toIntOrNull()) }
                 else if (r["items"] == null) plain(r) else "前台应用：" + r.str("package") + if (l.isEmpty()) "\n图上没有认出文字。" else "\n图上的文字（要点就用 fds screen tap x,y）：" + l.joinToString("") { "\n" + it.str("text") + "  " + it.str("x") + "," + it.str("y") } })
+            "screen own" -> { val d = (a.list.firstOrNull()?.text ?: "status").lowercase().let { mapOf("on" to "open", "off" to "close")[it] ?: it }; if (d !in setOf("open", "close", "status")) throw CommandError("只能写 open、close 或 status。" + v.usage());
+                { val r = call("display.own", o("action" to d)); when { r.str("on") != "own" -> "现在用的是用户的屏幕。"; d == "open" -> "你有自己的屏幕了（${r.str("width")}×${r.str("height")}），之后的 fds screen 和 fds app open 都在上面。先打开要用的应用。" + r.str("note").let { if (it.isEmpty()) "" else "\n$it" }; else -> "现在用的是你自己的屏幕。" } } }
             "screen shot" -> ({ plain(call("screen.capture", o())) })
             "undo " -> { val ids = a.list.map { it.text.removePrefix("#").toIntOrNull() ?: if (it.text == "list") null else throw CommandError("「${it.text}」不是编号。" + v.usage()) }
                 if (ids.isEmpty() || ids == listOf(null)) ({ call("undo", o("action" to "list")).arr("changes").let { l -> if (l.isEmpty()) "没有可以撤回的改动。" else "最近的改动，撤回用 fds undo <编号>（可以写几个）：" + l.joinToString("") { "\n" + (it as? JsonPrimitive)?.contentOrNull } } })
@@ -387,6 +389,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("screen", "wait", "<文字>", "等屏幕上出现这段文字，最多 15 秒。", 1, 1, "fds screen wait 加载完成", options = mapOf("seconds" to "最多等几秒，1 到 15"), reads = true),
             Verb("screen", "ocr", "", "截图认出上面的文字和位置。计算器显示屏、游戏这类读不到文字的地方用它。", 0, 0, "fds screen ocr", setOf("text", "image", "readimage", "read_image"), reads = true, flags = JSON),
             Verb("screen", "shot", "", "截图，返回图片路径。", 0, 0, "fds screen shot", setOf("screenshot", "capture")),
+            Verb("screen", "own", "[open|close|status]", "打开或关掉你自己的屏幕。打开后你的 fds screen 和 fds app open 都在那里，不占用户的屏幕，用户照常用手机。事情要好几步时先打开，做完关掉。", 0, 1, "fds screen own open && fds app open 计算器 && fds screen read", setOf("self", "virtual")),
             Verb("user", "hand", "<要他做什么>", "请用户亲手做一小步，等他做完。自己点不中、要输密码或过人机验证时用。不要请他替你付款或授权。", 1, 1, "fds user hand \"点一下圈住的图标\" --at 540,1200", setOf("do", "assist"), mapOf("at" to "圈出位置：屏幕上的文字、#编号或 x,y", "seconds" to "最多等几秒，10 到 150，不写是 $HELP_S")),
             Verb("web", "get", "<网址>", "读一个公开网页或接口的文字，不带登录信息。", 1, 1, "fds web get https://example.com", setOf("fetch", "read", "open", "curl"), mapOf("offset" to "从第几个字开始读"), reads = true),
             Verb("sys", "", "<系统命令>", "用高级权限执行一条系统命令，例如停用应用、限制后台、看电池。只认列出的写法。" + SystemCommand.list(), 1, 1, "fds sys pm disable-user --user 0 com.example.app"),

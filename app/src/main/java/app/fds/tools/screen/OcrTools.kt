@@ -32,8 +32,10 @@ data class OcrItem(val text: String, val x: Int, val y: Int)
 /** Screenshot + on-device text recognition. The picture never leaves the phone; only the recognised text is used. */
 object ScreenOcr {
     /** The items found by the last screen.read_image, numbered 0..n. Used by screen.tap_point(n). */
-    @Volatile
-    var lastItems: List<OcrItem> = emptyList()
+    var lastItems: List<OcrItem>
+        get() = app.fds.side.SideScreen.current()?.items ?: shared
+        set(v) { val s = app.fds.side.SideScreen.current(); if (s == null) shared = v else s.items = v }
+    @Volatile private var shared: List<OcrItem> = emptyList()
 
     val lastError = AtomicInteger(0)
 
@@ -42,7 +44,11 @@ object ScreenOcr {
     }
 
     /** Blocks up to 5 s: call from a background thread. Returns null if Android refused (e.g. a protected screen). */
-    fun capture(service: AccessibilityService): Bitmap? = app.fds.ScreenNotice.aside { app.fds.WorkingGlow.hiddenFor {
+    fun capture(service: AccessibilityService): Bitmap? = app.fds.side.SideScreen.current()?.let { side ->
+        // 自己的屏幕：画面从那一端直接拿，不受系统两次截图要隔一秒的限制
+        lastError.set(0); val before = PairingScreenGuard.captureWindow(service)
+        if (before == null) null else app.fds.side.SideScreen.shot(side)?.let { b -> if (before == PairingScreenGuard.captureWindow(service)) b else { b.recycle(); null } }
+    } ?: if (app.fds.side.SideScreen.display != 0) null else app.fds.ScreenNotice.aside { app.fds.WorkingGlow.hiddenFor {
         captureRaw(service) ?: run {
             // 1.9.121：系统要求两次截图至少间隔 1 秒（错误码 3 = 太频繁），刚按完键紧接着识字就会碰到：等一下再截一次
             if (lastError.get() == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
@@ -247,7 +253,7 @@ class TapPointTool : Tool {
             x = intOf(arguments, "x") ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "give n, or both x and y")
             y = intOf(arguments, "y") ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "give n, or both x and y")
         }
-        val metrics = service.resources.displayMetrics
+        val metrics = app.fds.side.SideScreen.metrics(service)
         if (x < 0 || y < 0 || x >= metrics.widthPixels || y >= metrics.heightPixels) {
             throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "the position is outside the screen")
         }

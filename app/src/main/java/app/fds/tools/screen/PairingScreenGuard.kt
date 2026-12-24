@@ -39,6 +39,10 @@ internal object PairingScreenGuard {
                 ScreenPrivacy.isReadProtected(stamp.pkg)) return null
             val rect = android.graphics.Rect()
             root.getBoundsInScreen(rect)
+            app.fds.side.SideScreen.current()?.let { side ->
+                val whole = android.graphics.Rect(0, 0, side.metrics.widthPixels, side.metrics.heightPixels)
+                return if (!rect.contains(whole) || epoch != BridgeForeground.generation()) null else stamp
+            }
             val metrics = service.getSystemService(android.view.WindowManager::class.java)
                 ?.maximumWindowMetrics ?: return null
             val bounds = android.graphics.Rect(metrics.bounds)

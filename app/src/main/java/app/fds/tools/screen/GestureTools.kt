@@ -95,7 +95,7 @@ class LongPressTool : Tool {
         } else {
             x = intArg(arguments, "x") ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "give element, text, or both x and y")
             y = intArg(arguments, "y") ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "give element, text, or both x and y")
-            val m = service.resources.displayMetrics
+            val m = app.fds.side.SideScreen.metrics(service)
             if (x < 0 || y < 0 || x >= m.widthPixels || y >= m.heightPixels) {
                 throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "the position is outside the screen")
             }
@@ -145,7 +145,7 @@ class SwipeTool : Tool {
         val x1 = intArg(arguments, "x1"); val y1 = intArg(arguments, "y1")
         val x2 = intArg(arguments, "x2"); val y2 = intArg(arguments, "y2")
         if (x1 == null || y1 == null || x2 == null || y2 == null) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "give x1, y1, x2, y2")
-        val m = service.resources.displayMetrics
+        val m = app.fds.side.SideScreen.metrics(service)
         for ((px, py) in listOf(x1 to y1, x2 to y2)) {
             if (px < 0 || py < 0 || px >= m.widthPixels || py >= m.heightPixels) {
                 throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "a position is outside the screen")
