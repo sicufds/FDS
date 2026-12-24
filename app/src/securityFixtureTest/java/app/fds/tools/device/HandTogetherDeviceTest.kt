@@ -13,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.fds.CageRuntime
 import app.fds.tools.screen.FdsAccessibilityService
 import app.fds.tools.screen.HandWatch
+import app.fds.tools.screen.ScreenPrivacy
 import app.fds.tools.user.HelpMark
 import app.fds.tools.user.HelpTool
 import java.util.concurrent.Callable
@@ -62,14 +63,14 @@ class HandTogetherDeviceTest {
     }
 
     @Test fun aPersonIsShownWhereAndTheAnswerComesBack() {
-        fun ask(vararg more: Pair<String, Int>) = pool.submit(Callable { HelpTool().execute(buildJsonObject { put("request", "点一下圈住的地方"); more.forEach { put(it.first, it.second) } }) })
-        fun button(name: String): View { val out = ArrayList<View>(); until("bar") { HelpMark.showing?.isLaidOut == true }; HelpMark.showing!!.findViewsWithText(out, name, View.FIND_VIEWS_WITH_TEXT); return out.first { it is TextView && it.isClickable } }
-        fun press(name: String) { val v = button(name); Thread.sleep(500); val p = IntArray(2); v.getLocationOnScreen(p); sh("input tap ${p[0] + v.width / 2} ${p[1] + v.height / 2}") }
+        fun ask(vararg more: Pair<String, Int>) = pool.submit(Callable { ScreenPrivacy.underCage(true) { HelpTool().execute(buildJsonObject { put("request", "点一下圈住的地方"); more.forEach { put(it.first, it.second) } }) } })
+        fun button(name: String, f: java.util.concurrent.Future<*>): View { val out = ArrayList<View>(); until("bar") { if (f.isDone) f.get(); HelpMark.showing?.isLaidOut == true }; HelpMark.showing!!.findViewsWithText(out, name, View.FIND_VIEWS_WITH_TEXT); return out.first { it is TextView && it.isClickable } }
+        fun press(name: String, f: java.util.concurrent.Future<*>) { val v = button(name, f); Thread.sleep(500); val p = IntArray(2); v.getLocationOnScreen(p); sh("input tap ${p[0] + v.width / 2} ${p[1] + v.height / 2}") }
         fun JsonObject.done() = this["done"]!!.jsonPrimitive.boolean
-        ask().let { f -> press("做好了"); assertTrue(f.get(10, TimeUnit.SECONDS).done()) }; until("closed") { HelpMark.showing == null }
-        ask().let { f -> press("不帮"); val r = f.get(10, TimeUnit.SECONDS); assertFalse(r.done()); assertTrue(r["declined"]!!.jsonPrimitive.boolean) }; until("closed") { HelpMark.showing == null }
+        ask().let { f -> press("做好了", f); assertTrue(f.get(10, TimeUnit.SECONDS).done()) }; until("closed") { HelpMark.showing == null }
+        ask().let { f -> press("不帮", f); val r = f.get(10, TimeUnit.SECONDS); assertFalse(r.done()); assertTrue(r["declined"]!!.jsonPrimitive.boolean) }; until("closed") { HelpMark.showing == null }
         val m = ctx.resources.displayMetrics
-        ask("x" to m.widthPixels / 2, "y" to m.heightPixels / 2).let { f -> button("做好了"); assertTrue("AI 不能替人点", runCatching { !tap() }.getOrDefault(true)); Thread.sleep(500); assertFalse(f.isDone)
+        ask("x" to m.widthPixels / 2, "y" to m.heightPixels / 2).let { f -> button("做好了", f); assertTrue("AI 不能替人点", runCatching { !tap() }.getOrDefault(true)); Thread.sleep(500); assertFalse(f.isDone)
             // 人碰了屏幕，画面也变了：不用点按钮
             sh("input tap $blank"); sh("am start -a android.intent.action.DIAL -d tel:12345"); assertTrue(f.get(15, TimeUnit.SECONDS).done()) }; until("closed") { HelpMark.showing == null }
         val t = System.currentTimeMillis(); assertFalse(ask("seconds" to 10).get(20, TimeUnit.SECONDS).done()); assertTrue(System.currentTimeMillis() - t >= 9_500)
