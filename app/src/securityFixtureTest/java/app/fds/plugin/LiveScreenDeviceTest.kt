@@ -150,6 +150,35 @@ class LiveScreenDeviceTest {
         android.util.Log.i("FdsLive", "plugin swipe ${lines()}"); assertTrue("${lines()}", lines().single().toDouble() < 900)
     }
 
+    /** 浮窗：在别的应用里用手指启动、停止；智能体的点击启动不了；开着也不影响插件操作下面的应用。 */
+    @Test fun aPluginStartsAndStopsFromTheFloatingButtonOverAnotherApp() {
+        val (w, h) = LiveScreen.size(ctx); val had = prefs.getBoolean("allow_touch", false)
+        val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T))
+        Plugins.saveCode(ctx, p.id, "print('go')\nawait swipe(${w / 2 - 40}, ${h * 3 / 4}, ${w / 2 + 40}, ${h * 3 / 4}, 60)\nprint('swiped')\nwhile (true) await sleep(0.2)")
+        fun float() = PluginFloatService.now
+        fun touch(x: Float, y: Float) { val t = android.os.SystemClock.uptimeMillis(); for ((a, d) in listOf(0 to 0L, 1 to 60L)) { val e = android.view.MotionEvent.obtain(t, t + d, a, x, y, 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }; assertTrue(ui.injectInputEvent(e, true)); e.recycle(); Thread.sleep(60) } }
+        fun dot() = float()!!.bounds()!!.let { it.exactCenterX() to it.exactCenterY() }
+        try {
+            prefs.edit().putBoolean("allow_touch", true).commit()
+            inst.runOnMainSync { PluginConsole.lines.clear(); assertNull(PluginFloatService.open(ctx, p.id)) }
+            until("float shown") { (float()?.bounds()?.height() ?: 0) > 0 }; Thread.sleep(800)
+            // 小窗浮在上面，前面的应用仍然是拨号
+            assertTrue("${CageRuntime.visibleApps()}", other() != null)
+            // 「运行」在小窗下部：从上到下找，碰到就开始
+            val card = float()!!.bounds()!!; assertTrue("$card in $w x $h", card.left >= 0 && card.right <= w && card.bottom <= h)
+            touch(card.exactCenterX(), card.bottom - 84 * ctx.resources.displayMetrics.density)
+            until("swiped") { "swiped" in lines() }; until("folded") { float()!!.folded && float()!!.bounds()!!.width() < 60 * ctx.resources.displayMetrics.density }
+            assertTrue(PluginConsole.running); dot().let { (x, y) -> touch(x, y) }
+            until("stopped") { !PluginConsole.running && !app.runner.taskBusy }; assertEquals(PluginSession.STOPPED, PluginConsole.result)
+            // 无障碍发出的点击不算用户点的
+            Thread.sleep(800); dot().let { (x, y) -> FdsAccessibilityService.instance!!.swipeBetween(x, y, x + 1, y, 50, exact = true) }; Thread.sleep(1_500); assertFalse(PluginConsole.running)
+            dot().let { (x, y) -> touch(x, y) }; until("runs again") { PluginConsole.running && "swiped" in lines() }
+            // 关掉浮窗，它启动的插件一起停
+            inst.runOnMainSync { ctx.startService(android.content.Intent(ctx, PluginFloatService::class.java).setAction("app.fds.FLOAT_CLOSE")) }
+            until("closed") { float() == null && !PluginConsole.running && !app.runner.taskBusy }
+        } finally { ctx.stopService(android.content.Intent(ctx, PluginFloatService::class.java)); prefs.edit().putBoolean("allow_touch", had).commit() }
+    }
+
     @Test fun nothingIsGivenOnPagesThatAreNotAllowed() {
         paint(Color.RED); val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T)); val dialer = other()!!
         // 通知栏拉下来时一帧也不给，收起来继续

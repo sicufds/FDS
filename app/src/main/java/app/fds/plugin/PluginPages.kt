@@ -103,8 +103,8 @@ internal fun PluginsPage(onBack: () -> Unit) {
         else SkinCard { list.forEachIndexed { n, p ->
             val running = PluginConsole.running && PluginConsole.of == p.id
             PluginRow(p.manifest.title, if (running) "正在运行" else if (p.id in blank) "还没有写代码" else p.manifest.summary.ifEmpty { if (p.mine) "我写的" else "别人写的，未经审核" }, n == 0,
-                if (running) "停止" else if (p.id in blank) "写代码" else "运行", !running && p.id !in blank, { open = Open(p.id) }) {
-                if (running) app.runner.cancel() else open = Open(p.id, run = p.id !in blank)
+                if (running) "停止" else if (p.id in blank) "写代码" else if (p.outside) "浮窗" else "运行", !running && p.id !in blank, { open = Open(p.id) }) {
+                if (running) app.runner.cancel() else if (p.outside && p.id !in blank) msg = PluginFloatService.open(c, p.id).orEmpty() else open = Open(p.id, run = p.id !in blank)
             }
         } }
         Spacer(Modifier.height(12.dp))
@@ -128,6 +128,9 @@ internal fun PluginsPage(onBack: () -> Unit) {
     }
     incoming?.let { i -> InstallPage(i, { incoming = null }) { id, text -> incoming = null; msg = text; if (id != null) open = Open(id) } }
 }
+
+/** 要看屏幕、点屏幕的插件是用在别的应用里的，默认从浮窗启动。 */
+private val Plugins.Plugin.outside get() = PluginPermission.SCREEN in manifest.permissions
 
 /** run：打开后马上运行。fresh：刚新建的，什么都没写就返回时不留下。 */
 private class Open(val id: String, val run: Boolean = false, val fresh: Boolean = false)
@@ -274,8 +277,8 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
     fun go() {
         if (PluginConsole.running) { note = "另一个插件还在运行，先停止它。"; return }
         if (lacking()) { fetch = true; return }
-        save(); note = ""; tab = "use"; turn++; PluginConsole.begin(id)
-        app.runner.startPlugin(PluginRun(p, now)) { r -> if (PluginConsole.running && !app.runner.running) PluginConsole.refuse(r) }
+        save(); note = ""; tab = "use"; turn++
+        PluginFloat.run(c, p, now)?.let { note = it }
     }
     LaunchedEffect(id) { if (runNow) go() }
     // 有了新输出就跟着往下滚，不用自己去找；自己往上翻了就停在那里。其他两页从头看
@@ -299,14 +302,18 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
             if (tab == "code" && p.mine) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((label, key) in CodeEdit.KEYS) Key(label) { edit = CodeEdit.insert(edit, key) }
             }
-            SkinButton(if (running) "停止" else "运行", Modifier.fillMaxWidth(), enabled = running || edit.text.isNotBlank(), filled = !running) { if (running) app.runner.cancel() else { focus.clearFocus(); go() } }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val ready = edit.text.isNotBlank()
+                SkinButton(if (running) "停止" else "运行", Modifier.weight(1f), enabled = running || ready, filled = !running && !p.outside) { if (running) app.runner.cancel() else { focus.clearFocus(); go() } }
+                SkinButton("浮窗", Modifier.weight(1f), enabled = ready, filled = p.outside && !running) { focus.clearFocus(); save(); if (lacking()) fetch = true else note = PluginFloatService.open(c, id).orEmpty() }
+            }
         }
     }) {
         ProtectSelf()
         if (note.isNotEmpty()) Text(note, Modifier.padding(bottom = 10.dp), style = Type.bodyStrong, color = Color(s.blocked))
         when (tab) {
             "use" -> {
-                val about = p.manifest.summary.ifEmpty { if (edit.text.isBlank()) "还没有写代码，先到「代码」里写。" else if (mine) "" else "点下面的「运行」，结果会显示在这里。" }
+                val about = p.manifest.summary.ifEmpty { if (edit.text.isBlank()) "还没有写代码，先到「代码」里写。" else if (mine) "" else "在别的应用里用，点「浮窗」；在这里试，点「运行」，结果显示在下面。" }
                 if (about.isNotEmpty()) { Text(about, style = Type.body); Spacer(Modifier.height(14.dp)) }
                 SkinCard { SkinLink("信任级别", "决定哪些步骤要先问你", remember(level, version) { CageAccess.summary(c, p.subject) }, first = true) { level = true } }
                 if (mine) Output(if (fault != null && fault.line > 0) ({ tab = "code" }) else null, { fetch = true }) { tab = "about" }

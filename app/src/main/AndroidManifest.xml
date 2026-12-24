@@ -185,6 +185,14 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service
+            android:name=".plugin.PluginFloatService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Small floating button that lets the user start and stop their own plugin while using another app" />
+        </service>
+        <service
             android:name=".plugin.LiveScreenService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />

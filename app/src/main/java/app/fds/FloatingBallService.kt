@@ -539,6 +539,13 @@ class FloatingBallService : Service(), AssistantHost {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         )
 
+        if (app.fds.plugin.Plugins.all(this).isNotEmpty()) {
+            val plugins = ViewLook.button(this)
+            plugins.text = "插件"
+            plugins.setOnClickListener { hidePanel(); app.fds.plugin.PluginFloatService.open(this, null)?.let { showBubble(it, 6000) } }
+            box.addView(plugins, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+
         // Focusable on purpose (no FLAG_NOT_FOCUSABLE) so the keyboard can open.
         val lp = overlayParams(
             (resources.displayMetrics.widthPixels * 0.92).toInt(),
