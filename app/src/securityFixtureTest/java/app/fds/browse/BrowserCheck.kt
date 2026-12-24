@@ -29,7 +29,7 @@ internal object BrowserCheck {
             var now = hit.str("text"); val typed = use("type", "n" to number(now, "名字"), "text" to "小明 abc"); note("browser: typed $typed"); assertEquals("true", typed.str("typed")); assertEquals("填了小明 abc", p.js("JSON.stringify({t:document.title})").str("t"))
             assertTrue("自己填" in why("type", "n" to number(now, "密码"), "text" to "x"))
             use("type", "n" to number(now, "搜索"), "text" to "词"); assertEquals("提交了", use("go", "action" to "enter").str("title"))
-            now = use("read").str("text"); val asked = use("click", "n" to number(now, "」$|「删")); assertEquals("没删", asked.str("title")); assertTrue(asked.toString(), "取消" in asked.str("notice"))
+            now = use("read").str("text"); val asked = use("click", "n" to number(now, "「删」")); assertEquals("没删", asked.str("title")); assertTrue(asked.toString(), "取消" in asked.str("notice"))
             // 点不过去的地方：付款网站、局域网
             now = asked.str("text"); for (w in listOf("付款去", "路由器")) { val r = runCatching { use("click", "n" to number(now, w)) }; note("browser: $w -> ${r.getOrNull()?.str("notice") ?: r.exceptionOrNull()?.message}"); assertEquals("page.example.com", p.host); now = use("read").str("text") }
             // 画面
