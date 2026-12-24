@@ -1,0 +1,116 @@
+name: Python in the system sandbox
+
+# 试验：Python 的 WebAssembly 版能不能在系统的 JavaScript 隔离进程里运行。只在一次性模拟器上跑，不进正式包。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+          cache-disabled: true
+      - name: Generate an ephemeral signing key for app and worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e app/debug.keystore && test ! -L app/debug.keystore || exit 1
+          keytool -genkeypair -keystore app/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 7 -dname "CN=FDS Disposable Emulator"
+      - name: Prepare disposable Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_USER_HOME="$RUNNER_TEMP/fds-security-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          printf 'ANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\n' "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "SDK root: $SDK_ROOT"
+          TOOLS="$SDK_ROOT/cmdline-tools/latest/bin"
+          if [ ! -x "$TOOLS/sdkmanager" ] || [ ! -x "$TOOLS/avdmanager" ]; then
+            TOOLS=""
+            for candidate in "$SDK_ROOT"/cmdline-tools/*/bin; do
+              if [ -x "$candidate/sdkmanager" ] && [ -x "$candidate/avdmanager" ]; then
+                TOOLS="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -z "$TOOLS" ]; then
+            echo "::error::Android SDK command-line tools unavailable"
+            exit 1
+          fi
+          packages=()
+          test -x "$SDK_ROOT/emulator/emulator" || packages+=("emulator")
+          test -x "$SDK_ROOT/platform-tools/adb" || packages+=("platform-tools")
+          test -f "$SDK_ROOT/platforms/android-36/android.jar" || packages+=("platforms;android-36")
+          test -f "$SDK_ROOT/system-images/android-${{ matrix.api }}/google_apis/x86_64/system.img" || packages+=("system-images;android-${{ matrix.api }};google_apis;x86_64")
+          if (( ${#packages[@]} )); then
+            for attempt in 1 2 3; do
+              "$TOOLS/sdkmanager" --sdk_root="$SDK_ROOT" "${packages[@]}" && break
+              if (( attempt == 3 )); then exit 1; fi
+              sleep 8
+            done
+          fi
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$TOOLS/avdmanager" create avd --force --name fds_python_ci --path "$ANDROID_AVD_HOME/fds_python_ci.avd" --package "system-images;android-${{ matrix.api }};google_apis;x86_64" <<< no
+          "$TOOLS/avdmanager" list avd
+          test -f "$ANDROID_AVD_HOME/fds_python_ci.ini"
+          test -f "$ANDROID_AVD_HOME/fds_python_ci.avd/config.ini"
+          "$SDK_ROOT/emulator/emulator" -list-avds | grep -Fx fds_python_ci
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+      - name: Prepare Python
+        run: python3 tools/pywasm/prepare.py build/pywasm-assets/pywasm
+      - name: Build the test packages
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            gradle -PfdsSecurityEmulator=true -PfdsPythonWasm=true :app:assembleDebug :app:assembleDebugAndroidTest && exit 0
+            sleep 15
+          done
+          exit 1
+      - name: Run Python
+        shell: bash
+        run: |
+          set -euo pipefail
+          emulator -avd fds_python_ci -port 5554 -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect -accel on >emulator.log 2>&1 &
+          EMULATOR_PID=$!
+          export ANDROID_SERIAL=emulator-5554
+          trap 'adb -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; kill "$EMULATOR_PID" >/dev/null 2>&1 || true' EXIT
+          adb start-server
+          for i in $(seq 1 180); do
+            kill -0 "$EMULATOR_PID" 2>/dev/null || { cat emulator.log; exit 1; }
+            if [ "$(timeout 5 adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = "1" ]; then break; fi
+            sleep 2
+          done
+          test "$(adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" = "${{ matrix.api }}"
+          adb -s "$ANDROID_SERIAL" shell dumpsys package com.google.android.webview | grep -m1 versionName || true
+          adb -s "$ANDROID_SERIAL" logcat -c || true
+          code=0
+          gradle -PfdsSecurityEmulator=true -PfdsPythonWasm=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=app.fds.core.isolation.PythonWasmDeviceTest" --stacktrace || code=$?
+          adb -s "$ANDROID_SERIAL" logcat -d -v time -s FdsPython:I | tail -40
+          exit $code

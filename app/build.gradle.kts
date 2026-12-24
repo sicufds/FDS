@@ -56,6 +56,8 @@ android {
     if (fixture) {
         sourceSets.getByName("androidTest").java.srcDir("src/securityFixtureTest/java")
         sourceSets.getByName("androidTest").java.srcDir("src/admissionTest/java")
+        // 试验用的 Python（tools/pywasm），只进测试包
+        if (providers.gradleProperty("fdsPythonWasm").orNull == "true") sourceSets.getByName("androidTest").assets.srcDir(rootProject.layout.buildDirectory.dir("pywasm-assets"))
     }
     if (signedUpdateProfile) {
         sourceSets.getByName("release").manifest.srcFile("src/productionWorker/AndroidManifest.xml")
