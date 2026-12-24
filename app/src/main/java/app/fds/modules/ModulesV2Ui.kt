@@ -65,7 +65,6 @@ fun ModulesV2Section(gw: ModuleGateway = ModuleGateway.current) {
     var msg by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     DisposableEffect(gw) { val stop = gw.observe { snap = it }; onDispose { stop() } }
-    Text("资料扩展", style = MaterialTheme.typography.titleMedium)
     if (!snap.ready) {
         Text("未启用。安全校验做好后，这里可以安装你自己或其他开发者做的模块。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -79,8 +78,8 @@ fun ModulesV2Section(gw: ModuleGateway = ModuleGateway.current) {
         exportRef = null
         if (uri != null && ref != null) ModuleHost.export(ctx,ref,uri) { msg = it }
     }
-    Text("用上面的「导入 .fdsmod」导入资料扩展。首次导入请先在「管理作者」核对指纹并添加作者。验签后 10 分钟内安装，再手动启用。", style = MaterialTheme.typography.bodySmall)
-    if (snap.items.isEmpty()) Text("还没有模块。", style = MaterialTheme.typography.bodySmall)
+    if (snap.items.isEmpty()) Text("还没有资料扩展。点「导入」选别人发来的 .fdsmod 文件。第一次装某个作者的，要先在下面添加这个作者。", style = MaterialTheme.typography.bodyMedium)
+    else Text("导入后 10 分钟内点「安装」，装好再点「启用」。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (it in snap.items) Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

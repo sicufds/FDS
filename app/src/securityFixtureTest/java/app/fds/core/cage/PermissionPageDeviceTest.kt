@@ -4,16 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Modifier
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import app.fds.CageAccess
+import app.fds.FdsTheme
 import app.fds.MainActivity
-import app.fds.PrincipalDetail
+import app.fds.PrincipalPage
 import app.fds.Principals
 import app.fds.core.cage.CageNetworkPolicy.Level
 import app.fds.core.kernel.SelfGuard
@@ -89,8 +86,7 @@ class PermissionPageDeviceTest {
 
     @Test fun openPickLevelAndSave() {
         page = inst.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
-        inst.runOnMainSync { page.setContent { MaterialTheme { Surface { Column(Modifier.verticalScroll(rememberScrollState())) {
-            PrincipalDetail(Principals.Principal(subject, "test", false)) {} } } } } }
+        inst.runOnMainSync { page.setContent { FdsTheme { var gone by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }; if (gone) androidx.compose.material3.Text("closed") else PrincipalPage(Principals.Principal(subject, "test", false)) { gone = true } } } }
         wait("信任级别")
         assertTrue("AI taps must be blocked while this page is open", SelfGuard.active())
         click("G · 一般信任"); wait("时限"); wait("添加应用"); wait("禁令")
@@ -100,9 +96,14 @@ class PermissionPageDeviceTest {
         CageAccess.record(ctx, subject)!!.let { assertEquals(setOf(Ban(Ban.ALL, Kind.APP, pkg)), it.bans); assertNull(it.level) }
         assertEquals(Level.Z, CageAccess.effective(ctx, subject))
         wait("时限"); wait("联网与通知"); wait("特别授予"); wait("以后都允许的工具")
-        // 收紧立即保存，不需要确认
-        inst.runOnMainSync { page.setContent { MaterialTheme { Surface { Column(Modifier.verticalScroll(rememberScrollState())) {
-            PrincipalDetail(Principals.Principal(subject, "test2", false)) {} } } } } }
+        // 级别只是打了勾，还没保存：底部写明，直接返回要先问；选「不保存」就真的不生效
+        wait("改动还没有生效"); inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        wait("改动还没有保存"); click("不保存"); wait("closed")
+        assertEquals(Level.Z, CageAccess.effective(ctx, subject)); assertNull(CageAccess.record(ctx, subject)!!.level)
+        // 暂停不用点保存
+        inst.runOnMainSync { page.setContent { FdsTheme { androidx.compose.runtime.key(2) { PrincipalPage(Principals.Principal(subject, "test2", false)) {} } } } }
+        click("暂停该智能体"); wait("全部操作已拒绝"); assertTrue(CageAccess.record(ctx, subject)!!.suspended)
+        // 收紧立即保存，不需要确认；按钮一直在底部
         click("C · 仅对话"); click("保存"); wait("已保存")
         assertEquals(Level.CHAT, CageAccess.record(ctx, subject)!!.level); assertEquals(Level.CHAT, CageAccess.effective(ctx, subject))
         assertEquals(Principals.Level.CHAT, Principals.get(ctx, subject).level)

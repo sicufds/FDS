@@ -86,7 +86,7 @@ fun ModuleTrustSection(t: ModuleTrust = ModuleTrust.current) {
     var msg by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var askRevoke by remember { mutableStateOf<ModuleTrust.Signer?>(null) }
-    Text("信任的模块作者", style = MaterialTheme.typography.titleMedium)
+    Text("信任的作者", style = MaterialTheme.typography.titleMedium)
     if (!t.ready) {
         Text("未启用。以后在这里导入其他开发者的公钥，核对指纹后就能装他们做的资料模块。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -103,7 +103,7 @@ fun ModuleTrustSection(t: ModuleTrust = ModuleTrust.current) {
             if (s.revocable) TextButton(onClick = { askRevoke = s }) { Text("撤销信任", color = MaterialTheme.colorScheme.error) }
         }
     }
-    OutlinedButton(onClick = { adding = true }) { Text("导入开发者公钥") }
+    OutlinedButton(onClick = { adding = true }) { Text("添加作者") }
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
 
     askRevoke?.let { s ->
@@ -119,7 +119,7 @@ fun ModuleTrustSection(t: ModuleTrust = ModuleTrust.current) {
         var pv by remember { mutableStateOf<ModuleTrust.Preview?>(null) }
         var err by remember { mutableStateOf("") }
         var checked by remember { mutableStateOf(false) }
-        AlertDialog(onDismissRequest = { adding = false }, title = { Text("导入开发者公钥") },
+        AlertDialog(onDismissRequest = { adding = false }, title = { Text("添加作者") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (pv == null) {
                     OutlinedTextField(key, { key = it; err = "" }, label = { Text("粘贴公钥") }, minLines = 3)

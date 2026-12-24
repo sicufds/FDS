@@ -57,6 +57,7 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
     val prefs = remember { context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
     var source by remember { mutableStateOf(prefs.getString("ai_source", "cloud") ?: "cloud") }
     var tick by remember { mutableStateOf(0) }
+    val confirm = rememberConfirm()
     var panel by remember { mutableStateOf("") }          // 当前打开的弹层：add / web / local / ext / voice
     var editing by remember { mutableStateOf("") }        // 正在展开编辑的那家
     fun modelPrefOf(id: String) = if (id == "deepseek") "model" else "model_$id"
@@ -190,7 +191,7 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
                                 prefs.edit().putString("provider", p.id).putString("ai_source", "cloud").apply()
                                 GptChan.sync(prefs); editing = ""; refresh()
                             }) { Text("使用它") }
-                            TextButton(onClick = { core.keyVault.clear(Providers.slot(p.id)); editing = ""; refresh() }) { Text("删除钥匙") }
+                            TextButton(onClick = { confirm.ask("删除 ${p.name.substringBefore("（")} 的钥匙？", "删除后要重新粘贴才能再用它。") { core.keyVault.clear(Providers.slot(p.id)); editing = ""; refresh() } }) { Text("删除钥匙") }
                         }
                     }
                 }
@@ -223,7 +224,12 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
     }
 
     PopPanel(panel == "add", { panel = "" }) {
-        AiSetupCard(core, startOpen = true, title = "接入一个 AI", makeCurrent = false) { refresh(); panel = "" }
+        // 现在没有能用的 AI：接好就直接用它，不用再点一次「使用它」
+        val first = remember { !ready }
+        AiSetupCard(core, startOpen = true, title = "接入一个 AI", makeCurrent = first, bare = true) { id ->
+            refresh(); panel = ""
+            done(context, "已接入" + Providers.byId(id).name.substringBefore("（") + if (first) "，正在使用" else "。点它的名字可以换成它")
+        }
     }
     PopPanel(panel == "web", { panel = ""; refresh() }) {
         PanelTitle("网页版")
@@ -384,7 +390,8 @@ private fun CustomApiRow(core: FdsCore, open: Boolean, close: () -> Unit, onChan
                 close()
                 onChanged()
             }) { Text("保存并设为主力") }
-            if (has) TextButton(onClick = { core.keyVault.clear(Providers.slot(Providers.CUSTOM)); close(); onChanged() }) { Text("删除") }
+            val confirm = rememberConfirm()
+            if (has) TextButton(onClick = { confirm.ask("删除自定义接口的钥匙？", "删除后要重新填写才能再用它。") { core.keyVault.clear(Providers.slot(Providers.CUSTOM)); close(); onChanged() } }) { Text("删除") }
         }
     }
 }

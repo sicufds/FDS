@@ -133,11 +133,15 @@ fun PopPanel(
                         // 点窗口里面不算“点外面”
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp).heightIn(max = 600.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        content = content
-                    )
+                    Column {
+                        // 只有几行字的小说明不用；其他面板给一个看得见的关闭
+                        if (maxWidth > 300) Row(Modifier.fillMaxWidth().padding(top = 4.dp, end = 4.dp), horizontalArrangement = Arrangement.End) { IconTap(Glyph.close, "关闭", color = LocalSkin.current.muted, onClick = onDismiss) }
+                        Column(
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = if (maxWidth > 300) 0.dp else 16.dp).heightIn(max = 600.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            content = content
+                        )
+                    }
                 }
             }
         }
@@ -153,7 +157,7 @@ fun InfoIcon(text: String) {
             Icons.Outlined.Info,
             contentDescription = "说明",
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp).clip(CircleShape).clickable { show = !show }.padding(1.dp)
+            modifier = Modifier.size(44.dp).clip(CircleShape).clickable { show = !show }.padding(13.dp)
         )
         PopPanel(visible = show, onDismiss = { show = false }, offsetY = 60, maxWidth = 300) {
             Text(text, style = MaterialTheme.typography.bodySmall)
@@ -805,7 +809,7 @@ fun LookPicker() {
     FdsCard {
         TitleInfo("外观", "纸是浅色、夜是深色，跟随系统就看手机开没开深色模式。主色和背景随你换，还能把整套主题分享给别人。")
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for ((id, label) in listOf("paper" to "纸", "night" to "夜", "system" to "跟随系统")) {
+            for ((id, label) in listOf("paper" to "浅色", "night" to "深色", "system" to "跟随系统")) {
                 TextButton(onClick = { Look.set(c, id) }) {
                     Text((if (Look.mode == id) "✦ " else "") + label,
                         color = if (Look.mode == id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)

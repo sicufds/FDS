@@ -314,7 +314,7 @@ class DiagramDrawTool(private val context: Context) : Tool {
         return buildJsonObject {
             put("saved_as", name)
             put("shown_to_user", shown)
-            put("where", "也可以在 工具 → 我的小工具 里再打开")
+            put("where", "也可以在「我的」→ 我的工具 里再打开")
         }
     }
 }

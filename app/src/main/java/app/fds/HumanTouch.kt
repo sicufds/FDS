@@ -87,7 +87,7 @@ object Avatar {
 
 /** 角色的圆形小头像；没有图就画一弯月亮。 */
 @Composable
-fun PersonaAvatar(state: String, size: Dp) {
+fun PersonaAvatar(state: String, size: Dp, label: String? = PersonaStore.shown) {
     val c = LocalContext.current
     val v = Avatar.version.value
     val mine = remember(v) { Avatar.custom(c) }
@@ -97,10 +97,10 @@ fun PersonaAvatar(state: String, size: Dp) {
         contentAlignment = Alignment.Center
     ) {
         if (mine != null) androidx.compose.foundation.Image(
-            mine, contentDescription = PersonaStore.shown,
+            mine, contentDescription = label,
             modifier = Modifier.size(size), contentScale = androidx.compose.ui.layout.ContentScale.Crop
         ) else if (img != null) androidx.compose.foundation.Image(
-            img, contentDescription = PersonaStore.shown,
+            img, contentDescription = label,
             modifier = Modifier.size(size * 0.92f).padding(top = size * 0.06f),
             contentScale = androidx.compose.ui.layout.ContentScale.Fit
         ) else MoonMark(size * 0.6f)

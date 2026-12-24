@@ -31,7 +31,7 @@ import kotlinx.serialization.json.put
 
 /**
  * 直接用 GitHub 的接口干活（不再去点网页）：拉代码到工作区、提交改动、看 CI、读报错、下载构建好的 APK。
- * 令牌由用户在「「我的」→ GitHub」粘贴，加密存在手机里，只发给 api.github.com。
+ * 令牌由用户在「我的 → 右上角齿轮 → 工具与扩展 → GitHub」粘贴，加密存在手机里，只发给 api.github.com。
  */
 internal object GitHub {
     const val SLOT = "github"
@@ -43,7 +43,7 @@ internal object GitHub {
 
     fun token(ctx: Context): String {
         val t = try { KeyVault(ctx).load(SLOT) } catch (e: Exception) { null }
-        if (t.isNullOrBlank()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "还没有 GitHub 令牌：请用户到「「我的」→ GitHub」粘贴令牌（不要自己编）")
+        if (t.isNullOrBlank()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "还没有 GitHub 令牌：请用户到「我的 → 右上角齿轮 → 工具与扩展 → GitHub」粘贴令牌（不要自己编）")
         return t.trim()
     }
 

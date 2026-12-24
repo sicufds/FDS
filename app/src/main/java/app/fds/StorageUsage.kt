@@ -89,7 +89,7 @@ object StorageUsage {
         rows.add(Row("回收站", sizeOf(app.fds.tools.files.FsGuard.recycleDir(c)), "AI 删掉的文件先放这里"))
         // 1.9.165：最大的两块以前被算进「其它」里，用户看不到
         rows.add(Row("撤回备份", sizeOf(File(files, "undo")), "AI 改文件前的备份，在「撤回改动」里管"))
-        rows.add(Row("工作区", sizeOf(File(files, "code_ws")), "AI 做东西用的文件，在「AI 做的文件」里删"))
+        rows.add(Row("工作区", sizeOf(File(files, "code_ws")), "AI 做东西用的文件，在「我的文件」里删"))
         rows.add(Row("项目素材", sizeOf(File(files, "projects")), "项目工作台里的文件"))
         rows.add(Row("AI 下载/整理的文件", sizeOf(File(files, "userfiles")) + sizeOf(File(files, "webtools"))))
         val known = setOf("models", "asr", "recycle", "projects", "userfiles", "webtools", "undo", "code_ws")

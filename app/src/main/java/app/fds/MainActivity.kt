@@ -228,6 +228,10 @@ fun HomeScreen(
     var providerId by remember { mutableStateOf(prefs.getString("provider", "deepseek") ?: "deepseek") }
     var hasKey by remember { mutableStateOf(core.keyVault.hasKey(Providers.slot(providerId))) }
     var tab by remember { mutableStateOf(0) }
+    /** 终端、收集箱、AI 权限是从哪一页打开的。 */
+    var from by remember { mutableStateOf(0) }
+    /** 设置里打开的是哪一组。放在这里，去看记忆、账号这些整页再回来还在原处。 */
+    val settingsSub = remember { mutableStateOf("") }
     var chatOpen by remember { mutableStateOf(false) }
     var groupOpen by remember { mutableStateOf<String?>(null) }
     var noteEntry by remember { mutableStateOf(app.fds.Changelog.unseen(context)) }
@@ -357,7 +361,10 @@ fun HomeScreen(
         showLog = true
     }
     var lastTask by remember { mutableStateOf(runner.currentGoal) }
-    var goal by remember { mutableStateOf("") }
+    // 写了一半的任务自动存着：转屏、切走、系统回收都不丢
+    var goal by remember { mutableStateOf(prefs.getString("act_draft", "") ?: "") }
+    androidx.compose.runtime.LaunchedEffect(goal) { kotlinx.coroutines.delay(300); prefs.edit().putString("act_draft", goal).apply() }
+    val actFiles = remember { Attachments() }
     var aiRunning by remember { mutableStateOf(runner.running) }
     var aiAnswer by remember { mutableStateOf(if (runner.running) "" else runner.lastResult) }
     // 界面切到后台再回来时可能被系统重建：以后台真正在跑的任务为准，每秒对一次
@@ -387,9 +394,9 @@ fun HomeScreen(
             "act" -> tab = 0
             "chat" -> tab = 6
             "records" -> tab = 8
-            "term" -> tab = 7
+            "term" -> { from = 8; tab = 7 }
             "me", "wallet", "undo", "selfcheck", "caps" -> tab = 3
-            "toolbox" -> tab = 4
+            "toolbox" -> { from = 3; tab = 4 }
             "bench" -> { tab = 3; showBench = true }
             "model" -> { tab = 3; showModel = true }
             "memory" -> { tab = 3; showMemory = true }
@@ -488,7 +495,7 @@ fun HomeScreen(
         )
         if (started) {
             lastTask = task
-            if (resume == null) goal = ""
+            if (resume == null) { goal = ""; prefs.edit().remove("act_draft").apply() }
             aiRunning = true
             aiAnswer = ""
         } else if (provider != null && runner.relayTo == provider) {
@@ -497,6 +504,15 @@ fun HomeScreen(
         return started
     }
 
+    // 终端、收集箱、AI 权限能从不同的页打开：记着从哪来，返回时回到那里
+    fun visit(t: Int) { from = tab; tab = t }
+    fun up() { when {
+        tab == 6 && groupOpen != null -> groupOpen = null
+        tab == 6 && chatOpen -> chatOpen = false
+        tab in listOf(1, 4, 7) -> tab = from
+        tab == 9 -> tab = 3
+        else -> tab = 0
+    } }
     // 系统返回键：先关二级页面，再从其它标签回首页，最后才退出 App
     val anySub = showAccount || showAbout || showJournal || showFiles || showProjects || showRitual ||
         showMemory || showShizuku || showWebTools || showModel || showPersona || showLog || terminalOpen.value
@@ -522,7 +538,7 @@ fun HomeScreen(
             }
             showPersona -> showPersona = false
             showLog -> { showLog = false; logFocus = null }
-            else -> tab = 0
+            else -> up()
         }
     }
 
@@ -546,10 +562,9 @@ fun HomeScreen(
         FilesScreen(
             canAsk = modelReady && !aiRunning,
             onAsk = { text ->
-                goal = text
                 showFiles = false
                 tab = 0
-                runAi()
+                runAi(text)
             },
             onBack = { showFiles = false }
         )
@@ -559,10 +574,9 @@ fun HomeScreen(
         ProjectsScreen(
             canAsk = modelReady && !aiRunning,
             onAsk = { text ->
-                goal = text
                 showProjects = false
                 tab = 0
-                runAi()
+                runAi(text)
             },
             onBack = { showProjects = false }
         )
@@ -572,10 +586,9 @@ fun HomeScreen(
         RitualScreen(
             canAsk = modelReady && !aiRunning,
             onAsk = { text ->
-                goal = text
                 showRitual = false
                 tab = 0
-                runAi()
+                runAi(text)
             },
             onBack = { showRitual = false }
         )
@@ -589,9 +602,8 @@ fun HomeScreen(
         ShizukuScreen(
             canStartWizard = allowRead && allowTouch && modelReady && !aiRunning,
             onStartWizard = {
-                goal = DevAuthWizard.GOAL
                 showShizuku = false
-                runAi()
+                runAi(DevAuthWizard.GOAL)
             },
             onBack = { showShizuku = false }
         )
@@ -653,14 +665,12 @@ fun HomeScreen(
             aiRunning = aiRunning,
             onOpenModel = { showModel = true },
             onAiHelp = {
-                goal = OnboardingWizard.GOAL
-                runAi()
+                runAi(OnboardingWizard.GOAL)
             },
             onTry = { t ->
-                goal = t
                 showOnboarding = false
                 prefs.edit().putBoolean("onboarded", true).apply()
-                runAi()
+                runAi(t)
             },
             onFinish = {
                 showOnboarding = false
@@ -678,6 +688,7 @@ fun HomeScreen(
             // 按用户要做的事组织：行动（下达、看进度）· 对话 · 记录（做过什么、撤回、终端）· 我的
             Column(Modifier.background(Color(LocalSkin.current.card)).navigationBarsPadding()) {
                 SkinLine()
+                if (aiRunning && tab in listOf(0, 5)) StopBar { runner.cancel() }
                 Row(Modifier.fillMaxWidth().height(64.dp)) {
                     for ((label, idx) in listOf("行动" to 0, "对话" to 6, "记录" to 8, "我的" to 3)) {
                         val on = tab == idx || (idx == 0 && tab !in listOf(1, 2, 3, 4, 6, 7, 8, 9)) || (idx == 8 && tab in listOf(1, 7)) || (idx == 3 && tab in listOf(2, 4, 9))
@@ -714,16 +725,16 @@ fun HomeScreen(
             if (shownTab == 6 && groupOpen != null) GroupChatPage(groupOpen!!) { groupOpen = null }
             else if (shownTab == 6 && !chatOpen) ChatListPage(busy = aiRunning, onOpen = { id ->
                 val fa = context.applicationContext as FdsApp
-                if (Characters.switch(fa, id)) chatOpen = true
-                else android.widget.Toast.makeText(context, "有任务正在进行，做完再切", android.widget.Toast.LENGTH_SHORT).show()
+                if (id == Characters.activeId(prefs) || Characters.switch(fa, id)) chatOpen = true
+                else done(context, "另一个智能体正在执行任务，做完或停止后再打开这个")
             }, onOpenGroup = { gid -> groupOpen = gid })
             else if (shownTab == 6) ChatPage(aiRunning, lastTask, aiAnswer, modelReady,
-                onSend = { t -> goal = t; runAi() }, onStop = { runner.cancel() }, onOpenWork = { tab = 0 },
+                onSend = { t -> runAi(t) }, onStop = { runner.cancel() }, onOpenWork = { tab = 0 },
                 navSpace = inner.calculateBottomPadding(), onBack = { chatOpen = false })
             else if (shownTab == 11) FocusBenchPage(aiRunning, lastTask, aiAnswer,
-                onRun = { t, p -> if (p.isNotEmpty()) runner.relayTo = p; goal = t; runAi() },
+                onRun = { t, p -> if (p.isNotEmpty()) runner.relayTo = p; runAi(t) },
                 onStop = { runner.cancel() }, onBack = { tab = 0 })
-            else TerminalScreen(running = { runner.running }, embedded = true) { tab = 8 }
+            else TerminalScreen(running = { runner.running }, embedded = true) { up() }
         } else Column(
             modifier = Modifier
                 .padding(inner)
@@ -757,7 +768,8 @@ fun HomeScreen(
                     A11yFixCard(refreshTick)
                     if (!aiRunning) {
                         ActGreeting(activityLog, refreshTick)
-                        ActInput(goal, modelReady, { goal = it }, { tab = 1 }, { tab = 11 }, { showModel = true }) { runAi() }
+                        ChatOnlyNotice(refreshTick)
+                        ActInput(goal, modelReady, { goal = it }, actFiles, { tab = 11 }, { showModel = true }) { if (runAi(actFiles.with(goal))) { goal = ""; actFiles.files = emptyList(); prefs.edit().remove("act_draft").apply() } }
                     }
                     val unfinished = remember(refreshTick, aiRunning, shownTab) { if (aiRunning || runner.running) null else app.fds.Checkpoint.load(prefs) }
                     unfinished?.let { u ->
@@ -835,7 +847,7 @@ fun HomeScreen(
                     }
         // ---- 还需要的系统权限（只列出你开的功能用得上、但还没给的） ----
         val needA11y = (allowRead || allowType || allowTouch || allowOcr) && !a11yOn
-        val needOverlay = (ballOn || allowTouch) && !overlayGranted
+        val needOverlay = (ballOn || allowTouch || aiSource == "web") && !overlayGranted
         val needWrite = allowSettings && !writeSettingsOk
         val needDnd = allowSettings && !dndOk
         val needNotif = allowNotif && !notifOk
@@ -847,7 +859,7 @@ fun HomeScreen(
                 SkinLink("$count 项能力需要系统权限", value = if (showPerms) "收起" else "去开启", first = true, arrow = !showPerms, waiting = true) { showPerms = !showPerms }
                 if (showPerms) {
                     if (needA11y) SkinLink("无障碍服务", "读屏与点击") { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                    if (needOverlay) SkinLink("悬浮窗", "显示悬浮球和授权弹窗") { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)) }
+                    if (needOverlay) SkinLink("悬浮窗", "显示授权弹窗、网页版 AI 和悬浮球") { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)) }
                     if (needWrite) SkinLink("修改系统设置", "调节亮度") { open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, pkg)) }
                     if (needDnd) SkinLink("勿扰权限", "开关勿扰模式") { open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
                     if (needNotif) SkinLink("通知使用权", "读取通知") { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
@@ -876,21 +888,21 @@ fun HomeScreen(
                     }
                     if (aiRunning) {
                         ActRunning(lastTask, remember { core.registry.descriptors().associate { it.id to it.name } },
-                            if (lastTask.contains("【专注台】")) ({ tab = 11 }) else null, { tab = 5 }, { tab = 7 }) { runner.cancel() }
+                            if (lastTask.contains("【专注台】")) ({ tab = 11 }) else null, { tab = 5 }, { visit(7) })
                     } else if (lastTask.isNotEmpty()) Box(Modifier.onGloballyPositioned { answerY = it.positionInParent().y.toInt() }) { FdsCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("最近一次任务", Modifier.weight(1f), style = Type.bodyStrong)
                             // 1.9.48：终端在底栏已经有了，这里只留「详情」
                             TextButton(onClick = { tab = 5 }) { Text("详情") }
                         }
-                        if (lastTask.isNotEmpty()) Text("你：" + lastTask.take(80), style = Type.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (lastTask.isNotEmpty()) Text("你：" + ChatView.userText(lastTask).take(80), style = Type.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (aiAnswer.isNotEmpty()) {
                             ThoughtTimeline(done = true)
                             if (lastTask.contains("【专注台】")) BenchPreview(aiRunning)
                             Reveal(aiAnswer) {
                                 androidx.compose.foundation.text.selection.SelectionContainer { Column { AnswerText(aiAnswer) } }
                                 TaskOutputsList(aiAnswer)
-                                FailureNotice(aiAnswer, { showModel = true }, { goal = lastTask; runAi() }, lastTask, { t -> goal = t; runAi() })
+                                FailureNotice(aiAnswer, { showModel = true }, { runAi(lastTask) }, lastTask, { t -> runAi(t) })
                                 val st = remember(aiAnswer) { AiTerminal.stats() }
                                 val done = doneLine(st.first, st.second, st.third)
                                 val usageLine = Usage.taskLine()
@@ -915,7 +927,7 @@ fun HomeScreen(
                                     else activeProject.steps.count { it.status == "done" }.toString() + "/" + activeProject.steps.size + " 步",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
-                            TextButton(enabled = modelReady, onClick = { goal = Projects.continuePrompt(activeProject); runAi() }) { Text("接着做") }
+                            TextButton(enabled = modelReady, onClick = { runAi(Projects.continuePrompt(activeProject)) }) { Text("接着做") }
                         }
                     }
                     if (!aiRunning) {
@@ -930,40 +942,40 @@ fun HomeScreen(
                 8 -> {
                     RecordsPage(activityLog, aiRunning,
                         onOpenLog = { openLog() },
-                        onOpenTerminal = { tab = 7 },
+                        onOpenTerminal = { visit(7) },
                         onOpenJournal = { showJournal = true },
                         onOpenProjects = { showProjects = true },
-                        onOpenInbox = { tab = 1 },
+                        onOpenInbox = { visit(1) },
                         onOpenTask = { start, title -> openLog(start, title) })
                 }
 
                 1 -> {
-                    PageHeader("输入筐与规范卡", "给 AI 的文件，和 AI 写代码前要读的规范卡", "curious")
-                    TextButton(onClick = { tab = 8 }) { Text("‹ 回记录") }
-                    InboxScreen(busy = aiRunning) { t -> goal = t; runAi() }
+                    PageHeader("收集箱与规范卡", "给 AI 的文件，和 AI 写代码前要读的规范卡", "curious")
+                    TextButton(onClick = { up() }) { Text("‹ 返回") }
+                    InboxScreen(busy = aiRunning) { t -> if (runAi(t)) tab = 0 }
                 }
 
                 // 1.9.193：陪伴页去掉了
 
                 5 -> {
                     TaskPage(aiRunning, lastTask, aiAnswer, log, core, runner,
-                        onOpenModel = { showModel = true }, onRun = { t -> goal = t; runAi() },
+                        onOpenModel = { showModel = true }, onRun = { t -> runAi(t) },
                         onShowLog = { openLog() }, onShowJournal = { showJournal = true })
                 }
 
                 4 -> {
-                    ToolboxPage(refreshTick, overlayGranted, personalTick, { tab = 9 },
+                    ToolboxPage(refreshTick, overlayGranted, personalTick, { up() },
                         onShowFiles = { showFiles = true },
                         onAskPersonal = { personalLauncher.launch(arrayOf(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.READ_CALENDAR)) },
-                        onRun = { t -> goal = t; runAi() },
+                        onRun = { t -> runAi(t) },
                         onPermsChanged = { applyTier("") })
                 }
 
                 else -> {
                     SettingsPage(a11yOn, overlayGranted, refreshTick, ballOn, voiceOn,
-                        allMode = tab == 9, onBack = { tab = 3 },
+                        allMode = tab == 9, place = settingsSub, onBack = { tab = 3 },
                         memoryCount = { runner.memoryCount() },
-                        onOpen = { w -> when (w) { "allsettings" -> tab = 9; "bench" -> showBench = true; "companion" -> tab = 2; "toolbox" -> tab = 4; "shizuku" -> showShizuku = true;
+                        onOpen = { w -> when (w) { "allsettings" -> { settingsSub.value = ""; tab = 9 }; "bench" -> showBench = true; "companion" -> tab = 2; "toolbox" -> visit(4); "shizuku" -> showShizuku = true;
                             "webtools" -> showWebTools = true; "team", "relay", "wf", "env", "gh", "starter", "dev" -> conn = w;
                             "demo" -> conn = "demo"
                             "memory" -> showMemory = true; "account" -> showAccount = true; "onboarding" -> showOnboarding = true;
@@ -979,7 +991,7 @@ fun HomeScreen(
             PopPanel(visible = conn in listOf("team", "gh", "relay", "own", "wf", "env", "dev", "demo"), onDismiss = { conn = "" }) {
                 when (conn) {
                     "demo" -> DemoPanel(onRunAi = {
-                        try { DemoTry.prepare(context); conn = ""; tab = 0; goal = DemoTry.TASK; runAi() } catch (e: Throwable) {
+                        try { DemoTry.prepare(context); conn = ""; tab = 0; runAi(DemoTry.TASK) } catch (e: Throwable) {
                             android.widget.Toast.makeText(context, "准备示例文件失败：" + (e.message ?: ""), android.widget.Toast.LENGTH_LONG).show() }
                     })
                     "team" -> app.fds.team.TeamCard(core)
@@ -988,7 +1000,7 @@ fun HomeScreen(
                     "own" -> OwnAccountsPanel()
                     "env" -> { DevModeRow(); ExtPacksPanel(); BridgeDiagnosticsCard() }
                     "dev" -> DevModeRow()
-                    "wf" -> WorkflowCard(onRun = { t -> conn = ""; tab = 0; goal = t; runAi() })
+                    "wf" -> WorkflowCard(onRun = { t -> conn = ""; tab = 0; runAi(t) })
                 }
             }
             if (conn == "starter") StarterCard(openNow = true) { conn = "" }

@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Face
@@ -99,7 +100,7 @@ internal fun SettingsPage(
     a11yOn: Boolean, overlayGranted: Boolean, refreshTick: Int, ballOn: Boolean, voiceOn: Boolean,
     memoryCount: () -> Int, onOpen: (String) -> Unit, onClearMemory: () -> Unit,
     onCompanion: (Boolean) -> Unit, onBall: (Boolean) -> Unit, onVoice: (Boolean) -> Unit,
-    allMode: Boolean = false, onBack: () -> Unit = {}
+    allMode: Boolean = false, place: androidx.compose.runtime.MutableState<String> = remember { mutableStateOf("") }, onBack: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
@@ -109,7 +110,7 @@ internal fun SettingsPage(
     // 齿轮打开的是一个独立页面（主界面的另一页），不是原地换内容
     val showAll = allMode
     // 设置里的子页：ai / files / tools / memory / look / help；空 = 设置首页
-    var sub by remember(allMode) { mutableStateOf("") }
+    var sub by place
     val subTitle = mapOf("ai" to "AI 模型", "files" to "文件与备份", "tools" to "工具与扩展",
         "memory" to "记忆与隐私", "look" to "外观与通用", "help" to "帮助与关于")[sub]
     // 从「我的」直接进来的子页，返回时回「我的」，不多停一层
@@ -161,6 +162,10 @@ internal fun SettingsPage(
     var showOpt by remember { mutableStateOf(false) }
     var showMods by remember { mutableStateOf(false) }
     var showStorage by remember { mutableStateOf(false) }
+    var showBin by remember { mutableStateOf(false) }
+    var showSched by remember { mutableStateOf(false) }
+    if (showBin) RecyclePage { showBin = false }
+    if (showSched) SkinPage("定时任务", { showSched = false }) { Spacer(Modifier.height(8.dp)); SchedCard() }
     collectSection("文件与数据", listOf(
         Entry(I.List, "我的文件", remember(showFiles) {
             val my = try { java.io.File(context.filesDir, "userfiles").listFiles()?.count { it.isFile } ?: 0 } catch (e: Throwable) { 0 }
@@ -173,11 +178,12 @@ internal fun SettingsPage(
             val lim = UndoLog.LIMIT_CHOICES.firstOrNull { it.first == UndoLog.limitMb(context) }?.second ?: "自动"
             "$n 条可撤回 · 备份上限：$lim"
         }) { showUndo = true },
+        Entry(I.Delete, "回收站", remember(showBin) { Recycle.list(app.fds.tools.files.FsGuard.recycleDir(context)).size.let { if (it == 0) "空的" else "$it 项，可以恢复" } }) { showBin = true },
         Entry(I.Build, "存储占用与上限", "看 FDS 各部分占了多少、一键清理、自己定上限") { showStorage = true }
     ), "AI 存的清单、表格、代码都在这里")
     PopPanel(visible = showFiles, onDismiss = { showFiles = false }) { MyFilesPanel() }
     PopPanel(visible = showEdit, onDismiss = { showEdit = false }) { PhoneEditPanel() }
-    PopPanel(visible = showMods, onDismiss = { showMods = false }) { ModulesPanel() }
+    if (showMods) app.fds.plugin.PluginsPage { showMods = false }
     PopPanel(visible = showOpt, onDismiss = { showOpt = false }) { OptionalFeaturesPanel { id, on -> if (id == "companion") onCompanion(on) } }
     // 1.9.165：存储与数据——占了多少、在哪、上限多少，都由用户看和定
     PopPanel(visible = showStorage, onDismiss = { showStorage = false }) { StorageCard() }
@@ -193,6 +199,7 @@ internal fun SettingsPage(
     PopPanel(visible = showUndo, onDismiss = { showUndo = false }) { UndoPanel() }
     // 1.9.97：原来行动页「更多」里的入口，按用途归到这里
     collectSection("工作流与开发", listOf(
+        Entry(I.DateRange, "定时任务", remember(showSched) { Sched.load(context).size.let { if (it == 0) "到点自动做一件事，用通知告诉你结果" else "$it 个" } }) { showSched = true },
         Entry(I.PlayArrow, "工作流", remember { app.fds.Workflows.load(context).size.let { if (it == 0) "把常做的事存成模板" else "$it 个模板" } }) { onOpen("wf") },
         Entry(I.Create, "我的工具", "AI 为你制作的小工具") { onOpen("webtools") },
         Entry(I.Share, "GitHub", remember { if (app.fds.core.ai.KeyVault(context).hasKey(app.fds.tools.dev.GitHub.SLOT)) "已连接" else "未连接" }) { onOpen("gh") },
@@ -206,7 +213,7 @@ internal fun SettingsPage(
             val p = context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
             (if (Tiers.current(p) == Tiers.ALL) "完全控制" else "外部 AI 信任、档位") + " · 防误触、文件访问"
         }) { onOpen("toolbox") },
-        Entry(I.Build, "插件与扩展", remember(showMods) { if (app.fds.local.LocalLlm.installed(context)) "本地推理已安装 · 导入或制作扩展" else "本地推理未安装 · 导入或制作扩展" }) { showMods = true }
+        Entry(I.Build, "插件与扩展", remember(showMods) { val n = app.fds.plugin.Plugins.all(context).size; if (n == 0) "写一个，或者导入别人的" else "$n 个插件" }) { showMods = true }
     ), "AI 在这台手机上能做什么")
     collectSection("隐私与安全", listOf(
         Entry(I.Lock, "隐私", "敏感词、聊天走云端还是本地") { showPrivacy = true },
@@ -234,7 +241,7 @@ internal fun SettingsPage(
         Entry(I.Info, "FDS 能做什么", "当前可用的能力、缺少的条件") { showCaps = true },
         Entry(I.Build, "一键自检", "AI 钥匙、读屏、文件、撤回、安全闸是否正常") { showCheck = true },
         Entry(I.PlayArrow, "新手引导", "") { onOpen("onboarding") },
-        Entry(I.List, "日志", "AI 每一步做了什么") { onOpen("log") },
+        Entry(I.List, "任务记录", "AI 每一步做了什么") { onOpen("log") },
         Entry(I.Info, "关于", "版本、分享 FDS、反馈问题") { onOpen("about") },
         Entry(I.Info, "能力测试", remember { Bench.lastLine(context) }) { onOpen("bench") }
     ))
@@ -292,6 +299,7 @@ internal fun SettingsPage(
                 } }
             } }
             EntryGroup("", listOf(
+                Entry(Glyph.act, "AI 模型", "换 AI、钥匙、外部 AI、团队") { sub = "ai" },
                 Entry(Glyph.folder, "文件与备份", status("files").ifBlank { "文件、撤回、存储" }) { sub = "files" },
                 Entry(Glyph.plug, "工具与扩展", "工作流、插件、GitHub、高级权限") { sub = "tools" },
                 Entry(Glyph.eye, "记忆与隐私", "记忆、隐私、账号与备份") { sub = "memory" },
@@ -301,10 +309,10 @@ internal fun SettingsPage(
         } else {
             val groups = mapOf(
                 "ai" to listOf("AI 模型与接入", "钥匙钱包 · API 密钥", "外部 AI 连接", "AI 团队"),
-                "files" to listOf("我的文件", "直接改手机文件", "撤回改动与备份", "存储占用与上限"),
-                "tools" to listOf("工作流", "我的工具", "插件与扩展", "GitHub", "无电脑构建应用", "编程环境与开发模式", "高级权限"),
+                "files" to listOf("我的文件", "直接改手机文件", "撤回改动与备份", "回收站", "存储占用与上限"),
+                "tools" to listOf("定时任务", "工作流", "我的工具", "插件与扩展", "GitHub", "无电脑构建应用", "编程环境与开发模式", "高级权限"),
                 "memory" to listOf("记忆", "隐私", "账号、安全与备份"),
-                "help" to listOf("FDS 能做什么", "新手引导", "一键自检", "能力测试", "日志", "关于")
+                "help" to listOf("FDS 能做什么", "新手引导", "一键自检", "能力测试", "任务记录", "关于")
             )
             val names = groups[sub].orEmpty()
             val items = names.mapNotNull { n -> all.firstOrNull { it.title == n } }

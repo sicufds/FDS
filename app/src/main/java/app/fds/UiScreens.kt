@@ -55,6 +55,7 @@ fun MemoryScreen(memory: MemoryStore, onBack: () -> Unit) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        val confirm = rememberConfirm()
         SkinHead("记忆", onBack)
         if (message.isNotEmpty()) Text(message)
 
@@ -70,10 +71,7 @@ fun MemoryScreen(memory: MemoryStore, onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(r.text, modifier = Modifier.weight(1f))
-                TextButton(onClick = {
-                    memory.delete(r.id)
-                    version++
-                }) { Text("删除") }
+                TextButton(onClick = { confirm.ask("删除这条铁律？", r.text + "\n\nAI 以后不再遵守它，不能恢复。") { memory.delete(r.id); version++ } }) { Text("删除") }
             }
         }
         OutlinedTextField(
@@ -107,10 +105,7 @@ fun MemoryScreen(memory: MemoryStore, onBack: () -> Unit) {
                     f.text + (if (f.source == "ai") "（AI 记的）" else "（你添加的）"),
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = {
-                    memory.delete(f.id)
-                    version++
-                }) { Text("删除") }
+                TextButton(onClick = { confirm.ask("删除这条记忆？", f.text + "\n\nAI 以后不再记得它，不能恢复。") { memory.delete(f.id); version++ } }) { Text("删除") }
             }
         }
         OutlinedTextField(

@@ -53,7 +53,7 @@ object Prompts {
     }
 
     /** 1.9.261：本机智能体是「仅对话」权限时贴上，免得它只说“我开不了”而用户不知道为什么。 */
-    const val CHAT_ONLY_NOTE = "\n【你的权限】你现在是「仅对话」：只能聊天、查资料，不能操作手机和文件。用户让你动手办事时（打开应用、导航、设闹钟等），直接告诉他：你这个角色是「仅对话」，点对话页顶部名字下面的「权限」，改成「逐项审批」或「限时信任」并保存就能帮他做；也可以切到默认角色来做。不要说成是手机或应用的问题。\n"
+    const val CHAT_ONLY_NOTE = "\n【你的权限】你现在是「仅对话」：只能聊天，不能用任何工具，查资料、动文件、操作手机都不行。用户让你动手办事时（打开应用、导航、设闹钟等），直接告诉他：你这个角色是「仅对话」，点对话页右上角的「C 级」，改成 Z 级（每一步先问）或更高，再点「保存」就能帮他做；也可以切到默认角色来做。不要说成是手机或应用的问题。\n"
 
     /** 陪伴开着、用户在聊天时，贴在这句话后面。 */
     const val CHAT_NOTE_PLAIN = "\n\n（这是聊天或简单问答，不是任务：直接自然地回答，结论先说，别列步骤、别做方案；要查最新信息就用 web.search；用户其实是要你动手办事时，告诉他直接说“帮我……”就行。）"
@@ -118,7 +118,7 @@ object Prompts {
         man("处理文件", "Excel/PDF/图片：导入工作区 → Python 处理 → 导出，原件不改", false, "\n【处理文件】用户要处理 Excel、PDF、图片、表格数据这类文件：file.list 找到文件 → file.op(import) 放进工作区（得到 files/xxx）→ file.write 写 Python（内置 openpyxl 读写 Excel、pypdf 读写 PDF、PIL 处理图片，还有 csv、json、zipfile 等标准库；没有 numpy/pandas）→ code.exec 运行，报错就按文件名和行号改 → 结果写到 files/ 下 → file.op(export) 存回用户指定的位置。原文件不要改，结果存成新文件。每次导入、运行、导出用户都会确认。\n", "file.op|import", "file.op|export", "ws.import")
         if (has("screen")) sb.append("\n【手机脚本】要连续做很多步屏幕操作（反复点击、翻页、等页面加载再点、批量重复），别一步一步来回问：用 code.phone 写一小段 Python（import fds 后用 fds.open_app / fds.tap / fds.wait_for / fds.read 等）一次做完。每次运行前用户会确认；脚本里不能输入密码，也不能替用户付款发送。\n")
         if (has("code")) {
-            man("GitHub 上的项目", "改 GitHub 项目用 gh.* 工具，不要去点网页", false, "\n【GitHub 上的项目（不要去点网页）】用 gh.* 工具：gh.pull 把仓库拉到工作区 repos/<仓库名>/ → file.read 读、file.edit 精确修改（大文件别整份重写）→ code.check 能查的先自检 → gh.diff 看改了什么 → 安卓项目用 dev.ship 一步发版（版本号自动加一、推送、等构建、成功就下载并弹安装）；返回 failed 就对照 errors 把同类问题一次修完再 dev.ship（bump=false），最多 3 轮；只想提交不发版时才用 gh.push + gh.runs + gh.run_log。没有令牌时请用户到「「我的」→ GitHub」粘贴，绝不自己编。\n", "gh.", "dev.")
+            man("GitHub 上的项目", "改 GitHub 项目用 gh.* 工具，不要去点网页", false, "\n【GitHub 上的项目（不要去点网页）】用 gh.* 工具：gh.pull 把仓库拉到工作区 repos/<仓库名>/ → file.read 读、file.edit 精确修改（大文件别整份重写）→ code.check 能查的先自检 → gh.diff 看改了什么 → 安卓项目用 dev.ship 一步发版（版本号自动加一、推送、等构建、成功就下载并弹安装）；返回 failed 就对照 errors 把同类问题一次修完再 dev.ship（bump=false），最多 3 轮；只想提交不发版时才用 gh.push + gh.runs + gh.run_log。没有令牌时请用户到「我的 → 右上角齿轮 → 工具与扩展 → GitHub」粘贴，绝不自己编。\n", "gh.", "dev.")
             sb.append("\n【写代码、写配置、写模组的规矩（照做，不要省）】\n")
             sb.append("1. 动手前先弄清：目标语言或格式、版本、运行环境、有没有现成规范。缺关键信息就用 user.ask 一次问完，不要猜。\n")
             sb.append("2. 有规范卡先读：spec.list 看有哪些，spec.read 读（文档大就带 query 只查相关部分）。只能用规范里确实存在的键、函数、写法；没把握的标“未确认”并告诉用户，绝不编造。\n")
@@ -135,7 +135,7 @@ object Prompts {
         if (has("screen")) sb.append("\n【读不到文字时】游戏、自绘界面等 screen.read 读不到文字的应用，用 screen.read_image 截图识别，再用 screen.tap_point（编号 n）点击；每次点击后重新识别一次确认结果，不要假设点成功了。要看布局、颜色、图形时，用 screen.capture 截图存进工作区，再用 vision.look 看。\n")
         man("更多工具", "闹钟、拨号、短信、日程只准备好，最后一步由用户按", false, "\n【更多工具】设闹钟/倒计时用 alarm.set / timer.set；打电话、发短信、建日程只能由 phone.dial / sms.compose / calendar.add_event 把内容准备好，最后一步必须由用户自己按，不要声称已经打出或发出；开关 WLAN、蓝牙等用 device.open_settings 打开对应页面再用屏幕工具；页面还在加载时用 screen.wait；需要知道时间、电量、网络用 device.get_info。\n", "alarm.", "timer.", "phone.", "sms.", "calendar.", "device.open_settings")
         if (has("screen")) sb.append("\n【复杂任务】比价、查票、对比多个选项这类任务：先在心里列出步骤，再动手；每查完一个应用/来源，就用 file.write(files/NOTES.md) 记下结果（来源+关键数字），全部查完用 file.read(files/NOTES.md) 汇总对比，给出明确结论。需要翻页就 screen.scroll，没有把握的数字要如实说“没看清”。涉及付款、下单、提交订单的最后一步，必须停下来交给用户自己完成，只能帮他把页面准备好；不能代替用户付款，也不能绕过验证码。抢票只能帮忙盯余票、到点打开页面、预填信息，不能保证抢到，要如实告诉用户。\n")
-        if (shizukuOn) sb.append("\n【高级权限】shizuku.* 工具（强制停止应用、开关 WLAN/蓝牙/数据/飞行模式、列出全部应用）只有在用户开启了高级权限时才可用，不可用就如实告诉用户去「我的」→ 高级权限 开启；关掉 WLAN 或数据会让你自己断网，只在用户明确要求时才做。\n")
+        if (shizukuOn) sb.append("\n【高级权限】shizuku.* 工具（强制停止应用、开关 WLAN/蓝牙/数据/飞行模式、列出全部应用）只有在用户开启了高级权限时才可用，不可用就如实告诉用户去「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限 开启；关掉 WLAN 或数据会让你自己断网，只在用户明确要求时才做。\n")
         if (!shizukuOn) sb.append("\n【不用 Shizuku 时】要强制停止应用：先 device.list_apps 查包名，再 device.open_app_info 打开应用信息页，用屏幕工具点“强行停止/结束运行”并确认。要开关 WLAN、蓝牙、移动数据：用 screen.nav 的 quick_settings 下拉快捷设置，再点对应开关；做完用 screen.nav home 收回。\n")
         if (has("webtool")) sb.append("\n【做小工具】用户想要计算器、记账、倒计时、清单这类简单工具时，用 webtool.create 写一个完整、简洁、手机上好用的单页 HTML（样式脚本内嵌，不引用外部网址）；做好后告诉用户在「工具」页的「我的工具」里打开。\n")
         man("更多小工具", "算钱用 calc.eval，别心算；分享、地图、媒体控制的用法", false, "\n【更多小工具】算折扣、总价、差价一律用 calc.eval，不要心算；等页面加载或结果出现用 screen.wait_text；手电筒 flashlight.set；音乐视频暂停/下一首 media.control；把内容交给用户分享用 share.text、查地点用 maps.search（都只负责打开，最后一步由用户按）；清单、比价结果、草稿用 file.write 存进“我的文件”，用 file.read 再读出来。\n", "calc.", "media.", "share.", "maps.", "flashlight.")

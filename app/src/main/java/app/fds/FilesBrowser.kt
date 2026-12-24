@@ -101,7 +101,7 @@ fun FilesBrowser() {
             (if (repos > 0) " · 开发仓库 " + FileBrowse.human(repos) else "") + " · 手机还剩 " + FileBrowse.human(free)
     }
 
-    PanelTitle("AI 做的文件")
+    PanelTitle("我的文件")
     Text(usage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
         roots.forEachIndexed { i, (name, _) -> FilterChip(which == i, { which = i; picked.clear(); q = "" }, label = { Text(name) }) }
@@ -116,7 +116,7 @@ fun FilesBrowser() {
         for ((k, label) in listOf("time" to "时间", "size" to "大小", "name" to "名称"))
             Text(label, style = MaterialTheme.typography.labelMedium,
                 color = if (sort == k) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = { sort = k }).padding(horizontal = 6.dp, vertical = 4.dp))
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = { sort = k }).padding(horizontal = 9.dp, vertical = 14.dp))
     }
     if (picked.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 8.dp)) {
@@ -154,7 +154,7 @@ fun FilesBrowser() {
     }
     if (items.size > 300) Text("只列出前 300 项，可以用搜索找。", style = MaterialTheme.typography.bodySmall)
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-    Text("点文件看操作，长按可以多选。删掉的东西进 FDS 回收站，不会马上消失。", style = MaterialTheme.typography.bodySmall,
+    Text("点文件看操作，长按可以多选。删掉的进回收站，在「设置 → 文件与备份 → 回收站」里可以找回。", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 6.dp))
 
     menu?.let { f ->

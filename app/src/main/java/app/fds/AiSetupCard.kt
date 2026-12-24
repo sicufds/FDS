@@ -41,6 +41,8 @@ fun AiSetupCard(
     startOpen: Boolean,
     title: String = "接入一个 AI",
     makeCurrent: Boolean = true,
+    /** 外面已经是弹层时，直接显示步骤，不再套一层。 */
+    bare: Boolean = false,
     onReady: (String) -> Unit
 ) {
     val ctx = LocalContext.current
@@ -72,24 +74,7 @@ fun AiSetupCard(
         try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { msg = "打不开浏览器：$u" }
     }
 
-    FdsCard {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { open = !open }) {
-            Column(modifier = Modifier.weight(1f)) {
-                TitleInfo(
-                    title,
-                    "FDS 自己不带 AI，要接 AI 服务（用你自己的钥匙；智谱 GLM-4.7-Flash 可以免费用，其他家按用量计费、钱直接付给那家）。" +
-                        "选一家 → 去官网拿钥匙 → 粘贴回来，FDS 会马上试一下能不能用。钥匙只加密存在这部手机上。\n" +
-                        "可以接好几家：在“AI 团队”里一键组队，聪明的当主管拍板，便宜的负责执行。"
-                )
-                if (connected.isNotEmpty()) Text("已接入：" + connected.joinToString("、"), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text(if (open) "收起" else (if (connected.isEmpty()) "开始" else "再接一家"), color = MaterialTheme.colorScheme.primary)
-        }
-    }
-
-    // 点“开始”后，整个引导在屏幕中间的弹窗里
-    PopPanel(visible = open, onDismiss = { open = false }) {
+    val steps: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         PanelTitle(title)
         Text("第 1 步：选一家", style = MaterialTheme.typography.titleSmall)
         for (p in Providers.ALL) {
@@ -206,11 +191,31 @@ fun AiSetupCard(
             color = if (good) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
         )
         if (good) Text(
-            if (makeCurrent) "已经设成正在用的 AI。回到上面“让 AI 做事”说一句试试吧。"
-            else "接好了。想让它参与分工：「我的」→ AI 团队，点“一键组队”。想换成主力：在下面“选择服务商”里选它。",
+            if (makeCurrent) "接好了，之后的任务都用它。到「行动」里说一句试试。"
+            else "接好了，先作备用。想换成它：在「AI 模型」里点它的名字，再点「使用它」。想让几家分工：「我的」→ AI 团队。",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 2.dp))
-        Text("其他 AI（不在列表里的）：去“模型”选“自定义（任何兼容接口）”，填它的接口地址和钥匙。", style = MaterialTheme.typography.bodySmall,
+        Text("不在列表里的 AI：在「我的」→ 当前模型里点「自定义接口」，填它的接口地址和钥匙。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    if (bare) { Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = steps); return }
+
+    FdsCard {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { open = !open }) {
+            Column(modifier = Modifier.weight(1f)) {
+                TitleInfo(
+                    title,
+                    "FDS 自己不带 AI，要接 AI 服务（用你自己的钥匙；智谱 GLM-4.7-Flash 可以免费用，其他家按用量计费、钱直接付给那家）。" +
+                        "选一家 → 去官网拿钥匙 → 粘贴回来，FDS 会马上试一下能不能用。钥匙只加密存在这部手机上。\n" +
+                        "可以接好几家：在“AI 团队”里一键组队，聪明的当主管拍板，便宜的负责执行。"
+                )
+                if (connected.isNotEmpty()) Text("已接入：" + connected.joinToString("、"), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(if (open) "收起" else (if (connected.isEmpty()) "开始" else "再接一家"), color = MaterialTheme.colorScheme.primary)
+        }
+    }
+
+    // 点“开始”后，整个引导在屏幕中间的弹窗里
+    PopPanel(visible = open, onDismiss = { open = false }, content = steps)
 }

@@ -60,6 +60,8 @@ fun StorageCard() {
         }.start()
     }
 
+    var showBin by remember { mutableStateOf(false) }
+    if (showBin) RecyclePage { showBin = false; job { "" } }
     Text("存储与数据", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     val list = rows
     if (list == null) { Text("正在计算…", style = MaterialTheme.typography.bodySmall); return }
@@ -90,7 +92,7 @@ fun StorageCard() {
                             TextButton(onClick = { askUndoClear = true }) { Text("全部清空", color = MaterialTheme.colorScheme.error) }
                         }
                         var ucap by remember { mutableStateOf(UndoLog.limitMb(context)) }
-                        Text("单次备份最大（自动 = 总共不超过 2GB）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("单次备份最大（自动：总共不超过 " + StorageUsage.human(UndoLog.autoCap(UndoLog.freeBytes(context) + r.bytes)) + "）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             for ((v, label) in UndoLog.LIMIT_CHOICES) TextButton(onClick = {
                                 UndoLog.setLimitMb(context, v); ucap = v
@@ -100,7 +102,7 @@ fun StorageCard() {
                         V2Tasks(tick) { m -> msg = m; tick++ }
                     }
                     "回收站" -> {
-                        TextButton(onClick = { job { "已清空回收站 " + StorageUsage.human(StorageUsage.clearRecycle(context)) } }) { Text("清空回收站") }
+                        TextButton(onClick = { showBin = true }) { Text("查看、恢复或清空") }
                         var rcap by remember { mutableStateOf(StorageUsage.recycleCapMb(context)) }
                         Text("最多占", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.horizontalScroll(rememberScrollState())) {

@@ -126,16 +126,30 @@ internal fun CommonBans() = SkinTheme {
 
 /** 某个智能体的权限，整页显示。对话页、智能体设置和权限管理打开的是同一页。 */
 @Composable
-internal fun PrincipalPage(p: Principals.Principal, onClose: () -> Unit) = SkinPage(p.name, onClose) { PrincipalDetail(p, onClose) }
+internal fun PrincipalPage(p: Principals.Principal, onClose: () -> Unit) {
+    val edit = remember(p.id) { CageEdit() }
+    var leaving by remember { mutableStateOf(false) }
+    // 级别点了会先打勾，要保存才生效：按钮一直在底部，没保存就离开先问一句
+    SkinPage(p.name, { if (edit.touched) leaving = true else onClose() }, bottom = if (!edit.changed && edit.msg.isEmpty()) null else ({
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val s = LocalSkin.current; val saved = edit.msg == "已保存" && !edit.changed
+            Text(if (saved) "已保存，现在生效" else if (edit.msg.isNotEmpty() && edit.msg != "已保存") edit.msg else "改动还没有生效", style = Type.small, color = Color(if (saved) s.running else s.ink))
+            SkinButton("保存", Modifier.fillMaxWidth(), enabled = edit.changed) { edit.save() }
+        }
+    })) { PrincipalDetail(p, edit, onClose) }
+    if (leaving) androidx.compose.material3.AlertDialog(onDismissRequest = { leaving = false }, title = { Text("改动还没有保存") }, text = { Text("现在离开，刚才改的级别和范围不会生效。") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { leaving = false; edit.save() }) { Text("保存") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { leaving = false; onClose() }) { Text("不保存") } })
+}
 
 @Composable
-internal fun PrincipalDetail(p: Principals.Principal, onClose: () -> Unit) = SkinTheme {
+private fun PrincipalDetail(p: Principals.Principal, edit: CageEdit, onClose: () -> Unit) = SkinTheme {
     val c = LocalContext.current; val skin = LocalSkin.current
     ProtectSelf()
-    var grantTick by remember { mutableStateOf(0) }
+    var grantTick by remember { mutableStateOf(0) }; val confirm = rememberConfirm()
 
     Column(Modifier.fillMaxWidth()) {
-        CageSection(p.id, p.name)
+        CageSection(p.id, p.name, edit)
 
         SkinSection("以后都允许的工具", if (p.external) "这些工具不再询问。删除等操作始终逐次确认。" else "手机里的智能体按级别和名单放行，不按单个工具。") {
             if (p.external) {
@@ -161,10 +175,10 @@ internal fun PrincipalDetail(p: Principals.Principal, onClose: () -> Unit) = Ski
                 .firstOrNull { Principals.externalId(it.id) == p.id } }.getOrNull() }
             val df = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
             SkinSection("连接", if (conn != null) "配对于 " + df.format(Date(conn.createdAt)) + "，最近活动 " + df.format(Date(conn.lastUsed)) else "") { SkinCard {
-                SkinText("撤销配对", skin.blocked) {
+                SkinText("撤销配对", skin.blocked) { confirm.ask("撤销「${p.name}」的配对？", "它会立刻断开，权限一起收回。以后要用得重新配对。") {
                     runCatching { app.fds.relay.ExternalPairing.current.revoke(p.id.removePrefix("ext:")) }
                     Principals.remove(c, p.id); onClose()
-                }
+                } }
             } }
         }
 

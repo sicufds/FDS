@@ -121,6 +121,13 @@ internal object Plugins {
         changes.value++
     }
 
+    /** 刚新建、什么都没写也没改名：删掉，不留下空的。返回是否删了。 */
+    @Synchronized fun dropIfUntouched(c: Context, id: String): Boolean {
+        val p = get(c, id) ?: return false; val m = p.manifest
+        if (!p.mine || code(c, id).isNotBlank() || !Regex("我的插件 \\d+").matches(m.title) || m.summary.isNotEmpty() || m.permissions.isNotEmpty() || m.sites.isNotEmpty()) return false
+        remove(c, id); return true
+    }
+
     // ---- 正在运行 ----
 
     /** 正在运行的插件的身份。弹窗和记录用它写明是谁，不能写成当前的智能体。 */

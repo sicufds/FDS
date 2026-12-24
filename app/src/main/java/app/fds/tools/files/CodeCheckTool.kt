@@ -255,7 +255,7 @@ class CodeCheckTool(private val context: Context) : Tool {
             ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有叫 $specName 的规范卡，先用 spec.list 看看")
         val kind = a(arguments, "kind") ?: FormatCheck.detect(f.name, text)
         if (kind in setOf("py", "js", "html", "css") && !app.fds.ExtPacks.installed(context, "check"))
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "还没装「代码检查包」：告诉用户去 「我的」→ 编程环境 里装一下；现在先用 code.exec 运行检查")
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, "还没装「代码检查包」：告诉用户去「我的 → 右上角齿轮 → 工具与扩展 → 编程环境与开发模式」里装一下；现在先用 code.exec 运行检查")
         if (kind == "text") return buildJsonObject {
             put("ok", true); put("kind", "text")
             put("note", "认不出格式，只做了通用检查；可以用 kind 指定 json/xml/csv/ini")

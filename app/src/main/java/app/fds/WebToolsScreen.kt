@@ -68,7 +68,8 @@ fun WebToolsScreen(onBack: () -> Unit) {
         modifier = Modifier.systemBarsPadding().padding(24.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SkinHead("我的小工具", onBack)
+        val confirm = rememberConfirm()
+        SkinHead("我的工具", onBack)
         Text(
             "对 AI 说「帮我做一个倒计时/记账/计算器小工具」，做好后会出现在这里。小工具只在 FDS 里运行，不能联网，也不能访问手机功能。",
             style = MaterialTheme.typography.bodySmall
@@ -77,10 +78,7 @@ fun WebToolsScreen(onBack: () -> Unit) {
         for (f in files) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { open = f }) { Text(f.nameWithoutExtension) }
-                TextButton(onClick = {
-                    f.delete()
-                    files = WebTools.list(context)
-                }) { Text("删除") }
+                TextButton(onClick = { confirm.ask("删除「${f.nameWithoutExtension}」？", "这个小工具会直接删除，不进回收站，不能恢复。") { f.delete(); files = WebTools.list(context) } }) { Text("删除") }
             }
         }
     }

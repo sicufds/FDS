@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.fds.CageAccess
 import app.fds.FdsApp
+import app.fds.LocalPluginCard
 import app.fds.LocalSkin
 import app.fds.OptionalPackage
 import app.fds.Pill
@@ -79,43 +80,109 @@ import kotlinx.coroutines.withContext
 
 private val MONO = Type.body.copy(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 22.sp)
 
-/** 「插件与扩展」页最上面的一块。 */
+/** 「插件与扩展」：整页。上面是自己的插件，点「运行」直接用；不常用的各在自己的页里。 */
 @Composable
-internal fun PluginsSection() {
-    val c = LocalContext.current; val s = LocalSkin.current
+internal fun PluginsPage(onBack: () -> Unit) {
+    val c = LocalContext.current; val s = LocalSkin.current; val app = c.applicationContext as FdsApp
     val version by Plugins.changes.collectAsState()
     val list = remember(version) { Plugins.all(c) }
-    var open by remember { mutableStateOf<String?>(null) }
+    val blank = remember(version) { list.filter { it.mine && Plugins.code(c, it.id).isBlank() }.map { it.id }.toSet() }
+    var open by remember { mutableStateOf<Open?>(null) }
     var guide by remember { mutableStateOf(false) }
     var incoming by remember { mutableStateOf<Incoming?>(null) }
-    var module by remember { mutableStateOf(false) }
+    var side by remember { mutableStateOf("") }          // 打开的附属页：packs / local / model
     var msg by remember { mutableStateOf("") }
+    val pick = pickFile({ msg = it }) { incoming = it; msg = "" }
+    SkinPage("插件与扩展", onBack, bottom = {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SkinButton("写一个插件", Modifier.weight(1f)) { try { open = Open(Plugins.create(c, freeTitle(list)).id, fresh = true); msg = "" } catch (e: Exception) { msg = e.message ?: "没有新建成功" } }
+            SkinButton("导入", Modifier.weight(1f), filled = false) { pick() }
+        }
+    }) {
+        if (msg.isNotEmpty()) Text(msg, Modifier.padding(top = 4.dp, bottom = 12.dp), style = Type.body)
+        if (list.isEmpty()) Text("还没有插件。插件是用代码写的小工具，可以自己写，也可以导入别人发来的 .fdsmod 文件。", Modifier.padding(top = 4.dp, bottom = 16.dp), style = Type.body)
+        else SkinCard { list.forEachIndexed { n, p ->
+            val running = PluginConsole.running && PluginConsole.of == p.id
+            PluginRow(p.manifest.title, if (running) "正在运行" else if (p.id in blank) "还没有写代码" else p.manifest.summary.ifEmpty { if (p.mine) "我写的" else "别人写的，未经审核" }, n == 0,
+                if (running) "停止" else if (p.id in blank) "写代码" else "运行", !running && p.id !in blank, { open = Open(p.id) }) {
+                if (running) app.runner.cancel() else open = Open(p.id, run = p.id !in blank)
+            }
+        } }
+        Spacer(Modifier.height(12.dp))
+        SkinCard { SkinLink("插件说明书", "从第一行代码开始，一步一步写", first = true) { guide = true } }
+        SkinSection("其他") { SkinCard {
+            SkinLink("资料扩展", "给 AI 参考的资料、范例和提示词", first = true) { side = "packs" }
+            SkinLink("本地推理", "不联网，在手机上运行 GGUF 模型", remember(side) { if (OptionalPackage.LLM.ready(c)) "已安装" else "未安装" }) { side = "local" }
+            // 很少有人用到：有插件需要，或者已经装了，才出现
+            if (list.any { PluginPermission.MODEL in it.manifest.permissions } || OptionalPackage.MODEL.installed(c)) ModuleLink(who = "有的插件") { side = "model" }
+        } }
+    }
+    open?.let { o -> PluginPage(o.id, { guide = true }, o.run) { open = null; if (o.fresh && Plugins.dropIfUntouched(c, o.id)) msg = "没有写内容，没有留下空插件。" } }
+    if (guide) PluginGuide { guide = false }
+    when (side) {
+        "packs" -> PacksPage { side = "" }
+        "local" -> SkinPage("本地推理", { side = "" }) {
+            Text("不联网，直接在手机上运行 GGUF 模型。这部分单独下载，不用的人不必装。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
+            SkinCard { LocalPluginCard() }
+        }
+        "model" -> ModelModulePage { side = "" }
+    }
+    incoming?.let { i -> InstallPage(i, { incoming = null }) { id, text -> incoming = null; msg = text; if (id != null) open = Open(id) } }
+}
+
+/** run：打开后马上运行。fresh：刚新建的，什么都没写就返回时不留下。 */
+private class Open(val id: String, val run: Boolean = false, val fresh: Boolean = false)
+
+private fun freeTitle(list: List<Plugins.Plugin>): String { val used = list.map { it.manifest.title }.toSet(); var n = 1; while ("我的插件 $n" in used) n++; return "我的插件 $n" }
+
+/** 选一个 .fdsmod。插件和资料扩展是同一个入口，按里面的内容分开处理。 */
+@Composable
+private fun pickFile(say: (String) -> Unit, onPlugin: (Incoming) -> Unit): () -> Unit {
+    val c = LocalContext.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) try {
             val bytes = c.contentResolver.openInputStream(uri)!!.use { ContentArchive.bounded(it, ContentArchive.MAX) }
-            // 资料扩展和插件都是 .fdsmod，同一个入口，按里面的内容分开处理
-            if (PluginPackage.looksLike(bytes)) { val o = PluginPackage.open(bytes); val no = Plugins.problem(c, o); if (no == null) { incoming = Incoming(bytes, o); msg = "" } else msg = no }
-            else ModuleHost.importFile(c, uri) { msg = it }
-        } catch (e: Exception) { msg = "没有导入：" + (e.message ?: "打不开这个文件") }
+            if (PluginPackage.looksLike(bytes)) { val o = PluginPackage.open(bytes); val no = Plugins.problem(c, o); if (no == null) onPlugin(Incoming(bytes, o)) else say(no) }
+            else ModuleHost.importFile(c, uri) { say(it) }
+        } catch (e: Exception) { say("没有导入：" + (e.message ?: "打不开这个文件")) }
     }
-    SkinSection("插件", "用代码写的小工具。每个插件有自己的权限，和智能体分开。") {
+    return { pick.launch(arrayOf("*/*")) }
+}
+
+/** 整行点开看详情，右边的按钮直接运行。 */
+@Composable
+private fun PluginRow(title: String, note: String, first: Boolean, action: String, filled: Boolean, onOpen: () -> Unit, onAction: () -> Unit) {
+    val s = LocalSkin.current
+    if (!first) SkinLine()
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "打开", onClick = onOpen).heightIn(min = 68.dp).padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = Type.bodyStrong, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(note, style = Type.small, color = Color(s.muted), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        SkinButton(action, Modifier.widthIn(min = 84.dp), filled = filled, onClick = onAction)
+    }
+}
+
+/** 资料扩展：装、启用、看内容、分享、管理作者、自己做，都在这一页。 */
+@Composable
+private fun PacksPage(onBack: () -> Unit) {
+    var make by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var incoming by remember { mutableStateOf<Incoming?>(null) }
+    val pick = pickFile({ msg = it }) { incoming = it }
+    SkinPage("资料扩展", onBack, bottom = {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SkinButton("写一个插件", Modifier.weight(1f)) { try { open = Plugins.create(c, "我的插件 ${list.count { it.mine } + 1}").id; msg = "" } catch (e: Exception) { msg = e.message ?: "没有新建成功" } }
-            SkinButton("导入 .fdsmod", Modifier.weight(1f), filled = false) { pick.launch(arrayOf("*/*")) }
+            SkinButton("制作扩展", Modifier.weight(1f)) { make = true }
+            SkinButton("导入", Modifier.weight(1f), filled = false) { pick() }
         }
-        if (msg.isNotEmpty()) Text(msg, Modifier.padding(top = 10.dp), style = Type.small, color = Color(s.muted))
-        Spacer(Modifier.height(12.dp))
-        SkinCard {
-            SkinLink("说明书", "从第一行代码开始，一步一步写", first = true) { guide = true }
-            for (p in list) SkinLink(p.manifest.title, p.manifest.summary.ifEmpty { "还没写简介" }, if (p.mine) "我写的" else "未经审核") { open = p.id }
-            // 很少有人用到：有插件需要，或者已经装了，才出现
-            if (list.any { PluginPermission.MODEL in it.manifest.permissions } || OptionalPackage.MODEL.installed(c)) ModuleLink(who = "有的插件") { module = true }
-        }
+    }) {
+        Text("别人整理好的资料、范例和提示词，启用后 AI 可以参考。它只有文字，不能操作手机。", Modifier.padding(top = 4.dp), style = Type.body)
+        if (msg.isNotEmpty()) Text(msg, Modifier.padding(top = 12.dp), style = Type.bodyStrong)
+        Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { app.fds.modules.ModulesV2Section() }
+        Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { app.fds.modules.ModuleTrustSection() }
     }
-    open?.let { id -> PluginPage(id, { guide = true }) { open = null } }
-    if (guide) PluginGuide { guide = false }
-    if (module) ModelModulePage { module = false }
-    incoming?.let { i -> InstallPage(i, { incoming = null }) { id, text -> incoming = null; msg = text; if (id != null) open = id } }
+    if (make) app.fds.modules.ModuleMakerWizard(onClose = { make = false })
+    incoming?.let { i -> InstallPage(i, { incoming = null }) { _, text -> incoming = null; msg = text } }
 }
 
 internal class Incoming(val bytes: ByteArray, val opened: PluginPackage.Opened)
@@ -184,15 +251,15 @@ private fun Asks(m: PluginManifest) {
     }
 }
 
-/** 一个插件：自己写的可以改代码和设置，别人写的只能看。 */
+/** 一个插件，分三页：「使用」看输出，「代码」，「设置」（别人写的是「介绍」，只能看）。「运行」一直在底部。 */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun PluginPage(id: String, onGuide: () -> Unit, onClose: () -> Unit) {
+internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false, onClose: () -> Unit) {
     val c = LocalContext.current; val version by Plugins.changes.collectAsState()
     val p = remember(version, id) { Plugins.get(c, id) } ?: run { LaunchedEffect(id) { onClose() }; return }
-    val app = c.applicationContext as FdsApp
-    var tab by remember(id) { mutableStateOf(if (p.mine) "code" else "about") }
+    val app = c.applicationContext as FdsApp; val s = LocalSkin.current
     var edit by remember(id) { mutableStateOf(TextFieldValue(Plugins.code(c, id))) }
+    var tab by remember(id) { mutableStateOf(if (p.mine && edit.text.isBlank()) "code" else "use") }
     var saved by remember(id) { mutableStateOf(edit.text) }
     var note by remember(id) { mutableStateOf("") }
     val now by rememberUpdatedState(edit.text)
@@ -200,42 +267,57 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, onClose: () -> Unit) {
     LaunchedEffect(edit.text) { delay(700); save() }
     DisposableEffect(id) { onDispose { save() } }
     val mine = PluginConsole.of == id; val running = mine && PluginConsole.running
-    // 在这一页点了运行，就收起键盘、滚到输出；只是打开页面不跳
-    val seen = remember(id) { BringIntoViewRequester() }
-    var ran by remember(id) { mutableStateOf(0) }
-    LaunchedEffect(ran, running) { if (ran > 0) { delay(400); seen.bringIntoView() } }
     val back = { save(); onClose() }
     // 要运行模型、手机上还没有那个模块：先带用户去下载，不让他运行到一半才报错
     var fetch by remember(id) { mutableStateOf(false) }
+    var level by remember(id) { mutableStateOf(false) }
     val lacking = { PluginPermission.MODEL in p.manifest.permissions && !OptionalPackage.MODEL.ready(c) }
-    SkinPage(p.manifest.title, back, bottom = {
+    fun go() {
+        if (PluginConsole.running) { note = "另一个插件还在运行，先停止它。"; return }
+        if (lacking()) { fetch = true; return }
+        save(); note = ""; tab = "use"; PluginConsole.begin(id)
+        app.runner.startPlugin(PluginRun(p, now)) { r -> if (PluginConsole.running && !app.runner.running) PluginConsole.refuse(r) }
+    }
+    LaunchedEffect(id) { if (runNow) go() }
+    // 有了新输出就跟着往下滚，不用自己去找
+    val seen = remember(id) { BringIntoViewRequester() }
+    LaunchedEffect(tab, running, PluginConsole.lines.size) { if (mine && tab == "use" && PluginConsole.lines.isNotEmpty()) { delay(120); seen.bringIntoView() } }
+    val fault = if (mine) PluginConsole.result?.takeIf { !it.ok && it != PluginSession.STOPPED } else null
+    SkinPage(p.manifest.title, back, action = if (tab == "code" && p.mine) ({ SkinText("说明书") { onGuide() } }) else null, bottom = {
         val focus = LocalFocusManager.current
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (tab == "code" && p.mine) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((label, key) in CodeEdit.KEYS) Key(label) { edit = CodeEdit.insert(edit, key) }
             }
-            SkinButton(if (running) "停止" else "运行", Modifier.fillMaxWidth(), filled = !running) {
-                if (running) app.runner.cancel() else if (lacking()) fetch = true else {
-                    save(); focus.clearFocus(); if (p.mine) tab = "code"; PluginConsole.begin(id); ran++
-                    app.runner.startPlugin(PluginRun(p, now)) { r -> if (PluginConsole.running && !app.runner.running) PluginConsole.refuse(r) }
-                }
-            }
+            SkinButton(if (running) "停止" else "运行", Modifier.fillMaxWidth(), enabled = running || edit.text.isNotBlank(), filled = !running) { if (running) app.runner.cancel() else { focus.clearFocus(); go() } }
         }
     }) {
         ProtectSelf()
-        SkinTabs(if (p.mine) listOf("code" to "代码", "about" to "设置") else listOf("about" to "介绍", "code" to "代码"), tab) { tab = it }
+        SkinTabs(if (p.mine) listOf("use" to "使用", "code" to "代码", "about" to "设置") else listOf("use" to "使用", "about" to "介绍", "code" to "代码"), tab) { tab = it }
         Spacer(Modifier.height(14.dp))
-        val bad = if (mine) PluginConsole.result?.takeIf { !it.ok }?.line ?: 0 else 0
-        if (tab == "code") {
-            if (p.mine) Editor(edit, bad) { edit = CodeEdit.typed(edit, it) } else CodeView(edit.text)
-            if (note.isNotEmpty()) Text(note, Modifier.padding(top = 8.dp), style = Type.small, color = Color(LocalSkin.current.blocked))
+        if (note.isNotEmpty()) Text(note, Modifier.padding(bottom = 10.dp), style = Type.bodyStrong, color = Color(s.blocked))
+        when (tab) {
+            "use" -> {
+                val about = p.manifest.summary.ifEmpty { if (edit.text.isBlank()) "还没有写代码，先到「代码」里写。" else if (mine) "" else "点下面的「运行」，结果会显示在这里。" }
+                if (about.isNotEmpty()) { Text(about, style = Type.body); Spacer(Modifier.height(14.dp)) }
+                SkinCard { SkinLink("信任级别", "决定哪些步骤要先问你", remember(level, version) { CageAccess.summary(c, p.subject) }, first = true) { level = true } }
+                if (mine) Output(if (fault != null && fault.line > 0) ({ tab = "code" }) else null, { fetch = true }) { tab = "about" }
+                Spacer(Modifier.height(1.dp).bringIntoViewRequester(seen))
+            }
+            "code" -> {
+                // 哪里错了，写在代码上面，对着改
+                if (fault != null) { SkinCard {
+                    Text((if (fault.line > 0) "第 ${fault.line} 行：" else "") + fault.message, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = Type.bodyStrong, color = Color(s.blocked))
+                    if (p.mine && "中文符号" in fault.message) { SkinLine(); SkinText("把中文符号全部换成英文") { edit = TextFieldValue(PluginErrors.fixWide(edit.text)) } }
+                    if (p.mine && "没有申请" in fault.message) { SkinLine(); SkinText("去设置里打开") { tab = "about" } }
+                }; Spacer(Modifier.height(12.dp)) }
+                if (p.mine) Editor(edit, fault?.line ?: 0) { edit = CodeEdit.typed(edit, it) } else CodeView(edit.text)
+            }
+            else -> About(p, back) { fetch = true }
         }
-        // 自己写的，输出跟着代码；别人写的，打开就能看到输出
-        if (mine && (tab == "code" || !p.mine)) Box(Modifier.bringIntoViewRequester(seen)) { Column { Output(if (p.mine) ({ edit = TextFieldValue(PluginErrors.fixWide(edit.text)) }) else null, { fetch = true }) { tab = "about" } } }
-        if (tab == "code" && p.mine) { Spacer(Modifier.height(14.dp)); SkinCard { SkinLink("说明书", "命令怎么写，报错怎么看", first = true) { onGuide() } } }
-        if (tab == "about") About(p, back) { fetch = true }
     }
     if (fetch) ModelModulePage { fetch = false }
+    if (level) PrincipalPage(Principals.Principal(p.subject, p.manifest.title, false)) { level = false }
 }
 
 @Composable
@@ -276,7 +358,7 @@ internal fun CodeView(code: String) {
 }
 
 @Composable
-private fun Output(fix: (() -> Unit)?, onModule: () -> Unit, onSettings: () -> Unit) {
+private fun Output(toCode: (() -> Unit)?, onModule: () -> Unit, onSettings: () -> Unit) {
     val s = LocalSkin.current; val r = PluginConsole.result
     SkinSection("输出", if (PluginConsole.running) "正在运行" else if (r == null) "" else if (r.ok) "运行完成" else if (r == PluginSession.STOPPED) "已停止" else "出错了") {
         SkinCard { SelectionContainer { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -285,8 +367,8 @@ private fun Output(fix: (() -> Unit)?, onModule: () -> Unit, onSettings: () -> U
             if (PluginConsole.lines.isEmpty() && r?.ok != false) Text(if (PluginConsole.running) "还没有输出" else "没有输出。用 print 可以显示文字", style = Type.small, color = Color(s.muted))
             if (r != null && !r.ok && r != PluginSession.STOPPED) Text((if (r.line > 0) "第 ${r.line} 行：" else "") + r.message, style = Type.bodyStrong, color = Color(s.blocked))
         } }
-            if (fix != null && r != null && "中文符号" in r.message) { SkinLine(); SkinText("把中文符号全部换成英文") { fix() } }
-            if (fix != null && r != null && "没有申请" in r.message) { SkinLine(); SkinText("去设置里打开") { onSettings() } }
+            if (toCode != null && r != null) { SkinLine(); SkinText("到代码里看第 ${r.line} 行") { toCode() } }
+            if (r != null && "没有申请" in r.message) { SkinLine(); SkinText("去设置里打开") { onSettings() } }
             if (r != null && ModelRunner.NAME in r.message) { SkinLine(); SkinText("下载${ModelRunner.NAME}") { onModule() } }
         }
     }
@@ -295,7 +377,6 @@ private fun Output(fix: (() -> Unit)?, onModule: () -> Unit, onSettings: () -> U
 @Composable
 private fun About(p: Plugins.Plugin, onClose: () -> Unit, onModule: () -> Unit) {
     val c = LocalContext.current; val s = LocalSkin.current; val m = p.manifest
-    var level by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     val put: ((PluginManifest) -> PluginManifest) -> Unit = { f -> try { Plugins.saveAbout(c, p.id, f) } catch (e: Exception) { msg = e.message ?: "没有保存" } }
     val pack = { val b = Plugins.share(c, p.id); val name = m.title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().take(40).ifEmpty { "插件" } + ".fdsmod"; name to b }
@@ -331,8 +412,7 @@ private fun About(p: Plugins.Plugin, onClose: () -> Unit, onModule: () -> Unit) 
     if (PluginPermission.MODEL in m.permissions) { Spacer(Modifier.height(12.dp)); SkinCard { ModuleLink(first = true, onOpen = onModule) } }
     SkinSection("管理") {
         SkinCard {
-            SkinLink("信任级别", "决定哪些步骤要先问你", CageAccess.summary(c, p.subject), first = true) { level = true }
-            SkinLink("发给别人", if (p.mine) "做成 .fdsmod 文件，对方导入就能用" else "把原来的安装包转给别人") {
+            SkinLink("发给别人", if (p.mine) "做成 .fdsmod 文件，对方导入就能用" else "把原来的安装包转给别人", first = true) {
                 msg = try { send(c, pack()); "" } catch (e: Exception) { e.message ?: "没有成功" } }
             SkinLink("存到手机") { if (p.mine && m.summary.isBlank()) msg = "先写一句说明，别人才知道它做什么" else keep.launch(m.title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifEmpty { "插件" } + ".fdsmod") }
         }
@@ -343,7 +423,6 @@ private fun About(p: Plugins.Plugin, onClose: () -> Unit, onModule: () -> Unit) 
                 { Plugins.remove(c, p.id); "已删除" }) { if (it == "已删除") onClose() else msg = it }
         }
     }
-    if (level) PrincipalPage(Principals.Principal(p.subject, m.title, false)) { level = false }
 }
 
 private fun send(c: Context, pack: Pair<String, ByteArray>) {

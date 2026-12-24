@@ -148,13 +148,14 @@ fun ExternalPairingCard(p: ExternalPairing = ExternalPairing.current) {
     }
     Text("已配对的外部 AI", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
     if (m.conns.isEmpty()) Text("还没有。", style = MaterialTheme.typography.bodySmall)
+    val confirm = app.fds.rememberConfirm()
     for (x in m.conns) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.weight(1f)) {
             Text(x.name + " #" + x.id.take(4))
             Text("配对于 " + df.format(Date(x.createdAt)) + " · 最近使用 " + df.format(Date(x.lastUsed)), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TextButton(onClick = { m.revoke(x); bump() }) { Text("撤销", color = MaterialTheme.colorScheme.error) }
+        TextButton(onClick = { confirm.ask("撤销「${x.name}」的配对？", "它会立刻断开，权限一起收回。以后要用得重新配对。") { m.revoke(x); bump() } }) { Text("撤销", color = MaterialTheme.colorScheme.error) }
     }
     if (m.conns.size > 1) TextButton(onClick = { askAll = true }) { Text("全部撤销", color = MaterialTheme.colorScheme.error) }
     if (m.msg.isNotEmpty()) Text(m.msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

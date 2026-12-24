@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -146,41 +147,15 @@ internal fun ChatPage(
     val name = PersonaStore.shown
     // 1.9.85：没发出去的字自动存着，切去别的页面、关掉 App 回来都还在
     val draftPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("fds_prefs", android.content.Context.MODE_PRIVATE)
-    var text by remember { mutableStateOf(draftPrefs.getString("chat_draft", "") ?: "") }
-    var attach by remember { mutableStateOf(listOf<File>()) }
+    // 每个智能体各存各的，给这个写的不会跑到另一个的输入框里
+    val draftKey = Characters.activeId(draftPrefs).let { if (it == Characters.DEFAULT_ID) "chat_draft" else "chat_draft_$it" }
+    var text by remember(draftKey) { mutableStateOf(draftPrefs.getString(draftKey, "") ?: "") }
+    val attach = remember { Attachments() }
     var menu by remember { mutableStateOf(false) }
-    var pickInbox by remember { mutableStateOf(false) }
     var askNew by remember { mutableStateOf(false) }
     var permissionRole by remember { mutableStateOf<String?>(null) }
     permissionRole?.let { id ->
         PrincipalPage(Principals.Principal(Principals.localId(id), Characters.nameOf(c, id), false)) { permissionRole = null }
-    }
-    // 1.9.9：从相册选（系统照片选择器，不用给相册权限），选好后和选文件一样放进输入筐
-    var takeUris: ((List<Uri>) -> Unit)? = null
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris: List<Uri> -> takeUris?.invoke(uris) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-        val got = ArrayList<File>()
-        for (u in uris) {
-            val nm = try {
-                c.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cur -> if (cur.moveToFirst()) cur.getString(0) else null }
-            } catch (e: Exception) { null } ?: "file"
-            val f = try { c.contentResolver.openInputStream(u)?.use { Inbox.add(c, nm, it) } } catch (e: Exception) { null }
-            if (f != null) got.add(f)
-        }
-        if (uris.isNotEmpty() && got.size < uris.size) android.widget.Toast.makeText(c, (uris.size - got.size).toString() + " 个文件太大或读不了", android.widget.Toast.LENGTH_SHORT).show()
-        attach = (attach + got).distinctBy { it.path }.take(10)
-    }
-    takeUris = { uris ->
-        val got = ArrayList<File>()
-        for ((i, u) in uris.withIndex()) {
-            val nm = try {
-                c.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cur -> if (cur.moveToFirst()) cur.getString(0) else null }
-            } catch (e: Exception) { null } ?: ("photo_" + System.currentTimeMillis() % 100000 + "_" + i + ".jpg")
-            val f = try { c.contentResolver.openInputStream(u)?.use { Inbox.add(c, nm, it) } } catch (e: Exception) { null }
-            if (f != null) got.add(f)
-        }
-        if (uris.isNotEmpty() && got.size < uris.size) android.widget.Toast.makeText(c, (uris.size - got.size).toString() + " 张太大或读不了", android.widget.Toast.LENGTH_SHORT).show()
-        attach = (attach + got).distinctBy { it.path }.take(10)
     }
     // 1.9.104：你发的话马上显示。以前靠「最后一条和这句不一样」判断在等回复：
     // 连发两次同样的话、或任务还没真正开始时，气泡要等回复到了才一起出来。现在按「发送时有几条」来判断。
@@ -244,10 +219,13 @@ internal fun ChatPage(
                     Spacer(Modifier.height(6.dp))
                     // 1.9.190：去掉预设快捷句（和行动页一致：能说的都在输入框里说）；陪伴关着时不用聊天口吻
                     val compOn = remember { OptionalFeatures.isOn(c, "companion") }
-                    Text(if (compOn) "想聊什么都可以。要办的小事也能在这儿说，大任务去「行动」页。"
+                    val chatOnly = level == app.fds.core.cage.CageNetworkPolicy.Level.CHAT
+                    Text(if (chatOnly) "现在是 C 级「仅对话」：可以聊天，不能查资料、动文件或操作手机。\n想让它做事，先调整权限。"
+                        else if (compOn) "想聊什么都可以。要办的小事也能在这儿说，大任务去「行动」页。"
                         else "直接说要做什么：改手机里的文件、查资料、整理表格、操作手机都行。\n每一步都能看到，改坏了能撤回。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    if (chatOnly) { Spacer(Modifier.height(14.dp)); SkinButton("调整权限", filled = false) { permissionRole = roleId } }
                 }
             } else LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 item { Spacer(Modifier.height(4.dp)) }
@@ -288,14 +266,14 @@ internal fun ChatPage(
                                     modifier = Modifier.clickable {
                                         if (!saved) { Examples.add(exCtx, exAgent, q, t.answer); saved = true }
                                         else { Examples.all(exCtx, exAgent).filter { it.q == q.take(Examples.MAX_Q) && it.a == t.answer.take(Examples.MAX_A) }.forEach { Examples.remove(exCtx, exAgent, it.time) }; saved = false }
-                                    }.padding(vertical = 6.dp))
+                                    }.heightIn(min = 44.dp).wrapContentHeight().padding(end = 12.dp))
                             }
                             if (t.actions.isNotEmpty()) {
                                 // 1.9.11：像 Claude 那样的“过程”：她中途说的话 + 做的每一步，收起来只留最后的回答
                                 var open by remember(t.timeMs) { mutableStateOf(false) }
                                 val steps = t.actions.count { !it.startsWith(app.fds.core.ai.AgentLoop.THOUGHT) }
                                 Text(ChatView.processLabel(steps, t.actions.size - steps) + " " + (if (open) "▴" else "›"), style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { open = !open }.padding(vertical = 6.dp))
+                                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { open = !open }.heightIn(min = 44.dp).wrapContentHeight().padding(end = 12.dp))
                                 if (open) Column(Modifier.padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     var n = 0
                                     for (a in t.actions) {
@@ -360,38 +338,28 @@ internal fun ChatPage(
         }
         // 底下：附件 + 输入栏
         Column(Modifier.fillMaxWidth().padding(bottom = lift).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (attach.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (f in attach) AssistChip(onClick = { attach = attach - f }, label = { Text("📎 " + f.name.substringAfter('_').take(24) + "  ×") })
-            }
+            AttachChips(attach)
             Row(Modifier.fillMaxWidth().clip(Round.card).background(Color(LocalSkin.current.card)).border(1.dp, Color(LocalSkin.current.outline), Round.card).padding(5.dp), verticalAlignment = Alignment.Bottom) {
                 Box {
                     IconTap(Glyph.plus, "添加附件") { menu = true }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("从相册选照片") }, onClick = {
-                            menu = false
-                            gallery.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        })
-                        DropdownMenuItem(text = { Text("选手机里的文件") }, onClick = { menu = false; picker.launch(arrayOf("*/*")) })
-                        DropdownMenuItem(text = { Text("从输入筐里挑") }, onClick = { menu = false; pickInbox = true })
-                    }
+                    AttachMenu(attach, menu) { menu = false }
                 }
                 val sk = LocalSkin.current
                 PlainField(text, "发消息给 $name", Modifier.weight(1f).align(Alignment.CenterVertically).padding(horizontal = 6.dp, vertical = 10.dp), Type.body, Color(sk.ink), Color(sk.muted), 5) {
-                    text = it.take(4000); draftPrefs.edit().putString("chat_draft", text).apply()
+                    text = it.take(4000); draftPrefs.edit().putString(draftKey, text).apply()
                 }
-                val can = running || (canSend && (text.isNotBlank() || attach.isNotEmpty()))
+                val can = running || (canSend && (text.isNotBlank() || attach.files.isNotEmpty()))
                 Box(Modifier.size(44.dp).clip(Round.button).background(Color(if (can) sk.primary else sk.selected)).clickable(enabled = can, role = androidx.compose.ui.semantics.Role.Button) {
                     if (running) onStop() else {
-                        val msg = text.trim().ifEmpty { "看看这些文件" } + ChatView.attachNote(attach.map { it.name })
-                        send(msg)
-                        text = ""; attach = emptyList(); draftPrefs.edit().remove("chat_draft").apply()
+                        send(attach.with(text))
+                        text = ""; attach.files = emptyList(); draftPrefs.edit().remove(draftKey).apply()
                     }
                 }, contentAlignment = Alignment.Center) {
                     if (running) Box(Modifier.size(14.dp).background(Color(sk.onPrimary)).semantics { contentDescription = "停止" })
                     else GlyphIcon(Glyph.up, if (can) sk.onPrimary else sk.mutedOnSelected, 22, "发送")
                 }
             }
-            if (!canSend && !running) Text("要先在「我的」→ 模型与接入方式里配好 AI 才能聊。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!canSend && !running) SkinText("还没有配好 AI，点这里去设置") { FdsNav.pending.value = "model" }
         }
     }
 
@@ -402,27 +370,6 @@ internal fun ChatPage(
         confirmButton = { TextButton(onClick = { askNew = false; try { fa.runner.newConversation() } catch (e: Throwable) { } }) { Text("新对话") } },
         dismissButton = { TextButton(onClick = { askNew = false }) { Text("取消") } }
     )
-    if (pickInbox) {
-        val files = remember { try { Inbox.list(c).sortedByDescending { it.lastModified() } } catch (e: Exception) { emptyList() } }
-        var chosen by remember { mutableStateOf(attach.map { it.path }.toSet()) }
-        AlertDialog(
-            onDismissRequest = { pickInbox = false },
-            title = { Text("从输入筐里挑") },
-            text = {
-                LazyColumn(Modifier.fillMaxWidth().height(360.dp)) {
-                    if (files.isEmpty()) item { Text("输入筐是空的。在别的应用里点“分享 → 放进 FDS 收集箱”，或者用“选手机里的文件”。", style = MaterialTheme.typography.bodySmall) }
-                    items(files) { f ->
-                        Row(Modifier.fillMaxWidth().clickable { chosen = if (f.path in chosen) chosen - f.path else chosen + f.path }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = f.path in chosen, onCheckedChange = { chosen = if (it) chosen + f.path else chosen - f.path })
-                            Text(f.name.substringAfter('_').take(36), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { attach = files.filter { it.path in chosen }.take(10); pickInbox = false }) { Text("附上") } },
-            dismissButton = { TextButton(onClick = { pickInbox = false }) { Text("取消") } }
-        )
-    }
 }
 
 @Composable

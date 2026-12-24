@@ -77,7 +77,7 @@ internal fun RecentTaskSection(activityLog: ActivityLog, running: Boolean, limit
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("最近任务", Modifier.weight(1f), style = Type.bodyStrong)
-            Box(Modifier.offset(x = 12.dp)) { SkinText("全部记录", onClick = onOpenAll) }
+            Box(Modifier.offset(x = 12.dp)) { SkinText("任务记录", onClick = onOpenAll) }
         }
         SkinCard {
             val list = tasks
@@ -114,7 +114,7 @@ fun RecordsPage(activityLog: ActivityLog, running: Boolean, onOpenLog: () -> Uni
     val projects = remember { try { Projects.list(c).size } catch (e: Throwable) { 0 } }
     val inbox = remember { try { app.fds.tools.files.Inbox.count(c) } catch (e: Throwable) { 0 } }
     IconTiles(listOf(Triple(Glyph.term, "实时终端", onOpenTerminal), Triple(Glyph.calendar, "任务日记", onOpenJournal),
-        Triple(Glyph.folder, if (projects > 0) "项目 $projects" else "项目", onOpenProjects), Triple(Glyph.tray, if (inbox > 0) "输入筐 $inbox" else "输入筐", onOpenInbox)))
+        Triple(Glyph.folder, if (projects > 0) "项目 $projects" else "项目", onOpenProjects), Triple(Glyph.tray, if (inbox > 0) "收集箱 $inbox" else "收集箱", onOpenInbox)))
     SkinTabs(listOf(null to "全部", RecordFeed.Kind.FILE to "文件改动", RecordFeed.Kind.BLOCKED to "已拦截"), tab) { tab = it }
     if (msg.isNotEmpty()) Text(msg, style = Type.body, color = Color(s.primary))
     // 「文件改动」用完整的撤回面板：备份上限、撤回上个任务、逐条撤回都在里面

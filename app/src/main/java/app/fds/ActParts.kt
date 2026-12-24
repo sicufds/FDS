@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.fds.core.cage.CageNetworkPolicy.Level
 import app.fds.tools.device.StepList
 import app.fds.tools.device.TaskStepsTool
 import java.util.Calendar
@@ -33,7 +34,7 @@ internal fun ActGreeting(log: ActivityLog, tick: Int) {
             RecordFeed.today(RecordFeed.tasks(log.readAll(), now), now).size to RecordFeed.today(RecordFeed.blocked(app.fds.relay.GateLog.list(c)), now).size } catch (e: Exception) { null } }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        PersonaAvatar(Avatar.mood(hour, false), 52.dp)
+        RoleAvatar(Characters.activeId(remember { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }), PersonaStore.shown, 52, Avatar.mood(hour, false))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(Avatar.greeting(hour) + "，我是" + PersonaStore.shown.let { if (it.firstOrNull()?.code?.let { ch -> ch < 128 } == true) " $it" else it }, style = Type.strong)
             Text(today?.let { (n, k) -> (if (n == 0) "今天还没有任务" else "今天做了 $n 个任务") + (if (k > 0) "，拦下 $k 次操作" else "") } ?: " ", style = Type.small, color = Color(s.muted))
@@ -41,20 +42,31 @@ internal fun ActGreeting(log: ActivityLog, tick: Int) {
     }
 }
 
+/** 当前智能体只能聊天时先说清楚，免得任务交代下去才被拒绝。 */
+@Composable
+internal fun ChatOnlyNotice(tick: Int) {
+    val c = LocalContext.current; var open by remember { mutableStateOf(false) }
+    val id = Characters.activeId(remember { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }); val subject = Principals.localId(id)
+    val level = remember(tick, open, id) { CageAccess.effective(c, subject) }
+    if (level == Level.CHAT) SkinCard { SkinLink("这个智能体只能聊天", "C 级「仅对话」，交给它的任务会被拒绝", "调整权限", first = true, waiting = true) { open = true } }
+    if (open) PrincipalPage(Principals.Principal(subject, Characters.nameOf(c, id), false)) { open = false }
+}
+
 /** 写任务的卡片，下面四个常用开头。 */
 @Composable
-internal fun ActInput(goal: String, ready: Boolean, onGoal: (String) -> Unit, onFile: () -> Unit, onBench: () -> Unit, onModel: () -> Unit, onRun: () -> Unit) {
-    val s = LocalSkin.current
+internal fun ActInput(goal: String, ready: Boolean, onGoal: (String) -> Unit, attach: Attachments, onBench: () -> Unit, onModel: () -> Unit, onRun: () -> Unit) {
+    val s = LocalSkin.current; var menu by remember { mutableStateOf(false) }
     SkinCard { Column(Modifier.padding(start = 16.dp, end = 14.dp, top = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // 写长了字号降一档，免得一屏只看得到几行
         PlainField(goal, "要完成什么任务？", Modifier.fillMaxWidth().heightIn(min = 56.dp), if (goal.length > 40) Type.body else Type.strong.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), Color(s.ink), Color(s.muted), 8, onGoal)
+        AttachChips(attach)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(Color(s.bg)).clickable(role = Role.Button, onClick = onFile), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.plus, s.ink, 22, "添加文件") }
+            Box { Box(Modifier.size(44.dp).clip(CircleShape).background(Color(s.bg)).clickable(role = Role.Button) { menu = true }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.plus, s.ink, 22, "添加附件") }; AttachMenu(attach, menu) { menu = false } }
             Text("专注台", Modifier.clip(RoundedCornerShape(22.dp)).background(Color(s.bg)).clickable(role = Role.Button, onClick = onBench).heightIn(min = 44.dp).wrapContentHeight().padding(horizontal = 16.dp), style = Type.small, maxLines = 1)
             Spacer(Modifier.weight(1f))
             if (!ready) Text("先配置 AI", Modifier.clip(RoundedCornerShape(24.dp)).background(Color(s.tone.send)).clickable(role = Role.Button, onClick = onModel).heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 18.dp),
                 style = Type.bodyStrong, color = Color.White, maxLines = 1)
-            else { val on = goal.isNotBlank()
+            else { val on = goal.isNotBlank() || attach.files.isNotEmpty()
                 Box(Modifier.size(48.dp).clip(CircleShape).background(Color(if (on) s.tone.send else s.selected)).clickable(on, role = Role.Button, onClick = onRun), contentAlignment = Alignment.Center) {
                     GlyphIcon(Glyph.act, if (on) -1 else s.mutedOnSelected, 22, "开始任务") } }
         }
@@ -62,9 +74,9 @@ internal fun ActInput(goal: String, ready: Boolean, onGoal: (String) -> Unit, on
     if (goal.isBlank() && ready) IconTiles(Workbench.QUICK.mapIndexed { i, (label, text) -> Triple(listOf(Glyph.app, Glyph.image, Glyph.folder, Glyph.globe)[i], label, { onGoal(text) }) })
 }
 
-/** 正在执行：进度图形、步骤、终端，最下面是停止。进度只在 AI 列了步骤清单时才有，不编造。 */
+/** 正在执行：进度图形、步骤、终端。停止固定在底栏上方，见 StopBar。进度只在 AI 列了步骤清单时才有，不编造。 */
 @Composable
-internal fun ActRunning(task: String, toolNames: Map<String, String>, onBench: (() -> Unit)?, onDetail: () -> Unit, onTerminal: () -> Unit, onStop: () -> Unit) {
+internal fun ActRunning(task: String, toolNames: Map<String, String>, onBench: (() -> Unit)?, onDetail: () -> Unit, onTerminal: () -> Unit) {
     val c = LocalContext.current; val s = LocalSkin.current
     val prefs = remember { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
     var steps by remember { mutableStateOf(StepList.fromJson(prefs.getString(TaskStepsTool.KEY, null))) }
@@ -109,10 +121,16 @@ internal fun ActRunning(task: String, toolNames: Map<String, String>, onBench: (
     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (onBench != null) PlainTile("专注台", Modifier.weight(1f), onBench)
         PlainTile("详情", Modifier.weight(1f), onDetail)
-        Row(Modifier.weight(1f).fillMaxHeight().heightIn(min = 50.dp).clip(Round.tile).background(Color(s.flag.badBg)).clickable(role = Role.Button, onClick = onStop).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-            Box(Modifier.size(11.dp).background(Color(s.blocked))); Text(if (onBench != null) "停止" else "停止任务", style = Type.bodyStrong, color = Color(s.blocked), maxLines = 1)
-        }
+    }
+}
+
+/** 任务执行时固定在底栏上方：不管页面多长、滚到哪里都点得到。 */
+@Composable
+internal fun StopBar(onStop: () -> Unit) {
+    val s = LocalSkin.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).clip(Round.button).background(Color(s.flag.badBg)).clickable(role = Role.Button, onClick = onStop).heightIn(min = 48.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        Box(Modifier.size(11.dp).background(Color(s.blocked))); Text("停止任务", style = Type.bodyStrong, color = Color(s.blocked), maxLines = 1)
     }
 }
 

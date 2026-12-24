@@ -908,11 +908,11 @@ class AgentRunner(
             // 1.9.43：内测反馈说这种情况提示不清楚——不只靠 AI 转述，FDS 自己弹一句话，并要 AI 第一句照着说
             try {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    android.widget.Toast.makeText(ctx, "还没接看图模型，AI 看不到图片画面。点「我的」→ 模型与接入方式 → 外接能力 → 看图", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(ctx, "还没接看图模型，AI 看不到图片画面。点「我的」→ 当前模型 → 看图、画图、识别物体", android.widget.Toast.LENGTH_LONG).show()
                 }
             } catch (e: Throwable) { }
             return "\n【图片】用户发了图片（" + names.joinToString("、") + "），但你看不到图片本身：你用的接口只收文字，也还没接看图模型。" +
-            "inbox.read 只能读出图里的文字。回复的第一句必须照抄这句：「我现在看不到图片画面（还没接看图模型），只能读到图里的文字。想让我看图：点「我的」→ 模型与接入方式 → 外接能力 → 看图，接一个看图模型；用 DeepSeek 钥匙的话也可以直接选 DeepSeek 看图。」" +
+            "inbox.read 只能读出图里的文字。回复的第一句必须照抄这句：「我现在看不到图片画面（还没接看图模型），只能读到图里的文字。想让我看图：点「我的」→ 当前模型 → 看图、画图、识别物体，接一个看图模型；用 DeepSeek 钥匙的话也可以直接选 DeepSeek 看图。」" +
             "然后再用 inbox.read 读到的文字尽量帮忙。不要编造你看到了什么。"
         }
         val sb = StringBuilder()
@@ -1456,7 +1456,7 @@ class AgentRunner(
         return try { Emotions.parse(loop.runAuxiliary(goal, history)).first } catch (e: Exception) { "出错了，已停止" }
     }
 
-    /** 用户在「我的 → 任务限制」里设的上限；0 或没设 = 不限制。 */
+    /** 用户在「我的 → 外观与通用 → 任务限制」里设的上限；0 或没设 = 不限制。 */
     private fun stepLimit(): Int = prefs.getInt("max_steps", 0).let { if (it <= 0) Int.MAX_VALUE else it }
 
     private fun secondsLimit(): Int = prefs.getInt("max_minutes", 0).let { if (it <= 0) Int.MAX_VALUE / 1000 else it * 60 }

@@ -17,9 +17,18 @@ import app.fds.core.cage.CageTarget
 import app.fds.core.cage.Kind
 import app.fds.core.cage.CageRecord
 
-/** 某个智能体的全部权限：级别与时限、名单、禁令、联网与通知、特别授予。禁令立即生效，其余改动在点「保存」后生效。 */
+/** 还没保存的改动，由整页的底部按钮来存。 */
+internal class CageEdit {
+    var changed by mutableStateOf(false)
+    /** 用户真的动过；旧权限换算过来、还没保存的不算。 */
+    var touched by mutableStateOf(false)
+    var msg by mutableStateOf("")
+    var save: () -> Unit = {}
+}
+
+/** 某个智能体的全部权限：级别与时限、名单、禁令、联网与通知、特别授予。禁令和暂停立即生效，其余改动在点「保存」后生效。 */
 @Composable
-internal fun CageSection(subject: String, title: String) {
+internal fun CageSection(subject: String, title: String, edit: CageEdit) {
     val c = LocalContext.current
     ProtectSelf()
     var tick by remember { mutableStateOf(0) }
@@ -43,7 +52,8 @@ internal fun CageSection(subject: String, title: String) {
     var banMsg by remember(subject) { mutableStateOf("") }
     var draft by remember(saved) { mutableStateOf(carry?.first ?: saved) }
     // null = 长期；-1 = 保持原来的截止时间
-    var hours by remember(saved) { mutableStateOf<Int?>(if (carry != null) carry!!.second else if (!migrating) -1 else if ((saved.level ?: Level.CHAT) > Level.Z) 24 else null) }
+    val hours0 = if (!migrating) -1 else if ((saved.level ?: Level.CHAT) > Level.Z) 24 else null
+    var hours by remember(saved) { mutableStateOf<Int?>(if (carry != null) carry!!.second else hours0) }
     val lists = remember(saved) { Kind.values().associateWith { mutableStateOf((carry?.first ?: saved).lists.of(it).sorted().joinToString("，")) } }
     val owner = remember(tick) { CageAccess.deviceOwner(c) }
     val now = remember(tick) { CageAccess.clock(c) }
@@ -79,7 +89,7 @@ internal fun CageSection(subject: String, title: String) {
         remaining?.takeIf { it <= 300_000L }?.let {
             Text("当前级别或临时范围将在约 ${(it + 59_999L) / 60_000L} 分钟后到期，下一步操作将重新判断。", style = small)
         }
-        if (migrating) Text("下面已换算成新级别，保存后生效。", style = small)
+        if (migrating) Text("下面已换算成新级别，点底部的「保存」后生效。", style = small)
     }
 
     SkinSection("信任级别") { SkinCard {
@@ -192,14 +202,25 @@ internal fun CageSection(subject: String, title: String) {
             } }
         }
         Spacer(Modifier.height(20.dp))
-        SkinCard { SkinSwitch("暂停该智能体", "立即拒绝全部操作，其他设置保留", draft.suspended, true) { draft = draft.copy(suspended = it) } }
+        var pauseMsg by remember(subject) { mutableStateOf("") }
+        SkinCard { SkinSwitch("暂停该智能体", "打开后立即拒绝全部操作，不用点保存。其他设置保留", draft.suspended, true) { on ->
+            // 只改这一项，页面上其他没保存的改动不会一起生效
+            val keep = draft.copy(suspended = on) to hours
+            CageAccess.saveFromUser(c, subject, title, saved.copy(suspended = on), if (migrating && (saved.level ?: Level.CHAT) > Level.Z) 24 * 3600_000L else null, !migrating) {
+                pauseMsg = if (it != "已保存") it else if (on) "已暂停" else "已恢复"
+                if (it == "已保存") { carry = keep; tick++ }
+            }
+        } }
+        if (pauseMsg.isNotEmpty()) Text(pauseMsg, style = small, color = Color(skin.ink), modifier = Modifier.padding(top = 8.dp))
     }
 
     val changed = migrating || draft != saved || hours != -1 && lv > Level.Z
-    if (msg.isNotEmpty()) Text(msg, style = Type.body, color = Color(if (msg == "已保存") skin.running else skin.ink), modifier = Modifier.padding(top = 16.dp))
-    SkinButton("保存", Modifier.fillMaxWidth().padding(top = 16.dp), enabled = changed) {
-        val h = hours
-        CageAccess.saveFromUser(c, subject, title, draft, h?.takeIf { it > 0 }?.let { it * 3600_000L }, h == -1) { msg = it; carry = null; banMsg = ""; tick++ }
+    SideEffect {
+        edit.changed = changed; edit.touched = draft != saved || hours != hours0 && lv > Level.Z
+        edit.save = {
+            val h = hours
+            CageAccess.saveFromUser(c, subject, title, draft, h?.takeIf { it > 0 }?.let { it * 3600_000L }, h == -1) { edit.msg = it; if (it == "已保存") { carry = null; banMsg = "" }; tick++ }
+        }
     }
 }
 

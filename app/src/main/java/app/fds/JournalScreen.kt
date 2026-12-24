@@ -38,8 +38,9 @@ fun JournalScreen(onBack: () -> Unit) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SkinHead("${PersonaStore.shown}做了什么", onBack) { TextButton(onClick = { Journal.clear(prefs); entries = emptyList() }) { Text("清空") } }
-        Text("每次任务一条，最近 40 条，只存在这部手机上。想查技术细节请看“设置 → 日志”。", style = MaterialTheme.typography.bodySmall)
+        val confirm = rememberConfirm()
+        SkinHead("任务日记", onBack) { if (entries.isNotEmpty()) TextButton(onClick = { confirm.ask("清空任务日记？", "${entries.size} 条记录会删除，不能恢复。文件改动和撤回备份不受影响。") { Journal.clear(prefs); entries = emptyList() } }) { Text("清空") } }
+        Text("每次任务一条，最近 40 条，只存在这部手机上。想看每一步的细节，到「设置 → 帮助与关于 → 任务记录」。", style = MaterialTheme.typography.bodySmall)
         Text("用量（token）", style = MaterialTheme.typography.titleSmall)
         Text(Usage.summary(prefs), style = MaterialTheme.typography.bodySmall)
         if (entries.isEmpty()) Text("（还没有记录）", style = MaterialTheme.typography.bodyMedium)

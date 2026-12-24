@@ -286,7 +286,7 @@ class DetectTool(private val context: Context, private val vault: KeyVault) : To
             if (code !in 200..299) throw ToolException(ErrorCodes.EXECUTION_FAILED, "识别服务报错（$code）：" + raw.take(200))
             return buildJsonObject { put("by", "你的识别服务"); put("result", raw.take(4000)) }
         }
-        if (!ExtModels.usable(context, vault)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "还没接识别服务或看图模型（「我的」→ 模型与接入方式 → 外接能力）")
+        if (!ExtModels.usable(context, vault)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "还没接识别服务或看图模型（「我的」→ 当前模型 → 看图、画图、识别物体）")
         val q = "找出图里" + (if (target.isEmpty()) "所有明显的物体" else "的「$target」") +
             "。只用 JSON 回答：{\"objects\":[{\"name\":\"名字\",\"box\":[左,上,右,下]}]}，box 用 0~1 的比例坐标（左上角是 0,0）。不确定的不要写。"
         val ans = try { ExtModels.ask(context, vault, q, f) } catch (e: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "连不上看图模型：" + (e.message ?: "").take(120)) }

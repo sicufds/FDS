@@ -65,6 +65,8 @@ fun WebSitesPanel(onUse: (String) -> Unit = {}) {
     var open by remember { mutableStateOf(prefs.getString("web_site", "") ?: "") }
     var out by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    // 去系统里开悬浮窗权限时，记着回来要打开哪个网站
+    var after by remember { mutableStateOf<String?>(null) }
 
     fun runBg(label: String, job: () -> String) {
         if (busy) return
@@ -74,6 +76,21 @@ fun WebSitesPanel(onUse: (String) -> Unit = {}) {
             val r = try { job() } catch (e: Throwable) { "出错：" + (e.message ?: "") }
             ui.post { out = r; busy = false; tick++ }
         }.start()
+    }
+    fun login(id: String) { val s = app.fds.webai.WebAiManager.session(context, id); if (s != null) runBg("正在打开网页…") { s.open().detail } }
+    /** 网页放在悬浮窗里。没有权限就直接带用户去打开，不只是说一句。 */
+    fun needOverlay(id: String): Boolean {
+        if (android.provider.Settings.canDrawOverlays(context)) return false
+        after = id; out = "请打开「显示在其他应用上层」，再返回这里，网页会自动打开。"
+        try { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + context.packageName))) }
+        catch (e: Exception) { after = null; out = "打不开系统设置。请到「设置 → 应用 → FDS」里打开悬浮窗权限。" }
+        return true
+    }
+    androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused.let { on ->
+        androidx.compose.runtime.LaunchedEffect(on) {
+            val id = after
+            if (on && id != null) { after = null; if (android.provider.Settings.canDrawOverlays(context)) login(id) else out = "悬浮窗权限还没有打开，网页打不开。再点一次「① 登录」。" }
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -110,28 +127,31 @@ fun WebSitesPanel(onUse: (String) -> Unit = {}) {
                     }
                     if (selected) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // 还没通过检测时，登录是下一步，用实心按钮
+                            if (ok) OutlinedButton(enabled = !busy, onClick = { if (!needOverlay(id)) login(id) }) { Text("① 登录") }
+                            else Button(enabled = !busy, onClick = { if (!needOverlay(id)) login(id) }) { Text("① 登录") }
                             OutlinedButton(enabled = !busy, onClick = {
                                 val s = app.fds.webai.WebAiManager.session(context, id)
-                                if (s != null) runBg("正在打开网页…") { s.open().detail }
-                            }) { Text("① 登录") }
-                            OutlinedButton(enabled = !busy, onClick = {
-                                val s = app.fds.webai.WebAiManager.session(context, id)
-                                if (s != null) runBg("正在检测，最多等 2 分钟…") { app.fds.webai.WebHealth.check(context, id, s).report }
+                                if (s != null && !needOverlay(id)) runBg("正在检测，最多等 2 分钟…") { app.fds.webai.WebHealth.check(context, id, s).report }
                             }) { Text("② 检测") }
                         }
-                        Button(enabled = !busy && id != main, onClick = {
+                        val useIt = {
                             WebBrains.use(context, id)
                             tick++
                             out = if (ok) "好了，之后的任务用 " + a.config.name + " 来做。" else "已选它执行任务。还没检测通过，第一次用时如果要登录，会把网页展开给你。"
                             onUse(id)
-                        }, modifier = Modifier.fillMaxWidth()) { Text(if (id == main) "正在用它执行" else "③ 用它执行") }
-                        if (!ok) Text("先点①在弹出的网页里登录，登好点“收起”，再点②检测。", style = MaterialTheme.typography.bodySmall,
+                        }
+                        val label = if (id == main) "正在用它执行" else "③ 用它执行"
+                        if (ok) Button(enabled = !busy && id != main, onClick = useIt, modifier = Modifier.fillMaxWidth()) { Text(label) }
+                        else OutlinedButton(enabled = !busy && id != main, onClick = useIt, modifier = Modifier.fillMaxWidth()) { Text(label) }
+                        if (out.isNotBlank()) SelectionContainer { Text(out, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+                        else if (!ok) Text("先点①，在弹出的网页里登录，登好点「收起」，再点②检测。", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
-        if (out.isNotBlank()) SelectionContainer { Text(out, style = MaterialTheme.typography.bodySmall) }
+        if (out.isNotBlank() && sites.none { it.config.id == open }) SelectionContainer { Text(out, style = MaterialTheme.typography.bodySmall) }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(enabled = !busy, onClick = {
                 runBg("正在检查网站配方…") { val r = app.fds.webai.RecipeUpdater.update(context); ui.post { recipeTick++ }; r }

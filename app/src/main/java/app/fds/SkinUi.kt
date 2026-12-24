@@ -244,7 +244,7 @@ internal fun FullWindow(onBack: () -> Unit, darkBack: Boolean, content: @Composa
 
 /** 整页：标题、返回，下面滚动。从弹出的面板里打开时也占满屏幕。 */
 @Composable
-internal fun SkinPage(title: String, onBack: () -> Unit, bottom: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun SkinPage(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, bottom: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     FullWindow(onBack, androidx.core.graphics.ColorUtils.calculateLuminance(LocalSkin.current.bg) < 0.5) {
         SkinTheme {
             Column(Modifier.fillMaxSize().background(Color(LocalSkin.current.bg)).safeDrawingPadding()) {
@@ -252,7 +252,8 @@ internal fun SkinPage(title: String, onBack: () -> Unit, bottom: (@Composable ()
                     Box(Modifier.size(44.dp).clip(Round.button).clickable(role = Role.Button, onClickLabel = "返回", onClick = onBack), contentAlignment = Alignment.Center) {
                         Text("‹", style = Type.title)
                     }
-                    Text(title, style = Type.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(title, Modifier.weight(1f), style = Type.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (action != null) action()
                 }
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), content = content)
                 // 固定在底部的主要操作，不用滑到页尾

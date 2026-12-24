@@ -105,19 +105,19 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
         }
         val chats = rows.filter { it.name.contains(term, true) || it.preview.contains(term, true) || it.provider.contains(term, true) }
         SkinSearch(q, "搜索名称、模型或最近消息") { q = it }
-        if (busy) Text("任务进行中，结束后可切换对话。", style = Type.small, color = Color(sk.muted))
+        if (busy) Text("任务进行中，可以打开正在执行的那个对话。", style = Type.small, color = Color(sk.muted))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (matches.isEmpty() && chats.isEmpty()) Text("没有匹配的对话", style = Type.body, color = Color(sk.muted))
             else SkinCard {
                 matches.forEachIndexed { n, (g, last) ->
                     ChatRow(g.name, null, g.members.size.toString() + " 人 · " + (if (last == null) "还没聊过" else (if (last.from == "user") "我" else Characters.nameOf(c, last.from)) + "：" + ChatList.preview(last.text)),
-                        ChatList.timeText(last?.time), n == 0, "群聊设置", { if (!busy) onOpenGroup(g.id) }, { groupMenu = g.id }) { AgentDot(g.name, 46, "group_" + g.id) }
+                        ChatList.timeText(last?.time), n == 0, "群聊设置", { if (busy) done(c, "任务进行中，做完或停止后再打开群聊") else onOpenGroup(g.id) }, { groupMenu = g.id }) { AgentDot(g.name, 46, "group_" + g.id) }
                 }
                 chats.forEachIndexed { n, r ->
                     // 名字旁边的方块是信任级别
                     val level = remember(r.id, tick, editing) { CageAccess.effective(c, Principals.localId(r.id)) }
                     ChatRow(r.name, level, (if (r.provider.isNotEmpty()) r.provider + " · " else "") + r.preview, ChatList.timeText(r.time), n == 0 && matches.isEmpty(), "智能体设置",
-                        { if (!busy) onOpen(r.id) }, { editing = r.id }) { RoleAvatar(r.id, r.name, 46) }
+                        { onOpen(r.id) }, { editing = r.id }) { RoleAvatar(r.id, r.name, 46) }
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -160,6 +160,8 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
                         Text("换 ›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
                     }
                 }
+                Text("权限：从 C 级「仅对话」开始，只能聊天。建好后点「权限」调整，它才能做事。", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
                 Text("它是谁", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp))
                 OutlinedTextField(persona, { persona = it.take(2000); if (AgentTemplates.byId(tpl).let { t -> fill(t) != persona }) tpl = "blank" },
                     placeholder = { Text("用自己的话写：它是谁、怎么说话、擅长什么。留空也行，以后慢慢教。") },
@@ -206,12 +208,13 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
             }) { Text("建群") } },
             dismissButton = { TextButton(onClick = { newGroup = false }) { Text("取消") } })
     }
+    val confirm = rememberConfirm()
     groupMenu?.let { gid ->
         AlertDialog(onDismissRequest = { groupMenu = null }, title = { Text(Groups.all(c).firstOrNull { it.id == gid }?.name ?: "群聊") },
             text = { Column {
                 TextButton(onClick = { pickGroup.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("换群头像") }
                 if (AgentAvatars.has(c, "group_" + gid)) TextButton(onClick = { AgentAvatars.clear(c, "group_" + gid); groupMenu = null }) { Text("恢复默认头像") }
-                TextButton(onClick = { Groups.delete(c, gid); AgentAvatars.clear(c, "group_" + gid); groupMenu = null; tick++ }) {
+                TextButton(onClick = { confirm.ask("删除这个群聊？", "群里的聊天记录会一起删除，不能恢复。群里的智能体不受影响。") { Groups.delete(c, gid); AgentAvatars.clear(c, "group_" + gid); groupMenu = null; tick++ } }) {
                     Text("删除群聊", color = MaterialTheme.colorScheme.error) }
             } },
             confirmButton = { TextButton(onClick = { groupMenu = null }) { Text("关闭") } })
@@ -300,7 +303,7 @@ private val FACES = listOf(0xFF1F6F78 to 0xFFCDEFF0, 0xFF3557A6 to 0xFFD5E1FF, 0
 internal fun RoleAvatar(id: String, name: String, sizeDp: Int, state: String = "idle") {
     val c = LocalContext.current; val ver = AgentAvatars.version.intValue
     val own = remember(id, ver) { AgentAvatars.has(c, id) }
-    if (id == Characters.DEFAULT_ID && !own) PersonaAvatar(state, sizeDp.dp) else AgentDot(name, sizeDp, id)
+    if (id == Characters.DEFAULT_ID && !own) PersonaAvatar(state, sizeDp.dp, null) else AgentDot(name, sizeDp, id)
 }
 
 /** 对话列表的一行。 */

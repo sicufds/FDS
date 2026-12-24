@@ -172,7 +172,7 @@ internal fun ToolboxPage(
     }
     ProtectCard()
     TextButton(onClick = { showCustom = !showCustom }) {
-        Text(if (showCustom || tierNow == Tiers.CUSTOM) "收起逐项设置" else "逐项设置（高级）", style = MaterialTheme.typography.bodySmall)
+        Text(if (showCustom) "收起逐项设置" else "逐项设置（高级）" + if (tierNow == Tiers.CUSTOM) "，正在使用" else "", style = MaterialTheme.typography.bodySmall)
     }
     if (confirmAll) {
         androidx.compose.material3.AlertDialog(
@@ -213,7 +213,7 @@ internal fun ToolboxPage(
             }
         }
     }
-    if (showCustom || tierNow == Tiers.CUSTOM) {
+    if (showCustom) {
     FdsCard {
         TitleHint("文件管理", "让 AI 能整理、复制、移动文件，或帮你把文件分享出去（发送由你按）。删除不会真删，只是进回收站，30 天内可恢复。AI 碰不到其他应用的数据。读取、写入、移动、删除每次都会先问你。")
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -273,15 +273,13 @@ internal fun ToolboxPage(
         if (filesMode == "all") {
             Text("“所有文件”指手机存储（/sdcard）里的全部内容，仍然碰不到 Android 文件夹（其他应用的数据）。", style = MaterialTheme.typography.bodySmall)
         }
-        var recycleTick by remember { mutableStateOf(0) }
+        var recycleTick by remember { mutableStateOf(0) }; var showBin by remember { mutableStateOf(false) }
+        if (showBin) RecyclePage { showBin = false; recycleTick++ }
         val recycleN = remember(recycleTick, refreshTick) { app.fds.tools.files.FsGuard.recycleCount(context) }
         if (recycleN > 0) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("回收站里有 $recycleN 项", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = {
-                    app.fds.tools.files.FsGuard.recycleDir(context).deleteRecursively()
-                    recycleTick++
-                }) { Text("清空回收站") }
+                TextButton(onClick = { showBin = true }) { Text("查看并恢复") }
             }
         }
     }

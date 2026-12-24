@@ -1,6 +1,6 @@
 # FDS 脚本执行隔离迁移
 
-**2026-12-24 现状（1.9.301）**：JavaScript 和 Lua 已经完成。JavaScript 用 androidx.javascriptengine（系统 WebView 的隔离进程，见 JsBox.kt），与插件共用一条连接、各用各的环境；Lua 用 LuaBoxService（isolatedProcess，每次运行一个新进程）。真机环境测试见 CodeIsolationDeviceTest。Python 未完成，下文是此前的记录。
+**2026-12-24 现状（1.9.301）**：JavaScript 和 Lua 已经完成。JavaScript 用 androidx.javascriptengine（系统 WebView 的隔离进程，见 JsBox.kt），与插件共用一条连接、各用各的环境；Lua 用 LuaBoxService（isolatedProcess，每次运行一个新进程）。真机环境测试见 CodeIsolationDeviceTest。Python 未完成。候选路线：Pyodide（CPython 的 WebAssembly 版）放进 JavaScript 用的同一个隔离进程，只要 JavaScript 和 WebAssembly，不要网络和文件。电脑上用空白环境跑通了启动、计算和内存文件读写，压缩后约 6 MB；没有在安卓上试过。还要解决：工作区文件进出、写入前的撤回备份、Pillow / openpyxl / pypdf、已装的扩展库、启动时间。下文是此前的记录。
 
 ## 当前实际边界
 

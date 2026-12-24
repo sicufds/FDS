@@ -547,10 +547,10 @@ fun UndoPanel() {
     val confirm = rememberConfirm()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("撤回改动", style = MaterialTheme.typography.titleMedium)
-        Text("这里列出已备份的改动。撤回新建文件会删除该文件。仅存入回收站的旧版本请到文件管理里查看。", style = MaterialTheme.typography.bodySmall)
+        Text("这里列出已备份的改动。撤回新建文件会删除该文件。只存进回收站的旧版本，到「设置 → 文件与备份 → 回收站」里找。", style = MaterialTheme.typography.bodySmall)
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         var lim by remember { mutableStateOf(UndoLog.limitMb(context)) }
-        Text("备份上限（一次最多备份多大）：手机还剩 " + (UndoLog.freeBytes(context) / (1024L * 1024 * 1024)) + "GB。自动模式总计最多 2GB，至少留出 1GB。", style = MaterialTheme.typography.bodySmall)
+        Text("备份上限（一次最多备份多大）：手机还剩 " + (UndoLog.freeBytes(context) / (1024L * 1024 * 1024)) + "GB。自动模式按剩余空间定，总共 100–500 MB，超过时最早的改动先不能撤回。", style = MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for ((v, label) in UndoLog.LIMIT_CHOICES) TextButton(onClick = {
                 if (lim != v) confirm.ask("备份上限改为「$label」？", if (v == 0L) "关闭后不再保存撤回备份。手机文件覆盖时仍会尝试把旧版放进回收站。" else "超过该大小不保留撤回备份，覆盖手机文件时会尝试改用回收站。") {

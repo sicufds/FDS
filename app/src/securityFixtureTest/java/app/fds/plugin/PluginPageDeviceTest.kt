@@ -74,26 +74,29 @@ class PluginPageDeviceTest {
     private fun inside(t: String): Rect = button(t).also { b -> assertTrue("$t $b must be inside ${reachable()}", reachable().contains(b) && b.height() >= 40 * page.resources.displayMetrics.density) }
 
     /** 真的露在屏幕上，没有被键盘或底部按钮挡住。 */
-    private fun seen(t: String) { text(t); Thread.sleep(1_000); val b = Rect().also { text(t).getBoundsInScreen(it) }; assertTrue("$t $b in ${reachable()}", reachable().contains(b) && b.bottom <= button("print").top) }
+    private fun seen(t: String) { text(t); Thread.sleep(1_000); val b = Rect().also { text(t).getBoundsInScreen(it) }; assertTrue("$t $b in ${reachable()}", reachable().contains(b) && b.bottom <= button("运行").top) }
+
+    private fun over() { val end = SystemClock.uptimeMillis() + 10_000; while (PluginConsole.running && SystemClock.uptimeMillis() < end) Thread.sleep(50); assertEquals(PluginSession.Outcome(true), PluginConsole.result) }
 
     @Test fun runIsReachableWithAFingerWithAndWithoutTheKeyboard() {
         inst.uiAutomation.serviceInfo = inst.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
-        // 代码比一屏长：运行后要自己滚到输出，不能让人去找
-        val code = "print(\"碰到了\")" + "\n// 说明".repeat(40)
+        // 代码比一屏长、输出也比一屏长：运行后直接看到最后的输出，不能让人去找
+        val code = "for (let i = 0; i < 60; i++) print(\"第 \" + i + \" 行\")\nprint(\"碰到了\")" + "\n// 说明".repeat(40)
         val p = Plugins.create(ctx, "点一下"); Plugins.saveCode(ctx, p.id, code)
         page = inst.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         inst.runOnMainSync { page.setContent { FdsTheme { PluginPage(p.id, {}) {} } } }
         // 标题没有钻到状态栏下面，底部按钮整个露在外面
         val head = Rect().also { text("点一下").getBoundsInScreen(it) }; assertTrue("title $head in ${reachable()}", head.top >= reachable().top)
-        text("运行"); Thread.sleep(800); tap(inside("运行")); seen("碰到了"); seen("运行完成")
+        text("运行"); Thread.sleep(800); tap(inside("运行")); seen("碰到了"); over()
 
         // 打开键盘：按键条和「运行」都要在键盘上面
+        tap(button("代码")); text("print")
         val full = reachable().bottom; val field = wait("editor") { it.isEditable }; val f = Rect().also { field.getBoundsInScreen(it) }
         tap(Rect(f.left + 60, f.top + 20, f.left + 120, f.top + 60))
         val end = SystemClock.uptimeMillis() + 20_000; while (reachable().bottom == full && SystemClock.uptimeMillis() < end) Thread.sleep(200)
         assertTrue("keyboard did not open", reachable().bottom < full); Thread.sleep(800)
         inside("print"); val busy = System.currentTimeMillis() + 10_000; while ((ctx.applicationContext as FdsApp).runner.taskBusy && System.currentTimeMillis() < busy) Thread.sleep(50)
-        inst.runOnMainSync { PluginConsole.lines.clear() }; tap(inside("运行")); seen("碰到了"); seen("运行完成")
+        inst.runOnMainSync { PluginConsole.lines.clear() }; tap(inside("运行")); seen("碰到了"); over()
         assertEquals("the keyboard must be gone", full, reachable().bottom); assertEquals(code, Plugins.code(ctx, p.id))
     }
 }
