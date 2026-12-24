@@ -66,12 +66,12 @@ class PluginFreeDeviceTest {
     }
 
     @Test fun moreToolsAreJudgedByTheCage() {
-        val code = "const l = await fds.tools('计算'); print('has ' + l.some(t => t.id === 'calc.eval'))\nprint(JSON.stringify(await fds.tool('calc.eval', {expression: '6*7'})))\ntry { await fds.tool('fds.task', {task: 'x'}) } catch (e) { print('no ' + e.message) }\ntry { await fds.tool('screen.hold', {}) } catch (e) { print('use ' + e.message) }"
+        val code = "const l = await fds.tools('计算'); print('has ' + l.some(t => t.id === 'calc.eval'))\nprint(JSON.stringify(await fds.tool('calc.eval', {expr: '6*7'})))\ntry { await fds.tool('fds.task', {task: 'x'}) } catch (e) { print('no ' + e.message) }\ntry { await fds.tool('screen.hold', {}) } catch (e) { print('use ' + e.message) }"
         start(plugin(code, Level.T, PluginPermission.TOOLS)); until("done") { !PluginConsole.running }; val out = lines()
         assertTrue("$out ${PluginConsole.result}", "has true" in out && out.any { "42" in it } && out.any { it.startsWith("no ") && "别的智能体" in it } && out.any { it.startsWith("use ") && "hold()" in it })
         // 写明了，级别不够一样不行；没写明，级别够也不行
-        start(plugin("await fds.tool('calc.eval', {expression: '1+1'})", Level.CHAT, PluginPermission.TOOLS)); until("done") { !PluginConsole.running }; assertFalse(PluginConsole.result!!.ok)
-        start(plugin("await fds.tool('calc.eval', {expression: '1+1'})", Level.T)); until("done") { !PluginConsole.running }; assertTrue("${PluginConsole.result}", "更多能力" in PluginConsole.result!!.message)
+        start(plugin("await fds.tool('calc.eval', {expr: '1+1'})", Level.CHAT, PluginPermission.TOOLS)); until("done") { !PluginConsole.running }; assertFalse(PluginConsole.result!!.ok)
+        start(plugin("await fds.tool('calc.eval', {expr: '1+1'})", Level.T)); until("done") { !PluginConsole.running }; assertTrue("${PluginConsole.result}", "更多能力" in PluginConsole.result!!.message)
     }
 
     @Test fun openingTheChosenAppStartsItAndLeavingStopsIt() {
