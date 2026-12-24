@@ -94,6 +94,14 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             verb = own.firstOrNull { it.name == second || second in it.alias } ?: throw CommandError("fds $n 没有「$second」。可以用：" + own.joinToString("、") { it.name } + "。" + close(second, own.map { it.name }))
             tail = w.drop(2)
         }
+        if (n == "sys" && tail.isEmpty()) return Job("fds sys") { verb.full() }
+        if (n == "sys" && (tail.size > 1 || tail[0].text !in HELP)) {
+            // 后面整段都是系统命令，里面的 --user 这些不是 fds 的选项
+            if (line.body != null) throw CommandError("fds sys 不接受 << 多行内容。")
+            val op = try { SystemCommand.parse(tail.joinToString(" ") { it.text }) } catch (e: SystemCommand.No) { throw CommandError(e.message!!) }
+            if (readOnly && !op.reads) throw CommandError("fds sys ${op.text} 会改动手机，这个工具只能看。请改用 fds 工具执行同一条命令。")
+            return Job("fds sys ${op.text}") { plain(call(if (op.reads) "system.look" else "system.run", o("command" to op.text))) }
+        }
         if (tail.any { !it.quoted && it.text in HELP }) return Job("fds $n ${verb.name} --help") { verb.full() }
         val list = ArrayList<CommandLine.Word>(); val opts = LinkedHashMap<String, String>(); var i = 0
         while (i < tail.size) {
@@ -328,7 +336,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
         const val ROOT = "/sdcard"
         private val HELP = setOf("help", "--help", "-h", "-help")
         private val MISSING = listOf("不存在", "找不到", "not_found")
-        private val NOUNS = mapOf("files" to "file", "fs" to "file", "apps" to "app", "screens" to "screen", "ui" to "screen", "文件" to "file", "应用" to "app", "屏幕" to "screen", "网页" to "web", "http" to "web", "url" to "web", "撤回" to "undo")
+        private val NOUNS = mapOf("files" to "file", "fs" to "file", "apps" to "app", "screens" to "screen", "ui" to "screen", "文件" to "file", "应用" to "app", "屏幕" to "screen", "system" to "sys", "shell" to "sys", "adb" to "sys", "系统" to "sys", "网页" to "web", "http" to "web", "url" to "web", "撤回" to "undo")
         /** 要用 file.inspect 读的格式。 */
         private val PACKED = setOf("zip", "apk", "jar", "aar", "rwmod", "gguf", "7z")
         private val IMAGES = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
@@ -366,6 +374,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("screen", "ocr", "", "截图认出上面的文字和位置。计算器显示屏、游戏这类读不到文字的地方用它。", 0, 0, "fds screen ocr", setOf("text", "image", "readimage", "read_image"), reads = true, flags = JSON),
             Verb("screen", "shot", "", "截图，返回图片路径。", 0, 0, "fds screen shot", setOf("screenshot", "capture")),
             Verb("web", "get", "<网址>", "读一个公开网页或接口的文字，不带登录信息。", 1, 1, "fds web get https://example.com", setOf("fetch", "read", "open", "curl"), mapOf("offset" to "从第几个字开始读"), reads = true),
+            Verb("sys", "", "<系统命令>", "用高级权限执行一条系统命令，例如停用应用、限制后台、看电池。只认列出的写法。" + SystemCommand.list(), 1, 1, "fds sys pm disable-user --user 0 com.example.app"),
             Verb("undo", "", "[编号…]", "不写编号：列出最近的文件改动。写编号：撤回那几条。", 0, 20, "fds undo 12 13"),
             Verb("wait", "", "<编号>", "等用户回应一个还没回应的请求，返回它的结果，一次最多等 40 秒。编号写在那一步的输出里。", 1, 1, "fds wait 3", reads = true)
         )

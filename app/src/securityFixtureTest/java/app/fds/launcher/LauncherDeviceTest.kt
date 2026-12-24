@@ -74,6 +74,20 @@ class LauncherDeviceTest {
         val n = System.nanoTime(); repeat(50) { BuiltInShell.run("true") }; note("one command ${(System.nanoTime() - n) / 50_000_000} ms")
         assertEquals("null", sh("settings get global ${ShellWire.PROOF}")); assertFalse("the key must not be on a command line", Regex("[A-Za-z0-9+/]{43}=").containsMatchIn(sh("ps -A -o ARGS")))
 
+        // 系统命令执行器：只认登记过的写法，改动能还原，碰不到 FDS 自己
+        fun tool(changes: Boolean, c: String) = runCatching { app.fds.tools.shizuku.SystemRunTool(ctx, changes).execute(kotlinx.serialization.json.JsonObject(mapOf("command" to kotlinx.serialization.json.JsonPrimitive(c)))).getValue("text").toString() }
+        assertTrue(tool(false, "dumpsys battery").getOrThrow().contains("level")); for (x in app.fds.core.command.SystemCommand.samples(ctx.packageName.let { "com.android.camera2" })) note("look $x: " + tool(false, x).fold({ "ok ${it.length}" }, { it.message?.take(80) }))
+        val night = BuiltInShell.run("cmd uimode night").second; val to = if ("yes" in night) "no" else "yes"
+        tool(true, "cmd uimode night $to").getOrThrow(); assertTrue(to in BuiltInShell.run("cmd uimode night").second)
+        tool(true, "settings put system fds_probe 7").onSuccess { assertEquals("7", sh("settings get system fds_probe")) }.onFailure { note("settings put: ${it.message}") }
+        note("undo: " + app.fds.tools.shizuku.RootUndo.restoreAll(ctx)); assertEquals(night, BuiltInShell.run("cmd uimode night").second); assertEquals("null", sh("settings get system fds_probe"))
+        for (x in listOf("am force-stop ${ctx.packageName}", "am force-stop com.android.systemui", "settings put secure enabled_accessibility_services a", "reboot", "am kill a.b;id")) assertTrue(x, tool(true, x).isFailure)
+        assertEquals(126, ShizukuShell.run("am force-stop ${ctx.packageName}").first); assertEquals(126, BuiltInShell.run("pm clear ${ctx.packageName}").first)
+
+        // 专用设备：设上、退出，手机回到普通状态
+        val stop = app.fds.OwnerDevice.blockers(); note("owner blockers: $stop")
+        if (stop.isEmpty()) { note("owner: " + app.fds.OwnerDevice.enable(ctx)); assertTrue(app.fds.OwnerDevice.active(ctx)); note("owner exit: " + app.fds.OwnerDevice.exit(ctx)); assertFalse(app.fds.OwnerDevice.active(ctx)); assertFalse(ctx.packageName in sh("dpm list-owners")) }
+
         // 关掉无线调试以后还在不在：各家不一样，只记下来
         sh("settings put global adb_wifi_enabled 0"); Thread.sleep(2_500); note("still running after wireless debugging is off: ${BuiltInShell.ping()}")
         if (BuiltInShell.ready()) { BuiltInShell.stop(); until("gone") { "fds_launcher" !in sh("ps -A -o ARGS") } }

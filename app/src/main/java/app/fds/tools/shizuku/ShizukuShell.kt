@@ -102,6 +102,7 @@ object ShizukuShell {
     }
 
     private fun runAdmitted(command: String): Pair<Int, String> {
+        app.fds.launcher.ShellGuard.refuse(command)?.let { return 126 to it }
         // 先用自带的。它断开时不能换一条路再做一遍：刚才那一步可能已经执行了
         if (BuiltInShell.ready()) return BuiltInShell.run(command).let { (code, out) -> code to out.trim().take(6000) }
         if (!shizukuReady() && rootEnabled) return runRoot(command)

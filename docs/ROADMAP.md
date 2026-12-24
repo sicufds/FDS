@@ -17,10 +17,10 @@
 | 事项 | 现在到哪 | 还差什么 |
 | --- | --- | --- |
 | 多设备派活（一台想，一台做） | 配对逻辑、加密通道、步骤记录已写，三个安卓版本的模拟器通过。没有任何入口会调用 | 中转站两个入口、记录落盘、接入 Core、界面、两台真机。首次认证没有独立的密码学审查。见 [DEVICE-LINK](DEVICE-LINK.md) |
-| 内置启动器（不装 Shizuku 也能用高级权限） | 配对页面和底层组件已写，入口只在测试包里显示 | 真机结果。见 [FDS-BRIDGE-ARCHITECTURE](FDS-BRIDGE-ARCHITECTURE.md) |
-| 系统命令执行器（Actuator） | 只有设计 | 依赖内置启动器或 Shizuku。见 [FDS-CAGE](FDS-CAGE.md) |
+| 内置启动器（不装 Shizuku 也能用高级权限） | 已接通（1.9.306），安卓 12 和 15 的模拟器通过配对、启动、执行、停止 | 真机结果：各品牌关掉无线调试后服务会不会停 |
+| 系统命令执行器（Actuator） | 第一批命令可用（1.9.306）：`fds sys`、`system.look`、`system.run`，没有自由 shell | 真机结果。见 [FDS-CAGE](FDS-CAGE.md) 第 6 节 |
 | 代码运行隔离 | 插件、JavaScript、Lua（1.9.301）、普通 Python 和贴图工具（1.9.302）、手机脚本和文件程序（1.9.305）都在隔离进程里运行 | 后两样要系统 WebView 137 以上，旧的仍用旧 Python。等不再支持旧 WebView，才能拿掉旧的（安装包小约 13 MB）。真机结果还没有。见 [isolated-script-migration](isolated-script-migration.md) |
-| 专用设备（DPM） | 级别和判断已有 | 把手机设成专用设备的引导，以及退出办法的真机验证 |
+| 专用设备（DPM） | 设成和退出都在「高级权限」页最下面（1.9.306） | 备用机上的真机结果 |
 | 命令层 | 外部 AI、手机里的智能体、网页版 AI、插件都能用；`import fds` 和网页版只用命令已写好（1.9.306） | 真机结果：普通 Python 里 `import fds`；网页版 ChatGPT 只看命令能不能做完任务 |
 
 ## 三、宣传之后再做

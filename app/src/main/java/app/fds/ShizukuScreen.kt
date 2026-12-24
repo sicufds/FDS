@@ -57,7 +57,7 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
     ) {
         SkinHead("高级权限", onBack)
         Text(
-            "开启后 AI 可以：强制停止应用、开关 WLAN/蓝牙/移动数据/飞行模式、列出全部应用。" +
+            "开启后 AI 可以：停用或强制停止应用、限制后台、改系统设置、开关网络、查看电池和占用。" +
                 "每个动作仍会先问你，支付、银行类应用不会被碰。下面三种任选一种，优先用 FDS 自带的。",
             style = MaterialTheme.typography.bodySmall
         )
@@ -169,6 +169,7 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
             }.start()
         }) { Text("一键还原 AI 做过的修改") }
         if (undoMsg.isNotEmpty()) Text(undoMsg, style = MaterialTheme.typography.bodySmall)
+        OwnerSection()
     }
 }
 

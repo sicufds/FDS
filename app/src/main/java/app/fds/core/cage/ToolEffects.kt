@@ -99,9 +99,9 @@ internal object ToolEffects {
         put("device.open_settings device.open_app_info fds.open", Cls.C1, touchesFds = true)
         put("device.open_url maps.search store.search device.open_link", Cls.C1, Cls.E1, net = GET)
         put("sms.compose calendar.add_event", Cls.C1, Cls.P2)
-        // C2 系统命令，等 Actuator
-        put("shizuku.list_packages root.settings_get", Cls.C2)
-        put("shizuku.force_stop shizuku.set_radio root.settings_put root.debloat root.restore_app display.color_mode", Cls.C2, touchesFds = true)
+        // C2 系统命令
+        put("shizuku.list_packages root.settings_get system.look", Cls.C2)
+        put("shizuku.force_stop shizuku.set_radio root.settings_put root.debloat root.restore_app display.color_mode system.run", Cls.C2, touchesFds = true)
         put("root.shell", Cls.FORBIDDEN, touchesFds = true)
         // B 操控。读屏可能读到通知栏
         put("screen.read screen.elements screen.read_image screen.wait_for screen.wait_text", Cls.B, holds = setOf(Holds.SCREEN, Holds.NOTIFICATION))

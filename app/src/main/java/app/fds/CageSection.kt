@@ -95,7 +95,7 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
     SkinSection("信任级别") { SkinCard {
         val levels = listOf(Level.CHAT to "不能使用任何工具", Level.Z to "计算、隔离代码、查资料直接使用，其余询问",
             Level.G to "名单内的应用、文件夹、网站、仓库直接使用，名单外询问", Level.T to "除删除和特别授予的项目外，直接使用",
-            Level.DPM to if (owner) "本机为专用设备" else "本机不是专用设备，不可选")
+            Level.DPM to if (owner) "本机为专用设备" else "要先把手机设为专用设备：设置里的「高级权限」页最下面")
         for ((n, item) in levels.withIndex()) {
             val (l, desc) = item
             val enabled = l != Level.DPM || owner; val on = draft.level == l

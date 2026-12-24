@@ -109,6 +109,8 @@ T 级智能体会读取网页、通知和文件，其中的文字可能诱导它
 
 `智能体 → FDS 命令 → Core decide() → Actuator → 安卓`
 
+**现状（1.9.306）**：`core/command/SystemCommand` 是登记的写法，对上以后用核对过的部分重新拼成命令；`SystemRunTool` 分成 `system.look`（只看）和 `system.run`（改动，每次都问，先记还原办法再动手）；`launcher/ShellGuard` 在交出前和 shell 一端各查一次，拒绝碰 FDS 自己和身份、锁屏。原来的 `root.shell` 已删除。与下面设计的差别：shell 一端核对的是连接（双向口令，加上只有 shell 能写的系统设置），没有逐条签发许可；命令仍经 `sh -c`，但只由登记过的字符组成。
+
 ### 6.1 职责
 - decide() 回答「准不准」，Actuator 负责「只做被准许的那一件事」。
 - 只接收结构化请求（命令名 + 参数），不接收 shell 文本，不调用 `sh -c`。

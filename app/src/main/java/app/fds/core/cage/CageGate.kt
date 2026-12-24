@@ -108,7 +108,12 @@ internal object CageTarget {
         fun s(k: String) = (args[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
         fun add(k: Kind, v: String?) { if (v == null) unknown.add(k) else known.getOrPut(k) { HashSet() }.add(v) }
 
-        if (id in OPENS) {
+        if (id == "system.look" || id == "system.run") {
+            // 对不上写法的会被工具拒绝；这里先当成不知道对象
+            val op = try { app.fds.core.command.SystemCommand.parse(s("command")) } catch (_: app.fds.core.command.SystemCommand.No) { null }
+            if (op == null) unknown.add(Kind.APP) else op.app?.let { add(Kind.APP, normal(Kind.APP, it)) }
+        }
+        else if (id in OPENS) {
             val explicit = if (id in setOf("device.open_app", "device.open_app_info", "shizuku.force_stop", "root.debloat", "root.restore_app"))
                 normal(Kind.APP, s("package")) else null
             add(Kind.APP, opens?.let { normal(Kind.APP, it) } ?: explicit)

@@ -33,7 +33,7 @@ class TrustGate {
         /** 往外发东西（你的数据会离开手机或交到别人手里） */
         val SENDS_OUT = setOf("share.text", "fs.share", "sms.compose", "phone.dial", "clipboard.write", "ai_app.ask", "vision.look", "image.edit")
         /** 不可逆或系统级 */
-        val DANGEROUS = setOf("fs.delete", "root.shell", "root.debloat", "root.settings_put", "shizuku.force_stop", "shizuku.set_radio", "code.rm", "inbox.clear")
+        val DANGEROUS = setOf("fs.delete", "root.shell", "system.run", "root.debloat", "root.settings_put", "shizuku.force_stop", "shizuku.set_radio", "code.rm", "inbox.clear")
         /** 1.9.95：「钱/密码」只看真正会动手的操作（点屏幕、输入、往外发、打开网址），
          *  读文件、写代码、问别的 AI 时文字里出现这些词不算——以前见词就拦，连查资料都被拦。 */
         fun actsOnWorld(toolId: String) = toolId.startsWith("screen.") || toolId.startsWith("device.") || toolId.startsWith("store.") ||

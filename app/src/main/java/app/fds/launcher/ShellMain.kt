@@ -56,7 +56,8 @@ internal object ShellMain {
         met(); s.soTimeout = 0
         while (true) {
             val limit = i.readInt(); if (limit == ShellWire.STOP) return true
-            val (code, out) = exec(String(ShellWire.get(i, 65_536)), limit.toLong())
+            val command = String(ShellWire.get(i, 65_536))
+            val (code, out) = ShellGuard.refuse(command)?.let { 126 to it.toByteArray() } ?: exec(command, limit.toLong())
             o.writeInt(code); ShellWire.put(o, out); o.flush(); met()
         }
     }
