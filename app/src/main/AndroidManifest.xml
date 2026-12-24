@@ -167,10 +167,6 @@
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale" />
         <activity
-            android:name=".relay.LocalSecurityActivity"
-            android:exported="false"
-            android:excludeFromRecents="true" />
-        <activity
             android:name=".HeldApprovalActivity"
             android:exported="false"
             android:excludeFromRecents="true"

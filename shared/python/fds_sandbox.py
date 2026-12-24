@@ -183,7 +183,26 @@ def run_compute(ws, main):
     return run(ws, main, compute=True)
 
 
-def run(ws, main, bridge=None, undo=None, compute=False, isolated=False):
+def live(ws, main, host):
+    """在隔离进程里运行，中途可以停下来等手机的回答。host 是 box.js 给的几个函数。"""
+    from pyodide.ffi import run_sync
+    import time
+
+    class Bridge:
+        @staticmethod
+        def call(tool, args):
+            return str(run_sync(host.call(tool, args)))
+
+    def fetch(p):
+        kept = host.missing(p)
+        if kept:
+            run_sync(host.fetch(kept))
+
+    time.sleep = lambda s: run_sync(host.sleep(float(s))) and None
+    return run(ws, main, bridge=Bridge, isolated=True, fetch=fetch)
+
+
+def run(ws, main, bridge=None, undo=None, compute=False, isolated=False, fetch=None):
     """isolated：在系统的隔离进程里（PyBox），那里只有这个工作区的一份拷贝。下面的检查只剩把话说清楚的作用。"""
     if bridge is not None:
         _install_fds(bridge)
@@ -294,6 +313,9 @@ def run(ws, main, bridge=None, undo=None, compute=False, isolated=False):
                 deny("访问文件", p)
             if writing and undo is not None:
                 before(path)
+            # 内容还在手机那边的文件，打开之前先拿过来
+            if fetch is not None and not str(mode).startswith("w"):
+                fetch(p)
         elif event in _WRITE:
             for a in args[:2]:
                 if isinstance(a, (str, bytes)):

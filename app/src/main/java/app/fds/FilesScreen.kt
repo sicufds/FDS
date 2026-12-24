@@ -230,6 +230,7 @@ fun FilesScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
 
     if (ask != Ask.NONE) {
         AlertDialog(
+            properties = TypedDialog,
             onDismissRequest = { ask = Ask.NONE },
             title = { Text(when (ask) { Ask.MKDIR -> "新建文件夹"; Ask.NEWTEXT -> "新建文本文件"; else -> "重命名" }) },
             text = { OutlinedTextField(askText, { askText = it }, singleLine = true) },

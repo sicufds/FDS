@@ -1,5 +1,6 @@
 package app.fds.modules
 
+import app.fds.TypedDialog
 import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -119,7 +120,7 @@ fun ModuleTrustSection(t: ModuleTrust = ModuleTrust.current) {
         var pv by remember { mutableStateOf<ModuleTrust.Preview?>(null) }
         var err by remember { mutableStateOf("") }
         var checked by remember { mutableStateOf(false) }
-        AlertDialog(onDismissRequest = { adding = false }, title = { Text("添加作者") },
+        AlertDialog(properties = TypedDialog, onDismissRequest = { adding = false }, title = { Text("添加作者") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (pv == null) {
                     OutlinedTextField(key, { key = it; err = "" }, label = { Text("粘贴公钥") }, minLines = 3)

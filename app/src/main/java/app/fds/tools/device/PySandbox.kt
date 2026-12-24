@@ -171,12 +171,13 @@ internal object PySandbox {
             // 1.9.168：带上具体原因，以前只有一句「失败」，用户和 AI 都不知道怎么办
             return JSONObject().put("ok", false).put("error", "工作区备份或脚本写入失败，已停止：" + why.ifEmpty { (e.message ?: e.javaClass.simpleName).take(160) })
         }
-        // 普通代码（不用 fds.* 操作手机的）在系统的隔离进程里跑；手机的系统组件太旧才用下面和 FDS 同一身份的进程
-        if (callTool == null) try {
+        // 都在系统的隔离进程里跑；手机的系统组件太旧才用下面和 FDS 同一身份的进程
+        try {
             val from = System.currentTimeMillis()
-            val out = PyBox.run(app, java.io.File(workspace), main, timeoutMs, { stopAt >= from || runCatching { isCancelled?.invoke() == true }.getOrDefault(true) }) { path ->
-                if (undo == null || undo.beforeWrite(path)) null else undo.lastReason
-            }
+            val stopped = { stopAt >= from || runCatching { isCancelled?.invoke() == true }.getOrDefault(true) }
+            val before = { path: String -> if (undo == null || undo.beforeWrite(path)) null else undo.lastReason }
+            val out = if (callTool == null) PyBox.run(app, java.io.File(workspace), main, timeoutMs, stopped, before)
+                else PyBox.runLive(app, java.io.File(workspace), main, timeoutMs, stopped, callTool, before)
             try { undo?.complete() } catch (_: Exception) { return JSONObject().put("ok", false).put("error", "代码已运行，但撤回校验未完成，请核实文件") }
             return out
         } catch (_: PyBox.Unsupported) { }

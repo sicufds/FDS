@@ -171,6 +171,7 @@ fun CharactersPanel(app: FdsApp, onChanged: () -> Unit) {
         var newName by remember { mutableStateOf("") }
         var inherit by remember { mutableStateOf(false) }
         androidx.compose.material3.AlertDialog(
+            properties = TypedDialog,
             onDismissRequest = { creating = false },
             title = { Text("新建角色") },
             text = {

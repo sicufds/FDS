@@ -45,7 +45,7 @@ private val SEATS = listOf(
  * 一键组队按你接了哪些 AI 自动安排；点某个岗位可以单独换人、写要求。
  */
 @Composable
-fun TeamCard(core: FdsCore) {
+fun TeamCard(core: FdsCore, onModels: (() -> Unit)? = null) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
     var on by remember { mutableStateOf(Team.enabled(prefs)) }
@@ -83,8 +83,9 @@ fun TeamCard(core: FdsCore) {
                 "所有岗位的权限都不会比执行员大，确认、护栏规则对谁都一样。"
         )
         if (connected.isEmpty() && !hasWeb) {
-            Text("还没接任何 AI。先去“模型”页用钥匙接入，或者登录网页版并检测，有两家以上组队效果最好。", style = MaterialTheme.typography.bodySmall,
+            Text("还没接任何 AI。先填一把钥匙，或者登录网页版并检测。有两家以上，组队效果最好。", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
+            if (onModels != null) androidx.compose.material3.TextButton(onClick = onModels) { Text("去接入 AI 模型") }
         } else {
             Text("能用的 AI：" + (connected.map { it.name.substringBefore("（") } + webReady.map { it.second }).joinToString("、"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

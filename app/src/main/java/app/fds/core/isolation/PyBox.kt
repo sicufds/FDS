@@ -163,6 +163,65 @@ internal object PyBox {
         catch (_: OutOfMemoryError) { return bad("手机内存不够，文件没有改动。分几次处理") }
     }
 
+    /** 这台手机的 WebView 能不能让 Python 停下来等回答。null：还没试过。 */
+    @Volatile private var waits: Boolean? = null
+    internal val interactive get() = waits
+    /** 会往工作区里放文件或从里面拿文件的工具：前后要把两边对齐。 */
+    private val SHARES = setOf("ws.import", "ws.export", "screen.capture", "screen.read_image")
+
+    /**
+     * 一边跑一边调用手机工具的脚本（手机脚本、文件程序）。callTool 由调用方负责权限，和旧的运行方式一样。
+     * 不能重跑：调用过的工具已经生效。所以文件是打开时才现拿，不靠猜。
+     * 还没开始就发现跑不了时抛出 [Unsupported]，由调用方改用旧的方式；开始以后出错就是出错。
+     */
+    fun runLive(c: Context, root: File, main: String, timeoutMs: Long, cancelled: () -> Boolean, callTool: (String, String) -> String, before: (String) -> String?): JSONObject {
+        if (!maybe || waits == false) throw Unsupported()
+        val app = c.applicationContext; val k = kit(app); val end = now() + timeoutMs + GRACE_MS + if (saved(app, k, "memory").isFile) 0 else COLD_MS - START_MS
+        var tree = PyTree.scan(root); val source = File(tree.root, main).takeIf { it.length() < 2_000_000 }?.readText().orEmpty()
+        val fonts = if ("font" in source.lowercase()) File("/system/fonts").listFiles().orEmpty().filter { it.isFile && it.canRead() }.associateBy { it.path } else emptyMap()
+        var calls = 0
+        fun bad(why: String) = JSONObject().put("ok", false).put("output", "").put("error", why + if (calls > 0) "。已经做过的手机操作不会撤回" else "").put("where", "").put("source_line", "")
+        val s = try { start(app, k, end, cancelled, extra = extras(app, source)) } catch (e: JsBox.Trouble) { throw Unsupported() } catch (_: Cancelled) { return bad("已停止，文件没有改动") }
+        try { return s.use {
+            if (s.eval("String(__box.canWait())") != "true") { waits = false; throw Unsupported() }
+            waits = true
+            val files = JSONArray(); for (e in tree.files.values) files.put(JSONArray().put(e.path).put(e.size).put(e.time).put(-1))
+            val more = JSONArray(); for ((p, f) in fonts) more.put(JSONArray().put(p).put(f.length()).put(f.lastModified()).put(-1))
+            s.give("manifest", JSONObject().put("root", tree.root.path).put("dirs", JSONArray(tree.dirs)).put("files", files).put("extra", more).toString().toByteArray()); s.give("blob", ByteArray(1))
+            s.eval("__box.mount().then(String)"); s.eval("String(__box.live(${JSONObject.quote(main)}))", timeoutMs)
+            fun keep() { val (changes, size) = PyTree.parse(s.eval("__box.changes()")); if (changes.isNotEmpty()) PyTree.apply(tree, changes, s.pull(size), before) }
+            var given = 0
+            while (true) {
+                val batch = JSONArray(s.eval("__box.next()"))
+                for (i in 0 until batch.length()) {
+                    val m = batch.getJSONObject(i); val id = m.optInt("id"); fun answer(t: String) { s.eval("String(__box.answer($id,${JSONObject.quote(t)}))") }
+                    when {
+                        m.has("done") -> { keep(); ready(app, k); return@use JSONObject(m.getString("done")) }
+                        m.has("sleep") -> { val until = now() + (m.getDouble("sleep").coerceIn(0.0, 600.0) * 1000).toLong()
+                            while (now() < until) { if (cancelled()) throw Cancelled(); if (now() > end) throw TimeoutException(); Thread.sleep(minOf(100, maxOf(1, until - now()))) }; answer("") }
+                        m.has("file") -> { val p = m.getString("file"); val base = tree.root.path + "/"
+                            val e = if (p.startsWith(base)) tree.files[p.substring(base.length)] else null; val f = if (e != null) File(tree.root, e.path) else fonts[p] ?: throw JsBox.Trouble("要读的文件不在工作区里：" + p.take(120))
+                            if (f.length() > PyTree.BUDGET) throw JsBox.Trouble("文件超过 ${PyTree.BUDGET shr 20} MB，读不了：" + f.name)
+                            val name = "f${++given}"; s.give(name, f.readBytes()); s.eval("__box.fill($id,${JSONObject.quote(p)},'$name').then(String)") }
+                        else -> { val tool = m.getString("tool"); val shares = tool in SHARES
+                            if (shares) { keep(); tree = PyTree.scan(root); s.eval("String(__box.settle())") }
+                            calls++; val r = try { callTool(tool, m.getString("args")) } catch (e: Exception) { JSONObject().put("ok", false).put("message", "执行出错：" + (e.message ?: e.javaClass.simpleName).take(120)).toString() }
+                            if (shares) { val was = tree; tree = PyTree.scan(root); val fresh = JSONArray()
+                                for (e in tree.files.values) was.files[e.path].let { o -> if (o == null || o.size != e.size || o.time != e.time) fresh.put(JSONArray().put(e.path).put(e.size).put(e.time)) }
+                                if (fresh.length() > 0) s.eval("String(__box.arrive($fresh))") }
+                            answer(r) }
+                    }
+                }
+            }
+            @Suppress("UNREACHABLE_CODE") bad("")
+        } } catch (_: Cancelled) { return bad("已停止") }
+        catch (_: TimeoutException) { return bad("脚本运行超过 ${timeoutMs / 1000} 秒，已中止") }
+        catch (_: InterruptedException) { Thread.currentThread().interrupt(); return bad("已停止") }
+        catch (e: PyTree.Refused) { return bad(e.message.orEmpty()) }
+        catch (e: JsBox.Trouble) { return bad(e.message.orEmpty()) }
+        catch (_: OutOfMemoryError) { return bad("手机内存不够。分几次处理") }
+    }
+
     /** 用户装过「Python 加料包」，而且代码用到了里面的库，才带进去。 */
     private fun extras(c: Context, source: String): ByteArray? {
         val dir = File(c.filesDir, "pylib"); val tops = dir.listFiles().orEmpty().map { it.name.removeSuffix(".py") }

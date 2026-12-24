@@ -146,7 +146,7 @@ private fun GroupSettings(g: Groups.Group, enabled: Boolean, onDone: () -> Unit)
     val everyone = remember { Characters.ids(prefs) }
     var name by remember { mutableStateOf(g.name) }
     val members = remember { mutableStateListOf<String>().also { it.addAll(g.members) } }
-    AlertDialog(onDismissRequest = onDone, title = { Text("群设置") },
+    AlertDialog(properties = TypedDialog, onDismissRequest = onDone, title = { Text("群设置") },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             OutlinedTextField(name, { name = it.take(30) }, label = { Text("群名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Text("成员（点「设为主持」换主持；没人被 @ 时由主持回答）", style = MaterialTheme.typography.bodySmall,

@@ -41,14 +41,17 @@ fun GitHubCard(startOpen: Boolean = false) {
         if (open) {
             Text(
                 "怎么拿令牌（只要做一次）：\n" +
-                    "1. 手机浏览器打开 github.com/settings/tokens/new （登录你的 GitHub）\n" +
-                    "2. Note 随便填，比如 FDS；Expiration 选 90 days\n" +
-                    "3. 勾选 repo 和 workflow 两项\n" +
-                    "4. 拉到最下面点 Generate token，复制那串 ghp_ 开头的字\n" +
-                    "5. 回来粘贴到下面，点保存\n" +
+                    "1. 点下面的「去 GitHub 拿令牌」，登录你的 GitHub。名字和要勾的两项（repo、workflow）已经填好\n" +
+                    "2. Expiration 选 90 days\n" +
+                    "3. 拉到最下面点 Generate token，复制那串 ghp_ 开头的字\n" +
+                    "4. 回来粘贴到下面，点保存\n" +
                     "令牌加密存在手机里，只发给 GitHub。别发给任何人。",
                 style = MaterialTheme.typography.bodySmall
             )
+            TextButton(onClick = {
+                try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/settings/tokens/new?description=FDS&scopes=repo,workflow")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                catch (e: Exception) { msg = "打不开浏览器。请自己打开 github.com/settings/tokens/new" }
+            }) { Text("去 GitHub 拿令牌") }
             OutlinedTextField(
                 value = input, onValueChange = { input = it.trim().take(300) },
                 label = { Text(if (has) "已保存（要换就粘贴新的）" else "粘贴令牌") },

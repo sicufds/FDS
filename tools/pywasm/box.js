@@ -22,7 +22,7 @@
   let seed = null, at = 0;
   g.crypto = { getRandomValues(a) { const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < b.length; i++) b[i] = seed && at < seed.length ? seed[at++] : (seed ? seed[(at = at + 1) % seed.length] : 0) ^ (Math.random() * 256); return a } };
   g.performance = { now: () => Date.now() };
-  g.setTimeout = f => { Promise.resolve().then(f); return 1 }; g.clearTimeout = () => { };
+  g.setTimeout = f => { Promise.resolve().then(() => { f() }); return 1 }; g.clearTimeout = () => { };
   g.URL = class {
     constructor(u, b) { this.href = /^[a-z]+:/.test(u) ? u : String(b || '').replace(/[^/]*$/, '') + u; this.pathname = this.href.replace(/^[a-z]+:\/\//, '') }
     toString() { return this.href }
@@ -88,6 +88,42 @@
     return JSON.stringify({ result: r, need: [...need] });
   }
 
+  // ---- 一边跑一边问宿主（手机脚本、文件程序） ----
+  // Python 停在原地等回答，要靠 WebAssembly 的 JSPI。旧的 WebView 没有，由宿主改用别的办法。
+  const queue = [], waits = new Map(); let wake = null, asked = 0;
+  const push = m => { queue.push(m); if (wake) { const w = wake; wake = null; w(JSON.stringify(queue.splice(0))) } };
+  const ask = m => new Promise(ok => { const id = ++asked; waits.set(id, ok); push({ id, ...m }) });
+  const canWait = () => typeof WebAssembly.Suspending === 'function' && typeof WebAssembly.promising === 'function';
+  function live(main) {
+    const f = py.runPython('import fds_sandbox\nfds_sandbox.live');
+    const host = {
+      call: (tool, args) => ask({ tool, args }), sleep: s => ask({ sleep: Number(s) || 0 }),
+      missing: p => { try { const n = FS.lookupPath(p, { follow: true }).node; return n.lazy && n.usedBytes > 0 ? n.lazy : '' } catch (e) { return '' } },
+      fetch: p => ask({ file: p })
+    };
+    f.callPromising(root, main, host).then(r => push({ done: r }), e => push({ done: JSON.stringify({ ok: false, error: String(e && e.message || e).slice(0, 400), output: '' }) }));
+    return 1;
+  }
+  const next = () => queue.length ? Promise.resolve(JSON.stringify(queue.splice(0))) : new Promise(r => { wake = r });
+  const answer = (id, t) => { const w = waits.get(id); waits.delete(id); if (w) w(t); return 1 };
+  /** 宿主补上一个文件的内容，然后让 Python 接着走。 */
+  async function fill(id, path, name) { const b = await take(name), n = FS.lookupPath(path, { follow: true }).node; if (n.lazy) { n.contents = b; n.usedBytes = b.length; n.lazy = null } return answer(id, '') }
+  /** 宿主已经把到现在为止的改动写回去了：从这里重新记起。 */
+  function settle() {
+    was = new Map(); dirs = new Set();
+    const walk = (dir, rel) => { for (const [name, n] of Object.entries(dir.contents)) { const p = rel ? rel + '/' + name : name; if (FS.isDir(n.mode)) { dirs.add(p); walk(n, p) } else if (FS.isFile(n.mode)) { if (n.lazy) n.lazy = root + '/' + p; was.set(p, { n, size: n.usedBytes, time: n.mtime }) } } };
+    walk(FS.lookupPath(root).node, ''); return 1;
+  }
+  /** 手机那边新放进来或改过的文件：[[路径, 大小, 修改时间]]。 */
+  function arrive(list) {
+    for (const [p, size, time] of list) {
+      const at = root + '/' + p, up = p.split('/').slice(0, -1); FS.mkdirTree(at.replace(/\/[^/]*$/, '')); up.forEach((_, i) => dirs.add(up.slice(0, i + 1).join('/')));
+      try { FS.unlink(at) } catch (e) { }
+      const n = size > 0 ? lazy(at, size) : FS.mknod(at, 0o100644, 0); n.mtime = n.atime = n.ctime = time; was.set(p, { n, size, time });
+    }
+    return 1;
+  }
+
   /** 和开始时比，列出改动；内容接成一长串，宿主按位置分段取走。 */
   function changes() {
     const list = [], parts = [], now = new Set(), nowDirs = new Set(); let size = 0;
@@ -145,5 +181,5 @@ def pack():
     return buf.getvalue()
 pack`;
 
-  Object.defineProperty(g, '__box', { value: Object.freeze({ start, mount, run, changes, pull, freeze, compile, log: () => JSON.stringify(log) }) });
+  Object.defineProperty(g, '__box', { value: Object.freeze({ start, mount, run, live, next, answer, fill, settle, arrive, canWait, changes, pull, freeze, compile, log: () => JSON.stringify(log) }) });
 })();

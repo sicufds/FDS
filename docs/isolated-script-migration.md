@@ -10,7 +10,7 @@ Python 用 Pyodide（CPython 的 WebAssembly 版），放进 JavaScript 用的�
 - 启动：第一次用过以后，在后台把启动好的内存和编译好的库存到 files/pybox，每个版本做一次。电脑上启动从 2 秒降到 0.4 秒。快照不能超过 30 MB。
 - 只有一条线：threading 和线程池改成当场跑完。
 
-还用旧 Python（PySandboxService）的：code.phone（要一边跑一边调用手机工具，隔离环境里没法等结果，要靠较新 WebView 的 JSPI）、文件程序（FsProgram）、TeX。下文是此前的记录。
+手机脚本（code.phone）和文件程序（FsProgram）从 1.9.305 起也在这里（PyBox.runLive）：Python 用 WebAssembly 的 JSPI 停在原地等宿主回答。它们不能重跑（调用过的工具已经生效），所以文件在打开时才现拿；ws.import、ws.export 前后把两边的工作区对齐。每次工具调用仍由原来的回调处理，权限不变。WebView 没有 JSPI（137 以下）时，在脚本开始之前改用旧的 PySandboxService。贴图工具（fds_tex）是普通 Python 的库，1.9.302 起已经隔离。下文是此前的记录。
 
 ## 当前实际边界
 

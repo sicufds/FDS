@@ -73,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.window.DialogProperties
 import android.content.SharedPreferences
 import androidx.compose.material3.AlertDialog
@@ -93,6 +94,9 @@ import java.util.Locale
  * - PopPanel：屏幕正中间弹出的窗口（缩放 + 渐显），点外面收起
  */
 
+/** 里面要打字的弹窗：点到外面不关，写了一半的不会丢。返回键和「取消」照常。 */
+internal val TypedDialog = DialogProperties(dismissOnClickOutside = false)
+
 /** 浮层：在屏幕正中间弹出一个窗口（缩放 + 渐显，背后变暗），点外面或返回键调用 onDismiss。 */
 @Composable
 fun PopPanel(
@@ -105,7 +109,10 @@ fun PopPanel(
     val state = remember { MutableTransitionState(false) }
     LaunchedEffect(visible) { state.targetState = visible }
     if (!state.currentState && !state.targetState) return
+    // 在输入框里点过，就当作写了东西：点外面只收起键盘，不关面板
+    var typed by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
         // 背后再压暗一层，弹窗和下面的页面分得清
         val scrim by androidx.compose.animation.core.animateFloatAsState(
             if (state.targetState) 0.35f else 0f, androidx.compose.animation.core.tween(220), label = "scrim"
@@ -115,7 +122,7 @@ fun PopPanel(
                 .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = scrim))
                 .clickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null
-            ) { onDismiss() },
+            ) { if (typed) focus.clearFocus() else onDismiss() },
             contentAlignment = Alignment.Center
         ) {
             AnimatedVisibility(
@@ -137,7 +144,7 @@ fun PopPanel(
                         // 只有几行字的小说明不用；其他面板给一个看得见的关闭
                         if (maxWidth > 300) Row(Modifier.fillMaxWidth().padding(top = 4.dp, end = 4.dp), horizontalArrangement = Arrangement.End) { IconTap(Glyph.close, "关闭", color = LocalSkin.current.muted, onClick = onDismiss) }
                         Column(
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = if (maxWidth > 300) 0.dp else 16.dp).heightIn(max = 600.dp).verticalScroll(rememberScrollState()),
+                            modifier = Modifier.onFocusChanged { if (it.hasFocus) typed = true }.padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = if (maxWidth > 300) 0.dp else 16.dp).heightIn(max = 600.dp).verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             content = content
                         )

@@ -199,6 +199,7 @@ private fun AccountEditor(a0: AiAccounts.Account, onSave: (AiAccounts.Account) -
     var forgetPeople by remember { mutableStateOf(false) }
     var askRemove by remember { mutableStateOf(false) }
     AlertDialog(
+            properties = TypedDialog,
         onDismissRequest = onDismiss,
         title = { Text(a0.label + (if (a0.twin) "（分身）" else "") + " · 它的档案") },
         text = {

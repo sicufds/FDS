@@ -200,7 +200,7 @@ fun SmallModelRoom(id: String, onDone: () -> Unit) {
     AlertDialog(onDismissRequest = { if (!busy) onDone() }, title = { Text("\u57f9\u517b\u5ba4 \u00b7 $name") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("\u5e95\u5ea7\uff1a" + (AgentModel.fileName(prov) ?: "\u8fd8\u6ca1\u9009") + " \u00b7 \u7b2c $ver \u7248", style = MaterialTheme.typography.bodyMedium)
-            Text("1. \u5582\u8bed\u6599", style = MaterialTheme.typography.titleSmall)
+            Text("\u5582\u8bed\u6599", style = MaterialTheme.typography.titleSmall)
             Text(if (msgs.isEmpty()) "\u5bfc\u5165\u804a\u5929\u8bb0\u5f55\uff08.txt\uff0c\u4e00\u884c\u4e00\u6761\u300c\u540d\u5b57\uff1a\u5185\u5bb9\u300d\uff09\u3002\u53ea\u5b58\u5728\u8fd9\u53f0\u624b\u673a\u4e0a\u3002"
                 else "\u5171 " + msgs.size + " \u6761\u6d88\u606f\uff0c" + people.size + " \u4e2a\u4eba\u8bf4\u8fc7\u8bdd", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -208,7 +208,7 @@ fun SmallModelRoom(id: String, onDone: () -> Unit) {
                 if (raw.isNotEmpty()) TextButton(onClick = { Breed.corpusFile(c, id).delete(); raw = ""; learn.clear(); exclude.clear() }) { Text("\u6e05\u7a7a") }
             }
             if (people.isNotEmpty()) {
-                Text("2. \u8ba9\u5b83\u5b66\u8c01\u8bf4\u8bdd", style = MaterialTheme.typography.titleSmall)
+                Text("\u8ba9\u5b83\u5b66\u8c01\u8bf4\u8bdd", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((who, n) in people) FilterChip(who in learn, onClick = {
                         if (who in learn) learn.remove(who) else { learn.add(who); exclude.remove(who) }
@@ -222,11 +222,11 @@ fun SmallModelRoom(id: String, onDone: () -> Unit) {
                 }
             }
             if (learn.isNotEmpty()) {
-                Text("3. \u9884\u89c8\uff08\u5df2\u6253\u7801\uff09\uff1a" + pairs.size + " \u7ec4\u5bf9\u8bdd", style = MaterialTheme.typography.titleSmall)
+                Text("\u9884\u89c8\uff08\u5df2\u6253\u7801\uff09\uff1a" + pairs.size + " \u7ec4\u5bf9\u8bdd", style = MaterialTheme.typography.titleSmall)
                 for ((u, a) in pairs.take(3)) Text("\u5bf9\u65b9\uff1a$u\n$name\uff1a$a", style = MaterialTheme.typography.bodySmall)
                 if (pairs.size < 50) Text("\u5bf9\u8bdd\u592a\u5c11\uff0c\u8bad\u7ec3\u51fa\u6765\u53ef\u80fd\u4e0d\u50cf\u3002\u591a\u5582\u4e00\u4e9b\u8bb0\u5f55\u6548\u679c\u66f4\u597d\u3002", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error)
-                Text("4. \u8bad\u7ec3", style = MaterialTheme.typography.titleSmall)
+                Text("\u8bad\u7ec3", style = MaterialTheme.typography.titleSmall)
                 Text("\u5bfc\u51fa\u8bad\u7ec3\u5305\uff08\u6570\u636e + \u53ef\u968f\u610f\u4fee\u6539\u7684\u8bad\u7ec3\u811a\u672c\uff09\uff0c\u5728\u514d\u8d39\u7684 Kaggle \u663e\u5361\u4e0a\u8dd1\u3002\u8bad\u7ec3\u5305\u4f1a\u5b58\u5230\u516c\u5171\u7684\u300c\u4e0b\u8f7d/FDS\u300d\uff0c\u5176\u4ed6\u5e94\u7528\u4e5f\u53ef\u80fd\u770b\u5230\uff0c\u7528\u5b8c\u53ef\u4ee5\u5220\u6389\u3002\u4e00\u952e\u4e91\u7aef\u8bad\u7ec3\u4e0b\u4e00\u6b65\u63a5\u5165\u3002",
                     style = MaterialTheme.typography.bodySmall)
                 Button(enabled = pairs.isNotEmpty() && !busy, onClick = {
@@ -236,7 +236,7 @@ fun SmallModelRoom(id: String, onDone: () -> Unit) {
                     } catch (e: Exception) { e.message ?: "\u4fdd\u5b58\u5931\u8d25" }
                 }) { Text("\u5bfc\u51fa\u8bad\u7ec3\u5305") }
             }
-            Text("5. \u6362\u4e0a\u8bad\u7ec3\u597d\u7684\u6a21\u578b", style = MaterialTheme.typography.titleSmall)
+            Text("\u6362\u4e0a\u8bad\u7ec3\u597d\u7684\u6a21\u578b", style = MaterialTheme.typography.titleSmall)
             OutlinedButton(enabled = !busy, onClick = { pickModel.launch(arrayOf("*/*")) }) { Text("\u5bfc\u5165\u8bad\u7ec3\u597d\u7684\u6a21\u578b\uff08.gguf\uff09") }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (msg.isNotBlank()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

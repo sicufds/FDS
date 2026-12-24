@@ -10,7 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -35,6 +36,7 @@ import java.io.File
  * 1.9.166：存储统一管理。每一块一张卡片：占了多少（带比例条）、是什么、能做什么（清理 / 上限），全在这一页。
  * 以前上限在一处、清理在另一处、有的块根本看不到。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StorageCard() {
     val context = LocalContext.current
@@ -86,14 +88,14 @@ fun StorageCard() {
                 if (r.hint.isNotEmpty()) Text(r.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when (r.label) {
                     "撤回备份" -> {
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        FlowRow {
                             TextButton(onClick = { job { "已清掉无效备份 " + StorageUsage.human(UndoLog.cleanOrphans(context)) } }) { Text("清无效备份") }
                             TextButton(onClick = { job { "按上限清理了 " + StorageUsage.human(UndoLog.enforceNow(context)) } }) { Text("按上限清理") }
                             TextButton(onClick = { askUndoClear = true }) { Text("全部清空", color = MaterialTheme.colorScheme.error) }
                         }
                         var ucap by remember { mutableStateOf(UndoLog.limitMb(context)) }
                         Text("单次备份最大（自动：总共不超过 " + StorageUsage.human(UndoLog.autoCap(UndoLog.freeBytes(context) + r.bytes)) + "）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        FlowRow {
                             for ((v, label) in UndoLog.LIMIT_CHOICES) TextButton(onClick = {
                                 UndoLog.setLimitMb(context, v); ucap = v
                                 job { "上限改成 $label，已清理 " + StorageUsage.human(UndoLog.enforceNow(context)) }
@@ -105,7 +107,7 @@ fun StorageCard() {
                         TextButton(onClick = { showBin = true }) { Text("查看、恢复或清空") }
                         var rcap by remember { mutableStateOf(StorageUsage.recycleCapMb(context)) }
                         Text("最多占", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        FlowRow {
                             for ((v, label) in StorageUsage.RECYCLE_CHOICES) TextButton(onClick = {
                                 StorageUsage.setRecycleCapMb(context, v); rcap = v
                                 job { "上限改成 $label，已清理 " + StorageUsage.human(StorageUsage.trimToCap(app.fds.tools.files.FsGuard.recycleDir(context), v * 1024 * 1024)) }

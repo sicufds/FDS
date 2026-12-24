@@ -223,6 +223,7 @@ fun TitleHint(title: String, hint: String) {
 @Composable
 internal fun WorkflowCard(onRun: (String) -> Unit) {
     val context = LocalContext.current
+    val confirm = rememberConfirm()
     var list by remember { mutableStateOf(app.fds.Workflows.load(context)) }
     var editing by remember { mutableStateOf<app.fds.Workflow?>(null) }
     var isNew by remember { mutableStateOf(false) }
@@ -239,7 +240,7 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
             Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 TextButton(onClick = { app.fds.WorkflowRuns.begin(context, w); onRun(app.fds.Workflows.toPrompt(w)) }) { Text("运行") }
                 TextButton(onClick = { editing = w; isNew = false }) { Text("编辑") }
-                TextButton(onClick = { app.fds.Workflows.delete(context, w.name); list = app.fds.Workflows.load(context) }) { Text("删除") }
+                TextButton(onClick = { confirm.ask("删除《${w.name}》？", "${w.steps.size} 步都会删掉" + if (w.hour >= 0) "，每天的定时也会停。" else "。") { app.fds.Workflows.delete(context, w.name); list = app.fds.Workflows.load(context) } }) { Text("删除") }
             }
         }
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -253,8 +254,10 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
     editing?.let { w ->
         var name by remember(w) { mutableStateOf(w.name) }
         var steps by remember(w) { mutableStateOf(w.steps.joinToString("\n")) }
+        var wrong by remember(w) { mutableStateOf("") }
         var time by remember(w) { mutableStateOf(if (w.hour >= 0) "%02d:%02d".format(w.hour, w.minute) else "") }
         androidx.compose.material3.AlertDialog(
+            properties = TypedDialog,
             onDismissRequest = { editing = null },
             title = { Text(if (isNew) "新建模板" else "编辑模板") },
             text = {
@@ -262,6 +265,7 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
                     OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, label = { Text("名字") }, singleLine = true)
                     OutlinedTextField(value = steps, onValueChange = { steps = it.take(3000) }, label = { Text("步骤（一行一步）") }, minLines = 4)
                     OutlinedTextField(value = time, onValueChange = { time = it.take(5) }, label = { Text("每天定时（如 07:30，不需要就留空）") }, singleLine = true)
+                    if (wrong.isNotEmpty()) Text(wrong, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
@@ -270,13 +274,17 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
                     val h = if (time.isBlank()) -1 else parts.getOrNull(0)?.toIntOrNull() ?: -2
                     val mi = parts.getOrNull(1)?.toIntOrNull() ?: 0
                     val st = app.fds.Workflows.splitSteps(steps)
-                    if (name.isBlank() || st.isEmpty()) { msg = "名字和步骤都要填"; editing = null }
-                    else if (h == -2 || h > 23 || mi !in 0..59) { msg = "定时时间格式不对，应为 07:30" ; editing = null }
+                    if (name.isBlank() || st.isEmpty()) wrong = "名字和步骤都要填"
+                    else if (h == -2 || h > 23 || mi !in 0..59) wrong = "定时时间格式不对，应为 07:30"
                     else {
-                        if (!isNew && w.name != name.trim()) app.fds.Workflows.delete(context, w.name)
-                        msg = app.fds.Workflows.save(context, app.fds.Workflow(name.trim(), st, h, mi)) ?: ""
+                        // 先存上再删旧的，没存成就留在这里改
+                        val said = app.fds.Workflows.save(context, app.fds.Workflow(name.trim(), st, h, mi)).orEmpty()
                         list = app.fds.Workflows.load(context)
-                        editing = null
+                        if (list.none { it.name == name.trim() && it.steps == st }) wrong = said
+                        else {
+                            if (!isNew && w.name != name.trim()) app.fds.Workflows.delete(context, w.name)
+                            msg = said.ifEmpty { "已保存" }; list = app.fds.Workflows.load(context); editing = null
+                        }
                     }
                 }) { Text("保存") }
             },

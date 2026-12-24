@@ -153,7 +153,7 @@ internal class LocalPairingGate(
     /**
      * Must be invoked ONLY from a successful system-authentication callback for
      * this exact ticket. This is a state-machine primitive, not an OS auth proof.
-     * LocalSecurityActivity binds it to a specific OS callback; no network entry exists.
+     * No network entry exists.
      */
     @Synchronized
     fun completeAfterSystemAuthenticationLocally(ticket: ReviewTicket): String? {

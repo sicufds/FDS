@@ -77,7 +77,7 @@ internal fun ConsultAction(agent: String, original: String, answer: String) {
     var local by remember { mutableStateOf("") }
     val idle = phase.isEmpty()
     val dest = target
-    AlertDialog(onDismissRequest = { open = false }, title = { Text("请其他 AI 补充") },
+    AlertDialog(properties = TypedDialog, onDismissRequest = { open = false }, title = { Text("请其他 AI 补充") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (raw.isEmpty() && idle) {
                 if (choices.isEmpty()) Text("请先在「我的 → 当前模型 → 网页版」登录网页并通过检测，或配置 API 密钥。")

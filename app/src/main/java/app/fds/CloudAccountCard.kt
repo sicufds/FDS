@@ -115,6 +115,7 @@ fun CloudAccountCard() {
 
     if (loginOpen) {
         AlertDialog(
+            properties = TypedDialog,
             onDismissRequest = { if (!busy) loginOpen = false },
             title = { Text("用恢复码登录") },
             text = {

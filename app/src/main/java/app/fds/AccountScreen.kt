@@ -138,8 +138,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("账号、安全与备份", style = MaterialTheme.typography.headlineSmall)
-        Button(onClick = { if (busy || (code.isNotEmpty() && !codeConfirmed)) msg = "正在处理，请稍等" else onBack() }) { Text("返回") }
+        SkinHead("账号、安全与备份", onBack = { if (busy || (code.isNotEmpty() && !codeConfirmed)) msg = "正在处理，请稍等" else onBack() })
 
         CloudAccountCard()
 

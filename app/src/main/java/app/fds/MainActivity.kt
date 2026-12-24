@@ -994,7 +994,7 @@ fun HomeScreen(
                         try { DemoTry.prepare(context); conn = ""; tab = 0; runAi(DemoTry.TASK) } catch (e: Throwable) {
                             android.widget.Toast.makeText(context, "准备示例文件失败：" + (e.message ?: ""), android.widget.Toast.LENGTH_LONG).show() }
                     })
-                    "team" -> app.fds.team.TeamCard(core)
+                    "team" -> app.fds.team.TeamCard(core) { conn = ""; showModel = true }
                     "gh" -> GitHubCard(startOpen = true)
                     "relay" -> app.fds.relay.RelayCard()
                     "own" -> OwnAccountsPanel()

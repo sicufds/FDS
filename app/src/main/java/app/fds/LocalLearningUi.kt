@@ -60,7 +60,7 @@ internal fun LearningDialog(agent: String, model: String, llm: LocalLlm, close: 
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     val available = llm.canTrain()
-    AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text("回答偏好") },
+    AlertDialog(properties = TypedDialog, onDismissRequest = { if (!busy) close() }, title = { Text("回答偏好") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("仅用于此智能体和 $model · 已训练 $count 次", style = MaterialTheme.typography.bodySmall)
             Text("输入常问的问题，点一种喜欢的回答方式。手机会学习类似问题的偏好，不保存原问题，不修改 GGUF 底模。")

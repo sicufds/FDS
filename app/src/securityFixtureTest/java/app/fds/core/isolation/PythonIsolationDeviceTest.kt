@@ -34,6 +34,38 @@ class PythonIsolationDeviceTest {
     }
     private fun fails(code: String): String = try { run(code); fail("应该失败"); "" } catch (e: ToolException) { Log.i("FdsPython", "refused: " + e.message.orEmpty().take(160).replace('\n', ' ')); e.message.orEmpty() }
 
+    /** 一边跑一边调用手机工具：顺序、文件往来、出错都对。WebView 够新时在隔离进程里，旧的走原来的路，结果要一样。 */
+    @Test fun aScriptWaitsForThePhoneAndSharesFiles() {
+        val seen = ArrayList<String>(); File(dir, "旧.txt").writeText("旧内容")
+        val code = """
+            import fds, time
+            d = 'files/隔离测试/'
+            print(open(d + '旧.txt', encoding='utf-8').read(), fds.read()['texts'][0])
+            open(d + '结果.txt', 'w', encoding='utf-8').write('好了')
+            print(fds.export_file(d + '结果.txt', 'Documents/x')['got'])
+            print(open(fds.import_file('/sdcard/a.txt'), encoding='utf-8').read())
+            try: fds.call('screen.tap', text='没有')
+            except fds.FdsError as e: print(e)
+            time.sleep(0.2)
+            print(sum(fds.call('n', i=i)['v'] for i in range(50)))
+        """.trimIndent()
+        File(CodeWorkspace.root(ctx), "_phone_script.py").delete()
+        val t = SystemClock.elapsedRealtime()
+        val r = app.fds.tools.device.PySandbox.run(ctx, CodeWorkspace.root(ctx).path, "_phone_script.py", 120_000, { tool, args ->
+            seen.add(tool); val a = org.json.JSONObject(args); val data = org.json.JSONObject()
+            when (tool) {
+                "screen.read" -> data.put("texts", org.json.JSONArray(listOf("你好")))
+                "ws.export" -> data.put("got", File(CodeWorkspace.root(ctx), a.getString("name")).readText())
+                "ws.import" -> { File(dir, "来的.txt").writeText("从手机来"); data.put("ws_path", "files/隔离测试/来的.txt") }
+                "n" -> data.put("v", 2)
+            }
+            if (tool == "screen.tap") "{\"ok\":false,\"message\":\"没找到\"}" else org.json.JSONObject().put("ok", true).put("data", data).toString()
+        }, { false }, inlineSource = code)
+        Log.i("FdsLive", "NOTICE phone script: isolated=${PyBox.interactive} ${SystemClock.elapsedRealtime() - t} ms")
+        assertTrue("$r", r.getBoolean("ok")); assertEquals("旧内容 你好\n好了\n从手机来\n没找到\n100", r.getString("output").trim())
+        assertEquals(listOf("screen.read", "ws.export", "ws.import", "screen.tap"), seen.take(4)); assertEquals("好了", File(dir, "结果.txt").readText())
+    }
+
     @Test fun ordinaryWorkIsDoneAndComesBack() {
         File(dir, "账本.csv").writeText("日期,金额\n12-24,3.5\n12-25,4\n"); File(dir, "b.txt").writeText("要删的")
         assertEquals("7.5", run("""

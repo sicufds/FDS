@@ -143,7 +143,7 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
         if (picking) AgentModelPicker(model, providers, ::display, { picking = false }) {
             model = it
             picking = false
-        } else AlertDialog(onDismissRequest = { creating = false }, title = { Text("新智能体") },
+        } else AlertDialog(properties = TypedDialog, onDismissRequest = { creating = false }, title = { Text("新智能体") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(name, { name = it.take(30) }, label = { Text("名字") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 // 最重要的是“用哪个 AI”：做成显眼的大按钮
@@ -193,7 +193,7 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
     if (newGroup) {
         var gname by remember { mutableStateOf("") }
         val picked = remember { mutableStateListOf<String>() }
-        AlertDialog(onDismissRequest = { newGroup = false }, title = { Text("新群聊") },
+        AlertDialog(properties = TypedDialog, onDismissRequest = { newGroup = false }, title = { Text("新群聊") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(gname, { gname = it.take(30) }, label = { Text("群名") }, singleLine = true)
                 Text("选择成员。第一位是主持人；参与回复的智能体越多，模型用量可能越高。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
@@ -229,7 +229,7 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
         if (pickingBase) AgentModelPicker(base, emptyList(), { v -> AgentModel.fileName(v) ?: "选一个本地模型" }, { pickingBase = false }) { v ->
             pickingBase = false
             if (AgentModel.local(v)) { base = v; warn = "" } else warn = "小模型只能用手机上的本地模型（千问 0.5B / 1.5B 等）"
-        } else AlertDialog(onDismissRequest = { breeding = false }, title = { Text("养一个小模型") },
+        } else AlertDialog(properties = TypedDialog, onDismissRequest = { breeding = false }, title = { Text("养一个小模型") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("它是你自己养的一个独立的“人”：用手机上的小模型聊天，喂语料、训练，一版版长大。不求有用，好玩就行。",
                     style = MaterialTheme.typography.bodySmall)
@@ -416,7 +416,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
     when (sheet) {
         "name" -> {
             var v by remember { mutableStateOf(name) }
-            AlertDialog(onDismissRequest = { sheet = "" }, title = { Text("名字") },
+            AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("名字") },
                 text = { OutlinedTextField(v, { v = it.take(30) }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
                 confirmButton = { TextButton(onClick = {
                     name = v.trim().ifBlank { "智能体" }; pp.edit().putString("name", name).apply(); apply(); sheet = ""
@@ -455,7 +455,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
             } },
             confirmButton = { TextButton(onClick = { pickKb.launch(arrayOf("text/*", "application/json", "application/octet-stream", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation")) }) { Text("添加资料") } },
             dismissButton = { TextButton(onClick = { sheet = "" }) { Text("关闭") } })
-        "ex" -> AlertDialog(onDismissRequest = { sheet = "" }, title = { Text("范例") },
+        "ex" -> AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("范例") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 var question by remember(id) { mutableStateOf("") }
                 var answer by remember(id) { mutableStateOf("") }
@@ -486,7 +486,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
             confirmButton = { TextButton(onClick = { sheet = "" }) { Text("关闭") } })
         "skill" -> {
             var v by remember { mutableStateOf(skill) }
-            AlertDialog(onDismissRequest = { sheet = "" }, title = { Text("专长") },
+            AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("专长") },
                 text = { Column {
                     Text("教它做事的标准和方法：它擅长什么、做这类事要注意什么、你喜欢怎样的结果。人设管「怎么说」，专长管「会什么」。",
                         style = MaterialTheme.typography.bodySmall)
@@ -498,7 +498,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
         }
         "style" -> {
             var v by remember { mutableStateOf(style) }
-            AlertDialog(onDismissRequest = { sheet = "" }, title = { Text("人设") },
+            AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("人设") },
                 text = { Column {
                     Text("它是谁、擅长什么、怎么说话。只影响说话做事的方式，绕不过 FDS 的安全规则。", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(v, { v = it.take(PersonaStore.MAX_STYLE) }, minLines = 6, maxLines = 14, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -523,7 +523,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
                 (try { Providers.chatUrl(prefs.getString("custom_url", "")?.trim().orEmpty()) } catch (e: Throwable) { "" }) else svc.url
             val svcHost = (try { java.net.URI(svcUrl).host } catch (e: Exception) { null }) ?: svcUrl.ifBlank { "未设置地址" }
             val dest = if (AgentModel.local(pv)) "本地推理，不使用云端 API 参数" else if (svc == null) "网页版" else svc.name.substringBefore("（") + "（" + svcHost + "），模型：" + model.ifBlank { "默认" }
-            AlertDialog(onDismissRequest = { sheet = "" }, title = { Text("开发者模式") },
+            AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("开发者模式") },
                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("启用（由你自己配置发给 AI 的内容）", modifier = Modifier.weight(1f)); Switch(on, { on = it })

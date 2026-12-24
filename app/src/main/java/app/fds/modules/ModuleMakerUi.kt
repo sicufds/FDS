@@ -1,5 +1,6 @@
 package app.fds.modules
 
+import app.fds.TypedDialog
 import android.app.Activity
 import android.content.Context
 import androidx.compose.foundation.layout.*
@@ -75,7 +76,7 @@ fun ModuleMakerWizard(onClose: () -> Unit, maker: ModuleMaker = ModuleMaker.curr
     var picking by remember { mutableStateOf(false) }
     fun close() { preview?.let { maker.discard(it.previewToken) }; onClose() }
 
-    AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text("制作扩展") },
+    AlertDialog(properties = TypedDialog, onDismissRequest = { if (!busy) close() }, title = { Text("制作扩展") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!maker.ready) {
                 Text("未启用。安全校验做好后，这里可以把你的资料、范例、风格要求做成模块，自己用或分享给别人。")
@@ -146,7 +147,7 @@ fun ModuleMakerWizard(onClose: () -> Unit, maker: ModuleMaker = ModuleMaker.curr
 
     adding?.let { r ->
         var text by remember(r) { mutableStateOf(if (toolTemplate) LineTool.SAMPLE else "") }
-        AlertDialog(onDismissRequest = { adding = null }, title = { Text(if (toolTemplate) "编辑工具 · 每行一步" else "添加" + MakerLogic.role(r)) },
+        AlertDialog(properties = TypedDialog, onDismissRequest = { adding = null }, title = { Text(if (toolTemplate) "编辑工具 · 每行一步" else "添加" + MakerLogic.role(r)) },
             text = { OutlinedTextField(text, { text = it }, minLines = 6, label = { Text(when (r) {
                 ModuleMaker.Role.REFERENCE -> if (toolTemplate) "去空格、去空行、去重、排序" else "事实、知识、设定"
                 ModuleMaker.Role.EXAMPLE -> "问题 + 理想的回答"
