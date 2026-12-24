@@ -10,6 +10,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.fds.DiagramActivity
+import app.fds.core.isolation.JsBox
 import app.fds.core.tool.ApprovalMode
 import app.fds.core.tool.Capability
 import app.fds.core.tool.ErrorCodes
@@ -325,13 +326,28 @@ class DiagramDrawTool(private val context: Context) : Tool {
 internal object JsSandbox {
     class Outcome(val ok: Boolean, val output: String, val result: String?, val error: String?, val stack: String = "")
 
-    @SuppressLint("SetJavaScriptEnabled")
+    /** 隔离环境里只有 JavaScript 本身。这几样大家习惯了有，补上。 */
+    private val EXTRAS = """(()=>{const g=globalThis,A='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const put=(k,v)=>{if(g[k]===undefined)Object.defineProperty(g,k,{value:v,writable:true,configurable:true})};
+put('btoa',t=>{const s=String(t);let r='';for(let i=0;i<s.length;i+=3){const a=s.charCodeAt(i),b=s.charCodeAt(i+1),c=s.charCodeAt(i+2);if(a>255||b>255||c>255)throw new Error('btoa 只能处理单字节字符');
+const n=a<<16|(b||0)<<8|(c||0);r+=A[n>>18]+A[n>>12&63]+(i+1<s.length?A[n>>6&63]:'=')+(i+2<s.length?A[n&63]:'=')}return r});
+put('atob',t=>{const s=String(t).replace(/[\s=]/g,'');let r='',n=0,k=0;for(const c of s){const v=A.indexOf(c);if(v<0)throw new Error('atob：不是 Base64');n=(n<<6|v)&0xffffff;k+=6;if(k>=8){k-=8;r+=String.fromCharCode(n>>k&255)}}return r});
+put('TextEncoder',class{encode(t=''){return Uint8Array.from(unescape(encodeURIComponent(String(t).toWellFormed?String(t).toWellFormed():String(t))),c=>c.charCodeAt(0))}});
+put('TextDecoder',class{decode(b=[]){const u=b instanceof Uint8Array?b:ArrayBuffer.isView(b)?new Uint8Array(b.buffer,b.byteOffset,b.byteLength):new Uint8Array(b);let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));try{return decodeURIComponent(escape(s))}catch(e){throw new Error('不是 UTF-8 文字')}}});
+put('structuredClone',v=>{const m=new Map();const f=x=>{if(typeof x==='function')throw new Error('函数不能复制');if(x===null||typeof x!=='object')return x;if(m.has(x))return m.get(x);let r;
+if(x instanceof Date)return new Date(x);if(x instanceof RegExp)return new RegExp(x);if(ArrayBuffer.isView(x))return x.slice();if(x instanceof ArrayBuffer)return x.slice(0);
+if(x instanceof Map){r=new Map();m.set(x,r);x.forEach((b,a)=>r.set(f(a),f(b)));return r}if(x instanceof Set){r=new Set();m.set(x,r);x.forEach(a=>r.add(f(a)));return r}
+r=Array.isArray(x)?new Array(x.length):{};m.set(x,r);for(const k of Object.keys(x))r[k]=f(x[k]);return r};return f(v)});
+})();"""
+
+    /**
+     * 执行一段返回字符串的代码。放在系统的隔离进程里；手机的 WebView 太旧、没有隔离环境时才用断网的网页内核，
+     * 那时外部智能体要先问用户（见 CageGate.Query.jsIsolated）。message 可以直接给用户看。
+     */
+    fun eval(context: Context, script: String, timeoutMs: Long): String =
+        if (!JsBox.supported) web(context, script, timeoutMs) else JsBox.eval(context, EXTRAS + script, timeoutMs)
+
     fun run(context: Context, code: String, timeoutMs: Long, input: String? = null, maxOut: Int = 4000): Outcome {
-        val app = context.applicationContext
-        val main = Handler(Looper.getMainLooper())
-        val future = CompletableFuture<String?>()
-        val holder = arrayOfNulls<WebView>(1)
-        val started = java.util.concurrent.atomic.AtomicBoolean(false)
         val cap = maxOut.coerceIn(1, 65536)
         val script = "(function(){var out=[],remaining=$cap;" +
             "var con={log:function(){if(remaining<=0)return;var line=Array.prototype.slice.call(arguments).map(function(a){try{return typeof a==='object'?JSON.stringify(a):String(a)}catch(e){return String(a)}}).join(' ').slice(0,remaining);remaining-=line.length+1;out.push(line)}};" +
@@ -339,6 +355,29 @@ internal object JsSandbox {
             "try{var f=new Function('console','input'," + JSONObject.quote(code) + ");var r=f(con," + (if (input == null) "undefined" else JSONObject.quote(input)) + ");" +
             "return JSON.stringify({ok:true,out:out,result:(r===undefined?null:(typeof r==='object'?JSON.stringify(r):String(r)))});}" +
             "catch(e){return JSON.stringify({ok:false,out:out,error:String(e),stack:String((e&&e.stack)||'')});}})()"
+        val text = try { eval(context, script, timeoutMs) }
+            // 外部智能体走到这里都先问过用户；隔离环境一次装不下就换网页内核
+            catch (_: JsBox.TooBig) { try { web(context, script, timeoutMs) } catch (e: JsBox.Trouble) { return Outcome(false, "", null, e.message) } }
+            catch (e: JsBox.Trouble) { return Outcome(false, "", null, e.message) }
+        return try {
+            val o = JSONObject(text)
+            val lines = o.optJSONArray("out")
+            val sb = StringBuilder()
+            if (lines != null) for (i in 0 until lines.length()) sb.append(lines.optString(i)).append('\n')
+            val res = if (o.isNull("result")) null else o.optString("result")
+            Outcome(o.optBoolean("ok"), sb.toString().trimEnd().take(maxOut), res?.take(maxOut), if (o.has("error")) o.optString("error").take(500) else null, o.optString("stack").take(800))
+        } catch (e: Exception) {
+            Outcome(false, "", null, "读取运行结果失败")
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun web(context: Context, script: String, timeoutMs: Long): String {
+        val app = context.applicationContext
+        val main = Handler(Looper.getMainLooper())
+        val future = CompletableFuture<String?>()
+        val holder = arrayOfNulls<WebView>(1)
+        val started = java.util.concurrent.atomic.AtomicBoolean(false)
         main.post {
             try {
                 if (future.isDone) return@post
@@ -353,6 +392,9 @@ internal object JsSandbox {
                 wv.settings.setGeolocationEnabled(false)
                 wv.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
+
+                    // 代码占满内存时系统会杀掉网页进程；不接这个回调，整个 FDS 会跟着闪退
+                    override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean { future.complete(null); return true }
 
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
                         if (request?.url?.scheme == "about" || request?.url?.scheme == "data") null
@@ -378,18 +420,8 @@ internal object JsSandbox {
                 try { holder[0]?.destroy() } catch (e: Throwable) { }
             }
         }
-        if (raw == null) return Outcome(false, "", null, "没有结果：代码运行超过 " + (timeoutMs / 1000) + " 秒（可能是死循环），已中止")
-        return try {
-            val text = JSONTokener(raw).nextValue() as? String ?: return Outcome(false, "", null, "代码没有返回结果")
-            val o = JSONObject(text)
-            val lines = o.optJSONArray("out")
-            val sb = StringBuilder()
-            if (lines != null) for (i in 0 until lines.length()) sb.append(lines.optString(i)).append('\n')
-            val res = if (o.isNull("result")) null else o.optString("result")
-            Outcome(o.optBoolean("ok"), sb.toString().trimEnd().take(maxOut), res?.take(maxOut), if (o.has("error")) o.optString("error").take(500) else null, o.optString("stack").take(800))
-        } catch (e: Exception) {
-            Outcome(false, "", null, "读取运行结果失败")
-        }
+        if (raw == null) throw JsBox.Trouble("没有结果：代码运行超过 ${timeoutMs / 1000} 秒（可能是死循环），已中止")
+        return try { JSONTokener(raw).nextValue() as? String } catch (_: Exception) { null } ?: throw JsBox.Trouble("代码没有返回结果")
     }
 }
 

@@ -14,11 +14,11 @@ class CageGateTest {
 
     private fun decide(id: String, r: CageRecord, args: JsonObject = JsonObject(emptyMap()), local: Boolean = true, visible: Set<String>? = setOf("a.app"),
                        opens: String? = null, strict: Boolean = false, shared: Boolean = true, granted: Set<Grant> = emptySet(), remembered: Boolean = false,
-                       account: Account? = null, legacy: Level = Level.Z, owner: Boolean = false, declined: Set<String> = emptySet()): CageGate.Decision {
+                       account: Account? = null, legacy: Level = Level.Z, owner: Boolean = false, declined: Set<String> = emptySet(), jsIsolated: Boolean = true): CageGate.Decision {
         val e = ToolEffects.of(id) { (args[it] as? JsonPrimitive)?.contentOrNull.orEmpty() }
         val t = e?.let { CageTarget.of(id, it, args, visible, opens) } ?: Targets()
         val s = Cage.snapshot(me, true, r, legacy, now, owner, true, true, false, false)
-        return CageGate.decide(CageGate.Query(id, e, t, local, r, s, now, strict, shared, { it == "home.app" }, granted, remembered, account, declined = declined))
+        return CageGate.decide(CageGate.Query(id, e, t, local, r, s, now, strict, shared, { it == "home.app" }, granted, remembered, account, declined = declined, jsIsolated = jsIsolated))
     }
     private fun v(id: String, r: CageRecord, vararg a: Pair<String, String>) = decide(id, r, args(*a)).verdict
     private val z = CageRecord(Level.Z, fallback = Level.CHAT)
@@ -121,11 +121,15 @@ class CageGateTest {
     }
 
     @Test fun externalAgentsCannotBorrowTheLocalRole() {
-        for (id in listOf("fds.task", "schedule.add", "memory.recall", "code.js", "code.exec", "code.read", "schedule.list", "notes.read")) {
+        for (id in listOf("fds.task", "schedule.add", "memory.recall", "code.run", "code.exec", "code.read", "schedule.list", "notes.read")) {
             assertEquals(id, ASK, decide(id, z, local = false).verdict)
         }
         for (id in listOf("calc.eval", "web.search", "notifications.read", "methods")) assertEquals(id, DIRECT, decide(id, z, local = false).verdict)
         assertEquals(DIRECT, decide("code.read", z, local = false, shared = false).verdict)
+        // JavaScript 和 Lua 在隔离进程里，只能计算；手机没有 JavaScript 隔离环境时照旧先问
+        for (id in listOf("code.js", "code.lua")) assertEquals(id, DIRECT, decide(id, z, local = false).verdict)
+        for (r in listOf(z, g)) assertEquals(ASK, decide("code.js", r, local = false, jsIsolated = false).verdict)
+        assertEquals(DENY, decide("code.js", CageRecord(Level.CHAT), local = false).verdict)
         assertEquals(ASK, decide("fds.task", g, local = false).verdict); assertEquals(DIRECT, decide("fds.task", t, local = false).verdict)
         assertEquals(DENY, decide("fds.task", t.copy(bans = setOf(Ban("ALL", Kind.APP, "x.y"))), local = false).verdict)
     }

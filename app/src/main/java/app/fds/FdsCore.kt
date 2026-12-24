@@ -151,7 +151,7 @@ class FdsCore(context: Context) {
         register(NavTool())
         register(app.fds.tools.device.CalcTool(appContext))
         register(app.fds.tools.code.JsTool(appContext))
-        register(app.fds.tools.code.LuaTool())
+        register(app.fds.tools.code.LuaTool(appContext))
         register(app.fds.tools.code.PreviewTool(appContext))
         register(app.fds.tools.device.FlashlightTool(context))
         register(app.fds.tools.device.MediaControlTool(context))

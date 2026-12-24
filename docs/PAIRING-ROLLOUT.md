@@ -104,7 +104,7 @@
 
 ## 2026-12-22 纯计算免询问（创始人决定）与待 GPT 事项
 - 1.9.274 起外部 AI 使用 calc.eval 不再询问（RelayLogic.autoAllowed）。「仅对话」级别仍拒绝。
-- 创始人原意还包括 code.js / code.lua / compute.python，暂未放开：
+- 创始人原意还包括 code.js / code.lua / compute.python。code.js、code.lua 已在 1.9.301 收进隔离进程并放开；下面是当时没放开的原因：
   - compute.python：协调器限定本地角色（origin.remote 一律拒绝）。**请 GPT 评估为已配对外部 AI 提供入场租约**（撤销、一次性交付、限流与本地一致）。在此之前不再列给外部 AI。
   - code.js：共享渲染进程，死循环超时后渲染进程仍被占用；断网依赖 blockNetworkLoads，WebSocket / WebRTC 未验证。
   - code.lua：1.9.274 起死循环可停，但在 FDS 主进程内，内存无硬上限。

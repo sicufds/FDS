@@ -19,8 +19,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /*
- * 编程环境：JavaScript 与 Lua。两者都在隔离环境里运行：不能联网、不能读写文件、调不到手机功能，
- * 只能计算并返回文字。需要动手机的事仍走 FDS 工具和授权。
+ * 编程环境：JavaScript 与 Lua。两者各在系统给的隔离进程里运行（JsBox、LuaBox）：不能联网、不能读写文件、
+ * 调不到手机功能，只能计算并返回文字。需要动手机的事仍走 FDS 工具和授权。
  */
 
 private fun codeSchema(): JsonObject = buildJsonObject {
@@ -36,7 +36,7 @@ private fun codeSchema(): JsonObject = buildJsonObject {
 private fun d(id: String, name: String, description: String) = ToolDescriptor(
     id = id, version = 1, name = name, description = description, inputSchema = codeSchema(),
     risk = RiskLevel.LOW, requiredCapabilities = emptySet(),
-    approval = ApprovalMode.NEVER, timeoutMs = 35_000, readOnly = true
+    approval = ApprovalMode.NEVER, timeoutMs = 60_000, readOnly = true
 )
 
 private fun codeOf(a: JsonObject) = (a["code"] as? JsonPrimitive)?.contentOrNull
@@ -44,60 +44,29 @@ private fun codeOf(a: JsonObject) = (a["code"] as? JsonPrimitive)?.contentOrNull
 private fun timeoutOf(a: JsonObject) = ((a["timeout_seconds"] as? JsonPrimitive)?.intOrNull ?: 10).coerceIn(1, 30)
 private const val MAX_OUT = 20_000
 
-/** code.js：在断网的浏览器内核里运行 JavaScript。console.log 的内容和最后一个表达式的值会返回。 */
+/** code.js：运行 JavaScript。console.log 的内容和最后一个表达式的值会返回。 */
 class JsTool(context: Context) : Tool {
-    private val app = context.applicationContext
+    private val ctx = context.applicationContext
     override val descriptor = d("code.js", "运行 JavaScript",
-        "在隔离环境运行 JavaScript（ES2020+）。不能联网、不能读写文件。用 console.log 输出；最后一个表达式的值也会返回。" +
+        "在隔离环境运行 JavaScript（ES2020+）。不能联网、不能读写文件，没有 document、window。用 console.log 输出；最后一个表达式的值也会返回。" +
             "只支持同步代码。适合算法、数据处理、文本变换。")
 
     override fun describeAction(arguments: JsonObject) = "运行 JavaScript（" + (codeOf(arguments).lines().size) + " 行）"
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun execute(arguments: JsonObject): JsonObject {
         val code = codeOf(arguments)
-        val secs = timeoutOf(arguments)
         if (Looper.myLooper() == Looper.getMainLooper()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "不能在主线程运行")
-        val main = Handler(Looper.getMainLooper())
-        val done = CountDownLatch(1)
-        val out = AtomicReference<String?>(null)
-        val holder = AtomicReference<WebView?>(null)
-        // 同步执行：evaluateJavascript 取不到 Promise 的结果
         val wrapped = "(()=>{const __o=[];const __s=v=>{try{return typeof v==='string'?v:JSON.stringify(v)}catch(e){return String(v)}};" +
             "globalThis.console={log:(...a)=>__o.push(a.map(__s).join(' ')),error:(...a)=>__o.push('[error] '+a.map(__s).join(' ')),warn:(...a)=>__o.push('[warn] '+a.map(__s).join(' '))};" +
             "let __r,__e=null;try{__r=(0,eval)(" + Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(code)) + ")}catch(e){__e=String(e&&e.stack||e)}" +
             "if(__r&&typeof __r.then==='function'){__r=undefined;__e='不支持异步：请用同步代码'}" +
             "return JSON.stringify({out:__o.join('\\n'),result:__r===undefined?null:__s(__r),error:__e})})()"
-        main.post {
-            try {
-                val w = WebView(app)
-                holder.set(w)
-                // 代码占满内存时系统会杀掉网页进程；不接这个回调，整个 FDS 会跟着闪退
-                w.webViewClient = object : android.webkit.WebViewClient() {
-                    override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
-                        out.set(null); done.countDown()
-                        return true
-                    }
-                }
-                w.settings.javaScriptEnabled = true
-                w.settings.blockNetworkLoads = true
-                w.settings.allowFileAccess = false
-                w.settings.allowContentAccess = false
-                w.settings.domStorageEnabled = false
-                w.loadDataWithBaseURL("about:blank", "<html></html>", "text/html", "utf-8", null)
-                w.evaluateJavascript(wrapped) { v -> out.set(v); done.countDown() }
-            } catch (e: Throwable) { out.set(null); done.countDown() }
-        }
-        val finished = done.await(secs.toLong(), TimeUnit.SECONDS)
-        main.post { holder.getAndSet(null)?.let { try { it.stopLoading(); it.destroy() } catch (_: Throwable) {} } }
-        if (!finished) throw ToolException(ErrorCodes.EXECUTION_FAILED, "运行超过 $secs 秒，已停止")
-        val raw = out.get() ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "JavaScript 环境不可用")
-        return parse(raw)
+        return parse(try { app.fds.tools.device.JsSandbox.eval(ctx, wrapped, timeoutOf(arguments) * 1000L) }
+            catch (e: app.fds.core.isolation.JsBox.Trouble) { throw ToolException(ErrorCodes.EXECUTION_FAILED, e.message ?: "JavaScript 环境不可用") })
     }
 
     private fun parse(raw: String): JsonObject {
-        val inner = runCatching { (Json.parseToJsonElement(raw) as? JsonPrimitive)?.contentOrNull }.getOrNull()
-        val obj = inner?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+        val obj = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
         return buildJsonObject {
             put("language", "javascript")
             if (obj == null) put("note", "异步结果未取回：请把结果用同步代码算出并 console.log") else {
@@ -109,8 +78,9 @@ class JsTool(context: Context) : Tool {
     }
 }
 
-/** code.lua：在隔离的 Lua 5.2 解释器里运行（无 io/os/require/文件加载）。 */
-class LuaTool : Tool {
+/** code.lua：Lua 5.2（无 io/os/require/文件加载）。 */
+class LuaTool(context: Context) : Tool {
+    private val ctx = context.applicationContext
     override val descriptor = d("code.lua", "运行 Lua",
         "在隔离环境运行 Lua 5.2（只有 string/table/math/coroutine/bit32 库，没有 io、os、require）。用 print 输出，return 的值也会返回。")
 
@@ -119,7 +89,9 @@ class LuaTool : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val code = codeOf(arguments)
         val secs = timeoutOf(arguments)
-        val r = LuaSandbox.run(code, secs * 1000L)
+        if (Looper.myLooper() == Looper.getMainLooper()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "不能在主线程运行")
+        val r = try { app.fds.core.isolation.LuaBox.run(ctx, code, secs * 1000L) }
+            catch (e: app.fds.core.isolation.LuaBox.Trouble) { throw ToolException(ErrorCodes.EXECUTION_FAILED, e.message ?: "Lua 环境不可用") }
         if (r.timedOut) throw ToolException(ErrorCodes.EXECUTION_FAILED, "运行超过 $secs 秒，已停止")
         return buildJsonObject {
             put("language", "lua")

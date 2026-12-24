@@ -86,6 +86,11 @@
             android:name=".tools.device.PySandboxService"
             android:process=":py"
             android:exported="false" />
+        <service
+            android:name=".core.isolation.LuaBoxService"
+            android:process=":lua"
+            android:isolatedProcess="true"
+            android:exported="false" />
         <!-- Dormant isolation verification service; no device capabilities. -->
         <service
             android:name=".core.isolation.IsolationProbeService"

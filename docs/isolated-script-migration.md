@@ -1,5 +1,7 @@
 # FDS 脚本执行隔离迁移
 
+**2026-12-24 现状（1.9.301）**：JavaScript 和 Lua 已经完成。JavaScript 用 androidx.javascriptengine（系统 WebView 的隔离进程，见 JsBox.kt），与插件共用一条连接、各用各的环境；Lua 用 LuaBoxService（isolatedProcess，每次运行一个新进程）。真机环境测试见 CodeIsolationDeviceTest。Python 未完成，下文是此前的记录。
+
 ## 当前实际边界
 
 - PySandboxService 运行在 :py 进程，但 manifest 未声明 isolatedProcess；仍与宿主共享 UID。

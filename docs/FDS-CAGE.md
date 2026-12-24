@@ -95,7 +95,9 @@ adb 级 shell 可以停用或清除应用（包括 FDS）、修改安全设置�
 **创始人决定（2026-12-22）：不直接提供自由 shell，一律经 FDS-Actuator 执行，见第 6 节。**
 
 ### 5.2 A 类的隔离还不完整
-compute.python 已在独立进程，但只对本地智能体开放；JavaScript 在共享渲染进程，Lua 在主进程且无内存硬上限。放进 Z 级之前要统一收进 isolatedProcess。
+1.9.301 起，JavaScript（code.js、code.run、工作区 .js）在系统 WebView 提供的隔离进程里运行，Lua 在 FDS 自己的 isolatedProcess 里运行，两者都换了系统身份，没有 FDS 的文件、权限和网络，超时、停止、内存用完都只结束它自己。code.js、code.lua 因此按 A 类对外部智能体直接开放。手机的 WebView 太旧、没有隔离环境时，JavaScript 退回断网的网页内核，这时外部智能体仍要先问（Query.jsIsolated）。
+
+Python（code.exec、code.phone）还没迁移：它和 FDS 用同一个系统身份，靠审计钩子限制，不是隔离边界。compute.python 在独立进程，只对本地智能体开放。进展见 isolated-script-migration.md。
 
 ### 5.3 提示注入
 T 级智能体会读取网页、通知和文件，其中的文字可能诱导它执行操作。级别越高，第 3 节底线越必须由执行层保证，不能依赖模型判断。
@@ -277,7 +279,7 @@ T 级智能体会读取网页、通知和文件，其中的文字可能诱导它
 需要 Core 特别处理：
 1. `accountService` 目前只有 "social"，社交工具的账号名还没有可信来源，补不全按 DENY。
 2. `userAccount`（gh.*、web.ask_ai、ai_app.ask）使用用户本人的登录身份，不能用 E4 代替，现有逐项确认须保留。
-3. `UNISOLATED`（code.js / lua / run / exec）未证实隔离，Z 级直接使用 A、D1 之前须排除。
+3. `UNISOLATED` 未证实隔离，Z 级直接使用 A、D1 之前须排除。1.9.301 起只剩 code.run、code.exec。
 4. GET 的查询参数也能外发数据，目前仍归 E1，仅靠分类无法识别，须结合任务污点。
 5. root.shell、social.mark 归为 FORBIDDEN，切换后不可用；现在仍为每次询问。
 

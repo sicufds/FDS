@@ -203,7 +203,9 @@ internal object CageGate {
         /** 全局禁令，已经并在 record 里；对谁都一样，委托给别的角色也照样有效。 */
         val shared: Set<Ban> = emptySet(),
         /** 默认不替用户操作的应用，见 [Declined]。只在认得出对象时拦。 */
-        val declined: Set<String> = emptySet()
+        val declined: Set<String> = emptySet(),
+        /** 这台手机有没有 JavaScript 隔离环境。没有时 code.js 跑在网页内核里，不算隔离。 */
+        val jsIsolated: Boolean = false
     )
 
     /** 任何级别都逐次确认：删除、系统级改动、联系他人。 */
@@ -322,10 +324,12 @@ internal object CageGate {
         return null
     }
 
+    private fun loose(q: Query) = q.id in ToolEffects.UNISOLATED || (q.id == "code.js" && !q.jsIsolated)
+
     /** 表里写「直接」的那些类，在 Z 级或对外部智能体时是否真的可以不问。 */
     private fun quiet(q: Query, e: ToolEffect, level: Level): Boolean {
         // 派出去的任务用的是手机里角色的权限，不能让外部智能体借此绕开自己的限制
-        if (!q.local && level < Level.T && (Holds.PERSONAL in e.holds || q.id in LOCAL_INFO || q.id in ToolEffects.UNISOLATED ||
+        if (!q.local && level < Level.T && (Holds.PERSONAL in e.holds || q.id in LOCAL_INFO || loose(q) ||
             (q.sharedWorkspace && (Cls.D1 in e.classes || Holds.FILE in e.holds)))) return false
         return level > Level.Z || calm(q, e)
     }
@@ -335,7 +339,7 @@ internal object CageGate {
         if (Cls.REQUEST in e.classes) return true
         if (q.strict || q.id == "code.run") return false
         if (q.local) return true
-        return !e.delegates && Holds.PERSONAL !in e.holds && q.id !in LOCAL_INFO && q.id !in ToolEffects.UNISOLATED &&
+        return !e.delegates && Holds.PERSONAL !in e.holds && q.id !in LOCAL_INFO && !loose(q) &&
             !(q.sharedWorkspace && (Cls.D1 in e.classes || Holds.FILE in e.holds))
     }
 

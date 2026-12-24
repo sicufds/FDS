@@ -135,6 +135,7 @@ internal object CageRuntime {
             local, CageAccess.enforcementRecord(c, subject), snap, CageAccess.clock(c),
             strict = d.approval == ApprovalMode.ALWAYS || d.risk == RiskLevel.HIGH,
             sharedWorkspace = !local && Workspaces.assigned(c, Workspaces.REMOTE) == null,
+            jsIsolated = d.id == "code.js" && app.fds.core.isolation.JsBox.supported,
             infrastructure = infra, granted = granted(subject, holder, snap.effectiveLevel),
             remembered = remembered(c, subject, d.id, a), account = account(c, subject, e, a, snap.e4), shared = CageAccess.commonBans(c).orEmpty(), declined = CageAccess.declined(c)
         )).copy(apps = targets.known[Kind.APP].orEmpty(), level = snap.effectiveLevel, generation = generation)

@@ -18,7 +18,7 @@
 | 多设备派活（一台想，一台做） | 配对逻辑、加密通道、步骤记录已写，三个安卓版本的模拟器通过。没有任何入口会调用 | 中转站两个入口、记录落盘、接入 Core、界面、两台真机。首次认证没有独立的密码学审查。见 [DEVICE-LINK](DEVICE-LINK.md) |
 | 内置启动器（不装 Shizuku 也能用高级权限） | 配对页面和底层组件已写，入口只在测试包里显示 | 真机结果。见 [FDS-BRIDGE-ARCHITECTURE](FDS-BRIDGE-ARCHITECTURE.md) |
 | 系统命令执行器（Actuator） | 只有设计 | 依赖内置启动器或 Shizuku。见 [FDS-CAGE](FDS-CAGE.md) |
-| 代码运行隔离 | 插件已经在隔离环境里运行 | 智能体用的 JavaScript、Lua、Python 还没迁过去。见 [isolated-script-migration](isolated-script-migration.md) |
+| 代码运行隔离 | 插件，以及智能体用的 JavaScript、Lua 已经在隔离进程里运行（1.9.301） | 智能体用的 Python 还没迁过去。见 [isolated-script-migration](isolated-script-migration.md) |
 | 专用设备（DPM） | 级别和判断已有 | 把手机设成专用设备的引导，以及退出办法的真机验证 |
 | 命令层 | 外部 AI、手机里的智能体、网页版 AI、插件都能用 | 网页版 AI 只用命令、不再同时给旧工具；`import fds` 的 Python 库 |
 | 本地安全控制中心 | 旧的实验代码，没有入口 | 清理 |

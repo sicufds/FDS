@@ -36,8 +36,8 @@ internal data class ToolEffect(
 )
 
 internal object ToolEffects {
-    /** 还没有进入独立进程、不能算作已隔离的代码环境。Z 级开放 A 类之前必须先迁移。 */
-    val UNISOLATED = setOf("code.js", "code.lua", "code.run", "code.exec")
+    /** 不能当作隔离代码直接放行：Python 和 FDS 用同一个系统身份，code.run 还能指定手机里的文件。 */
+    val UNISOLATED = setOf("code.run", "code.exec")
 
     /** 统一入口：执行前已改写成具体工具；以原名到达 Core 时按未知处理。 */
     val ROUTED = setOf("file.read", "file.write", "file.edit", "file.list", "file.op", "memory")

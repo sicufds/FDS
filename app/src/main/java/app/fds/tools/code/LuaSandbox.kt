@@ -10,7 +10,7 @@ import org.luaj.vm2.lib.VarArgFunction
 /**
  * Lua 5.2 解释器，去掉文件、加载外部代码和 Java 入口。
  * 线程中断停不掉 luaj 的死循环，所以每条指令前检查截止时间，到点抛 Error（Lua 的 pcall 接不住）。
- * 内存没有硬上限：这不是给不可信代码用的隔离边界。
+ * 解释器本身不是隔离边界，内存也没有硬上限，所以只在隔离进程里用，见 LuaBox。
  */
 internal object LuaSandbox {
     const val MAX_OUT = 20_000
