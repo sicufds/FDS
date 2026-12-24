@@ -1,6 +1,6 @@
 name: Python in the system sandbox
 
-# 试验：Python 的 WebAssembly 版能不能在系统的 JavaScript 隔离进程里运行。只在一次性模拟器上跑，不进正式包。
+# 只跑「智能体用的 Python 在系统隔离进程里」这一组测试，改这部分时用它，比全套快。
 on:
   workflow_dispatch:
 
@@ -83,13 +83,11 @@ jobs:
           "$SDK_ROOT/emulator/emulator" -list-avds | grep -Fx fds_python_ci
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
-      - name: Prepare Python
-        run: python3 tools/pywasm/prepare.py build/pywasm-assets/pywasm
       - name: Build the test packages
         shell: bash
         run: |
           for attempt in 1 2 3; do
-            gradle -PfdsSecurityEmulator=true -PfdsPythonWasm=true :app:assembleDebug :app:assembleDebugAndroidTest && exit 0
+            gradle -PfdsSecurityEmulator=true :app:assembleDebug :app:assembleDebugAndroidTest && exit 0
             sleep 15
           done
           exit 1
@@ -111,6 +109,6 @@ jobs:
           adb -s "$ANDROID_SERIAL" shell dumpsys package com.google.android.webview | grep -m1 versionName || true
           adb -s "$ANDROID_SERIAL" logcat -c || true
           code=0
-          gradle -PfdsSecurityEmulator=true -PfdsPythonWasm=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=app.fds.core.isolation.PythonWasmDeviceTest" --stacktrace || code=$?
-          adb -s "$ANDROID_SERIAL" logcat -d -v time -s FdsPython:I | tail -40
+          gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=app.fds.core.isolation.PythonIsolationDeviceTest" --stacktrace || code=$?
+          adb -s "$ANDROID_SERIAL" logcat -d -v time -s FdsPython:I | tail -60 | sed 's/^/error-free note: /'
           exit $code

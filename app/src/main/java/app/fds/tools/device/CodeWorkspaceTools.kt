@@ -339,7 +339,7 @@ internal fun nearestHint(text: String, old: String): String {
 class CodeExecTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "code.exec", version = 1, name = "运行工作区代码",
-        description = "跑代码。最常用：直接把 Python 代码放在 code 里（不写 main），一步运行，用 print 输出。写成文件的程序就传 main。main 以 .py 结尾就用内置 Python 3.12 运行（工作区里的其他 .py 可以直接 import；不能联网、不能起子进程、只能读写工作区；标准库和 openpyxl、pypdf、PIL(Pillow) 可用，没有 numpy；用户装了 Python 加料包时还有 bs4、tabulate、dateutil、markdown（import 失败就是没装）；大文件只写在 files/ 下；一次脚本尽量多做事（把要查的东西一次全打印出来），别每次只查一点；测试用 assert 或 unittest，unittest 记得写 unittest.main(exit=False)；出错给文件名和行号）；否则按下面的 JavaScript 方式运行：先按顺序加载 libs 里的文件，再运行 main。同步代码，不能联网，10 秒上限；用 console.log 输出，return 返回结果。" +
+        description = "跑代码。最常用：直接把 Python 代码放在 code 里（不写 main），一步运行，用 print 输出。写成文件的程序就传 main。main 以 .py 结尾就用内置 Python 3 运行（工作区里的其他 .py 可以直接 import；不能联网、不能起子进程、只能读写工作区，改动在跑完后写回，超时的不写；标准库和 openpyxl、pypdf、PIL(Pillow) 可用，没有 numpy；用户装了 Python 加料包时还有 bs4、tabulate、dateutil、markdown（import 失败就是没装）；大文件只写在 files/ 下；一次脚本尽量多做事（把要查的东西一次全打印出来），别每次只查一点；测试用 assert 或 unittest，unittest 记得写 unittest.main(exit=False)；出错给文件名和行号）；否则按下面的 JavaScript 方式运行：先按顺序加载 libs 里的文件，再运行 main。同步代码，不能联网，10 秒上限；用 console.log 输出，return 返回结果。" +
             "内置小测试：test('名字', function(){ assertEq(实际, 期望) })，也可以用 assert(条件, 说明)；运行结束会自动汇总“通过 x/y”，失败会列出原因。" +
             "出错时返回报错所在的文件名、行号和那一行的内容：照着改，改完再运行，直到通过。每次运行前都会请用户确认。" +
             "临时查一下、跑一次就丢的小脚本：直接把代码放在 code 里（main 可以不写，默认 _run.py），写文件和运行一步完成，不用先 code.write。",

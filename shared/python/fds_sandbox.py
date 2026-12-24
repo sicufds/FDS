@@ -183,7 +183,8 @@ def run_compute(ws, main):
     return run(ws, main, compute=True)
 
 
-def run(ws, main, bridge=None, undo=None, compute=False):
+def run(ws, main, bridge=None, undo=None, compute=False, isolated=False):
+    """isolated：在系统的隔离进程里（PyBox），那里只有这个工作区的一份拷贝。下面的检查只剩把话说清楚的作用。"""
     if bridge is not None:
         _install_fds(bridge)
     ws = os.path.realpath(ws)
@@ -210,7 +211,7 @@ def run(ws, main, bridge=None, undo=None, compute=False):
             if extra.startswith('/data/user/0/'):
                 read_ok.append('/data/data/' + extra[len('/data/user/0/'):])
     # 先把常用库加载好（在沙箱生效前），脚本里再 import 就不用读文件
-    for mod in ("PIL.Image", "PIL.PngImagePlugin", "PIL.JpegImagePlugin", "PIL.ImageDraw", "PIL.ImageOps", "PIL.ImageEnhance", "openpyxl", "pypdf",
+    for mod in () if isolated else ("PIL.Image", "PIL.PngImagePlugin", "PIL.JpegImagePlugin", "PIL.ImageDraw", "PIL.ImageOps", "PIL.ImageEnhance", "openpyxl", "pypdf",
                 "heapq", "statistics", "random", "bisect", "colorsys", "csv", "datetime", "decimal", "fractions", "hashlib", "base64",
                 "struct", "array", "math", "itertools", "functools", "textwrap", "difflib", "unicodedata", "re._casefix", "fds_tex"):
         try:
@@ -233,8 +234,14 @@ def run(ws, main, bridge=None, undo=None, compute=False):
     def deny(what, p):
         raise PermissionError("FDS 沙箱不允许" + what + "：" + str(p))
 
+    # 隔离进程里的 /tmp 只在内存里，跑完就没了
+    write_ok = [ws, "/tmp"] if isolated else [ws]
+
+    def writable(p):
+        return any(_under(p, a) for a in write_ok)
+
     def readable(p):
-        return _under(p, ws) or any(_under(p, a) for a in read_ok)
+        return writable(p) or any(_under(p, a) for a in read_ok)
 
     # 1.8.20：代码里写 Documents/…、Download/… 这类“手机路径”只会落在工作区里，还会撑爆工作区。直接拦住并说清楚正确做法。
     phone_dirs = ("mydocuments", "documents", "download", "downloads", "dcim", "pictures", "music", "movies", "sdcard", "storage", "我的文档")
@@ -283,7 +290,7 @@ def run(ws, main, bridge=None, undo=None, compute=False):
                 flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND))
             if writing and phone_like(p):
                 deny_phone(p)
-            if not (_under(p, ws) if writing else readable(p)):
+            if not (writable(p) if writing else readable(p)):
                 deny("访问文件", p)
             if writing and undo is not None:
                 before(path)
@@ -293,7 +300,7 @@ def run(ws, main, bridge=None, undo=None, compute=False):
                     rp = os.path.realpath(os.fsdecode(a))
                     if event == "os.mkdir" and phone_like(rp):
                         deny_phone(rp)
-                    if not _under(rp, ws):
+                    if not writable(rp):
                         deny("修改文件", os.fsdecode(a))
             if event in ("os.symlink", "os.link"):
                 deny("创建文件别名", event)

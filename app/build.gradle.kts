@@ -56,8 +56,6 @@ android {
     if (fixture) {
         sourceSets.getByName("androidTest").java.srcDir("src/securityFixtureTest/java")
         sourceSets.getByName("androidTest").java.srcDir("src/admissionTest/java")
-        // 试验用的 Python（tools/pywasm），只进测试包
-        if (providers.gradleProperty("fdsPythonWasm").orNull == "true") sourceSets.getByName("androidTest").assets.srcDir(rootProject.layout.buildDirectory.dir("pywasm-assets"))
     }
     if (signedUpdateProfile) {
         sourceSets.getByName("release").manifest.srcFile("src/productionWorker/AndroidManifest.xml")
@@ -229,3 +227,19 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("deb
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
     if (securityArm64 || (embeddedPython && securityEmulator)) it.enable = false
 }
+
+// 在系统隔离进程里跑的 Python：打包时按写死的版本和校验值下载，整理进 assets/py（见 tools/pywasm）。
+abstract class PreparePython : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+    @get:Internal abstract val script: RegularFileProperty
+    @get:Internal abstract val cache: DirectoryProperty
+    @get:OutputDirectory abstract val out: DirectoryProperty
+    @get:Inject abstract val exec: ExecOperations
+    @TaskAction fun run() { exec.exec { commandLine("python3", script.get().asFile.path, out.get().dir("py").asFile.path, cache.get().asFile.path) } }
+}
+val preparePython = tasks.register<PreparePython>("preparePython") {
+    sources.from(rootProject.fileTree("tools/pywasm"), rootProject.file("shared/python/fds_sandbox.py"), fileTree("src/main/python"))
+    script.set(rootProject.file("tools/pywasm/prepare.py"))
+    cache.set(File(gradle.gradleUserHomeDir, "fds-python"))
+}
+androidComponents { onVariants { it.sources.assets?.addGeneratedSourceDirectory(preparePython, PreparePython::out) } }

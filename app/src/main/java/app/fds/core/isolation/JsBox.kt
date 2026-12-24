@@ -46,7 +46,7 @@ internal object JsBox {
     }
 
     /** 只能在后台线程调用。 */
-    fun open(c: Context): Lease {
+    fun open(c: Context, heap: Long = HEAP): Lease {
         if (!supported) throw Trouble("手机的「Android System WebView」版本太旧，没有隔离环境。请在应用商店更新它，再试一次。")
         val l = synchronized(lock) {
             (link ?: Link(try { JavaScriptSandbox.createConnectedInstanceAsync(c.applicationContext).get(20, TimeUnit.SECONDS) }
@@ -55,7 +55,7 @@ internal object JsBox {
         }
         return try {
             val p = IsolateStartupParameters()
-            if (l.box.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_ISOLATE_MAX_HEAP_SIZE)) p.maxHeapSizeBytes = HEAP
+            if (l.box.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_ISOLATE_MAX_HEAP_SIZE)) p.maxHeapSizeBytes = heap
             Lease(l, l.box.createIsolate(p))
         } catch (e: Exception) { release(l, true); throw Trouble("隔离环境没有启动，请再试一次。") }
     }
