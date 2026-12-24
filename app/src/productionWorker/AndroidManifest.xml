@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="app.fds.android.pythonworker.prod.permission.PREVIEW" />
+    <queries><package android:name="app.fds.android.pythonworker.prod" /></queries>
+    <application>
+        <!-- Both signed host profiles must have no shared-UID Python service. -->
+        <service android:name=".tools.device.PySandboxService" tools:node="remove" />
+    </application>
+</manifest>

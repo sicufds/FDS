@@ -1,0 +1,359 @@
+# FDS 插件说明书
+
+插件是一段 JavaScript 代码，在手机上写，在手机上跑。不用电脑，也不用先学完 JavaScript，照着下面一节一节试就行。
+
+## 1. 第一行代码
+
+在「我的」里打开「插件与扩展」，点「写一个插件」，在代码框里输入：
+
+```
+print("你好")
+```
+
+点「运行」，下面的「输出」里会出现「你好」。
+
+print 的意思是「显示」。括号里放要显示的东西，文字要用英文引号包起来。
+
+## 2. 符号要用英文的
+
+代码里的引号、括号、逗号都要用英文的。中文输入法打出来的看着一样，代码不认。
+
+输入框上面那排按键打出来的都是英文符号。打错了也没关系，运行时会告诉你是第几行，还可以点一下全部换掉。
+
+引号里面是给人看的文字，用什么符号都行。
+
+## 3. 让手机做事
+
+fds 后面写一条命令，手机就会照做。先去「设置」里打开「手机文件」，再运行：
+
+```
+const list = await fds("file ls /sdcard/Download")
+print(list)
+```
+
+这两行的意思是：列出下载文件夹里的东西，把结果起名叫 list，再显示出来。
+
+- const 是「起个名字」，以后写这个名字就代表那个结果。
+- await 是「等它做完」。每次用 fds 都要写，不写就拿不到结果。
+
+第一次做某件事时会弹窗问你，点「允许」它才继续。
+
+## 4. 命令怎么写
+
+常用的命令：
+
+```
+file ls /sdcard/Download          看文件夹里有什么
+file find /sdcard 发票             按名字找文件
+file cat /sdcard/Download/a.txt   读文件
+file mkdir /sdcard/Download/新的   新建文件夹
+file mv 来源 目标                  移动或改名
+file rm 文件                       移进回收站
+app open 计算器                    打开应用
+screen read                       看屏幕上有什么
+screen tap 确定                    点屏幕上的「确定」
+web get https://example.com       读网页
+undo                              看最近的改动，加编号就撤回
+```
+
+想看全部命令，运行这一行：
+
+```
+print(await fds("help"))
+```
+
+想看某一条的详细写法：
+
+```
+print(await fds("file mv --help"))
+```
+
+## 5. 把名字拼进命令
+
+文件名每次不一样时，用加号拼起来。名字里可能有空格，所以用 quote 包一下：
+
+```
+const name = "我的 笔记.txt"
+print(await fds("file cat " + quote("/sdcard/Download/" + name)))
+```
+
+## 6. 问用户
+
+input 会弹窗问一句话，等你回答：
+
+```
+const name = await input("要找什么文件？")
+print(await fds("file find /sdcard " + quote(name)))
+```
+
+也可以给几个选项让人点，最多 4 个：
+
+```
+const pick = await input("放到哪里？", ["图片", "文档", "不动"])
+print("你选了 " + pick)
+```
+
+## 7. 如果……就……
+
+```
+const pick = await input("要继续吗？", ["继续", "算了"])
+if (pick === "继续") {
+  print("好，继续")
+} else {
+  print("那就不做了")
+}
+```
+
+比较两个东西是不是一样，用三个等号。
+
+## 8. 一个一个处理
+
+fds.json 会把结果变成一份清单，每一项都有 name（名字）、path（位置）、dir（是不是文件夹）、bytes（大小）。
+
+```
+const list = await fds.json("file ls /sdcard/Download")
+for (const f of list) {
+  if (f.name.endsWith(".txt")) {
+    print(f.name + "，" + f.bytes + " 字节")
+  }
+}
+```
+
+for 的意思是「清单里的每一项都做一遍」。endsWith 是「以……结尾」。
+
+能用 fds.json 的有：file ls、file find、app list、screen read。
+
+## 9. 出错了怎么办
+
+一条命令没做成，插件会停在那一行，并写明原因。不想停下来，就用 try 包住：
+
+```
+try {
+  await fds("file cat /sdcard/Download/没有这个.txt")
+} catch (e) {
+  print("没读到：" + e.message)
+}
+```
+
+常见的报错：
+
+- 「没有叫某某的东西」：名字拼错了，或者文字忘了加引号。
+- 「少了右括号」：数一数左右括号是不是一样多。
+- 「代码没写完」：最后少了 } 或 )。
+- 「这里少了 await」：在 fds 前面补上 await。
+- 「没有申请某某权限」：去「设置」里打开它。
+
+## 10. 等一等
+
+打开应用、换页面都要时间。sleep 是等几秒，screen wait 是等到某段文字出现：
+
+```
+await fds("app open 设置")
+await sleep(1)
+print(await fds("screen read"))
+```
+
+## 11. 联网
+
+先在「设置」的「联网的网站」里写上要访问的网站，例如 example.com，再运行：
+
+```
+print(await fds("web get https://example.com"))
+```
+
+没写上的网站访问不了。网站给的是 JSON 时，用 JSON.parse 变成清单。
+
+## 12. 停下来
+
+运行时点「停止」会马上停。写了停不下来的循环也没关系，照样能停。
+
+改过的文件都有备份，可以在「撤回改动与备份」里撤回。
+
+## 13. 给别人用
+
+在「设置」里写好名字和一句说明，点「发给别人」，会做成一个 .fdsmod 文件。对方在同一个页面点「导入 .fdsmod」就能装。
+
+对方会看到：未经审核、你的指纹、它申请的权限，还能看到全部代码。
+
+每次分享，版本号会自动加一。对方装过旧的，导入新的就是更新。
+
+代码里不要写密码和钥匙，别人看得到。
+
+## 14. 连续看画面
+
+screen read 只能读文字，而且每次都要等。要看颜色、图案，或者画面一直在变，用 watch。先在「设置」里打开「屏幕」，再运行：
+
+```
+const cam = await watch()
+while (true) {
+  const f = await cam.next()
+  print(f.width + " x " + f.height)
+}
+```
+
+watch 会弹出系统的「共享屏幕」窗口，选「共享一个应用」最稳妥：别的应用和通知都不会被拍进去。
+
+cam.next() 等到画面有变化就给你最新的一帧。画面一秒没动，会把同一帧再给一次，这时 f.still 是 true。
+
+画面只在内存里，不会存成文件。切到 FDS、系统设置、银行类应用，或者拉下通知栏时，插件会等着，切回来接着给。
+
+## 15. 在画面里找东西
+
+坐标都是屏幕上的位置，左上角是 0, 0。
+
+某一点是什么颜色：
+
+```
+const cam = await watch()
+const f = await cam.next()
+print(await f.color(500, 800))
+```
+
+找一种颜色的色块，从大到小排。near 是允许差多少，数字越大越宽松；min 是最小多大，用来去掉杂点：
+
+```
+const cam = await watch()
+const f = await cam.next()
+const list = await f.find("#ff3b30", { near: 30, min: 200 })
+for (const h of list) {
+  print(h.x, h.y, h.size)
+}
+```
+
+找一张图。先用 cut 从画面上剪一块，四个数字是左、上、右、下；存起来以后还能用：
+
+```
+const cam = await watch()
+const f = await cam.next()
+const icon = await f.cut([100, 200, 220, 320])
+await icon.save("/sdcard/Pictures/图标.png")
+```
+
+以后读出来，在画面里找和它一样的地方。like 是要多像，1 是完全一样：
+
+```
+const icon = await picture("/sdcard/Pictures/图标.png")
+const cam = await watch()
+const f = await cam.next()
+const list = await f.match(icon, { like: 0.9 })
+if (list.length > 0) await tap(list[0])
+```
+
+tap 点一个位置，可以写 tap(x, y)，也可以直接给它找到的那一项。它只管点，不核对结果，所以很快。
+
+只看画面的一部分会快很多，加上 area：
+
+```
+const cam = await watch()
+const f = await cam.next()
+print(await f.find("#ffffff", { area: [0, 0, 1080, 600] }))
+```
+
+## 16. 自己处理像素
+
+前面几种不够用时，可以把像素拿出来自己算。每个点四个数：红、绿、蓝、透明，从 0 到 255：
+
+```
+const cam = await watch()
+const f = await cam.next()
+const p = await f.pixels({ area: [0, 0, 400, 400], width: 100, height: 100 })
+let sum = 0
+for (let i = 0; i < p.data.length; i += 4) sum += p.data[i]
+print("平均红色 " + Math.round(sum / (p.width * p.height)))
+```
+
+width 和 height 是缩到多大，越小越快。
+
+f.changed(以前的画面) 告诉你有多少变了，0 是没变，1 是全变了。
+
+插件会留着最近 4 帧，更早的会丢掉。要留着用，先 cut 剪下来；用完的调用 drop() 丢掉。
+
+f.age 是这一帧从出现到你拿到，过了多少毫秒，用它看快不快。
+
+## 17. 用模型认东西
+
+颜色和图案认不出来的东西，可以交给一个训练好的小模型。模型在手机上算，不联网。大部分插件用不到这一节。
+
+先准备三样：
+
+1. 在「设置」里打开「本地模型」。
+2. 第一次点「运行」时，FDS 会带你去下载「模型运行模块」。它是单独的安装包，约 17 MB，不用时可以卸载。
+3. 一个 .onnx 格式的模型文件，放进手机的下载文件夹。FDS 不带模型。用别的工具训练的模型，一般都能导出成这种格式。
+
+先看模型要什么、给什么：
+
+```
+const m = await model("/sdcard/Download/模型.onnx")
+print(m.inputs)
+print(m.outputs)
+```
+
+name 是名字，shape 是形状。1, 3, 320, 320 的意思是：一张图，三种颜色，宽和高都是 320。-1 是大小不固定。
+
+把画面交给它，FDS 会自动缩放、排好颜色：
+
+```
+const m = await model("/sdcard/Download/模型.onnx")
+const cam = await watch()
+const f = await cam.next()
+const out = await m.run(f, { range: [0, 1] })
+print(Object.keys(out))
+```
+
+每个模型训练时处理图片的办法不一样，要和它当初的一样，结果才对。可以写的有：
+
+- range: [0, 1]：每个颜色从几到几。默认 0 到 1，也有的要 [-1, 1] 或 [0, 255]。
+- order: "bgr"：蓝色在前。默认红色在前。
+- mean 和 std：各三个数，先减去 mean，再除以 std。
+- area: [左, 上, 右, 下]：只用画面的一部分。
+- width 和 height：模型的大小不固定时，缩到多大。
+
+缩放时不保留长宽比。模型是正方形的，最好用 area 剪出正方形的一块。
+
+结果按输出的名字放着，每个有 shape（形状）和 data（一长串数字）。这段从分数里找最大的一个：
+
+```
+const m = await model("/sdcard/Download/模型.onnx")
+const out = await m.run(await picture("/sdcard/Pictures/图.png"))
+const d = out[m.outputs[0].name].data
+let best = 0
+for (let i = 1; i < d.length; i++) if (d[i] > d[best]) best = i
+print("第 " + best + " 类，分数 " + d[best])
+```
+
+不是图片的输入，直接给数字：
+
+```
+const m = await model("/sdcard/Download/模型.onnx")
+const out = await m.run([0.5, 1, 2])
+```
+
+有好几个输入，就写上名字：m.run({ 名字: 画面, 另一个名字: [1, 2] })。形状猜不出来时写成 { data: [1, 2], shape: [1, 2] }。
+
+模型只用加载一次，放在循环外面。同时最多开 4 个，用完的 await m.close()。
+
+觉得慢，换一种算法再试：model("位置", { use: "xnnpack" })，或者 { use: "nnapi" }，后面这个会用手机的 AI 芯片。哪种快要看手机和模型，有的模型换了反而更慢。
+
+## 18. 全部写法
+
+- print(内容)：显示，可以用逗号写好几个。
+- await fds("命令")：执行命令，得到文字。
+- await fds.json("命令")：执行命令，得到清单。
+- await input("问题")：弹窗问一句。后面加 ["选项1", "选项2"] 就变成点选。
+- await sleep(秒)：等一会儿。
+- quote(文字)：给命令里的名字加好引号。
+- await watch()：开始看屏幕。可以写 watch({ scale: 1 })，数字是画面缩小几倍，1 最清楚，也最慢。
+- await cam.next()：最新的一帧；await cam.stop()：不看了。
+- 画面和图片都能用：color、find、match、cut、changed、pixels、save、drop，前面都要写 await。
+- await picture("位置")：读一张图片。
+- await tap(x, y)：点一下。
+- await model("位置")：打开一个模型；await m.run(画面)：运行；await m.close()：关掉。
+
+其余就是普通的 JavaScript，网上的教程都适用。不能用的有：网页专用的东西（document、window）、fetch、setTimeout、import。
+
+## 19. 插件不能做什么
+
+- 付款、银行类应用、密码和验证码。
+- 改 FDS 自己的设置和权限。
+- 在后台自己启动：只有你点了「运行」才会跑。
+- 用没有申请的权限，或者访问没写上的网站。

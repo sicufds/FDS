@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "hostApi": 2,
+  "id": "fds.example.script",
+  "versionCode": 1,
+  "kind": "script",
+  "runtime": "python-worker-v1",
+  "keyId": "example-only",
+  "display": {
+    "title": "时间换算示例",
+    "summary": "仅演示格式，未签名。"
+  },
+  "files": [
+    {
+      "path": "src/main.py",
+      "role": "python",
+      "bytes": 32,
+      "sha256": "e630bc76da272e377dce962f070adde932bc27483ef458d5131192b6405ba818"
+    }
+  ],
+  "capabilities": [
+    "output.propose"
+  ],
+  "toolRequests": [
+    {
+      "toolId": "calc.eval",
+      "scope": "single-expression"
+    }
+  ],
+  "entry": "src/main.py"
+}

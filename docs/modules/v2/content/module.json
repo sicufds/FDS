@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 2,
+  "hostApi": 2,
+  "id": "fds.example.content",
+  "versionCode": 1,
+  "kind": "content",
+  "runtime": "none",
+  "keyId": "example-only",
+  "display": {
+    "title": "时间换算示例",
+    "summary": "仅演示格式，未签名。"
+  },
+  "files": [
+    {
+      "path": "reference/units.txt",
+      "role": "reference",
+      "bytes": 26,
+      "sha256": "780a8134ff8ba816eb588efad6dff1da132d0e07b8c79b2bd3294336d35178f6"
+    },
+    {
+      "path": "example/sample.txt",
+      "role": "example",
+      "bytes": 43,
+      "sha256": "1fb4588e41521fa353821067dcb0d1c403d0973d8935064a8f69463feb38862e"
+    },
+    {
+      "path": "prompt/style.txt",
+      "role": "prompt",
+      "bytes": 34,
+      "sha256": "6b282460d450059f87d21ba86848586d05739fe05819c54f1933ff5af6575875"
+    }
+  ],
+  "capabilities": [],
+  "toolRequests": []
+}

@@ -1,0 +1,96 @@
+package app.fds.plugin
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import android.os.Parcel
+import android.os.ParcelFileDescriptor
+import android.os.RemoteException
+import android.os.SharedMemory
+import app.fds.OptionalPackage
+import app.fds.plugin.wire.ModelWire
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** 连着「模型运行模块」。模型在那边的进程里算，数字用共享内存来回，不经过文字。都会阻塞，只能在后台线程用。 */
+internal class ModelRunner(private val c: Context) {
+    class Model(val id: Int, val inputs: List<Spec>, val outputs: List<Spec>)
+    private class Gone : IllegalStateException("模型运行时意外停止，可能是内存不够，或者模型文件有问题")
+    class Out(val name: String, val type: String, val shape: LongArray, val data: ByteArray)
+
+    @Volatile private var door: IBinder? = null
+    private var link: ServiceConnection? = null
+    /** 送数字用的一块内存，够大就一直用，不用每次重新要。 */
+    private var room: SharedMemory? = null; private var view: ByteBuffer? = null
+
+    private fun bind(): IBinder {
+        door?.takeIf { it.isBinderAlive }?.let { return it }
+        if (!OptionalPackage.MODEL.ready(c)) throw IllegalStateException(MISSING)
+        link?.let { try { c.unbindService(it) } catch (_: Exception) { } }
+        val got = CountDownLatch(1)
+        val l = object : ServiceConnection {
+            override fun onServiceConnected(n: ComponentName?, b: IBinder?) { door = b; got.countDown() }
+            override fun onServiceDisconnected(n: ComponentName?) { door = null }
+            override fun onNullBinding(n: ComponentName?) { got.countDown() }
+        }
+        link = l
+        val ok = try { c.bindService(Intent().setComponent(ComponentName(ModelWire.PACKAGE, ModelWire.SERVICE)), l, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT) } catch (_: SecurityException) { false }
+        if (!ok || !got.await(20, TimeUnit.SECONDS)) throw IllegalStateException("「模型运行模块」没有启动。卸载它，再到「插件与扩展」里重新下载")
+        return door ?: throw IllegalStateException("「模型运行模块」没有启动，请再运行一次")
+    }
+
+    private fun <T> call(code: Int, write: (Parcel) -> Unit, read: (Parcel) -> T): T {
+        val b = bind(); val data = Parcel.obtain(); val back = Parcel.obtain()
+        try {
+            write(data)
+            try { b.transact(code, data, back, 0) } catch (_: RemoteException) { door = null; throw Gone() }
+            if (back.readInt() != 0) throw IllegalStateException("模型出错：" + back.readString())
+            return read(back)
+        } finally { data.recycle(); back.recycle() }
+    }
+
+    fun open(file: ParcelFileDescriptor, size: Long, use: String, threads: Int): Model = try { load(file, size, use, threads) } catch (e: Gone) {
+        // 上一次运行刚结束，那边的进程正在退出，碰巧连上了它：等一下再连新的
+        Thread.sleep(500); load(file, size, use, threads) }
+
+    private fun load(file: ParcelFileDescriptor, size: Long, use: String, threads: Int): Model = call(ModelWire.OPEN, { d -> file.writeToParcel(d, 0); d.writeLong(size); d.writeString(use); d.writeInt(threads) }) { r ->
+        val id = r.readInt(); val o = JSONObject(r.readString()!!); fun list(k: String) = o.getJSONArray(k).let { l -> List(l.length()) { spec(l.getJSONObject(it)) } }
+        Model(id, list("inputs"), list("outputs")) }
+
+    @Synchronized fun run(m: Model, ins: List<TensorIn>): List<Out> {
+        val at = IntArray(ins.size); var all = 0L
+        for ((i, t) in ins.withIndex()) { at[i] = all.toInt(); all += (t.size + 7L) / 8 * 8; require(all <= ModelWire.MAX_BYTES) { "输入太大" } }
+        if ((room?.size ?: 0) < all) { free(); room = SharedMemory.create("fds-model-in", maxOf(1L, all).toInt()).also { view = it.mapReadWrite() } }
+        val to = view!!
+        for ((i, t) in ins.withIndex()) { val b = to.duplicate(); b.position(at[i]); b.limit(at[i] + t.size); t.write(b.slice().order(ByteOrder.nativeOrder())) }
+        return call(ModelWire.RUN, { d -> d.writeInt(m.id); d.writeInt(ins.size); for ((i, t) in ins.withIndex()) { d.writeString(t.name); d.writeString(t.type); d.writeLongArray(t.shape); d.writeInt(at[i]); d.writeInt(t.size) }; room!!.writeToParcel(d, 0) }) { r ->
+            val about = JSONArray(r.readString()!!)
+            SharedMemory.CREATOR.createFromParcel(r).use { memory -> val from = memory.mapReadOnly()
+                try { List(about.length()) { val o = about.getJSONObject(it); val s = spec(o); val b = from.duplicate(); b.position(o.getInt("at")); Out(s.name, s.type, s.shape, ByteArray(o.getInt("size")).also { x -> b.get(x) }) } } finally { SharedMemory.unmap(from) } }
+        }
+    }
+    private fun spec(o: JSONObject) = Spec(o.getString("name"), o.getString("type"), o.getJSONArray("shape").let { l -> LongArray(l.length()) { l.getLong(it) } })
+    private fun free() { view?.let { SharedMemory.unmap(it) }; view = null; room?.close(); room = null }
+
+    /** 从别的线程叫停正在算的那一次。算不停的，断开之后那边的进程会整个结束。 */
+    fun stop() {
+        door?.let { b -> val d = Parcel.obtain(); val r = Parcel.obtain(); try { b.transact(ModelWire.STOP, d, r, 0) } catch (_: Exception) { } finally { d.recycle(); r.recycle() } }
+        link?.let { try { c.unbindService(it) } catch (_: Exception) { } }; link = null; door = null
+    }
+    /** 运行结束时收尾。 */
+    fun close() { stop(); synchronized(this) { free() } }
+    fun drop(m: Model) { try { call(ModelWire.CLOSE, { it.writeInt(m.id) }) { } } catch (_: Exception) { } }
+
+    companion object {
+        /** 界面靠这几个字认出「要先下载模块」，给出下载的入口。 */
+        const val NAME = "模型运行模块"
+        const val MISSING = "要先下载「$NAME」，插件才能在手机上运行模型"
+        const val MAX_FILE = 1024L * 1024 * 1024
+    }
+}

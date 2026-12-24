@@ -1,0 +1,119 @@
+package app.fds.tools.shizuku
+
+import android.content.Context
+import app.fds.update.confirmationGate
+import android.content.pm.PackageManager
+import rikka.shizuku.Shizuku
+
+enum class ShizukuState { NOT_INSTALLED, NOT_RUNNING, NO_PERMISSION, READY }
+
+/**
+ * The only door to Shizuku. It runs a fixed, small set of commands built by FDS code
+ * (see ShizukuTools); the AI never supplies a command line.
+ */
+object ShizukuShell {
+    const val PACKAGE = "moe.shizuku.privileged.api"
+    const val REQUEST_CODE = 1001
+
+    fun installed(context: Context): Boolean = try {
+        context.packageManager.getPackageInfo(PACKAGE, 0)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun running(): Boolean = try {
+        Shizuku.pingBinder()
+    } catch (e: Throwable) {
+        false
+    }
+
+    private fun granted(): Boolean = try {
+        !Shizuku.isPreV11() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+    } catch (e: Throwable) {
+        false
+    }
+
+    fun state(context: Context): ShizukuState = when {
+        !running() -> if (installed(context)) ShizukuState.NOT_RUNNING else ShizukuState.NOT_INSTALLED
+        !granted() -> ShizukuState.NO_PERMISSION
+        else -> ShizukuState.READY
+    }
+
+    /** Set from the user's choice on the advanced-permission page: the phone is rooted and the user allowed FDS to use it. */
+    @Volatile
+    var rootEnabled = false
+
+    private fun shizukuReady(): Boolean = running() && granted()
+
+    /** True when commands can be run right now (through Shizuku, or through root if the user allowed it). */
+    fun ready(): Boolean = shizukuReady() || rootEnabled
+
+    /**
+     * Asks for root once (the root manager app, e.g. Magisk or KernelSU, shows its own allow box).
+     * Returns whether it worked and a short message. Waits up to 30 seconds; call from a background thread.
+     */
+    fun testRoot(): Pair<Boolean, String> {
+        return try {
+            val process = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
+            val result = java.util.concurrent.CompletableFuture<String>()
+            Thread { result.complete(process.inputStream.bufferedReader().readText()) }.start()
+            val out = try {
+                result.get(30, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (e: Exception) {
+                process.destroy()
+                return false to "等待超时：没有在 30 秒内点“允许”"
+            }
+            if (process.waitFor() == 0 && "uid=0" in out) true to "Root 可用 ✓" else false to "没有拿到 Root 权限（被拒绝，或手机没有 root）"
+        } catch (e: Exception) {
+            false to "这台手机没有 Root（找不到 su）"
+        }
+    }
+
+    private fun runRoot(command: String): Pair<Int, String> {
+        val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+        val out = process.inputStream.bufferedReader().readText()
+        return process.waitFor() to out.trim().take(6000)
+    }
+
+    /** Shows Shizuku's own permission box ("allow FDS?"). */
+    fun requestPermission() {
+        try {
+            if (running() && !Shizuku.isPreV11()) Shizuku.requestPermission(REQUEST_CODE)
+        } catch (e: Throwable) {
+            // state() will keep saying "no permission"
+        }
+    }
+
+    /** Runs one shell command with Shizuku's privileges. Returns exit code and the output (shortened). */
+    fun run(command: String): Pair<Int, String> =
+        confirmationGate.input(-1 to "正在进行本人确认，已暂停自动操作") { runAdmitted(command) }
+
+    // Typed read-only diagnostic used only by the existing foreground/account path.
+    // If Shizuku goes away, fail closed. Never surprise the user with a Root fallback.
+    internal fun authorizedShizuku(): Boolean = shizukuReady()
+
+    internal fun readResumedActivities(): String? = confirmationGate.input<String?>(null) {
+        if (!shizukuReady()) null else try {
+            val (code, out) = runShizuku("dumpsys activity activities | grep -E '^[[:space:]]*(topResumedActivity[[:space:]]*=|mResumedActivity[[:space:]]*:)'")
+            out.takeIf { code == 0 && shizukuReady() && it.length < 6000 }
+        } catch (_: Exception) { null }
+    }
+
+    private fun runAdmitted(command: String): Pair<Int, String> {
+        if (!shizukuReady() && rootEnabled) return runRoot(command)
+        return runShizuku(command)
+    }
+
+    private fun runShizuku(command: String): Pair<Int, String> {
+        val method = Shizuku::class.java.getDeclaredMethod(
+            "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java
+        )
+        method.isAccessible = true
+        val process = method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
+        val out = process.inputStream.bufferedReader().readText()
+        val err = process.errorStream.bufferedReader().readText()
+        val code = process.waitFor()
+        return code to (out + err).trim().take(6000)
+    }
+}

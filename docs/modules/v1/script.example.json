@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "fds.tex",
+  "kind": "script",
+  "versionCode": 1,
+  "hostApi": 1,
+  "runtime": "python-worker-v1",
+  "keyId": "example-only",
+  "files": [
+    {
+      "path": "src/main.py",
+      "bytes": 31,
+      "sha256": "7a7977ad084ce73c2e7821c6c35dce003102d91b2b90873f61a699429654d656",
+      "format": "py"
+    }
+  ],
+  "capabilities": [
+    "input.read",
+    "output.propose"
+  ],
+  "entry": "src/main.py"
+}

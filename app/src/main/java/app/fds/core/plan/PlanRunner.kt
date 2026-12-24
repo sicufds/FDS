@@ -1,0 +1,308 @@
+package app.fds.core.plan
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+
+/**
+ * 1.9.119：计划执行器（FDS 运行时 v3 的第一块）。
+ *
+ * 模型一次写出整份计划（声明式 JSON，不是代码），这里在手机上一步步执行、每步核对；
+ * 每一步都交给 [call]（即任务循环里原有的工具执行），安全闸、批准、撤回、日志一律照旧。
+ * 做不下去时返回「第几步、期望什么、屏幕上实际有什么」，让模型只重新规划剩下的步骤。
+ *
+ * 步骤（do）：open app | tap target [by=text|element] [index] | type text | keys [..] | scroll dir [until] [max] | back |
+ *   wait appears|gone [timeout] | expect any [timeout]（等一会儿，没等到只记下）| assert any [timeout]（必须成立）|
+ *   read pattern into | set var value | if_seen text then [else] | loop steps until [max] | call tool args
+ * 每步可带：optional（失败不算错）、retry（再试几次）。字符串里的 {变量} 会替换成 read/set 得到的值。
+ */
+class PlanRunner(
+    /** 执行一个工具，返回任务循环里的结果文字（{"ok":true,"data":{…}} 或 {"ok":false,…}）。 */
+    private val call: (String, JsonObject) -> String,
+    private val isCancelled: () -> Boolean = { false },
+    private val sleep: (Long) -> Unit = { Thread.sleep(it) },
+    private val onStep: (String) -> Unit = {},
+    private val maxSteps: Int = 80,
+    /** 技能重放时从用户原话里抠出的参数。 */
+    initVars: Map<String, String> = emptyMap()
+) {
+    /**
+     * kind（1.9.125）：not_found = 确定没执行（没找到目标、没看到文字），可以重试；
+     * denied = 被拒、被拦、被停，不重试、optional 也不能跳过；
+     * refused = 权限申请没有通过，停在这里交回 AI；
+     * unknown = 结果不确定（超时、只完成一部分），不重试，免得把同一个动作做两遍。
+     */
+    class Fail(val step: String, val expected: String, val why: String, val kind: String = "not_found") : Exception(why)
+
+    val vars = LinkedHashMap<String, String>(initVars)
+    private var count = 0
+    private val notes = ArrayList<String>()
+    /** 计划里直接调用的工具返回了什么。AI 写答复时还没执行，必须能看到真实结果。 */
+    private val results = ArrayList<String>()
+    private var lastIndex = ""
+
+    fun run(plan: JsonObject): JsonObject {
+        val steps = plan["steps"] as? JsonArray ?: return buildJsonObject {
+            put("ok", false); put("error", "计划里没有 steps")
+        }
+        return try {
+            runSteps(steps, "")
+            buildJsonObject {
+                put("ok", true)
+                put("steps_done", count)
+                put("answer", fill(str(plan, "answer")))
+                put("vars", buildJsonObject { for ((k, v) in vars) put(k, v) })
+                if (results.isNotEmpty()) put("results", buildJsonArray { results.forEach { add(JsonPrimitive(it)) } })
+                if (notes.isNotEmpty()) put("notes", buildJsonArray { notes.forEach { add(JsonPrimitive(it)) } })
+            }
+        } catch (f: Fail) {
+            buildJsonObject {
+                put("ok", false)
+                put("failed_step", f.step)
+                put("expected", f.expected)
+                put("why", f.why)
+                put("kind", f.kind)
+                put("steps_done", count)
+                put("screen_now", if (f.kind == "denied" || f.kind == "refused") "" else try { screenText().take(1200) } catch (e: Exception) { "" })
+                put("vars", buildJsonObject { for ((k, v) in vars) put(k, v) })
+                put("next", "先看 screen_now 里现在屏幕上有什么，再只为剩下的步骤写一份新计划（已经做完的不要重做）。")
+            }
+        }
+    }
+
+    private fun runSteps(steps: JsonArray, path: String) {
+        for ((i, el) in steps.withIndex()) {
+            val s = el as? JsonObject ?: continue
+            val id = if (path.isEmpty()) (i + 1).toString() else "$path.${i + 1}"
+            lastIndex = id
+            if (isCancelled()) throw Fail(id, "", "用户停止了任务")
+            if (++count > maxSteps) throw Fail(id, "", "计划太长（超过 $maxSteps 步），已停下")
+            val tries = 1 + ((s["retry"] as? JsonPrimitive)?.intOrNull ?: defaultRetry(str(s, "do"))).coerceIn(0, 3)
+            val optional = (s["optional"] as? JsonPrimitive)?.contentOrNull == "true"
+            var last: Fail? = null
+            for (t in 0 until tries) {
+                try {
+                    one(s, id)
+                    last = null
+                    break
+                } catch (f: Fail) {
+                    last = f
+                    if (f.kind != "not_found") break  // 被拦/结果不确定：不重试
+                    if (t < tries - 1) sleep(700)
+                }
+            }
+            if (last != null) {
+                if (optional && last.kind != "denied" && last.kind != "refused") notes.add("第 $id 步没做成（可省略）：" + last.why) else throw last
+            }
+        }
+    }
+
+    private fun defaultRetry(op: String) = when (op) { "tap", "open" -> 1; else -> 0 }
+
+    private fun one(s: JsonObject, id: String) {
+        val op = str(s, "do")
+        onStep("计划第 $id 步：" + describe(s))
+        when (op) {
+            "open" -> open(fill(str(s, "app")), id)
+            "tap" -> {
+                val target = fill(str(s, "target").ifEmpty { str(s, "text") })
+                val by = str(s, "by")
+                val args = buildJsonObject {
+                    if (by == "element") put("element", target.toIntOrNull() ?: 0) else put("text", target)
+                    (s["index"] as? JsonPrimitive)?.intOrNull?.let { put("index", it) }
+                }
+                need("screen.tap", args, id, "点「$target」")
+            }
+            "type" -> need("screen.type_text", buildJsonObject { put("text", fill(str(s, "text"))) }, id, "输入文字")
+            "keys" -> need("screen.tap_keys", buildJsonObject {
+                put("keys", buildJsonArray {
+                    (s["keys"] as? JsonArray)?.forEach { k ->
+                        val raw = (k as? JsonPrimitive)?.contentOrNull ?: ""
+                        val v = fill(raw)
+                        // 技能里写 {a}，填进 38 这样的多位数就拆成一个个键
+                        if (v != raw && Regex("-?[0-9.]{2,}").matches(v)) v.forEach { c -> add(JsonPrimitive(c.toString())) } else add(JsonPrimitive(v))
+                    }
+                })
+            }, id, "连按几个键")
+            "back" -> need("screen.back", JsonObject(emptyMap()), id, "返回")
+            "scroll" -> {
+                val until = fill(str(s, "until"))
+                val max = ((s["max"] as? JsonPrimitive)?.intOrNull ?: 6).coerceIn(1, 15)
+                val dir = str(s, "dir").ifEmpty { "down" }
+                if (until.isEmpty()) { need("screen.scroll", buildJsonObject { put("direction", dir) }, id, "滚动"); return }
+                for (k in 0 until max) {
+                    if (screenText().contains(until)) return
+                    need("screen.scroll", buildJsonObject { put("direction", dir) }, id, "滚动")
+                }
+                if (!screenText().contains(until)) throw Fail(id, "滚动后看到「$until」", "滚了 $max 次还没看到")
+            }
+            "wait" -> {
+                val args = buildJsonObject {
+                    str(s, "appears").takeIf { it.isNotEmpty() }?.let { put("appears", fill(it)) }
+                    str(s, "gone").takeIf { it.isNotEmpty() }?.let { put("gone", fill(it)) }
+                    put("timeout", ((s["timeout"] as? JsonPrimitive)?.intOrNull ?: 10).coerceIn(3, 60))
+                }
+                val out = need("screen.wait_for", args, id, "等屏幕变化")
+                if (data(out)?.get("met")?.let { (it as? JsonPrimitive)?.contentOrNull } == "false")
+                    throw Fail(id, "等到 " + args.toString(), "超时了还没等到")
+            }
+            "expect", "assert" -> {
+                val any = list(s, "any").map { fill(it) }
+                val timeoutMs = (((s["timeout"] as? JsonPrimitive)?.intOrNull ?: 3).coerceIn(1, 30)) * 1000L
+                if (!seen(any, timeoutMs)) {
+                    if (op == "assert") throw Fail(id, "屏幕上有：" + any.joinToString(" / "), "没看到")
+                    notes.add("第 $id 步没看到：" + any.joinToString(" / "))
+                }
+            }
+            "read" -> {
+                val into = str(s, "into").ifEmpty { "result" }
+                val pattern = str(s, "pattern")
+                val rx = if (pattern.isEmpty()) null else try { Regex(pattern) } catch (e: Exception) { throw Fail(id, "正则可用", "pattern 写错了：" + (e.message ?: "").take(80)) }
+                fun pickFrom(text: String): String? = if (rx == null) text.take(2000).ifBlank { null } else
+                    rx.find(text)?.let { m -> if (m.groupValues.size > 1) m.groupValues[1] else m.value }
+                // 1.9.120：读屏读不到（计算器显示屏、游戏这类自己画的字）就截图识字再找一次，不回头问 AI
+                val v = pickFrom(screenText()) ?: pickFrom(ocrText())
+                if (v == null) throw Fail(id, "屏幕上有符合 $pattern 的字（读屏和截图识字都试过）", "没找到")
+                vars[into] = v.trim()
+            }
+            "set" -> vars[str(s, "var").ifEmpty { "x" }] = fill(str(s, "value"))
+            "if_seen" -> {
+                val text = fill(str(s, "text"))
+                val branch = if (screenText().contains(text)) s["then"] else s["else"]
+                (branch as? JsonArray)?.let { runSteps(it, id) }
+            }
+            "loop" -> {
+                val body = s["steps"] as? JsonArray ?: throw Fail(id, "loop 里有 steps", "没有 steps")
+                val until = fill(str(s, "until"))
+                val max = ((s["max"] as? JsonPrimitive)?.intOrNull ?: 5).coerceIn(1, 20)
+                for (k in 0 until max) {
+                    if (until.isNotEmpty() && screenText().contains(until)) return
+                    runSteps(body, "$id#${k + 1}")
+                }
+                if (until.isNotEmpty() && !screenText().contains(until)) throw Fail(id, "循环到看见「$until」", "做了 $max 轮还没看到")
+            }
+            "call" -> {
+                val tool = str(s, "tool")
+                if (tool.isEmpty() || tool == "plan.run") throw Fail(id, "有效的工具名", "工具名不对")
+                val args = (s["args"] as? JsonObject)?.let { fillObj(it) } ?: JsonObject(emptyMap())
+                val out = need(tool, args, id, "调用 $tool")
+                if (tool == "trust.request" && (data(out)?.get("granted") as? JsonPrimitive)?.contentOrNull != "true")
+                    throw Fail(id, "用户同意申请", (data(out)?.get("note") as? JsonPrimitive)?.contentOrNull ?: "申请没有通过", "refused")
+                if (results.size < 10) results.add("第 $id 步 $tool：" + (data(out)?.toString() ?: out).take(300))
+                str(s, "into").takeIf { it.isNotEmpty() }?.let { vars[it] = (data(out)?.toString() ?: out).take(1500) }
+            }
+            else -> throw Fail(id, "认识的步骤", "不认识的步骤 do=$op")
+        }
+    }
+
+    private fun open(app: String, id: String) {
+        if (app.isEmpty()) throw Fail(id, "应用名", "没写要打开哪个应用")
+        val wantsClone = Regex("(?i)(分身|双开|clone)").containsMatchIn(app)
+        val base = app.replace(Regex("(?i)(分身|双开|clone|原版)"), "").trim(' ', '（', '）', '(', ')')
+        val args = if (!wantsClone && Regex("^[a-zA-Z][\\w]*(\\.[\\w]+)+$").matches(app)) {
+            buildJsonObject { put("package", app) }
+        } else {
+            val out = need("device.list_apps", buildJsonObject { put("query", app) }, id, "找到应用「$app」")
+            val apps = (data(out)?.get("apps") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            fun v(row: JsonObject, key: String) = (row[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val candidates = apps.filter { (v(it, "twin") == "true") == wantsClone }
+            val exact = candidates.filter { v(it, "label").equals(app, true) ||
+                v(it, "base_label").equals(base, true) || v(it, "package").equals(base, true) }
+            val row = (if (exact.isNotEmpty()) exact.singleOrNull() else candidates.singleOrNull())
+                ?: throw Fail(id, "明确的应用实例", "没有找到唯一的「$app」实例；不能用同名应用或原版替代", "denied")
+            val pkg = v(row, "package").takeIf { it.isNotBlank() }
+                ?: throw Fail(id, "有效的应用包名", "应用列表没有包名", "denied")
+            buildJsonObject {
+                put("package", pkg)
+                v(row, "instance_id").takeIf { it.isNotBlank() }?.let { put("instance_id", it) }
+                if (wantsClone) put("twin", true)
+            }
+        }
+        need("device.open_app", args, id, "打开 $app")
+    }
+
+    /** 执行一个工具，失败就抛 Fail。 */
+    private fun need(tool: String, args: JsonObject, id: String, what: String): String {
+        val out = call(tool, args)
+        val o = parse(out)
+        val ok = (o?.get("ok") as? JsonPrimitive)?.contentOrNull == "true"
+        if (!ok) {
+            val code = (o?.get("code") as? JsonPrimitive)?.contentOrNull ?: ""
+            val msg = (o?.get("message") as? JsonPrimitive)?.contentOrNull ?: code.ifEmpty { out.take(160) }
+            throw Fail(id, what, msg, kindOf(code, msg))
+        }
+        if (tool == "device.open_app" && (data(out)?.get("instance_requires_verification") as? JsonPrimitive)?.contentOrNull == "true" &&
+            (data(out)?.get("instance_verified") as? JsonPrimitive)?.contentOrNull != "true")
+            throw Fail(id, "已核验的应用实例", "已请求启动，但前台实例还未确认；不要继续自动操作或重试", "denied")
+        // 连按键只完成了一部分：不算成功，也不重试（不知道按到哪了）
+        if ((data(out)?.get("all_done") as? JsonPrimitive)?.contentOrNull == "false")
+            throw Fail(id, what, "只完成了一部分：" + ((data(out)?.get("pressed") as? JsonPrimitive)?.contentOrNull ?: "").take(80), "unknown")
+        return out
+    }
+
+    /** 把工具的失败归类（见 Fail.kind）。 */
+    private fun kindOf(code: String, msg: String): String = when {
+        code in setOf("denied_by_user", "target_not_allowed", "cancelled", "pending_approval", "unknown_tool", "capability_unavailable") -> "denied"
+        msg.contains("停止") || msg.contains("硬禁令") -> "denied"
+        code == "target_not_found" -> "not_found"
+        code == "invalid_arguments" -> "unknown"
+        else -> "unknown"
+    }
+
+    private fun seen(any: List<String>, timeoutMs: Long): Boolean {
+        if (any.isEmpty()) return true
+        var waited = 0L
+        while (true) {
+            val t = screenText()
+            if (any.any { t.contains(it) }) return true
+            if (waited >= timeoutMs) return false
+            sleep(500); waited += 500
+        }
+    }
+
+    private fun screenText(): String {
+        val d = data(call("screen.read", JsonObject(emptyMap()))) ?: return ""
+        val texts = d["texts"] as? JsonArray
+        return texts?.joinToString("\n") { (it as? JsonPrimitive)?.contentOrNull ?: it.toString() } ?: d.toString()
+    }
+
+    /** 截图识字的文字（从上到下）；用不了就是空。 */
+    private fun ocrText(): String {
+        val d = data(call("screen.read_image", JsonObject(emptyMap()))) ?: return ""
+        val items = d["items"] as? JsonArray ?: return ""
+        return items.joinToString("\n") { (((it as? JsonObject)?.get("text")) as? JsonPrimitive)?.contentOrNull ?: "" }
+    }
+
+    private fun parse(s: String): JsonObject? = try { Json.parseToJsonElement(s.substringBefore("\n【")) as? JsonObject } catch (e: Exception) { null }
+    private fun data(s: String): JsonObject? = parse(s)?.let { (it["data"] as? JsonObject) ?: it }
+
+    private fun str(o: JsonObject, k: String): String = (o[k] as? JsonPrimitive)?.contentOrNull ?: ""
+    private fun list(o: JsonObject, k: String): List<String> = when (val v = o[k]) {
+        is JsonArray -> v.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        is JsonPrimitive -> listOfNotNull(v.contentOrNull)
+        else -> emptyList()
+    }
+
+    fun fill(t: String): String = Regex("\\{(\\w+)\\}").replace(t) { m -> vars[m.groupValues[1]] ?: m.value }
+
+    private fun fillObj(o: JsonObject): JsonObject = JsonObject(o.mapValues { (_, v) -> fillEl(v) })
+    private fun fillEl(e: JsonElement): JsonElement = when (e) {
+        is JsonPrimitive -> if (e.isString) JsonPrimitive(fill(e.content)) else e
+        is JsonObject -> fillObj(e)
+        is JsonArray -> JsonArray(e.map { fillEl(it) })
+        else -> e
+    }
+
+    private fun describe(s: JsonObject): String {
+        val op = str(s, "do")
+        val what = listOf("app", "target", "text", "appears", "until", "tool").firstNotNullOfOrNull { k -> str(s, k).takeIf { it.isNotEmpty() } } ?: ""
+        return (op + " " + fill(what)).trim().take(60)
+    }
+}

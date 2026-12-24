@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "fds.life.art",
+  "kind": "resource",
+  "versionCode": 1,
+  "hostApi": 1,
+  "runtime": "none",
+  "keyId": "example-only",
+  "files": [
+    {
+      "path": "art/avatar.png",
+      "bytes": 68,
+      "sha256": "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460",
+      "format": "png"
+    }
+  ],
+  "capabilities": []
+}

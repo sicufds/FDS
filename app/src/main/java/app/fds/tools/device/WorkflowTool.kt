@@ -1,0 +1,90 @@
+package app.fds.tools.device
+
+import android.content.Context
+import app.fds.Workflow
+import app.fds.WorkflowRuns
+import app.fds.Workflows
+import app.fds.core.tool.ApprovalMode
+import app.fds.core.tool.ErrorCodes
+import app.fds.core.tool.RiskLevel
+import app.fds.core.tool.Tool
+import app.fds.core.tool.ToolDescriptor
+import app.fds.core.tool.ToolException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+
+/** workflow：工作流模板。用户说“把刚才做的事存成模板”时保存；说“跑一下XX模板”时先 get 再照着做。只动 FDS 自己的数据。 */
+class WorkflowTool(private val context: Context) : Tool {
+    override val descriptor = ToolDescriptor(
+        id = "workflow", version = 1, name = "工作流模板",
+        description = "管理用户的可复用步骤模板。action：list；get（name，返回步骤，然后你按顺序去做）；" +
+            "save（name、steps=纯文字步骤数组，可选 hour、minute=每天定时运行，后台定时只能做只读的事）；delete（name）；" +
+            "step（跑模板时报进度：index=第几步从 1 起，status=doing/done/failed，note=一句话结果）；" +
+            "finish（全部做完后给汇总：summary；会自动发通知并显示在工作流卡片里）。" +
+            "模板里的步骤只是文字，不会绕过任何批准。",
+        inputSchema = buildJsonObject {
+            put("type", "object")
+            put("properties", buildJsonObject {
+                put("action", buildJsonObject { put("type", "string") })
+                put("name", buildJsonObject { put("type", "string"); put("maxLength", 40) })
+                put("steps", buildJsonObject { put("type", "array"); put("items", buildJsonObject { put("type", "string") }) })
+                put("hour", buildJsonObject { put("type", "integer") })
+                put("minute", buildJsonObject { put("type", "integer") })
+                put("index", buildJsonObject { put("type", "integer") })
+                put("status", buildJsonObject { put("type", "string") })
+                put("note", buildJsonObject { put("type", "string"); put("maxLength", 200) })
+                put("summary", buildJsonObject { put("type", "string"); put("maxLength", 1500) })
+            })
+            put("required", buildJsonArray { add(JsonPrimitive("action")) })
+            put("additionalProperties", false)
+        },
+        risk = RiskLevel.LOW,
+        requiredCapabilities = emptySet(),
+        approval = ApprovalMode.NEVER,
+        timeoutMs = 8_000,
+        readOnly = false
+    )
+
+    private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+
+    override fun describeAction(arguments: JsonObject) = "工作流模板：" + arguments.str("action")
+
+    override fun execute(arguments: JsonObject): JsonObject {
+        val msg: String = when (arguments.str("action")) {
+            "list" -> Workflows.load(context).let { l ->
+                if (l.isEmpty()) "还没有模板。" else l.joinToString("\n") { "《${it.name}》${it.steps.size} 步" + if (it.hour >= 0) "，每天 %02d:%02d".format(it.hour, it.minute) else "" }
+            }
+            "get" -> {
+                val w = Workflows.find(context, arguments.str("name")) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "找不到这个模板，先用 list 看看。")
+                WorkflowRuns.begin(context, w)
+                Workflows.toPrompt(w)
+            }
+            "step" -> {
+                val idx = (arguments["index"] as? JsonPrimitive)?.intOrNull ?: 0
+                if (WorkflowRuns.step(context, idx, arguments.str("status"), arguments.str("note"))) "已记录。" else "没有正在跑的工作流，或步骤编号不对（这条可以忽略，继续做事）。"
+            }
+            "finish" -> {
+                val summary = arguments.str("summary")
+                if (summary.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "需要 summary（汇总）")
+                if (WorkflowRuns.finish(context, summary, true)) "汇总已发给用户（通知 + 工作流卡片）。" else "没有正在跑的工作流（这条可以忽略）。"
+            }
+            "save" -> {
+                val steps = ((arguments["steps"] as? JsonArray) ?: JsonArray(emptyList())).mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }.filter { it.isNotEmpty() }.take(30)
+                val name = arguments.str("name")
+                if (name.isEmpty() || steps.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "需要 name 和 steps")
+                val h = (arguments["hour"] as? JsonPrimitive)?.intOrNull ?: -1
+                val m = (arguments["minute"] as? JsonPrimitive)?.intOrNull ?: 0
+                Workflows.save(context, Workflow(name, steps, h, m)) ?: "已存成模板《$name》，共 ${steps.size} 步。"
+            }
+            "delete" -> if (Workflows.delete(context, arguments.str("name"))) "已删除。" else "没有这个模板。"
+            else -> throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "action 不认识")
+        }
+        return buildJsonObject { put("result", msg) }
+    }
+}

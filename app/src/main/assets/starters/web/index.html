@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的小工具</title>
+<style>
+  :root { --bg: #f6f5fb; --card: #ffffff; --text: #222; --sub: #666; --accent: #5b4fe0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #15141c; --card: #211f2b; --text: #eee; --sub: #aaa; --accent: #a99cff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--text); min-height: 100vh; display: flex; justify-content: center; }
+  main { width: 100%; max-width: 480px; padding: 24px 16px; }
+  h1 { font-size: 24px; margin: 8px 0 4px; }
+  p.sub { color: var(--sub); margin: 0 0 20px; }
+  .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+  .row { display: flex; gap: 8px; }
+  input { flex: 1; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid #8884; background: transparent; color: var(--text); }
+  button { font-size: 16px; padding: 10px 16px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; }
+  ul { list-style: none; padding: 0; margin: 12px 0 0; }
+  li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #8882; }
+  li span { flex: 1; }
+  li.done span { text-decoration: line-through; color: var(--sub); }
+  li button { background: transparent; color: var(--sub); padding: 4px 8px; }
+  footer { color: var(--sub); font-size: 13px; text-align: center; margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>我的小工具</h1>
+  <p class="sub">一个能记事的清单。想改成别的？在 FDS 开发模式里直接说。</p>
+
+  <div class="card">
+    <div class="row">
+      <input id="text" placeholder="要做的事…" maxlength="100">
+      <button id="add">添加</button>
+    </div>
+    <ul id="list"></ul>
+  </div>
+
+  <footer>由 FDS 帮你做的网页 · 数据只存在你自己的浏览器里</footer>
+</main>
+<script>
+  const KEY = "my-list";
+  let items = [];
+  try { items = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) { items = []; }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {} };
+  const list = document.getElementById("list");
+  const input = document.getElementById("text");
+
+  function render() {
+    list.innerHTML = "";
+    items.forEach((it, i) => {
+      const li = document.createElement("li");
+      if (it.done) li.className = "done";
+      const box = document.createElement("input");
+      box.type = "checkbox"; box.checked = it.done; box.style.flex = "0";
+      box.onchange = () => { it.done = box.checked; save(); render(); };
+      const span = document.createElement("span");
+      span.textContent = it.text;
+      const del = document.createElement("button");
+      del.textContent = "删除";
+      del.onclick = () => { items.splice(i, 1); save(); render(); };
+      li.append(box, span, del);
+      list.append(li);
+    });
+  }
+
+  function add() {
+    const t = input.value.trim();
+    if (!t) return;
+    items.push({ text: t, done: false });
+    input.value = "";
+    save(); render();
+  }
+  document.getElementById("add").onclick = add;
+  input.addEventListener("keydown", e => { if (e.key === "Enter") add(); });
+  render();
+</script>
+</body>
+</html>

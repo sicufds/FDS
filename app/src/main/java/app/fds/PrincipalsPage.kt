@@ -1,0 +1,177 @@
+package app.fds
+
+import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import app.fds.core.cage.Kind
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** 权限管理：本地智能体 / 外部智能体，每个主体一套权限。 */
+@Composable
+fun PrincipalsSection() {
+    val c = LocalContext.current
+    val prefs = remember { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
+    ProtectSelf()
+    var tick by remember { mutableStateOf(0) }
+    var open by remember { mutableStateOf<Principals.Principal?>(null) }
+    var common by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(15000); tick++ } }
+    val local = remember(tick) {
+        runCatching { Characters.ids(prefs).map { Principals.Principal(Principals.localId(it), Characters.nameOf(c, it), false) } }
+            .getOrDefault(emptyList())
+    }
+    val plugins = remember(tick) {
+        runCatching { app.fds.plugin.Plugins.all(c).map { Principals.Principal(it.subject, it.manifest.title, false) } }.getOrDefault(emptyList())
+    }
+    val external = remember(tick) {
+        runCatching { app.fds.relay.ExternalPairing.current.connections().map {
+            Principals.Principal(Principals.externalId(it.id), it.name.ifBlank { "外部智能体" } + " #" + it.id.take(4), true)
+        } }.getOrDefault(emptyList())
+    }
+    FdsCard {
+        Text("权限管理", style = MaterialTheme.typography.titleLarge)
+        Text("按智能体分别设置信任级别、名单和禁令。全局禁令对所有智能体生效。", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        @Composable fun Group(title: String, list: List<Principals.Principal>, empty: String) {
+            Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                color = MaterialTheme.colorScheme.primary)
+            if (list.isEmpty()) Text(empty, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            for (p in list) Row(Modifier.fillMaxWidth().clickable { open = p }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(p.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(remember(tick, p.id) { CageAccess.summary(c, p.id) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("  ›", color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        Row(Modifier.fillMaxWidth().clickable { common = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("BAN · 全局禁令", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Text(remember(tick) { CageAccess.commonBans(c)?.let { if (it.isEmpty()) "未添加" else "${it.size} 项" } ?: "记录损坏，已全部停用" },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("  ›", color = MaterialTheme.colorScheme.primary)
+        }
+        Group("本地智能体", local, "尚未创建智能体。")
+        if (plugins.isNotEmpty()) Group("插件", plugins, "")
+        Group("外部智能体", external, "尚未配对。在「外部 AI 连接」中开启配对登录。")
+    }
+    open?.let { p -> PrincipalPage(p) { open = null; tick++ } }
+    if (common) SkinPage("全局禁令", { common = false; tick++ }) { CommonBans() }
+}
+
+/** ban 域：放进来的内容，任何智能体、任何级别都不能读取、修改或打开。 */
+@Composable
+internal fun CommonBans() = SkinTheme {
+    val c = LocalContext.current; val skin = LocalSkin.current
+    ProtectSelf()
+    var tick by remember { mutableStateOf(0) }
+    var adding by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    val bans = remember(tick) { CageAccess.commonBans(c) }
+    Column(Modifier.fillMaxWidth()) {
+        SkinBlock {
+            Text(if (bans == null) "记录无法读取" else if (bans.isEmpty()) "未添加" else "${bans.size} 项生效中", style = Type.title)
+            Text("对所有智能体生效，包括外部 AI 和 DPM 级。不能读取、修改或打开，AI 不能申请解除。", style = Type.small, color = Color(Skin.ON_BLOCK_MUTED))
+        }
+        SkinSection("由你添加", "应用、文件夹、仓库、网站，或某一类操作。添加后立即生效，解除需要验证本人。") {
+            if (bans == null) {
+                Text("为避免漏掉你的限制，所有智能体的操作已停用。", style = Type.body, color = Color(skin.blocked), modifier = Modifier.padding(bottom = 10.dp))
+                SkinButton("清空并重新添加", Modifier.fillMaxWidth()) { CageAccess.resetCommonBans(c) { msg = it; tick++ } }
+            } else SkinCard {
+                bans.sortedBy { CageAccess.banLabel(it) }.forEachIndexed { n, b ->
+                    val app = b.kind == Kind.APP
+                    SkinItem(if (app) CageRuntime.appName(c, b.value) else CageAccess.banLabel(b), if (app) CageAccess.scopeLabel(b.scope) else "", "解除", n == 0) {
+                        CageAccess.removeCommonBan(c, b) { msg = if (it == "已解除") "已解除：" + CageAccess.banName(c, b) else it; tick++ }
+                    }
+                }
+                if (bans.isNotEmpty()) SkinLine()
+                SkinText("添加全局禁令") { adding = true; msg = "" }
+            }
+            if (msg.isNotEmpty()) Text(msg, style = Type.small, color = Color(skin.ink), modifier = Modifier.padding(top = 8.dp))
+        }
+        SkinSection("固定禁止", "FDS 内置，不能解除。") { SkinCard {
+            listOf("支付与金融类应用", "密码与验证码", "FDS 自身的权限设置", "在你本人的社交账号里发送").forEachIndexed { n, t ->
+                if (n > 0) SkinLine()
+                Text(t, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), style = Type.body)
+            }
+        } }
+        if (adding) BanPage({ adding = false }) { new ->
+            msg = if (CageAccess.addCommonBans(c, new)) "已生效，禁止：" + new.map { CageAccess.banName(c, it) }.sorted().joinToString("、") else "没有保存，请重新打开这一页再试。"
+            adding = false; tick++
+        }
+    }
+}
+
+/** 某个智能体的权限，整页显示。对话页、智能体设置和权限管理打开的是同一页。 */
+@Composable
+internal fun PrincipalPage(p: Principals.Principal, onClose: () -> Unit) = SkinPage(p.name, onClose) { PrincipalDetail(p, onClose) }
+
+@Composable
+internal fun PrincipalDetail(p: Principals.Principal, onClose: () -> Unit) = SkinTheme {
+    val c = LocalContext.current; val skin = LocalSkin.current
+    ProtectSelf()
+    var grantTick by remember { mutableStateOf(0) }
+
+    Column(Modifier.fillMaxWidth()) {
+        CageSection(p.id, p.name)
+
+        SkinSection("以后都允许的工具", if (p.external) "这些工具不再询问。删除等操作始终逐次确认。" else "手机里的智能体按级别和名单放行，不按单个工具。") {
+            if (p.external) {
+                val grants = remember(grantTick, p.id) { AgentGrants.all(c).filter { it.agent == p.id } }
+                var adding by remember { mutableStateOf(false) }
+                var msg by remember { mutableStateOf("") }
+                SkinCard {
+                    grants.forEachIndexed { n, g -> SkinItem(toolName(c, g.tool), "", "撤销", n == 0) { AgentGrants.remove(c, g.agent, g.tool); grantTick++ } }
+                    if (grants.isNotEmpty() && !adding) SkinLine()
+                    if (!adding) SkinText("添加工具") { adding = true; msg = "" }
+                }
+                if (adding) ToolPicker(grants.map { it.tool }.toSet(), { adding = false }) { id ->
+                    app.fds.update.SensitiveConfirm.request(app.fds.update.SensitivePolicy.OPTIONAL, c, "放宽「${p.name}」的权限",
+                        "以后使用「${toolName(c, id)}」不再询问。可随时撤销。付款、密码、FDS 自身设置仍然不可用。",
+                        { if (!CageAccess.known(c, p.id)) "该智能体已不存在，未保存。" else { AgentGrants.add(c, p.id, id); "已添加" } }) { msg = it; adding = false; grantTick++ }
+                }
+                if (msg.isNotEmpty()) Text(msg, style = Type.small, color = Color(skin.muted), modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+
+        if (p.external) {
+            val conn = remember(p.id) { runCatching { app.fds.relay.ExternalPairing.current.connections()
+                .firstOrNull { Principals.externalId(it.id) == p.id } }.getOrNull() }
+            val df = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+            SkinSection("连接", if (conn != null) "配对于 " + df.format(Date(conn.createdAt)) + "，最近活动 " + df.format(Date(conn.lastUsed)) else "") { SkinCard {
+                SkinText("撤销配对", skin.blocked) {
+                    runCatching { app.fds.relay.ExternalPairing.current.revoke(p.id.removePrefix("ext:")) }
+                    Principals.remove(c, p.id); onClose()
+                }
+            } }
+        }
+
+        Text("任何级别都不提供：支付、密码与验证码、金融类应用、修改 FDS 自身权限、在你本人的社交账号里发送。删除始终逐次确认。",
+            style = Type.small, color = Color(skin.muted), modifier = Modifier.padding(top = 20.dp))
+    }
+}
+
+private fun toolName(c: Context, id: String): String {
+    val n = try { (c.applicationContext as FdsApp).core.registry.get(id)?.descriptor?.name } catch (_: Exception) { null }
+    return if (n.isNullOrBlank() || n == id) id else "$n（$id）"
+}
+
+/** 只列出可以长期允许的工具；删除、系统级改动、联系他人不在内。 */
+@Composable
+private fun ToolPicker(have: Set<String>, onCancel: () -> Unit, onPick: (String) -> Unit) {
+    val c = LocalContext.current
+    var q by remember { mutableStateOf("") }
+    val all = remember { try { (c.applicationContext as FdsApp).core.registry.descriptors().filter { it.id in app.fds.relay.Remember.TOOL && !it.id.endsWith(".request") }
+        .map { it.id to it.name }.sortedBy { it.first } } catch (_: Exception) { emptyList() } }
+    OutlinedTextField(q, { q = it }, singleLine = true, label = { Text("输入工具名查找，如 读屏 或 fs.read") }, modifier = Modifier.fillMaxWidth())
+    if (q.isNotBlank()) for ((id, name) in all.filter { it.first !in have && (it.first.contains(q.trim(), true) || it.second.contains(q.trim(), true)) }.take(6))
+        SkinText("$name（$id）") { onPick(id) }
+    SkinText("取消", LocalSkin.current.muted, onCancel)
+}

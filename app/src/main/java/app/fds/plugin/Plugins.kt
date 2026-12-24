@@ -1,0 +1,130 @@
+package app.fds.plugin
+
+import android.content.Context
+import app.fds.CageAccess
+import app.fds.Principals
+import app.fds.modules.ModuleHost
+import app.fds.modules.ModuleKeyPolicy
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 手机里的插件，每个一个文件夹：meta.json 和 main.js，别人做的另外留着原来的安装包。
+ * 每个插件是一个单独的身份（local:plugin:<编号>），有自己的信任级别、名单和禁令，不借用任何智能体的权限。
+ */
+internal object Plugins {
+    /** 身份编号的前缀。智能体的编号里没有冒号，不会撞上。 */
+    const val ROLE = "plugin:"
+    const val MAX = 50
+
+    /** mine：在这台手机上写的，可以改；否则是导入的，只能看。author：作者钥匙的指纹。 */
+    data class Plugin(val manifest: PluginManifest, val mine: Boolean, val author: String) {
+        val id: String get() = manifest.id
+        val role: String get() = ROLE + manifest.id
+        val subject: String get() = Principals.localId(role)
+    }
+
+    private val NAME = Regex("fds\\.local\\.k[0-9a-f]{32}\\.[a-z][a-z0-9-]{0,19}")
+    private fun root(c: Context) = File(c.applicationContext.filesDir, "plugins")
+    private fun dir(c: Context, id: String): File { require(NAME.matches(id)); return File(root(c), id) }
+    /** 增删改一次加一，页面据此刷新。 */
+    val changes = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    fun isRole(role: String) = role.startsWith(ROLE)
+    /** 现存的插件才算数：删掉之后，它的身份立即失效。 */
+    fun knows(c: Context, role: String): Boolean = isRole(role) && role.removePrefix(ROLE).let { NAME.matches(it) && File(dir(c, it), "meta.json").isFile }
+    fun roles(c: Context): List<String> = all(c).map { it.role }
+    fun titleOf(c: Context, role: String): String = get(c, role.removePrefix(ROLE))?.manifest?.title ?: "已删除的插件"
+
+    @Synchronized fun all(c: Context): List<Plugin> = root(c).listFiles().orEmpty().filter { NAME.matches(it.name) }
+        .mapNotNull { f -> read(f)?.let { it to File(f, "meta.json").lastModified() } }.sortedByDescending { it.second }.map { it.first }
+    @Synchronized fun get(c: Context, id: String): Plugin? = if (NAME.matches(id)) read(dir(c, id)) else null
+    @Synchronized fun code(c: Context, id: String): String = File(dir(c, id), "main.js").readText()
+
+    private fun read(d: File): Plugin? = try {
+        val o = JSONObject(File(d, "meta.json").readText())
+        fun list(k: String) = o.getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } }
+        Plugin(PluginManifest(o.getString("id"), o.getString("title"), o.getString("summary"), o.getInt("version"),
+            list("permissions").mapNotNull(PluginPermission::of).toSet(), list("sites").toSet()), o.getBoolean("mine"), o.getString("author")).takeIf { it.id == d.name }
+    } catch (_: Exception) { null }
+
+    private fun write(c: Context, p: Plugin, code: String?) {
+        val d = dir(c, p.id); d.mkdirs()
+        fun put(name: String, text: String) { val t = File(d, "$name.new"); t.writeText(text); check(t.renameTo(File(d, name))) { "没有保存，存储空间可能不够" } }
+        if (code != null) put("main.js", code)
+        val m = p.manifest
+        put("meta.json", JSONObject().put("id", m.id).put("title", m.title).put("summary", m.summary).put("version", m.version)
+            .put("permissions", JSONArray(m.permissions.map { it.key })).put("sites", JSONArray(m.sites.sorted())).put("mine", p.mine).put("author", p.author).toString())
+        changes.value++
+    }
+
+    /** 新插件从 Z 级开始：什么都能申请，每一步都要用户同意。 */
+    private fun fresh(c: Context, subject: String) { CageAccess.remove(c, subject); Principals.put(c, subject, Principals.Policy(level = Principals.Level.ASK)) }
+
+    @Synchronized fun create(c: Context, title: String): Plugin {
+        require(all(c).size < MAX) { "最多 $MAX 个插件，先删掉不用的" }
+        val key = ModuleHost.author(); var id: String
+        do { id = ModuleKeyPolicy.phoneId(key, "p" + java.util.UUID.randomUUID().toString().replace("-", "").take(10)) } while (dir(c, id).exists())
+        val p = Plugin(PluginManifest(id, title.trim().take(48), "", 0, emptySet(), emptySet()), true, key.fingerprint)
+        write(c, p, ""); fresh(c, p.subject); return p
+    }
+
+    @Synchronized fun saveCode(c: Context, id: String, code: String) {
+        val p = get(c, id) ?: return
+        check(p.mine && code.length <= PluginManifest.MAX_CODE) { "代码太长，没有保存" }
+        write(c, p, code)
+    }
+
+    /** 自己写的插件改名字、简介和申请的权限。只是「可以申请」，不改信任级别。 */
+    @Synchronized fun saveAbout(c: Context, id: String, change: (PluginManifest) -> PluginManifest) {
+        val p = get(c, id) ?: return; check(p.mine)
+        val m = change(p.manifest).copy(id = p.id, version = p.manifest.version)
+        write(c, p.copy(manifest = m), null); if (m.permissions != p.manifest.permissions || m.sites != p.manifest.sites) Principals.invalidate(p.subject)
+    }
+
+    /** 分享：版本号加一，用本机的钥匙签名，返回安装包。 */
+    @Synchronized fun share(c: Context, id: String): ByteArray {
+        val p = requireNotNull(get(c, id)) { "插件已经不在了" }
+        if (!p.mine) return File(dir(c, id), "pack.fdsmod").readBytes()
+        require(p.manifest.summary.isNotBlank()) { "先在「设置」里写一句简介，别人才知道它做什么" }
+        val m = p.manifest.copy(version = p.manifest.version + 1)
+        return PluginPackage.pack(m, code(c, id), ModuleHost.author(), ModuleHost::signPlugin).also { write(c, p.copy(manifest = m), null) }
+    }
+
+    /** 能不能装。返回空 = 可以；否则是理由。 */
+    @Synchronized fun problem(c: Context, o: PluginPackage.Opened): String? {
+        val old = get(c, o.manifest.id)
+        return when {
+            old == null -> if (all(c).size >= MAX) "最多 $MAX 个插件，先删掉不用的" else null
+            old.mine -> "这是你在这台手机上写的插件，已经在列表里了"
+            o.manifest.version < old.manifest.version -> "手机里的是更新的版本（第 ${old.manifest.version} 版），没有换成旧的"
+            else -> null
+        }
+    }
+
+    /** 只在用户于本机确认之后调用。更新时要的权限变多了，信任级别退回 Z，让用户重新决定。 */
+    @Synchronized fun install(c: Context, bytes: ByteArray): Plugin {
+        val o = PluginPackage.open(bytes); problem(c, o)?.let { throw IllegalStateException(it) }
+        val old = get(c, o.manifest.id); val p = Plugin(o.manifest, false, o.author.fingerprint)
+        val d = dir(c, p.id); d.mkdirs(); File(d, "pack.fdsmod").writeBytes(bytes)
+        write(c, p, o.code)
+        if (old == null || !old.manifest.permissions.containsAll(p.manifest.permissions) || !old.manifest.sites.containsAll(p.manifest.sites)) fresh(c, p.subject)
+        else Principals.invalidate(p.subject)
+        return p
+    }
+
+    @Synchronized fun remove(c: Context, id: String) {
+        val p = get(c, id)
+        dir(c, id).deleteRecursively()
+        if (p != null) Principals.remove(c, p.subject)
+        changes.value++
+    }
+
+    // ---- 正在运行 ----
+
+    /** 正在运行的插件的身份。弹窗和记录用它写明是谁，不能写成当前的智能体。 */
+    @Volatile var running: String? = null
+        private set
+    fun <T> during(role: String, block: () -> T): T { running = role; try { return block() } finally { running = null } }
+}

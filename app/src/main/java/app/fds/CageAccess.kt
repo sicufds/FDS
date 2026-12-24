@@ -1,0 +1,345 @@
+package app.fds
+
+import android.app.admin.DevicePolicyManager
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
+import app.fds.core.cage.Cage
+import app.fds.core.cage.CageClock
+import app.fds.core.cage.CageNetworkPolicy
+import app.fds.core.cage.CageNetworkPolicy.Level
+import app.fds.core.cage.CageRecord
+import app.fds.core.cage.Ban
+import app.fds.core.cage.CageTarget
+import app.fds.core.cage.CageGate
+import app.fds.core.cage.Kind
+import app.fds.core.cage.Lists
+import app.fds.core.cage.MAX_BANS
+import app.fds.core.cage.Temp
+import app.fds.update.SensitiveConfirm
+import app.fds.update.SensitivePolicy
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * Core 取权限快照的唯一入口（docs/FDS-CAGE.md 第 12 节）。
+ * 执行前、结果离机前各取一次，不缓存；两次快照不相等就按策略已变更处理。
+ */
+internal object CageAccess {
+    private const val KEY = "cage_records_v1"
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
+
+    fun clock(c: Context) = CageClock(
+        try { Settings.Global.getInt(c.contentResolver, Settings.Global.BOOT_COUNT) } catch (_: Exception) { -1 },
+        SystemClock.elapsedRealtime()
+    )
+
+    fun deviceOwner(c: Context): Boolean = try {
+        c.getSystemService(DevicePolicyManager::class.java)?.isDeviceOwnerApp(c.packageName) == true
+    } catch (_: Exception) { false }
+
+    /** 主体必须是现存的本地角色或配对。已删除的角色、已撤销的配对没有权限。 */
+    fun known(c: Context, subject: String): Boolean = try {
+        when {
+            subject.startsWith("local:") -> subject.removePrefix("local:").let { app.fds.plugin.Plugins.knows(c, it) || it in Characters.ids(prefs(c)) }
+            subject.startsWith("ext:") -> subject.removePrefix("ext:").let { id ->
+                id.isNotEmpty() && app.fds.relay.ExternalPairing.current.connections().any { it.id == id } }
+            else -> false
+        }
+    } catch (_: Exception) { false }
+
+    /** 整份存储损坏返回 null。 */
+    private fun all(c: Context): JsonObject? {
+        val raw = prefs(c).getString(KEY, null) ?: return JsonObject(emptyMap())
+        return try { Json.parseToJsonElement(raw) as? JsonObject } catch (_: Exception) { null }
+    }
+
+    /** 没设置过返回默认记录；损坏返回 null。 */
+    @Synchronized fun record(c: Context, subject: String): CageRecord? {
+        val root = all(c) ?: return null
+        val v = root[subject] ?: return CageRecord()
+        return (v as? JsonObject)?.let { Cage.decode(it) }
+    }
+
+    /**
+     * 执行时用的记录。还没在新权限页保存过级别的，按旧权限换算出的级别、名单和禁令执行，和页面显示的完全一致；
+     * 旧规则不再参与判断。换算不出来（旧的拒绝列表里有认不出的项）就返回空，按拒绝处理。
+     */
+    @Synchronized fun enforcementRecord(c: Context, subject: String): CageRecord? {
+        val own = draft(c, subject)?.takeIf { it.valid } ?: return null
+        val all = commonBans(c) ?: return null
+        return if (all.isEmpty()) own else own.copy(bans = own.bans + all).takeIf { it.valid }
+    }
+
+    // ---- 全局禁令（ban 域）：不看是哪个智能体、什么级别，一律不能读取、修改、打开 ----
+
+    private const val COMMON = "cage_ban_all_v1"
+    private val commonChanges = java.util.concurrent.atomic.AtomicLong()
+
+    /** 没设置过是空的；记录损坏返回 null，这时所有智能体都停用，不能当成没有禁令。 */
+    @Synchronized fun commonBans(c: Context): Set<Ban>? {
+        val raw = prefs(c).getString(COMMON, null) ?: return emptySet()
+        return try { (Json.parseToJsonElement(raw) as? JsonObject)?.let { Cage.decode(it) }?.takeIf { it.valid }?.bans } catch (_: Exception) { null }
+    }
+
+    private fun putCommon(c: Context, bans: Set<Ban>): Boolean {
+        if (bans.size > MAX_BANS || !prefs(c).edit().putString(COMMON, Cage.encode(CageRecord(bans = bans)).toString()).commit()) return false
+        // 正在跑的任务和外部连接手里的判断全部作废
+        commonChanges.incrementAndGet()
+        ((Characters.ids(prefs(c)) + app.fds.plugin.Plugins.roles(c)).map { Principals.localId(it) } + try { app.fds.relay.ExternalPairing.current.connections().map { Principals.externalId(it.id) } } catch (_: Exception) { emptyList() })
+            .forEach { Principals.invalidate(it) }
+        return true
+    }
+
+    /** 只给本机设置页用：加禁令只会更严，立即生效。 */
+    @Synchronized fun addCommonBans(c: Context, add: Set<Ban>): Boolean {
+        val old = commonBans(c) ?: return false
+        return add.isNotEmpty() && add.all { it.valid } && putCommon(c, old + add)
+    }
+
+    /** 只给本机设置页用：解除一条要验证本人。 */
+    fun removeCommonBan(c: Context, ban: Ban, done: (String) -> Unit) =
+        SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "解除全局禁令", "解除后，各智能体按自己的级别和禁令使用：" + banName(c, ban) + "\n付款、密码、FDS 自身设置仍然不可用。",
+            { synchronized(this) { val old = commonBans(c); if (old != null && putCommon(c, old - ban)) "已解除" else "没有保存，请重新打开这一页再试。" } }, done)
+
+    /** 记录损坏时让用户重新开始。原来的内容已经读不出来，同样要验证本人。 */
+    fun resetCommonBans(c: Context, done: (String) -> Unit) =
+        SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "清空全局禁令", "原来的记录已经读不出来。清空后请重新添加。", { if (putCommon(c, emptySet())) "已清空" else "没有保存，请再试一次。" }, done)
+
+    fun legacy(c: Context, subject: String): Level = Cage.legacy(Principals.get(c, subject).effective().name)
+    fun effective(c: Context, subject: String): Level =
+        if (!known(c, subject)) Level.CHAT
+        else record(c, subject)?.let { Cage.effective(it, legacy(c, subject), clock(c), deviceOwner(c)) } ?: Level.CHAT
+
+    /** 旧开关里明确保存过「关闭」才算拒绝；从没设置过按新默认（开启）。 */
+    private fun notDenied(c: Context, key: String) = prefs(c).let { !it.contains(key) || it.getBoolean(key, false) }
+
+    fun notificationsSwitchedOn(c: Context) = notDenied(c, "allow_notif")
+
+    fun snapshot(c: Context, subject: String, targetDenied: Boolean = false, uploadApproved: Boolean = false,
+                 provider: String? = null): CageNetworkPolicy.Snapshot = try {
+        Cage.snapshot(subject, known(c, subject), record(c, subject), legacy(c, subject), clock(c), deviceOwner(c),
+            notDenied(c, "allow_web"), notDenied(c, "allow_notif"), targetDenied, uploadApproved, provider)
+    } catch (_: Exception) { Cage.closed(subject) }
+
+    /** 用户每保存一次就加一。外部连接执行期间对不上，说明权限已被改动，结果不再交付。 */
+    private val generations = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    fun generation(subject: String): Long = (generations[subject] ?: 0L) + commonChanges.get()
+    private fun changed(subject: String) { generations.merge(subject, 1L, Long::plus); Principals.invalidate(subject) }
+
+    /**
+     * 还没在新权限页选过级别时，按旧权限换算出的记录：显示、执行和权限页的起点都用它。
+     * 允许列表 → 名单；拒绝列表和完全委托里的例外 → 禁令（比原来的「仍要确认」更严，由用户自己放宽）。
+     */
+    fun draft(c: Context, subject: String): CageRecord? {
+        val r = record(c, subject) ?: return null
+        if (r.level != null) return r
+        val p = Principals.get(c, subject)
+        val lists = Lists(p.apps.mapNotNull { CageTarget.normal(Kind.APP, it) }.toSet(), p.folders.mapNotNull { CageTarget.normal(Kind.FOLDER, it) }.toSet(),
+            p.repos.mapNotNull { CageTarget.normal(Kind.REPO, it) }.toSet())
+        val deny = p.level == Principals.Level.DELEGATE || p.mode == Principals.Mode.DENY
+        if (deny && (p.apps.any { CageTarget.normal(Kind.APP, it) == null } ||
+            p.folders.any { CageTarget.normal(Kind.FOLDER, it) == null } ||
+            p.repos.any { CageTarget.normal(Kind.REPO, it) == null })) return null
+        val level = Cage.legacy(p.effective().name)
+        return r.copy(level = level, fallback = if (level > Level.Z) Level.Z else Level.CHAT, lists = r.lists + if (deny) Lists() else lists,
+            bans = r.bans + if (deny) Kind.values().flatMap { k -> lists.of(k).map { Ban(Ban.ALL, k, it) } } else emptyList())
+    }
+
+    /** 外部智能体一次性申请、用户在本机弹窗点过允许之后调用。只加临时范围，不动级别和禁令。返回实际生效的范围。 */
+    fun canRequest(c: Context, subject: String, add: Lists): Boolean {
+        val r = enforcementRecord(c, subject) ?: return false
+        val s = snapshot(c, subject)
+        return !s.blocked && s.effectiveLevel != Level.CHAT && CageGate.acceptsTemp(r, add)
+    }
+
+    @Synchronized fun grantTemp(c: Context, subject: String, add: Lists, minutes: Int, expectedGeneration: Long): Boolean {
+        if (generation(subject) != expectedGeneration || !canRequest(c, subject, add)) return false
+        val old = record(c, subject) ?: return false
+        if (!known(c, subject) || add.empty || !add.valid) return false
+        val now = clock(c); if (now.boot < 0) return false
+        val live = old.temp?.takeIf { it.live(now) }
+        val end = now.elapsed + minutes.coerceIn(10, 720) * 60_000L
+        // 已有范围不借新申请延长：各自按较早的时间失效
+        val next = if (live == null) Temp(now.boot, end, add) else Temp(now.boot, minOf(end, live.deadline), live.lists + add)
+        return put(c, subject, old, old.copy(temp = next))
+    }
+
+    @Synchronized private fun put(c: Context, subject: String, expected: CageRecord?, r: CageRecord): Boolean {
+        if (!r.valid || r.bans.size > MAX_BANS || record(c, subject) != expected) return false
+        // 整份损坏时只保留这一条，其余主体回到默认前先被用户看见：不静默丢弃
+        val root = all(c) ?: return false
+        return prefs(c).edit().putString(KEY, JsonObject(root + (subject to Cage.encode(r))).toString()).commit()
+    }
+
+    @Synchronized fun remove(c: Context, subject: String) {
+        changed(subject)
+        val root = all(c) ?: return
+        if (subject in root) prefs(c).edit().putString(KEY, JsonObject(root - subject).toString()).apply()
+    }
+
+    /**
+     * 记录损坏，或旧禁令里有认不出的条目时，让用户能重新开始：降为仅对话（只会更严，不需要确认），之后再选级别。
+     * 整份存储损坏时对所有智能体一起做，不留下没有禁令的旧权限。返回被清掉、需要重新添加的旧条目。
+     */
+    @Synchronized fun reset(c: Context, subject: String): List<String> {
+        val root = all(c)
+        val whole = root == null
+        val subjects = if (!whole) listOf(subject) else ((Characters.ids(prefs(c)) + app.fds.plugin.Plugins.roles(c)).map { Principals.localId(it) } +
+            app.fds.relay.ExternalPairing.current.connections().map { Principals.externalId(it.id) } + subject).distinct()
+        val lost = subjects.flatMap { Principals.get(c, it).let { p -> p.apps + p.folders + p.repos } }.distinct()
+        subjects.forEach { Principals.put(c, it, Principals.Policy(level = Principals.Level.CHAT)) }
+        val fresh = subjects.associateWith { Cage.encode(CageRecord(level = Level.CHAT, fallback = Level.CHAT)) }
+        prefs(c).edit().putString(KEY, JsonObject((root ?: JsonObject(emptyMap())) + fresh).toString()).commit()
+        subjects.forEach { changed(it) }
+        return lost
+    }
+
+    /** 只给本机设置页用：加禁令只会更严，不用确认，立即生效；正在跑的任务会作废。级别、名单和时限都不动。 */
+    @Synchronized fun addBans(c: Context, subject: String, add: Set<Ban>): Boolean {
+        if (add.isEmpty() || !known(c, subject)) return false
+        val old = record(c, subject) ?: return false
+        return put(c, subject, old, old.copy(bans = old.bans + add)).also { if (it) changed(subject) }
+    }
+
+    /**
+     * 只给本机设置页用，不注册成工具。收紧立即保存；放宽经敏感确认（期间 AI 不能点击），
+     * T / DPM / E3 / E4 要求身份验证。durationMs 从确认那一刻起算；空 = 长期。
+     */
+    fun saveFromUser(c: Context, subject: String, title: String, draft: CageRecord, durationMs: Long?, keepDeadline: Boolean, done: (String) -> Unit) {
+        val stored = record(c, subject) ?: return done("权限记录无法读取，未保存。")
+        val old = this.draft(c, subject) ?: return done("权限记录无法读取，未保存。")
+        val policy = Principals.get(c, subject)
+        if (draft.temp != null && draft.temp != stored.temp)
+            return done("临时范围已变化，请重新打开权限页。")
+        val lowered = (draft.level ?: Level.CHAT) < effective(c, subject)
+        fun build(): CageRecord {
+            // 用户调低级别，说明不想再放这么宽：一次性给过的临时范围一起收回
+            val d = if (lowered) draft.copy(temp = null) else draft
+            if (keepDeadline) return d
+            val t = clock(c)
+            return if (durationMs == null || d.level == null || d.level == Level.CHAT) d.copy(boot = -1, deadline = null)
+            else d.copy(boot = t.boot, deadline = t.elapsed + durationMs)
+        }
+        fun apply(): String = when {
+            !known(c, subject) -> "该智能体已不存在，未保存。"
+            Principals.get(c, subject) != policy -> "权限已在别处更改，未保存。请重新打开。"
+            put(c, subject, stored, build()) -> {
+                // 新级别从此为准；旧规则只留「是不是仅对话」这一项，不再参与放行
+                Principals.put(c, subject, Principals.Policy(level = if (build().level == Level.CHAT) Principals.Level.CHAT else Principals.Level.ASK))
+                changed(subject)
+                "已保存"
+            }
+            else -> "设置无效或已在别处更改，未保存。请重新打开。"
+        }
+        val next = build()
+        if (next.level == null) return done("请先选择信任级别。")
+        if (!next.valid) return done("设置无效：回落级别必须低于所选级别，名单和禁令需填写完整。")
+        if (!Cage.widens(old, next, legacy(c, subject), clock(c), deviceOwner(c))) return done(apply())
+        SensitiveConfirm.request(if (Cage.needsIdentity(old, next)) SensitivePolicy.REQUIRED else SensitivePolicy.OPTIONAL, c,
+            "放宽「$title」的权限", describe(old, next), { apply() }, done)
+    }
+
+    /**
+     * 智能体的长期申请，用户在弹窗里点了「允许」且没有勾「仅授权本次任务」之后调用。仍要经过敏感确认，T 级需要身份验证。
+     * later：正在跑的任务属于这个主体，立刻改级别会让任务作废，所以确认后先交回一个动作，由任务结束时执行。
+     * claim：确认那一刻申请还有没有效（任务或连接还在、没有等超时）；一次申请只能用一次。
+     */
+    fun saveFromRequest(c: Context, subject: String, title: String, ask: app.fds.core.cage.AccessAsk, expectedGeneration: Long,
+                        later: ((() -> String) -> Unit)?, claim: () -> Boolean, done: (Boolean, String) -> Unit) {
+        val stored = record(c, subject); val old = draft(c, subject)
+        if (stored == null || old == null || generation(subject) != expectedGeneration) return done(false, "权限刚刚被改动，未保存。")
+        val policy = Principals.get(c, subject)
+        val now = effective(c, subject)
+        val plan = ask.next(old, now, limited = stored.level == null || stored.deadline != null)
+        val raised = ask.raises(now)
+        val until = if (stored.level == null && now > Level.Z && policy.level == Principals.Level.TRUSTED) clock(c).elapsed + (policy.until - System.currentTimeMillis()) else null
+        fun build(): CageRecord = ask.timed(plan, raised, clock(c), until)
+        // 核对和写入在同一把锁里，中间插不进别的改动
+        fun apply(next: CageRecord): String? = synchronized(this) { when {
+            Cage.expired(next, clock(c)) -> "原来的限时权限已经到期，没有保存。需要时请重新申请。"
+            !known(c, subject) -> "该智能体已不存在，未保存。"
+            Principals.get(c, subject) != policy || generation(subject) != expectedGeneration -> "权限已在别处更改，未保存。"
+            put(c, subject, stored, next) -> {
+                Principals.put(c, subject, Principals.Policy(level = Principals.Level.ASK))
+                changed(subject)
+                null
+            }
+            else -> "设置无效或已在别处更改，未保存。"
+        } }
+        if (!build().valid) return done(false, "申请的设置无效，未保存。")
+        val ok = java.util.concurrent.atomic.AtomicBoolean(false)
+        SensitiveConfirm.request(if (Cage.needsIdentity(old, build())) SensitivePolicy.REQUIRED else SensitivePolicy.OPTIONAL, c,
+            "放宽「$title」的权限", describe(old, build()) + revived(ask, old, now), {
+                // 时限从确认这一刻起算
+                val next = build()
+                if (!claim()) "任务或连接已经结束，没有保存。"
+                else if (later != null) { later { apply(next) ?: "「$title」的长期权限已生效：" + summary(c, subject) }; ok.set(true); "已确认" }
+                else apply(next)?.also { ok.set(false) } ?: run { ok.set(true); "已保存" }
+            }) { done(ok.get(), it) }
+    }
+
+    /** 设置页显示用：这个智能体现在用的服务商。执行时须以实际请求地址为准，不用这里的值。 */
+    fun currentProvider(c: Context, subject: String): String? = try {
+        if (app.fds.plugin.Plugins.isRole(subject.removePrefix("local:"))) null else if (subject.startsWith("ext:")) Cage.PAIRED else {
+            val p = prefs(c)
+            val id = Characters.providerOf(c, subject.removePrefix("local:")) ?: p.getString("provider", "deepseek")
+            val provider = app.fds.core.ai.Providers.byId(id)
+            java.net.URI(if (provider.id == "custom") p.getString("custom_url", "").orEmpty().trim() else provider.url).host?.let { Cage.provider(it) }
+        }
+    } catch (_: Exception) { null }
+
+    fun providerLabel(key: String) = if (key == Cage.PAIRED) "该外部智能体及其服务商" else key
+
+    private val SCOPE = mapOf(Ban.ALL to "任何操作", "B" to "操控屏幕", "C" to "打开应用、改设置、系统命令", "C1" to "打开应用、改设置", "C2" to "系统命令",
+        "D" to "文件", "D2" to "手机文件", "E" to "联网", "E2" to "提交与上传", "F" to "开发", "P" to "通知与个人信息", "P2" to "联系人、日历、剪贴板")
+    val banScopes = listOf(Ban.ALL, "B", "C", "C2", "D2", "E", "E2", "F", "P", "P2")
+    fun scopeLabel(s: String) = SCOPE[s] ?: s
+    /** 写给用户看的一条禁令，应用用名字。 */
+    fun banName(c: Context, b: Ban) = if (b.kind == null) scopeLabel(b.scope) + "（全部）" else
+        (if (b.kind == Kind.APP) CageRuntime.appName(c, b.value) else b.value) + if (b.scope == Ban.ALL) "" else "（" + scopeLabel(b.scope) + "）"
+    fun banLabel(b: Ban) = scopeLabel(b.scope) + if (b.kind == null) "（全部）" else " · ${b.kind.label} ${b.value}"
+
+    /** 列表里的一行状态。 */
+    fun summary(c: Context, subject: String): String {
+        val r = record(c, subject) ?: return "记录损坏，已停用"
+        if (r.suspended) return "已暂停"
+        val now = clock(c)
+        val old = Principals.get(c, subject)
+        return label(effective(c, subject)) + when {
+            // 旧的限时信任换算成 G，到期时间照旧
+            r.level == null -> if (old.effective() == Principals.Level.TRUSTED) " · 剩余 " + left(old.until - System.currentTimeMillis()) else ""
+            Cage.expired(r, now) -> " · 已到期"
+            r.deadline != null -> " · 剩余 " + left(r.deadline - now.elapsed)
+            else -> ""
+        }
+    }
+    fun left(ms: Long): String = (ms / 60000).coerceAtLeast(0).let { if (it >= 60) "${it / 60} 小时 ${it % 60} 分" else "$it 分钟" }
+
+    fun label(l: Level) = when (l) {
+        Level.CHAT -> "C · 仅对话"; Level.Z -> "Z · 零信任"; Level.G -> "G · 一般信任"; Level.T -> "T · 绝对信任"; Level.DPM -> "DPM · 专用设备"
+    }
+
+    /** 级别代号：Chat、Zero、General、Trust、Device Policy Manager 的首字母。 */
+    fun code(l: Level) = if (l == Level.CHAT) "C" else l.name
+
+    /** 升到 G 时，以前留在名单上的对象会一起生效，要让用户看到。 */
+    private fun revived(ask: app.fds.core.cage.AccessAsk, old: CageRecord, now: Level): String =
+        if (ask.level != Level.G || !ask.raises(now) || old.lists.empty) "" else "\n以前名单里的也会重新生效：" +
+            Kind.values().flatMap { k -> old.lists.of(k).sorted() }.let { it.take(20).joinToString("、") + if (it.size > 20) " 等 ${it.size} 项" else "" }
+
+    private fun describe(a: CageRecord, b: CageRecord): String = buildList {
+        if (a.level != b.level || a.deadline != b.deadline) add("级别：" + (b.level?.let { label(it) } ?: "沿用原权限") +
+            (if (b.deadline == null) "，长期" else "，限时，到期降为 " + label(b.fallback)))
+        else if (a.fallback != b.fallback) add("到期降为：" + label(b.fallback))
+        for (k in Kind.values()) (b.lists.of(k) - a.lists.of(k)).takeIf { it.isNotEmpty() }?.let { add("${k.label}名单增加：" + it.joinToString("、")) }
+        (a.bans - b.bans).forEach { add("解除禁令：" + banLabel(it)) }
+        if (b.network && !a.network) add("允许联网")
+        if (b.readNotifications && !a.readNotifications) add("允许读取通知")
+        if (a.suspended && !b.suspended) add("恢复使用")
+        if (b.e3 && !a.e3) add("特别授予：发送通知，并可将通知内容发给其他人或其他服务")
+        (b.e3Providers - a.e3Providers).forEach { add("特别授予：将通知内容交给云端服务商「${providerLabel(it)}」") }
+        (b.e4 - a.e4).forEach { add("特别授予：以 AI 自有账号使用「${it.first}」（${it.second}）") }
+        add("付款、密码、FDS 自身设置仍然不可用。")
+    }.joinToString("\n")
+}

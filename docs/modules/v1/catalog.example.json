@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "channel": "test",
+  "revision": 1,
+  "expiresAt": 1798761600,
+  "keyId": "example-catalog-only",
+  "modules": [
+    {
+      "id": "fds.life.art",
+      "kind": "resource",
+      "versionCode": 1,
+      "manifestSha256": "7654aa168f223e46e66c92aa657e1822ef3f00405014c8afdbb052efd5e53b82",
+      "moduleKeyId": "example-only"
+    },
+    {
+      "id": "fds.tex",
+      "kind": "script",
+      "versionCode": 1,
+      "manifestSha256": "ba66da705fad57227c529d555ab11b737b02b407efdef87b13fb5740505b5e02",
+      "moduleKeyId": "example-only"
+    }
+  ],
+  "revokedKeyIds": [],
+  "blockedManifestSha256": []
+}

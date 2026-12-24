@@ -1,0 +1,267 @@
+package app.fds
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+
+/** 一步的进度。status：todo / doing / done / failed / skipped。 */
+data class WfStep(val text: String, val status: String = "todo", val note: String = "")
+
+/** 一次工作流运行：每步进度 + 最后的汇总。finishedAt = 0 表示还没结束。 */
+data class WfRun(
+    val name: String,
+    val steps: List<WfStep>,
+    val startedAt: Long,
+    val finishedAt: Long = 0L,
+    val summary: String = "",
+    val ok: Boolean = true,
+    /** 结果存成的文件（相对手机存储根目录），没存就是空。 */
+    val file: String = ""
+) {
+    val finished: Boolean get() = finishedAt > 0L
+}
+
+/**
+ * 工作流的运行记录（只保留最近一次）。AI 用 workflow 工具的 step / finish 报进度和汇总；
+ * 如果 AI 忘了报，任务结束时自动收尾，用它的最后一句回复当汇总。结束时默认发一条通知。
+ */
+object WorkflowRuns {
+    const val MAX_SUMMARY = 1500
+    private const val CHANNEL = "fds_workflow"
+    private val STATUSES = setOf("todo", "doing", "done", "failed", "skipped")
+    private val lock = Any()
+
+    /** 点了通知打开 FDS：界面据此弹出汇总。 */
+    val pendingOpen = androidx.compose.runtime.mutableStateOf(false)
+
+    /** 当前有一次运行正由某个任务驱动。 */
+    @Volatile private var live = false
+    @Volatile private var ctx: Context? = null
+
+    // ---------- 纯逻辑（单元测试用） ----------
+
+    fun newRun(w: Workflow, now: Long): WfRun = WfRun(w.name, w.steps.map { WfStep(it) }, now)
+
+    fun withStep(run: WfRun, index: Int, status: String, note: String): WfRun {
+        if (index !in 1..run.steps.size) return run
+        val st = if (status in STATUSES) status else "done"
+        val steps = run.steps.toMutableList()
+        steps[index - 1] = steps[index - 1].copy(status = st, note = note.trim().take(200))
+        return run.copy(steps = steps)
+    }
+
+    fun completed(run: WfRun, summary: String, ok: Boolean, now: Long): WfRun {
+        val steps = run.steps.map {
+            if (it.status == "todo" || it.status == "doing") it.copy(status = if (ok) "done" else "skipped") else it
+        }
+        return run.copy(steps = steps, finishedAt = now, summary = summary.trim().take(MAX_SUMMARY), ok = ok)
+    }
+
+    /** 任务的最后一句回复是不是“停了/出错了”这类。 */
+    fun isFailureAnswer(answer: String): Boolean {
+        val t = answer.trim()
+        return t.isEmpty() || t == "已停止" || t.startsWith("出错了") || t.startsWith("连接 AI 失败") ||
+            t.startsWith("已有任务在运行") || t.startsWith("网页 AI 没有回复")
+    }
+
+    /** 存成文件的内容：标题、时间、每一步结果、汇总。 */
+    fun reportText(r: WfRun, whenText: String): String {
+        val sb = StringBuilder()
+        sb.append("《").append(r.name).append("》工作流结果\n")
+        sb.append("时间：").append(whenText).append('\n')
+        sb.append("状态：").append(if (r.ok) "完成" else "没做完").append("\n\n步骤\n")
+        r.steps.forEachIndexed { i, s ->
+            val icon = when (s.status) { "done" -> "✅"; "failed" -> "❌"; "skipped" -> "⏭"; else -> "⚪" }
+            sb.append(i + 1).append(". ").append(icon).append(' ').append(s.text)
+            if (s.note.isNotBlank()) sb.append(" — ").append(s.note)
+            sb.append('\n')
+        }
+        sb.append("\n汇总\n").append(r.summary.ifBlank { "（没有汇总内容）" }).append('\n')
+        return sb.toString()
+    }
+
+    /** 文件名里不能有的字符换成下划线。 */
+    fun safeFileName(name: String, stamp: String): String =
+        name.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").trim('_').ifEmpty { "工作流" }.take(40) + "_" + stamp + ".txt"
+
+    fun toJson(r: WfRun): String = buildJsonObject {
+        put("name", r.name)
+        put("start", r.startedAt)
+        put("end", r.finishedAt)
+        put("summary", r.summary)
+        put("ok", r.ok)
+        put("file", r.file)
+        put("steps", JsonArray(r.steps.map {
+            buildJsonObject { put("t", it.text); put("s", it.status); put("n", it.note) }
+        }))
+    }.toString()
+
+    fun parse(text: String): WfRun? {
+        val o = Json.parseToJsonElement(text) as? JsonObject ?: return null
+        val name = (o["name"] as? JsonPrimitive)?.contentOrNull ?: return null
+        val steps = ((o["steps"] as? JsonArray) ?: JsonArray(emptyList())).mapNotNull {
+            val s = it as? JsonObject ?: return@mapNotNull null
+            WfStep(
+                (s["t"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null,
+                (s["s"] as? JsonPrimitive)?.contentOrNull ?: "todo",
+                (s["n"] as? JsonPrimitive)?.contentOrNull ?: ""
+            )
+        }
+        return WfRun(
+            name, steps,
+            (o["start"] as? JsonPrimitive)?.longOrNull ?: 0L,
+            (o["end"] as? JsonPrimitive)?.longOrNull ?: 0L,
+            (o["summary"] as? JsonPrimitive)?.contentOrNull ?: "",
+            (o["ok"] as? JsonPrimitive)?.booleanOrNull ?: true,
+            (o["file"] as? JsonPrimitive)?.contentOrNull ?: ""
+        )
+    }
+
+    // ---------- 读写与通知 ----------
+
+    private fun file(c: Context) = File(c.applicationContext.filesDir, "workflow_run.json")
+
+    fun load(c: Context): WfRun? = synchronized(lock) {
+        try { file(c).takeIf { it.exists() }?.readText()?.let { parse(it) } } catch (e: Exception) { null }
+    }
+
+    private fun save(c: Context, r: WfRun) {
+        try { file(c).writeText(toJson(r)) } catch (e: Exception) { }
+    }
+
+    fun clear(c: Context) = synchronized(lock) {
+        try { file(c).delete() } catch (e: Exception) { }
+        live = false
+    }
+
+    /** 没结束、但现在也没有任务在驱动它（比如 FDS 被系统杀过）。 */
+    fun isInterrupted(r: WfRun): Boolean = !r.finished && !live
+
+    fun saveEnabled(c: Context): Boolean =
+        c.applicationContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getBoolean("wf_save_file", true)
+
+    fun setSaveEnabled(c: Context, on: Boolean) {
+        c.applicationContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit().putBoolean("wf_save_file", on).apply()
+    }
+
+    /** 把结果存进“文档/FDS工作流”文件夹（Android 10 以上不需要额外权限）。成功返回相对路径，失败返回空。 */
+    private fun saveFile(c: Context, r: WfRun): String {
+        return try {
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.getDefault()).format(java.util.Date(r.finishedAt))
+            val shown = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(r.finishedAt))
+            val name = safeFileName(r.name, stamp)
+            val bytes = reportText(r, shown).toByteArray(Charsets.UTF_8)
+            val rel = "Documents/FDS工作流"
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val v = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, rel)
+                }
+                val uri = c.contentResolver.insert(android.provider.MediaStore.Files.getContentUri("external"), v) ?: return ""
+                c.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return ""
+            } else {
+                val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "FDS工作流")
+                dir.mkdirs()
+                File(dir, name).writeBytes(bytes)
+            }
+            "$rel/$name"
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    fun notifyEnabled(c: Context): Boolean =
+        c.applicationContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getBoolean("wf_notify", true)
+
+    fun setNotifyEnabled(c: Context, on: Boolean) {
+        c.applicationContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit().putBoolean("wf_notify", on).apply()
+    }
+
+    /** 开始一次运行（运行按钮、AI 取模板、定时触发时调用）。 */
+    fun begin(c: Context, w: Workflow) = synchronized(lock) {
+        ctx = c.applicationContext
+        live = true
+        save(c, newRun(w, System.currentTimeMillis()))
+    }
+
+    fun step(c: Context, index: Int, status: String, note: String): Boolean = synchronized(lock) {
+        val r = load(c)
+        if (r == null || r.finished || index !in 1..r.steps.size) {
+            false
+        } else {
+            save(c, withStep(r, index, status, note))
+            true
+        }
+    }
+
+    /** 结束并发通知。已经结束的不会重复处理。 */
+    fun finish(c: Context, summary: String, ok: Boolean): Boolean {
+        val finished: WfRun = synchronized(lock) {
+            val r = load(c)
+            if (r == null || r.finished) {
+                live = false
+                null
+            } else {
+                val d = completed(r, summary, ok, System.currentTimeMillis())
+                save(c, d)
+                live = false
+                d
+            }
+        } ?: return false
+        var done = finished
+        if (saveEnabled(c)) {
+            val path = saveFile(c, finished)
+            if (path.isNotEmpty()) {
+                done = finished.copy(file = path)
+                synchronized(lock) { save(c, done) }
+            }
+        }
+        if (notifyEnabled(c)) notify(c, done)
+        return true
+    }
+
+    /** 任务结束时调用：AI 没自己收尾的话，用它最后一句回复当汇总。 */
+    fun onTaskDone(answer: String) {
+        val c = ctx ?: return
+        if (!live) return
+        finish(c, answer, !isFailureAnswer(answer))
+    }
+
+    private fun notify(c: Context, r: WfRun) {
+        try {
+            val nm = c.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "工作流结果", NotificationManager.IMPORTANCE_DEFAULT))
+            val open = Intent(c, MainActivity::class.java).putExtra("wf_open", true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val tap = PendingIntent.getActivity(c, 7, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val doneCount = r.steps.count { it.status == "done" }
+            val head = if (r.ok) "工作流《${r.name}》完成（$doneCount/${r.steps.size} 步）" else "工作流《${r.name}》没做完"
+            val body = r.summary.ifBlank { "没有汇总内容，打开 FDS 看详情。" } + (if (r.file.isNotEmpty()) "\n\n已存到：" + r.file else "")
+            val n = Notification.Builder(c, CHANNEL)
+                .setContentTitle(head)
+                .setContentText(body.take(80))
+                .setStyle(Notification.BigTextStyle().bigText(body.take(800)))
+                .setSmallIcon(android.R.drawable.ic_menu_info_details)
+                .setContentIntent(tap)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(4100, n)
+        } catch (e: Exception) {
+            // 没有通知权限时，汇总仍然显示在“工具”页的工作流卡片里
+        }
+    }
+}

@@ -1,0 +1,96 @@
+package app.fds
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import app.fds.core.kernel.SelfGuard
+import app.fds.relay.HeldRequests
+
+/** 没来得及回应的请求留在通知栏里，见 [HeldRequests]。通知上不放「允许」按钮：必须点开看到完整内容再决定。 */
+internal object HeldApprovals {
+    val requests = HeldRequests({ android.os.SystemClock.elapsedRealtime() })
+    private const val CHANNEL = "fds_confirm"
+    private const val BASE = 4300
+    const val EXTRA = "held"
+
+    private fun manager(c: Context) = c.getSystemService(NotificationManager::class.java)
+
+    /** 通知发不出来就不留：用户看不到的请求不该一直有效。 */
+    fun canShow(c: Context): Boolean = try {
+        val nm = manager(c); channel(nm)
+        nm.areNotificationsEnabled() && nm.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    } catch (_: Exception) { false }
+
+    private fun channel(nm: NotificationManager) =
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "需要你确认", NotificationManager.IMPORTANCE_HIGH))
+
+    fun post(c: Context, item: HeldRequests.Item) {
+        val open = PendingIntent.getActivity(c, BASE + item.id, Intent(c, HeldApprovalActivity::class.java).putExtra(EXTRA, item.id)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        show(c, item.id, "${item.card.who}在等你确认", what(item) + "\n10 分钟内有效，点这里查看", HeldRequests.KEEP_MS, open)
+    }
+
+    /** 执行完告诉用户结果：这时智能体可能已经不在等了。 */
+    fun done(c: Context, item: HeldRequests.Item) {
+        val (ok, text) = item.result ?: return
+        show(c, item.id, if (ok) "已执行" else "没有执行成功", what(item) + if (ok) "" else "\n" + text.take(200), if (ok) 60_000L else HeldRequests.KEEP_MS, null)
+    }
+
+    fun cancel(c: Context, id: Int) { try { manager(c).cancel(BASE + id) } catch (_: Exception) { } }
+
+    private fun what(item: HeldRequests.Item) = item.card.headline.takeIf { it != ApprovalCard.PLAIN } ?: item.card.body.lineSequence().first().take(60)
+
+    private fun show(c: Context, id: Int, title: String, text: String, forMs: Long, open: PendingIntent?) {
+        try {
+            val nm = manager(c); channel(nm)
+            nm.notify(BASE + id, Notification.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title).setContentText(text.lineSequence().first()).setStyle(Notification.BigTextStyle().bigText(text))
+                .setContentIntent(open).setAutoCancel(open == null).setOnlyAlertOnce(true).setTimeoutAfter(forMs).build())
+        } catch (_: Exception) { }
+    }
+}
+
+/**
+ * 从通知点开的确认页，内容和弹窗是同一份。直接返回等于还没决定，请求继续留在通知栏；只有点了允许或拒绝才算回答。
+ * 页面显示期间 AI 不能点击屏幕，不能替用户点「允许」。
+ */
+class HeldApprovalActivity : Activity() {
+    private var id = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        load(intent)
+    }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); load(intent) }
+
+    private fun load(from: Intent) {
+        id = from.getIntExtra(HeldApprovals.EXTRA, 0)
+        val item = HeldApprovals.requests.open(id)
+        if (item == null) {
+            HeldApprovals.cancel(this, id)
+            android.widget.Toast.makeText(this, "这个请求已经失效，没有执行", android.widget.Toast.LENGTH_LONG).show()
+            finish(); return
+        }
+        app.fds.tools.screen.TouchShield.releaseForUser(this)
+        setContentView(ApprovalCard.page(this, ApprovalCard.view(this, item.card, (resources.displayMetrics.heightPixels * 0.45).toInt()) { choice -> answer(item.id, choice) }))
+    }
+
+    private fun answer(id: Int, choice: Int) {
+        val app = applicationContext
+        HeldApprovals.cancel(app, id)
+        // 执行可能要很久（推送、下载），不能占着界面
+        Thread({
+            val item = HeldApprovals.requests.answer(id, choice)
+            if (item?.state == HeldRequests.State.DONE) HeldApprovals.done(app, item)
+        }, "fds-held").apply { isDaemon = true }.start()
+        finish()
+    }
+
+    override fun onStart() { super.onStart(); SelfGuard.enter(this) }
+    override fun onStop() { SelfGuard.leave(this); super.onStop() }
+}

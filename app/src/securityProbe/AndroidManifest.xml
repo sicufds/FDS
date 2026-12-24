@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Disposable test APK only. No production manifest changes. -->
+    <uses-permission android:name="app.fds.android.pythonworker.permission.PROBE" />
+    <queries>
+        <package android:name="app.fds.android.pythonworker" />
+    </queries>
+</manifest>

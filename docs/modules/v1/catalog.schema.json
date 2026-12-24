@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FDS module catalog v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "channel", "revision", "expiresAt", "keyId", "modules", "revokedKeyIds", "blockedManifestSha256"],
+  "$defs": {
+    "keyId": {"type": "string", "pattern": "^[a-z0-9-]{1,48}$"},
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "record": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "versionCode", "manifestSha256", "moduleKeyId"],
+      "properties": {
+        "id": {"type": "string", "maxLength": 64, "pattern": "^fds[.][a-z][a-z0-9-]*([.][a-z][a-z0-9-]*)*$"},
+        "kind": {"enum": ["resource", "script"]},
+        "versionCode": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "manifestSha256": {"$ref": "#/$defs/hash"},
+        "moduleKeyId": {"$ref": "#/$defs/keyId"}
+      }
+    }
+  },
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "channel": {"enum": ["test", "stable"]},
+    "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "expiresAt": {"type": "integer", "minimum": 1, "maximum": 253402300799},
+    "keyId": {"$ref": "#/$defs/keyId"},
+    "modules": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/record"}},
+    "revokedKeyIds": {"type": "array", "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/keyId"}},
+    "blockedManifestSha256": {"type": "array", "maxItems": 512, "uniqueItems": true, "items": {"$ref": "#/$defs/hash"}}
+  }
+}

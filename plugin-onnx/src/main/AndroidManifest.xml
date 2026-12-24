@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- 只有同一把钥匙签名的 FDS 能拿到这个权限 -->
+    <permission android:name="${fdsModelPermission}" android:protectionLevel="signature" />
+    <!-- 这个模块只管算。ONNX Runtime 自带的联网权限和使用统计全部去掉 -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <application android:label="FDS 模型运行模块" android:allowBackup="false" android:hasCode="true">
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
+        <service
+            android:name=".ModelService"
+            android:exported="true"
+            android:permission="${fdsModelPermission}" />
+    </application>
+</manifest>

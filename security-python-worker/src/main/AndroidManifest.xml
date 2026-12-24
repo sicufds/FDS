@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- No shared UID, requested Android permissions, activities or providers. -->
+    <permission android:name="${fdsWorkerPermission}"
+        android:protectionLevel="signature" />
+    <queries>
+        <package android:name="${fdsWorkerHost}" />
+    </queries>
+    <application android:allowBackup="false" android:label="${fdsWorkerLabel}"
+        android:usesCleartextTraffic="false">
+        <service android:name=".PythonFilePreviewService"
+            android:process=":file_preview"
+            android:exported="true"
+            android:permission="${fdsWorkerPermission}">
+            <meta-data android:name="app.fds.workerprotocol.VERSION" android:value="2" />
+        </service>
+        <service android:name=".PythonWorkerProbeService"
+            android:exported="true"
+            android:permission="${fdsWorkerPermission}" />
+    </application>
+</manifest>

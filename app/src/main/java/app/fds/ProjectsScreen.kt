@@ -1,0 +1,528 @@
+package app.fds
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.selection.SelectionContainer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+internal fun copyText(c: android.content.Context, text: String) {
+    try {
+        (c.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+            .setPrimaryClip(android.content.ClipData.newPlainText("FDS 项目模板", text))
+    } catch (e: Exception) { }
+}
+
+/** 项目类型的小印章：圆里一个符号。 */
+@Composable
+private fun KindMark(mark: String, selected: Boolean) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape)
+            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(mark, style = MaterialTheme.typography.titleMedium,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** 细细的一条进度线。 */
+@Composable
+internal fun ProgressLine(f: Float) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))) {
+        Box(Modifier.fillMaxWidth(f.coerceIn(0f, 1f)).height(4.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.primary))
+    }
+}
+
+/** 各阶段进度：需求 ✓ · 设计 2/3 · 开发 0/2 */
+@Composable
+private fun PhaseStrip(p: Projects.Project) {
+    val phases = p.steps.map { it.phase }.filter { it.isNotBlank() }.distinct()
+    if (phases.isEmpty()) return
+    val parts = phases.map { ph ->
+        val all = p.steps.filter { it.phase == ph }
+        val done = all.count { it.status == "done" }
+        Triple(ph, done, all.size)
+    }
+    val current = parts.firstOrNull { it.second < it.third }?.first
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        parts.forEachIndexed { i, (ph, done, total) ->
+            if (i > 0) Box(Modifier.width(14.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+            val finished = done == total
+            val now = ph == current
+            Box(
+                Modifier.clip(Round.button)
+                    .background(when {
+                        now -> MaterialTheme.colorScheme.primary
+                        finished -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                        else -> androidx.compose.ui.graphics.Color.Transparent
+                    })
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(ph + if (finished) " ✓" else " " + done + "/" + total, style = MaterialTheme.typography.labelMedium,
+                    color = when {
+                        now -> MaterialTheme.colorScheme.onPrimary
+                        finished -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    })
+            }
+        }
+    }
+}
+
+/**
+ * 项目：短项目（几步、跨几个 App）和超长期项目（做 App、文字游戏推演、模组平衡）。
+ * 长期项目有简报、下一步、决定记录、进展、设定、状态和存档。[onAsk] 把一句话交给主 AI。
+ */
+@Composable
+fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var projects by remember { mutableStateOf(Projects.list(context)) }
+    var openId by remember { mutableStateOf<String?>(null) }
+    var goalText by remember { mutableStateOf("") }
+    var stepText by remember { mutableStateOf("") }
+    var kindSel by remember { mutableStateOf("general") }
+    var tick by remember { mutableStateOf(0) }
+    var showSpec by remember { mutableStateOf(false) }
+    var showState by remember { mutableStateOf(false) }
+    var askDelete by remember { mutableStateOf(false) }
+    var councilText by remember { mutableStateOf("") }
+    var roundText by remember { mutableStateOf("") }
+    var importing by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var importBad by remember { mutableStateOf(false) }
+    var copied by remember(openId) { mutableStateOf(false) }
+    var editing by remember { mutableStateOf("") }
+    var editText by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var showArchived by remember { mutableStateOf(false) }
+    var attach by remember { mutableStateOf(listOf<android.net.Uri>()) }
+    var createErr by remember { mutableStateOf("") }
+    var adjustText by remember { mutableStateOf("") }
+    var editNote by remember { mutableStateOf("") }
+    val attachPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<android.net.Uri> -> if (uris.isNotEmpty()) attach = (attach + uris).distinct().take(20) }
+    fun refresh() { projects = Projects.list(context); tick++ }
+    val open = projects.firstOrNull { it.id == openId }
+    val fmt = remember { SimpleDateFormat("M-d HH:mm", Locale.CHINA) }
+
+    Column(
+        modifier = Modifier.systemBarsPadding().padding(20.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (open == null) PageHeader("项目", "几步就做完的小事，和做几个月的大事", "proud")
+        else PageHeader("《" + open.title + "》", Projects.kind(open.kind).label + " · " + open.steps.count { it.status == "done" } + "/" + open.steps.size + " 步", "working")
+        TextButton(onClick = { if (open != null) { openId = null; showSpec = false; showState = false } else onBack() }) { Text("‹ 返回") }
+        if (!canAsk) Text("提示：要先在「模型」里配好 AI，并且 AI 现在不忙，需要 AI 的按钮才能点。", style = MaterialTheme.typography.bodySmall)
+
+        if (open == null) {
+            FdsCard {
+                Text("新建项目：先选一种", style = MaterialTheme.typography.titleSmall)
+                for (k in Projects.KINDS) {
+                    val sel = kindSel == k.id
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable { kindSel = k.id }.padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        KindMark(k.mark, sel)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(k.label, style = MaterialTheme.typography.bodyLarge)
+                            Text(k.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = goalText, onValueChange = { goalText = it },
+                    label = { Text("你想做成什么？越具体越好") }, modifier = Modifier.fillMaxWidth(), minLines = 2
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (attach.isEmpty()) "有现成的资料（设定、大纲、表格、PDF……）可以一起放进来" else "已附上 " + attach.size + " 份资料，AI 起草前会先读",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { attachPicker.launch(arrayOf("*/*")) }) { Text("＋ 附上资料") }
+                }
+                for (u in attach) {
+                    val nm = remember(u) { ProjectFileOps.nameAndSize(context, u).first }
+                    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("· " + nm, style = MaterialTheme.typography.bodySmall, maxLines = 1, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { attach = attach - u }) { Text("移掉") }
+                    }
+                }
+                Button(enabled = canAsk && goalText.isNotBlank(), onClick = {
+                    val g = goalText.trim()
+                    val p = try { Projects.create(context, Projects.titleFrom(g), g, emptyList(), kindSel) }
+                        catch (e: IllegalStateException) { createErr = e.message ?: "建不了"; null }
+                    if (p != null) {
+                        val names = ProjectFileOps.importUris(context, Projects.filesDir(context, p), attach).first
+                        goalText = ""; attach = emptyList(); createErr = ""
+                        refresh(); openId = p.id
+                        onAsk(Projects.draftPrompt(p, names))
+                    }
+                }) { Text("让${PersonaStore.shown}起草项目") }
+                if (createErr.isNotEmpty()) Text(createErr, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("我的项目", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = { importing = true; importText = ""; importBad = false }) { Text("从模板导入") }
+            }
+            PopPanel(visible = importing, onDismiss = { importing = false }) {
+                PanelTitle("从模板导入")
+                Text("把别人发来的模板整段粘贴进来。", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = importText, onValueChange = { importText = it.take(80000) }, minLines = 5, modifier = Modifier.fillMaxWidth(),
+                    isError = importBad, label = { Text(if (importBad) "读不出来，确认是完整的 FDS 模板" else "模板文字") })
+                Row {
+                    TextButton(enabled = importText.isNotBlank(), onClick = {
+                        val n = Projects.importTemplate(context, importText)
+                        if (n == null) importBad = true else { importing = false; refresh(); openId = n.id }
+                    }) { Text("导入") }
+                    TextButton(onClick = { importing = false }) { Text("取消") }
+                }
+            }
+            val archivedN = projects.count { it.archived }
+            if (projects.size > 4 || query.isNotEmpty()) OutlinedTextField(value = query, onValueChange = { query = it.take(40) }, singleLine = true,
+                label = { Text("搜项目（标题、目标、简报、下一步）") }, modifier = Modifier.fillMaxWidth())
+            if (archivedN > 0 || showArchived) TextButton(onClick = { showArchived = !showArchived }) {
+                Text(if (showArchived) "‹ 回到进行中的项目" else "已归档 $archivedN 个 ›")
+            }
+            val shownProjects = Projects.arrange(projects, query, showArchived)
+            if (projects.isEmpty()) Text("还没有项目。", style = MaterialTheme.typography.bodySmall)
+            else if (shownProjects.isEmpty()) Text(if (query.isNotEmpty()) "没找到。" else "这里是空的。", style = MaterialTheme.typography.bodySmall)
+            for (p in shownProjects) {
+                FdsCard {
+                    Row(Modifier.fillMaxWidth().clickable { openId = p.id }, verticalAlignment = Alignment.CenterVertically) {
+                        KindMark(Projects.kind(p.kind).mark, false)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text((if (p.pinned) "📌 " else "") + p.title, style = MaterialTheme.typography.bodyLarge)
+                            ProgressLine(if (p.steps.isEmpty()) 0f else p.steps.count { it.status == "done" }.toFloat() / p.steps.size)
+                            Text(Projects.kind(p.kind).label + " · " + p.steps.count { it.status == "done" } + "/" + p.steps.size + " 步" +
+                                (if (p.updated > 0) " · " + TimeSense.ago(p.updated) else ""),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (p.next.isNotBlank()) Text("下一步：" + p.next.take(50), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.outline)
+                    }
+                }
+            }
+        } else {
+            val p = open
+            val refreshKey = tick
+            val long = p.kind != "general"
+            FdsCard {
+                SelectionContainer { Text("目标：" + p.goal, style = MaterialTheme.typography.bodyMedium) }
+                if (long) {
+                    Text("简报", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    SelectionContainer { Text(p.brief.ifBlank { "（还没有。AI 做完一段会自己写，下次开工只读它，省 token）" }, style = MaterialTheme.typography.bodySmall) }
+                }
+                if (p.next.isNotBlank()) Text("下一步：" + p.next, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                PhaseStrip(p)
+                Button(enabled = canAsk, onClick = {
+                    onAsk(if (long) Projects.continuePrompt(p) else
+                        "继续项目《" + p.title + "》：先用 project 工具 action=read 看清单，从第一个没完成的步骤开始做，每做完一步就用 action=step 更新状态和结果，" +
+                            "中间产生的文字素材用 save_file 存进项目文件夹。遇到需要我亲自做的步骤、要付费或要登录的地方就停下来告诉我。")
+                }) { Text("✦ 让${PersonaStore.shown}接着做") }
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TextButton(onClick = { editing = "title"; editText = p.title }) { Text("改标题") }
+                    TextButton(onClick = { editing = "goal"; editText = p.goal }) { Text("改目标") }
+                    if (!long) TextButton(onClick = { editing = "next"; editText = p.next }) { Text("改下一步") }
+                }
+                OutlinedTextField(value = adjustText, onValueChange = { adjustText = it.take(500) }, minLines = 1,
+                    label = { Text("想怎么调整？比如：把第 3 步拆细、加一个测试阶段、主角改成女性") }, modifier = Modifier.fillMaxWidth())
+                TextButton(enabled = canAsk && adjustText.isNotBlank(), onClick = { onAsk(Projects.adjustPrompt(p, adjustText.trim())); adjustText = "" }) {
+                    Text("让${PersonaStore.shown}照这个改")
+                }
+            }
+            ProjectFilesCard(p)
+
+            if (Projects.isGame(p.kind)) {
+                Text("谁来玩、谁来主持", style = MaterialTheme.typography.titleMedium)
+                FdsCard {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        for ((h, label) in listOf("ai" to "AI 主持，我们玩", "user" to "我是主持人（GM）")) {
+                            TextButton(onClick = { p.host = h; Projects.save(context, p); refresh() }) {
+                                Text((if (p.host == h) "✓ " else "") + label,
+                                    color = if (p.host == h) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    Text(if (p.host == "user") "你主持：AI 当助手，管规则、NPC、记账和事件建议，剧情给你选项；回复分【给主持人】和【给玩家】，后一块可以直接转发。"
+                        else "AI 主持：多人玩时每回合等齐所有人的行动再结算。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val ps = Projects.parsePlayers(p.players)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("玩家：" + (if (ps.isEmpty()) "只有我一个" else ps.size.toString() + " 人"),
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { editing = "players"; editText = p.players }) { Text("改玩家表") }
+                    }
+                    for (pl in ps) {
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(pl.name + (if (pl.role.isNotBlank()) " · " + pl.role else ""), style = MaterialTheme.typography.bodyMedium)
+                                if (pl.note.isNotBlank()) Text(pl.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { editing = "private:" + pl.name; editText = p.privates[pl.name] ?: "" }) {
+                                Text(if (p.privates[pl.name].isNullOrBlank()) "独有情报" else "独有情报 ✦")
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("在哪交行动：" + p.group.ifBlank { "没设（你手动贴）" }, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { editing = "group"; editText = p.group }) { Text("设置") }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("秘密（只给主持人看）：" + (if (p.secrets.isBlank()) "没有" else p.secrets.length.toString() + " 字"),
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { editing = "secrets"; editText = p.secrets }) { Text(if (p.secrets.isBlank()) "写" else "看 / 改") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(enabled = canAsk, onClick = { onAsk(Projects.prepPrompt(p)) }) { Text("准备下一场") }
+                        TextButton(enabled = canAsk, onClick = { onAsk(Projects.reportPrompt(p)) }) { Text("出战报给玩家") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (p.group.isNotBlank()) TextButton(enabled = canAsk, onClick = { onAsk(Projects.groupRoundPrompt(p)) }) { Text("✦ 去群里读并结算") }
+                        if (ps.isNotEmpty()) TextButton(enabled = canAsk, onClick = { onAsk(Projects.privatesPrompt(p)) }) { Text("给每人写私信") }
+                    }
+                    OutlinedTextField(value = roundText, onValueChange = { roundText = it.take(4000) }, minLines = 2,
+                        label = { Text("这一回合大家的行动（可以直接从群里粘贴）") }, modifier = Modifier.fillMaxWidth())
+                    TextButton(enabled = canAsk && roundText.isNotBlank(), onClick = { onAsk(Projects.roundPrompt(p, roundText.trim())); roundText = "" }) { Text("✦ 结算这一回合") }
+                }
+            }
+
+            if (long) FdsCard {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("自己改", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    for ((k, label) in listOf("brief" to "简报", "next" to "下一步", "spec" to "设定", "state" to "状态")) {
+                        TextButton(onClick = {
+                            editing = k
+                            editText = when (k) { "brief" -> p.brief; "next" -> p.next; "spec" -> p.spec; else -> p.state }
+                        }) { Text(label) }
+                    }
+                }
+                Text("自动推进", style = MaterialTheme.typography.titleSmall)
+                Text("做完一段后，AI 隔一会儿自己回来接着做；要你拍板的地方会停下来等你。每天最多 10 次、夜里不来。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for ((m, label) in listOf(0 to "不自动", 30 to "30 分", 120 to "2 小时", 720 to "12 小时")) {
+                        TextButton(onClick = { p.autoMinutes = m; Projects.save(context, p); refresh() }) {
+                            Text((if (p.autoMinutes == m) "✓ " else "") + label,
+                                color = if (p.autoMinutes == m) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Text("重大决定，请 AI 议会商量", style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(value = councilText, onValueChange = { councilText = it.take(300) },
+                    label = { Text("要定的事，比如：要不要让主角势力在第 3 章解体") }, modifier = Modifier.fillMaxWidth())
+                TextButton(enabled = canAsk && councilText.isNotBlank(), onClick = {
+                    context.getSharedPreferences("fds_prefs", android.content.Context.MODE_PRIVATE).edit().putBoolean(app.fds.team.Council.PREF_ONCE, true).apply()
+                    onAsk(Projects.councilPrompt(p, councilText.trim())); councilText = ""
+                }) { Text("开一次议会（只这一次，要接了两家以上 AI）") }
+            }
+
+            PopPanel(visible = editing.isNotEmpty(), onDismiss = { editing = "" }) {
+                PanelTitle(when (editing) {
+                    "title" -> "改标题"; "goal" -> "改目标"
+                    "brief" -> "改简报"; "next" -> "改下一步"; "spec" -> "改设定"; "state" -> "改状态"
+                    "players" -> "玩家表"; "secrets" -> "秘密（只给主持人）"; "group" -> "玩家在哪交行动"
+                    else -> if (editing.startsWith("private:")) "只给「" + editing.removePrefix("private:") + "」的情报"
+                        else if (editing.startsWith("step:")) "改第 " + ((editing.removePrefix("step:").toIntOrNull() ?: 0) + 1) + " 步" else ""
+                })
+                if (editing.startsWith("step:")) Text("想分阶段就写成“阶段|内容”，比如“设计|画登录页”。谁来做和状态在步骤列表里点一下就能换。",
+                    style = MaterialTheme.typography.bodySmall)
+                if (editing == "group") Text("写应用和群名，比如“QQ 群：魏玛推演组”。AI 会去读，只读不发；战报写好由你按发送。这个群里用的是你的账号。",
+                    style = MaterialTheme.typography.bodySmall)
+                if (editing.startsWith("private:")) Text("只有这个玩家知道的东西：他的角色看到的、偷听到的、密信、任务……AI 只会写进给他的私信。",
+                    style = MaterialTheme.typography.bodySmall)
+                if (editing == "players") Text("一行一个：名字|扮演谁|备注，比如“阿明|社民党领袖|喜欢激进路线”。空着就是只有你一个。",
+                    style = MaterialTheme.typography.bodySmall)
+                if (editing == "secrets") Text("隐藏剧情、底牌、各派真实意图……AI 结算时会考虑，但给玩家的文字里不会写出来。别在玩家面前打开这一页。",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = editText, onValueChange = { editText = it.take(Projects.SPEC_MAX) },
+                    minLines = if (editing == "title" || editing.startsWith("step:")) 1 else 6, modifier = Modifier.fillMaxWidth())
+                if (editing.startsWith("step:")) OutlinedTextField(value = editNote, onValueChange = { editNote = it.take(1000) }, minLines = 2,
+                    label = { Text("结果 / 卡点（可不填）") }, modifier = Modifier.fillMaxWidth())
+                Row {
+                    TextButton(onClick = {
+                        when (editing) {
+                            "title" -> p.title = editText.trim().take(40).ifEmpty { p.title }
+                            "goal" -> p.goal = editText.trim().take(2000)
+                            "brief" -> p.brief = editText.take(Projects.BRIEF_MAX)
+                            "next" -> p.next = editText.take(500)
+                            "spec" -> p.spec = editText
+                            "state" -> p.state = editText.take(Projects.STATE_MAX)
+                            "players" -> p.players = editText
+                            "secrets" -> p.secrets = editText.take(Projects.STATE_MAX)
+                            "group" -> p.group = editText.trim().take(60)
+                            else -> if (editing.startsWith("private:")) {
+                                val who = editing.removePrefix("private:")
+                                if (editText.isBlank()) p.privates.remove(who) else p.privates[who] = editText.take(6000)
+                            } else if (editing.startsWith("step:")) {
+                                val s = p.steps.getOrNull(editing.removePrefix("step:").toIntOrNull() ?: -1)
+                                if (s != null && editText.isNotBlank()) {
+                                    val t = editText.trim()
+                                    val bar = t.indexOf('|')
+                                    if (bar in 1..8) { s.phase = t.substring(0, bar).trim(); s.title = t.substring(bar + 1).trim().take(200) }
+                                    else { s.phase = ""; s.title = t.take(200) }
+                                    s.note = editNote.trim()
+                                }
+                            }
+                        }
+                        Projects.save(context, p); editing = ""; refresh()
+                    }) { Text("保存") }
+                    TextButton(onClick = { editing = "" }) { Text("取消") }
+                }
+            }
+
+            Text("步骤（点内容可以改，点状态、谁来做可以切换）", style = MaterialTheme.typography.titleMedium)
+            FdsCard {
+                for ((i, s) in p.steps.withIndex()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text((i + 1).toString() + ". " + (if (s.phase.isNotBlank()) "〔" + s.phase + "〕" else "") + s.title + "  ✎", style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                editing = "step:$i"; editText = (if (s.phase.isNotBlank()) s.phase + "|" else "") + s.title; editNote = s.note
+                            })
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = {
+                                s.status = Projects.STATUS[(Projects.STATUS.indexOf(s.status) + 1) % Projects.STATUS.size]
+                                Projects.save(context, p); refresh()
+                            }) { Text("【" + (Projects.STATUS_LABEL[s.status] ?: s.status) + "】") }
+                            TextButton(onClick = {
+                                val order = Projects.WHO.keys.toList()
+                                s.who = order[(order.indexOf(s.who) + 1) % order.size]
+                                Projects.save(context, p); refresh()
+                            }) { Text(Projects.WHO[s.who] ?: s.who) }
+                            if (i > 0) TextButton(onClick = { if (Projects.move(p.steps, i, -1)) { Projects.save(context, p); refresh() } }) { Text("↑") }
+                            if (i < p.steps.size - 1) TextButton(onClick = { if (Projects.move(p.steps, i, 1)) { Projects.save(context, p); refresh() } }) { Text("↓") }
+                            TextButton(onClick = { p.steps.removeAt(i); Projects.save(context, p); refresh() }) { Text("删除") }
+                        }
+                        if (s.note.isNotBlank()) Text("结果/卡点：" + s.note, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                OutlinedTextField(
+                    value = stepText, onValueChange = { stepText = it },
+                    label = { Text("加一步，比如：开发|ai: 做登录页") }, modifier = Modifier.fillMaxWidth()
+                )
+                TextButton(enabled = stepText.isNotBlank(), onClick = {
+                    p.steps.add(Projects.parseStep(stepText)); stepText = ""
+                    Projects.save(context, p); refresh()
+                }) { Text("添加步骤") }
+            }
+
+            if (p.decisions.isNotEmpty()) {
+                Text("决定记录（改了什么、为什么）", style = MaterialTheme.typography.titleMedium)
+                FdsCard {
+                    for (d in p.decisions.takeLast(12).reversed()) {
+                        Text(fmt.format(Date(d.t)) + " · " + d.text, style = MaterialTheme.typography.bodyMedium)
+                        if (d.why.isNotBlank()) Text("　因为：" + d.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (p.log.isNotEmpty()) {
+                Text("进展（" + p.log.size + " 条）", style = MaterialTheme.typography.titleMedium)
+                FdsCard {
+                    // 按天折叠：最近一天默认展开，其余点开看
+                    val days = remember(refreshKey, p.id) { Projects.byDay(p.log) }
+                    var openDays by remember(p.id) { mutableStateOf(setOf(days.firstOrNull()?.first ?: "")) }
+                    val hm = remember { SimpleDateFormat("HH:mm", Locale.CHINA) }
+                    for ((day, list) in days.take(30)) {
+                        val isOpen = day in openDays
+                        Row(Modifier.fillMaxWidth().clickable { openDays = if (isOpen) openDays - day else openDays + day }, verticalAlignment = Alignment.CenterVertically) {
+                            Text(day + " · " + list.size + " 条", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                            Text(if (isOpen) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (isOpen) for (e in list) SelectionContainer { Text(hm.format(Date(e.t)) + " · " + e.text, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+            if (long) {
+                FdsCard {
+                    Row(Modifier.fillMaxWidth().clickable { showSpec = !showSpec }, verticalAlignment = Alignment.CenterVertically) {
+                        Text("设定（" + p.spec.length + " 字）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text(if (showSpec) "收起" else "展开", color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (showSpec) SelectionContainer { Text(p.spec.ifBlank { "（空）" }.take(6000), style = MaterialTheme.typography.bodySmall) }
+                    Row(Modifier.fillMaxWidth().clickable { showState = !showState }, verticalAlignment = Alignment.CenterVertically) {
+                        Text("状态（" + p.state.length + " 字）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text(if (showState) "收起" else "展开", color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (showState) SelectionContainer { Text(p.state.ifBlank { "（空）" }.take(6000), style = MaterialTheme.typography.bodySmall) }
+                }
+                Text("存档", style = MaterialTheme.typography.titleMedium)
+                FdsCard {
+                    val saves = remember(refreshKey) { Projects.saves(context, p) }
+                    if (saves.isEmpty()) Text("还没有存档。推演到关键点、或者出新版本前，存一个，以后能回来、也能分出新路线。", style = MaterialTheme.typography.bodySmall)
+                    for (s in saves.takeLast(10).reversed()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(s.label, style = MaterialTheme.typography.bodyMedium)
+                                Text(fmt.format(Date(s.t)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { Projects.loadSnapshot(context, p, s.label); refresh() }) { Text("回到这里") }
+                            TextButton(onClick = { Projects.fork(context, p, s.label, p.title + "·" + s.label)?.let { openId = it.id }; refresh() }) { Text("分出路线") }
+                        }
+                    }
+                    TextButton(onClick = { Projects.saveSnapshot(context, p, "手动存档" + (saves.size + 1)); refresh() }) { Text("现在存一个") }
+                }
+            }
+            if (p.notes.isNotBlank()) {
+                Text("备注", style = MaterialTheme.typography.titleMedium)
+                SelectionContainer { Text(p.notes, style = MaterialTheme.typography.bodySmall) }
+            }
+            Text("分享成模板", style = MaterialTheme.typography.titleMedium)
+            Text("只带设定、步骤、状态骨架和主持方式；进展、决定、玩家、各人情报不带。复制后发给别人，对方在「项目」里点“从模板导入”。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row {
+                TextButton(onClick = { copyText(context, Projects.exportTemplate(p, false)); copied = true }) { Text(if (copied) "已复制" else "复制模板") }
+                if (p.secrets.isNotBlank()) TextButton(onClick = { copyText(context, Projects.exportTemplate(p, true)); copied = true }) { Text("连秘密一起复制") }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                TextButton(onClick = { p.pinned = !p.pinned; Projects.saveFlags(context, p); refresh() }) { Text(if (p.pinned) "取消置顶" else "置顶") }
+                TextButton(onClick = {
+                    p.archived = !p.archived; Projects.saveFlags(context, p)
+                    if (p.archived) openId = null
+                    refresh()
+                }) { Text(if (p.archived) "取消归档" else "归档（收起来，东西都在）") }
+            }
+            if (!askDelete) TextButton(onClick = { askDelete = true }) { Text("删除这个项目") }
+            else Row {
+                Text("真的删掉？存档和素材一起删。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { Projects.delete(context, p); openId = null; askDelete = false; refresh() }) { Text("删掉") }
+                TextButton(onClick = { askDelete = false }) { Text("取消") }
+            }
+        }
+    }
+}

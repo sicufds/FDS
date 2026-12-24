@@ -1,0 +1,116 @@
+package app.fds.plugin
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import app.fds.CageRuntime
+import app.fds.core.cage.NotificationFrame
+import app.fds.core.tool.ApprovalMode
+import app.fds.core.tool.ErrorCodes
+import app.fds.core.tool.RiskLevel
+import app.fds.core.tool.Tool
+import app.fds.core.tool.ToolDescriptor
+import app.fds.core.tool.ToolException
+import app.fds.tools.files.FsGuard
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.zip.CRC32
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+
+/** 正在运行的插件才能用下面几个工具。智能体的清单里没有它们，硬调也到不了这里。 */
+private fun desk(): LiveDesk = LiveDesk.now?.takeIf { it.subject == CageRuntime.caller()?.subject } ?: throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "只有正在运行的插件能用")
+private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
+private fun path(vararg more: String) = buildJsonObject { put("type", "object"); put("properties", buildJsonObject { for (k in listOf("path") + more) put(k, buildJsonObject { put("type", "string"); put("maxLength", 300) }) })
+    put("required", buildJsonArray { add(JsonPrimitive("path")) }); put("additionalProperties", false) }
+
+/** 用户同意之后，这次运行里可以连续看当前这个应用。画面本身不从这里走，见 [LiveDesk]。 */
+internal class WatchTool(private val c: Context) : Tool {
+    override val descriptor = ToolDescriptor(id = "screen.watch", version = 1, name = "连续看屏幕", description = "插件连续看当前应用的画面，直到运行结束。",
+        inputSchema = buildJsonObject { put("type", "object"); put("properties", buildJsonObject { }); put("additionalProperties", false) },
+        risk = RiskLevel.MEDIUM, requiredCapabilities = emptySet(), approval = ApprovalMode.NEVER, timeoutMs = 10_000, readOnly = true)
+    override fun describeAction(arguments: JsonObject) = "连续看「" + CageRuntime.visibleApps().orEmpty().joinToString("、") { CageRuntime.appName(c, it) }.ifEmpty { "当前应用" } + "」的画面，直到插件停止"
+    override fun execute(arguments: JsonObject): JsonObject {
+        val d = desk(); val apps = CageRuntime.visibleApps()
+        if (apps.isNullOrEmpty() || !CageRuntime.touchAllowed()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "前面的应用换了，请重新开始")
+        d.allow(apps)
+        // 这里只有应用名，没有画面内容
+        return NotificationFrame.markClear(buildJsonObject { put("watching", true) })
+    }
+}
+
+/** 从手机文件里读一张图，给插件拿去在画面里找。 */
+internal class PictureReadTool(private val c: Context) : Tool {
+    override val descriptor = ToolDescriptor(id = "fs.picture_read", version = 1, name = "读取图片", description = "插件读一张图片，用来在画面里找它。", inputSchema = path(),
+        risk = RiskLevel.LOW, requiredCapabilities = emptySet(), approval = ApprovalMode.NEVER, timeoutMs = 20_000, readOnly = true)
+    override fun describeAction(arguments: JsonObject) = "读取图片：" + arguments.text("path")
+    override fun execute(arguments: JsonObject): JsonObject {
+        val d = desk(); val f = FsGuard.resolveRead(c, arguments.text("path"))
+        if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "文件不存在，或者这是文件夹")
+        if (f.length() > 20L * 1024 * 1024) throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片超过 20 MB")
+        val raw = f.readBytes(); val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(raw, 0, raw.size, o)
+        if (o.outWidth <= 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "认不出这种图片")
+        if (o.outWidth.toLong() * o.outHeight > 16_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片太大，最多 1600 万像素")
+        val b = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inPremultiplied = false }) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "认不出这种图片")
+        val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        for (i in px.indices) px[i] = Frame.flip(px[i]) or (px[i] and (255 shl 24))
+        return buildJsonObject { put("picture", d.keep(Frame(b.width, b.height, px, PngScale.read(raw)))); b.recycle() }
+    }
+}
+
+/** 把剪下来的图存成新的 PNG，下次运行还能用。不覆盖已有文件。 */
+internal class PictureWriteTool(private val c: Context) : Tool {
+    override val descriptor = ToolDescriptor(id = "fs.picture_write", version = 1, name = "保存图片", description = "插件把剪下来的一块画面存成图片。", inputSchema = path("picture"),
+        risk = RiskLevel.MEDIUM, requiredCapabilities = emptySet(), approval = ApprovalMode.NEVER, timeoutMs = 20_000, readOnly = false)
+    override fun describeAction(arguments: JsonObject) = "保存图片：" + arguments.text("path")
+    override fun execute(arguments: JsonObject): JsonObject {
+        val p = desk().picture(arguments.text("picture").toIntOrNull() ?: 0) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这张图")
+        val f = FsGuard.resolve(c, arguments.text("path"))
+        if (!f.name.endsWith(".png", true)) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件名要以 .png 结尾")
+        if (f.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "已经有同名文件，换个名字")
+        val b = Bitmap.createBitmap(IntArray(p.w * p.h) { Frame.flip(p.px[it]) or (255 shl 24) }, p.w, p.h, Bitmap.Config.ARGB_8888)
+        val png = PngScale.write(ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(), p.scale); b.recycle()
+        f.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "文件夹建不了" } }
+        java.nio.file.Files.newOutputStream(f.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE).use { it.write(png) }
+        return buildJsonObject { put("written", f.name) }
+    }
+}
+
+/** 把一个模型文件交给模型运行模块。插件自己读不到文件内容。 */
+internal class ModelOpenTool(private val c: Context) : Tool {
+    override val descriptor = ToolDescriptor(id = "model.open", version = 1, name = "使用模型", description = "插件用一个模型文件在手机上识别画面。", inputSchema = path(),
+        risk = RiskLevel.LOW, requiredCapabilities = emptySet(), approval = ApprovalMode.NEVER, timeoutMs = 20_000, readOnly = true)
+    override fun describeAction(arguments: JsonObject) = "使用模型文件：" + arguments.text("path")
+    override fun execute(arguments: JsonObject): JsonObject {
+        val d = desk(); val f = FsGuard.resolveRead(c, arguments.text("path"))
+        if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "模型文件不存在，或者这是文件夹")
+        if (f.length() !in 1..ModelRunner.MAX_FILE) throw ToolException(ErrorCodes.EXECUTION_FAILED, "模型文件是空的，或者超过 1 GB")
+        d.handOver(android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY), f.length())
+        return buildJsonObject { put("ready", true) }
+    }
+}
+
+/** 画面是缩小过的，存成图片时把缩了几倍记在 PNG 的文字栏里，读回来才对得上。别处来的图没有这一栏，按原大小算。 */
+internal object PngScale {
+    private val KEY = "fds-scale".toByteArray() + 0
+    fun write(png: ByteArray, scale: Float): ByteArray {
+        // 最后 12 个字节是结束标记，插在它前面
+        val body = "tEXt".toByteArray() + KEY + scale.toString().toByteArray(); val crc = CRC32().apply { update(body) }.value.toInt()
+        val part = ByteBuffer.allocate(8 + body.size).putInt(body.size - 4).put(body).putInt(crc).array()
+        return png.copyOfRange(0, png.size - 12) + part + png.copyOfRange(png.size - 12, png.size)
+    }
+    fun read(raw: ByteArray): Float {
+        val b = ByteBuffer.wrap(raw); if (raw.size < 20 || b.getInt(0) != 0x89504E47.toInt()) return 1f
+        var i = 8
+        while (i + 12 <= raw.size) { val n = b.getInt(i); if (n < 0 || n > raw.size - i - 12) return 1f
+            if (n > KEY.size && n < 40 && String(raw, i + 4, 4, Charsets.US_ASCII) == "tEXt" && KEY.indices.all { raw[i + 8 + it] == KEY[it] })
+                return String(raw, i + 8 + KEY.size, n - KEY.size, Charsets.US_ASCII).toFloatOrNull()?.takeIf { it in 1f..8f } ?: 1f
+            i += n + 12 }
+        return 1f
+    }
+}

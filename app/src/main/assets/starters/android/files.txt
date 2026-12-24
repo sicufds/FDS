@@ -1,0 +1,11 @@
+.github/workflows/build.yml
+.gitignore
+README.md
+app/build.gradle.kts
+app/src/main/AndroidManifest.xml
+app/src/main/java/com/fds/myapp/MainActivity.kt
+app/src/main/res/values/strings.xml
+build.gradle.kts
+fds.json
+gradle.properties
+settings.gradle.kts

@@ -1,0 +1,61 @@
+name: 构建 APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # 只用于发布 Releases
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      # 签名钥匙不再放进仓库（仓库公开后谁都能拿到）。
+      # 如果在仓库 Settings → Secrets 里配了 APP_KEYSTORE_B64 和 APP_KEYSTORE_PASS，就用它签名（更新能覆盖安装）；
+      # 没配就用临时测试钥匙，每次都不一样，新版可能要先卸载旧版才能装。
+      - name: 准备签名钥匙
+        env:
+          KS_B64: ${{ secrets.APP_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.APP_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            printf '%s' "$KS_B64" | base64 -d > release.keystore
+            echo "APP_KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+          else
+            echo "::warning::没有配置签名钥匙，这次用临时测试钥匙，新版可能不能直接覆盖安装"
+          fi
+
+      - name: 构建
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: 整理 APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk app.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: app.apk
+
+      - name: 发布到 Releases（latest）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest -y --cleanup-tag || true
+          gh release create latest app.apk --title "最新版" --notes "由 FDS 自动构建：${{ github.sha }}"

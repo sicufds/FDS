@@ -1,0 +1,112 @@
+package app.fds
+
+import android.content.Context
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Asks the user "allow this action?" with a small dialog drawn OVER whatever app is open,
+ * so the user can see and answer it even while the AI is working in another app.
+ * Without overlay permission it is shown as a full page plus a notification.
+ * Fail-closed: no answer within a minute, or any error means "no".
+ */
+class OverlayApproval(context: Context) : Approver {
+    private val appContext = context.applicationContext
+    private val ui = Handler(Looper.getMainLooper())
+
+    override fun reset() = Unit
+
+    override fun ask(toolId: String, summary: String): Boolean {
+        if (socialBlocked(toolId, summary)) return false
+        return card(toolId, summary) != ApprovalCard.DENY
+    }
+
+    /** 0 拒绝 / 1 仅此次 / 2 本次任务内这个范围不再问。 */
+    override fun askTask(toolId: String, summary: String, scope: String): Int =
+        if (socialBlocked(toolId, summary)) 0 else card(toolId, summary, "本次任务不再询问", "勾选后放行：$scope")
+
+    override fun askCarry(toolId: String, summary: String): Int {
+        if (socialBlocked(toolId, summary)) return 0
+        return when (card(toolId, summary, app.fds.core.cage.NotificationDelivery.releaseLabel("本次任务"))) {
+            ApprovalCard.ALLOW -> 1
+            ApprovalCard.ALLOW_CHECKED -> 3
+            else -> 0
+        }
+    }
+
+    override fun askFresh(toolId: String, summary: String): Boolean =
+        !socialBlocked(toolId, summary) && card(toolId, summary) != ApprovalCard.DENY
+
+    /** 外部智能体的一步操作：0 拒绝 / 1 仅此次 / 2 勾选了 check / -1 没人回应。check 为空时没有勾选行。 */
+    internal fun askRelay(spec: ApprovalCard.Spec): Int = app.fds.core.kernel.SelfGuard.during { guarded(spec, ApprovalCard.UNANSWERED) }
+    internal fun relaySpec(agent: String, toolId: String, summary: String, check: String = "", scope: String = "") = spec(toolId, summary, check, scope, agent)
+
+    /** 在用户自己的社交账号里点“发送”这类按钮：直接拦。Claude 连接也用它。 */
+    fun socialBlocked(toolId: String, summary: String): Boolean = SocialGuard.blockedHere(appContext, toolId, summary)
+
+    /** 手机里的角色显示它的头像和级别；外部智能体只显示名字，级别由调用方写明。 */
+    private fun card(toolId: String, summary: String, check: String = "", note: String = ""): Int = show(spec(toolId, summary, check, note, null))
+
+    private fun spec(toolId: String, summary: String, check: String, note: String, who: String?): ApprovalCard.Spec {
+        val (headline, body) = ApprovalCard.split(summary)
+        val plugin = if (who != null || app.fds.RemoteCaller.active) null else app.fds.plugin.Plugins.running
+        val role = if (who != null || app.fds.RemoteCaller.active) null else plugin ?: try {
+            Characters.activeId(appContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)) } catch (_: Exception) { null }
+        return ApprovalCard.Spec(if (plugin == null) ApprovalCard.TEMP else ApprovalCard.PLUGIN, who ?: plugin?.let { Characters.nameOf(appContext, it) } ?: app.fds.RemoteCaller.label(), headline, body, toolId, role,
+            role?.let { try { CageAccess.effective(appContext, Principals.localId(it)) } catch (_: Exception) { null } },
+            check = check, noteOn = note, noteOff = note)
+    }
+
+    /** 弹出并等用户回答，见 [ApprovalCard]。没有悬浮窗权限时改用整页确认；一分钟没回答、出错，都算拒绝。只能在后台线程调用。 */
+    internal fun show(spec: ApprovalCard.Spec): Int = app.fds.core.kernel.SelfGuard.during { guarded(spec, ApprovalCard.DENY) }
+
+    /** silent：到时间没人回应时返回什么。 */
+    private fun guarded(spec: ApprovalCard.Spec, silent: Int): Int {
+        if (Looper.myLooper() == Looper.getMainLooper()) return ApprovalCard.DENY
+        app.fds.tools.screen.TouchShield.releaseForUser(appContext)
+        val decision = CompletableFuture<Int>()
+        val req = PromptBridge.Req(spec.title, card = spec, approval = decision)
+        // 没有悬浮窗权限时改用整页确认和通知，不能不声不响地当成用户拒绝
+        if (!Settings.canDrawOverlays(appContext) || PromptBridge.overlaysHidden()) return PromptBridge.show(appContext, req, decision, 60, silent)
+        val holder = AtomicReference<View?>(null)
+        AssistantSignals.waiting?.invoke(true)
+        ui.post {
+            try { holder.set(attach(spec, decision)) } catch (e: Exception) { decision.complete(ApprovalCard.DENY) }
+        }
+        return try {
+            PromptBridge.awaitOverlay(appContext, decision, 60, silent, { holder.get() }, req) {
+                ui.post { holder.getAndSet(null)?.let { v -> try { wm().removeView(v) } catch (e: Exception) { } } }
+            }
+        } catch (e: Exception) {
+            ApprovalCard.DENY
+        } finally {
+            AssistantSignals.waiting?.invoke(false)
+            ui.post { holder.get()?.let { v -> try { wm().removeView(v) } catch (e: Exception) { /* already gone */ } } }
+        }
+    }
+
+    private fun wm(): WindowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+    private fun attach(spec: ApprovalCard.Spec, decision: CompletableFuture<Int>): View {
+        val m = appContext.resources.displayMetrics
+        val box = ApprovalCard.view(appContext, spec, (m.heightPixels * 0.4).toInt()) { decision.complete(it) }
+        // Not focusable: the app underneath stays the "active window" for screen reading.
+        val lp = WindowManager.LayoutParams(
+            minOf((m.widthPixels * 0.88).toInt(), (420 * m.density).toInt()),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        )
+        lp.gravity = Gravity.CENTER
+        wm().addView(box, lp)
+        return box
+    }
+}

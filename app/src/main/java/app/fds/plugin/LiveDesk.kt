@@ -1,0 +1,215 @@
+package app.fds.plugin
+
+import app.fds.BridgeForeground
+import app.fds.CageRuntime
+import app.fds.core.cage.CageGate
+import app.fds.core.cage.NotificationFrame
+import app.fds.core.kernel.SelfGuard
+import app.fds.tools.screen.FdsAccessibilityService
+import app.fds.tools.screen.PairingScreenGuard
+import app.fds.tools.screen.ScreenPrivacy
+import kotlin.math.max
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
+
+/**
+ * 插件一次运行里的画面和图片。像素都留在这边，插件只拿到编号和算好的结果；要原始像素时再整块送过去。
+ *
+ * 一帧能不能交出去：前面的应用要受同一套权限管（级别、名单、禁令，没同意过的先问），
+ * 金融应用、系统设置、FDS 自己的页面、锁屏、露出通知的画面一律不给。换到这些页面时插件会等着，换回来接着给。
+ */
+internal class LiveDesk(val subject: String, private val out: Hands) {
+    /** 画面之外的事：问用户、送数据、显示文字。 */
+    interface Hands {
+        val stopped: Boolean
+        fun open(scale: Float): LiveScreen
+        /** 按这个插件的权限判断一次，不执行。 */
+        fun verdict(tool: String): CageGate.Decision
+        fun step(tool: String, args: JsonObject): Pair<Boolean, String>
+        fun give(name: String, data: ByteArray)
+        fun say(text: String)
+        /** 在这个插件的权限范围里判断应用能不能看。 */
+        fun <T> within(block: () -> T): T
+        /** 运行模型的模块；没下载时抛出说明。 */
+        fun models(): ModelRunner = throw IllegalStateException(ModelRunner.MISSING)
+    }
+    private class No(message: String) : Exception(message)
+
+    private var live: LiveScreen? = null
+    private val frames = object : LinkedHashMap<Int, Frame>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<Int, Frame>?) = size > FRAMES }
+    private val pictures = HashMap<Int, Frame>(); private var kept = 0L
+    private var next = 0; private var given = 0; private val born = System.nanoTime()
+    @Volatile private var allowed: Set<String> = emptySet()
+
+    /** 用户同意过连续看的应用，只在这次运行里有效。 */
+    fun allow(apps: Set<String>) { allowed = allowed + apps }
+    fun picture(id: Int): Frame? = synchronized(pictures) { pictures[id] }
+    fun keep(f: Frame): Int = synchronized(pictures) {
+        if (pictures.size >= PICTURES || kept + f.px.size > PIXELS) throw No("留着的图太多了。用完的图调用 drop() 丢掉")
+        kept += f.px.size; next++; pictures[next] = f; next }
+
+    /** 用户同意之后打开的模型文件，马上就用掉。 */
+    @Volatile private var file: Pair<android.os.ParcelFileDescriptor, Long>? = null
+    fun handOver(f: android.os.ParcelFileDescriptor, size: Long) { file?.first?.close(); file = f to size }
+    private val models = HashMap<Int, ModelRunner.Model>()
+
+    fun close() { guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
+
+    fun run(o: JsonObject): Pair<Boolean, String> = try { true to act(o).toString() } catch (e: No) { false to e.message.orEmpty() }
+        catch (e: IllegalArgumentException) { false to (e.message ?: "写法不对") } catch (e: IllegalStateException) { false to (e.message ?: "没有成功") }
+
+    private fun act(o: JsonObject): JsonElement {
+        val id = o.int("id")
+        fun shot() = frames[id] ?: picture(id) ?: throw No("这一帧太旧，已经丢掉了。要留着用，先用 cut 剪下来")
+        val area = area(o["area"])
+        return when (val op = o.text("op")) {
+            "open" -> { val s = (o["scale"] as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: 0f; if (s != 0f && s !in 1f..8f) throw No("scale 要写 1 到 8")
+                live?.close(); last = 0; live = out.open(if (s == 0f) 0f else s); look(); JsonObject(emptyMap()) }
+            "next" -> frame()
+            "close" -> { guard?.interrupt(); guard = null; live?.close(); live = null; JsonNull }
+            "color" -> shot().color(o.int("x"), o.int("y")).let { if (it < 0) JsonNull else JsonPrimitive(hex(it)) }
+            "find" -> hits(shot().find(colour(o.text("color")), o.int("near", 24).coerceIn(0, 255), area, o.int("min", 16).coerceAtLeast(1), o.int("limit", 100).coerceIn(1, 2000)), false)
+            "match" -> { val f = shot(); val p = o.int("picture").let { frames[it] ?: picture(it) } ?: throw No("要找的图不见了"); val like = ((o["like"] as? JsonPrimitive)?.doubleOrNull ?: 0.9).toFloat(); if (like !in 0.5f..1f) throw No("like 要写 0.5 到 1，越大要求越像")
+                hits(f.match(p.like(f) ?: throw No("这张图是在缩得更小的画面上剪的，看屏幕时用同样的 scale"), like, area, o.int("limit", 20).coerceIn(1, 200)), true) }
+            "cut" -> about(keep(shot().cut(area ?: throw No("cut 要写剪哪一块：[左, 上, 右, 下]"))))
+            "changed" -> JsonPrimitive(shot().changed(o.int("old").let { frames[it] ?: picture(it) } ?: throw No("用来比较的那一帧太旧，已经丢掉了。先用 cut 剪下来"), area))
+            "pixels" -> { val f = shot(); val w = o.int("width", area?.let { ((it.right - it.left) / f.scale).toInt() } ?: f.w); val h = o.int("height", area?.let { ((it.bottom - it.top) / f.scale).toInt() } ?: f.h)
+                if (w < 1 || h < 1 || w.toLong() * h > 4_000_000) throw No("一次最多取 400 万个像素")
+                val name = "px${++given}"; out.give(name, f.pixels(area, w, h)); buildJsonObject { put("width", w); put("height", h); put("data", name) } }
+            "load" -> about(step("fs.picture_read", buildJsonObject { put("path", real(o.text("path"))) }).int("picture"))
+            "save" -> { val k = if (picture(id) != null) id else keep(shot()); step("fs.picture_write", buildJsonObject { put("path", real(o.text("path"))); put("picture", k.toString()) }); JsonNull }
+            "drop" -> { synchronized(pictures) { pictures.remove(id)?.let { kept -= it.px.size } }; JsonNull }
+            "model" -> { if (models.size >= MODELS) throw No("最多同时开 $MODELS 个模型。用完的先 await m.close()，加载写在循环外面"); val m = out.models(); step("model.open", buildJsonObject { put("path", real(o.text("path"))) }); val (f, size) = file ?: throw No("模型文件没有打开"); file = null
+                val got = f.use { m.open(it, size, o.text("use"), o.int("threads", 0)) }; models[got.id] = got
+                buildJsonObject { put("id", got.id); put("inputs", specs(got.inputs)); put("outputs", specs(got.outputs)) } }
+            "run" -> { val m = models[o.int("model")] ?: throw No("模型已经关闭")
+                buildJsonArray { for (t in out.models().run(m, (o["inputs"] as? JsonArray).orEmpty().map { tensor(m, it as JsonObject) })) { val name = "px${++given}"; out.give(name, t.data)
+                    add(buildJsonObject { put("name", t.name); put("type", t.type); put("shape", shape(t.shape)); put("data", name) }) } } }
+            "forget" -> { models.remove(o.int("model"))?.let { out.models().drop(it) }; JsonNull }
+            else -> throw No("不认识的请求：$op")
+        }
+    }
+
+    private fun shape(s: LongArray) = JsonArray(s.map { JsonPrimitive(it) })
+    private fun specs(l: List<Spec>) = buildJsonArray { for (s in l) add(buildJsonObject { put("name", s.name); put("type", s.type); put("shape", shape(s.shape)) }) }
+    /** 一个输入：picture 是画面或图片的编号，由这边缩放换算；data 是代码里自己准备的数字。 */
+    private fun tensor(m: ModelRunner.Model, o: JsonObject): TensorIn {
+        val s = m.inputs.firstOrNull { it.name == o.text("name") } ?: throw No("模型没有叫「${o.text("name")}」的输入。它有：" + m.inputs.joinToString("、") { it.name })
+        fun list(k: String) = (o[k] as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: throw No("$k 要写成数字的清单") }?.toFloatArray() ?: FloatArray(0)
+        if (o["data"] != null) return Tensors.numbers(s, java.util.Base64.getDecoder().decode(o.text("data")), (o["shape"] as? JsonArray).orEmpty().map { (it as JsonPrimitive).doubleOrNull?.toLong() ?: 0L }.toLongArray())
+        val f = o.int("picture").let { frames[it] ?: picture(it) } ?: throw No("这一帧太旧，已经丢掉了。先用 cut 剪下来，或者拿到画面就马上用")
+        val r = list("range"); if (r.size != 0 && r.size != 2) throw No("range 写成 [0, 1] 这样两个数"); val std = list("std"); if (std.any { it == 0f }) throw No("std 不能是 0")
+        return Tensors.picture(f, s, Tensors.Look(area(o["area"]), o.int("width", 0), o.int("height", 0), o.text("order").equals("bgr", true), r.getOrElse(0) { 0f }, r.getOrElse(1) { 1f }, list("mean"), std))
+    }
+
+    private fun step(tool: String, args: JsonObject): JsonObject { val (ok, t) = out.step(tool, args); if (!ok) throw No(t); return kotlinx.serialization.json.Json.parseToJsonElement(t) as JsonObject }
+    private fun about(id: Int) = picture(id)!!.let { f -> buildJsonObject { put("id", id); put("width", f.width); put("height", f.height) } }
+    private fun hits(l: List<Frame.Hit>, score: Boolean) = buildJsonArray { for (h in l) add(buildJsonObject { put("x", h.x); put("y", h.y); put("left", h.left); put("top", h.top); put("right", h.right); put("bottom", h.bottom); if (score) put("like", Math.round(h.score * 1000) / 1000.0) else put("size", h.size) }) }
+
+    // ---- 一帧一帧地给 ----
+
+    internal sealed class Look { object Clear : Look(); class Wait(val why: String) : Look(); class Ask(val apps: Set<String>) : Look(); class No(val why: String) : Look() }
+    private class Seen(val change: Long, val look: Look, val front: String, val since: Long, val ox: Int, val oy: Int)
+    @Volatile private var seen: Seen? = null
+    private var guard: Thread? = null
+    /** 刚判断过的那个应用，只在盯着的线程里用。 */
+    private var front = ""
+    private var last = 0L; private var lastId = 0; private var told = ""; private val refused = HashSet<Set<String>>()
+
+    /** 单独一条线程盯着前面是什么应用，取画面时不用等。换了窗口马上重新判断，没换也定时再看。 */
+    private fun look() {
+        guard?.interrupt(); seen = null
+        guard = Thread({ try {
+            while (!out.stopped && !Thread.interrupted()) {
+                val change = BridgeForeground.generation(); val s = live ?: return@Thread; if (s.over) return@Thread
+                val old = seen; val l = try { out.within { judge() } } catch (e: InterruptedException) { throw e } catch (_: Exception) { Look.Wait("看不清前面是什么应用") }
+                // 只交判断「可以看」之后才出现的画面；刚换过来时，切换动画里还有上一个应用，等它放完
+                // 还是同一个应用，中间最多只有它自己开了个新窗口，就不用等
+                val same = old != null && old.look === Look.Clear && l === Look.Clear && old.front == front && change - old.change <= 1
+                val at = if (same) old!!.since else System.nanoTime() + SETTLE * 1_000_000
+                val (ox, oy) = if (l === Look.Clear) corner(s) else 0 to 0
+                if (change == BridgeForeground.generation()) { seen = Seen(change, l, front, at, ox, oy); if (l === Look.Clear && !same) s.again(SETTLE + 10) }
+                var n = 0; while (n++ < 25 && BridgeForeground.generation() == change && !out.stopped) Thread.sleep(10)
+            }
+        } catch (_: InterruptedException) { } }, "fds-live-guard").apply { isDaemon = true; start() }
+    }
+
+    private fun judge(): Look {
+        if (SelfGuard.active()) return Look.Wait("前面是 FDS 的页面，切到要看的应用就会继续")
+        val s = FdsAccessibilityService.instance ?: return Look.No("无障碍服务没有打开，认不出前面是什么应用。在 FDS 的权限页打开它")
+        front = s.rootInActiveWindow?.packageName?.toString() ?: return Look.Wait("看不清前面是什么应用")
+        if (front == s.packageName) return Look.Wait("前面是 FDS 的页面，切到要看的应用就会继续")
+        if (PairingScreenGuard.captureWindow(s) == null || ScreenPrivacy.isMoneyApp(front)) return Look.Wait("前面的页面受保护，或者正在切换")
+        if (!NotificationFrame.screenClear(s)) return Look.Wait("画面上有通知或系统界面，收起来就会继续")
+        val v = out.verdict("screen.watch")
+        return when (v.verdict) {
+            CageGate.Verdict.DENY -> Look.No(v.reason)
+            CageGate.Verdict.DIRECT -> Look.Clear
+            // 桌面这类不属于某个应用的画面，没有可以同意的对象，等切到应用再说
+            CageGate.Verdict.ASK -> if (v.apps.isEmpty()) Look.Wait("还没有切到要看的应用") else if (allowed.containsAll(v.apps)) Look.Clear else Look.Ask(v.apps)
+        }
+    }
+
+    /** 只共享一个小窗口时，画面的左上角在屏幕的哪里。 */
+    private fun corner(s: LiveScreen): Pair<Int, Int> {
+        val a = FdsAccessibilityService.instance ?: return 0 to 0; val (w, h) = LiveScreen.size(a); if (s.width == w && s.height == h) return 0 to 0
+        val r = android.graphics.Rect(); a.rootInActiveWindow?.getBoundsInScreen(r); return if (r.width() == s.width && r.height() == s.height) r.left to r.top else 0 to 0
+    }
+
+    private fun frame(): JsonElement {
+        val s = live ?: throw No("还没有开始看屏幕，先写 const cam = await watch()"); var idle = 0L
+        while (true) {
+            if (out.stopped) throw No("已停止")
+            if (s.over) throw No("屏幕共享已经结束")
+            val v = seen; if (v == null || v.change != BridgeForeground.generation()) { Thread.sleep(3); continue }
+            when (val l = v.look) {
+                is Look.No -> throw No(l.why)
+                is Look.Wait -> { if (told != l.why) { told = l.why; out.say("（等着：${l.why}）") }; idle = 0; Thread.sleep(30) }
+                is Look.Ask -> {
+                    if (l.apps in refused) throw No("你没有同意看这个应用")
+                    val (ok, why) = out.step("screen.watch", JsonObject(emptyMap()))
+                    if (!ok) { if (out.verdict("screen.watch").apps == l.apps) refused.add(l.apps); throw No(why) }
+                    told = ""; seen = null; look()
+                }
+                Look.Clear -> {
+                    told = ""; val from = System.nanoTime()
+                    val got = s.grab(max(last, v.since), 100, v.ox, v.oy)
+                    // 取画面的这一会儿又换了窗口：这一帧不算
+                    if (BridgeForeground.generation() != v.change) continue
+                    if (got != null) { last = got.first; lastId = ++next; frames[lastId] = got.second; return shown(lastId, got.first, false) }
+                    idle += System.nanoTime() - from
+                    // 画面一直没动：把同一帧再给一次，免得插件卡在这里
+                    if (idle > STILL && last >= v.since) frames[lastId]?.let { return shown(lastId, last, true) }
+                }
+            }
+        }
+    }
+    private fun shown(id: Int, at: Long, still: Boolean) = frames.getValue(id).let { f -> buildJsonObject {
+        put("id", id); put("width", f.width); put("height", f.height); put("time", (at - born) / 1_000_000); put("age", (System.nanoTime() - at) / 1_000_000); put("still", still) } }
+
+    companion object {
+        /** 正在运行的插件。同一时间只有一个。 */
+        @Volatile var now: LiveDesk? = null
+        private const val FRAMES = 4; private const val PICTURES = 500; private const val MODELS = 4; private const val PIXELS = 20_000_000L; private const val STILL = 1_000_000_000L
+        /** 切换应用的动画时间，毫秒。 */
+        private const val SETTLE = 400L
+
+        private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        private fun JsonObject.int(k: String, default: Int = -1): Int = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.let { (it.doubleOrNull ?: it.contentOrNull?.toDoubleOrNull())?.toInt() } ?: default
+        internal fun hex(c: Int) = "#" + String.format(java.util.Locale.US, "%06x", c)
+        internal fun colour(t: String): Int { val s = t.trim().removePrefix("#"); val l = if (s.length == 3) s.map { "$it$it" }.joinToString("") else s
+            return l.takeIf { it.length == 6 }?.toIntOrNull(16)?.takeIf { it >= 0 } ?: throw IllegalArgumentException("颜色写成 \"#ff3b30\" 这样") }
+        internal fun area(a: JsonElement?): Frame.Area? { if (a == null || a is JsonNull) return null
+            val v = (a as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull?.toInt() }; if (v == null || v.size != 4 || v.any { it == null }) throw IllegalArgumentException("区域写成 [左, 上, 右, 下] 四个数字")
+            val (l, t, r, b) = v.map { it!! }; if (r <= l || b <= t) throw IllegalArgumentException("区域不对：右边要比左边大，下边要比上边大"); return Frame.Area(l, t, r, b) }
+        private fun real(p: String) = p.trim().let { if (it == "/sdcard" || it.startsWith("/sdcard/")) "/storage/emulated/0" + it.removePrefix("/sdcard") else it }
+    }
+}

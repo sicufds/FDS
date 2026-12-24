@@ -1,0 +1,132 @@
+package app.fds.plugin
+
+import android.app.UiAutomation
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.os.ParcelFileDescriptor
+import android.view.View
+import android.view.WindowManager
+import androidx.test.platform.app.InstrumentationRegistry
+import app.fds.CageRuntime
+import app.fds.FdsApp
+import app.fds.Principals
+import app.fds.core.cage.Ban
+import app.fds.core.cage.Cage
+import app.fds.core.cage.CageNetworkPolicy.Level
+import app.fds.core.cage.CageRecord
+import app.fds.core.cage.Kind
+import app.fds.tools.screen.FdsAccessibilityService
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** 真的录屏通道、真的窗口：拨号应用在前面，上面放一块已知位置和颜色的方块，让插件去找。 */
+class LiveScreenDeviceTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val ctx = inst.targetContext
+    private val app get() = ctx.applicationContext as FdsApp
+    private val ui = inst.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+    private val prefs = ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
+    private val wm = ctx.getSystemService(WindowManager::class.java)
+    private var saved: Map<String, String?> = emptyMap()
+    private var mark: View? = null
+    private fun sh(c: String) = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(c)).use { it.readBytes().decodeToString() }
+    private fun until(what: String, ms: Long = 40_000, ok: () -> Boolean) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { if (ok()) return; Thread.sleep(100) }
+        throw AssertionError("$what · front=${CageRuntime.visibleApps()} out=${PluginConsole.lines.toList()} result=${PluginConsole.result}") }
+
+    @Before fun setUp() {
+        check(ctx.packageName == "app.fds.android.securitytest")
+        saved = listOf("cage_records_v1", "principal_policies").associateWith { prefs.getString(it, null) }
+        Plugins.all(ctx).forEach { Plugins.remove(ctx, it.id) }
+        sh("settings put global hide_error_dialogs 1"); sh("appops set " + ctx.packageName + " SYSTEM_ALERT_WINDOW allow")
+        // 代替用户在系统窗口里点「开始」
+        sh("appops set " + ctx.packageName + " PROJECT_MEDIA allow"); sh("pm grant " + ctx.packageName + " android.permission.POST_NOTIFICATIONS")
+        sh("settings put secure enabled_accessibility_services " + ctx.packageName + "/" + FdsAccessibilityService::class.java.name); sh("settings put secure accessibility_enabled 1")
+        sh("wm dismiss-keyguard"); sh("cmd statusbar collapse"); until("accessibility") { FdsAccessibilityService.instance?.rootInActiveWindow != null }
+        dial()
+    }
+    @After fun tearDown() {
+        app.runner.cancel(); mark?.let { v -> inst.runOnMainSync { wm.removeViewImmediate(v) } }
+        sh("cmd statusbar collapse"); sh("input keyevent 3"); Plugins.all(ctx).forEach { Plugins.remove(ctx, it.id) }
+        prefs.edit().apply { for ((k, v) in saved) if (v == null) remove(k) else putString(k, v) }.commit()
+        sh("settings put secure enabled_accessibility_services null"); sh("settings put secure accessibility_enabled 0"); sh("appops set " + ctx.packageName + " PROJECT_MEDIA default")
+        val end = System.currentTimeMillis() + 5000; while (FdsAccessibilityService.instance != null && System.currentTimeMillis() < end) Thread.sleep(100)
+    }
+    private fun other(): String? = CageRuntime.visibleApps()?.singleOrNull()?.takeIf { it != ctx.packageName && "settings" !in it }
+    private fun dial() { sh("am start -W -a android.intent.action.DIAL"); until("dialer in front") { other() != null } }
+    /** 不能加「不可触摸」：安卓 12 起会把这种悬浮窗变成半透明，颜色就不准了。 */
+    private fun paint(c: Int) = inst.runOnMainSync {
+        val v = mark ?: View(ctx).also { mark = it; wm.addView(it, WindowManager.LayoutParams(300, 200, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.OPAQUE)) }
+        v.setBackgroundColor(c) }
+    private fun level(p: Plugins.Plugin, r: CageRecord) { assertTrue(prefs.edit().putString("cage_records_v1", JsonObject(mapOf(p.subject to Cage.encode(r))).toString()).commit()); Principals.invalidate(p.subject) }
+    private fun plugin(vararg x: PluginPermission): Plugins.Plugin { val p = Plugins.create(ctx, "看一看"); Plugins.saveAbout(ctx, p.id) { it.copy(permissions = x.toSet()) }; return Plugins.get(ctx, p.id)!! }
+    private fun start(p: Plugins.Plugin, code: String): () -> String {
+        until("runner free") { !app.runner.taskBusy }; inst.runOnMainSync { PluginConsole.begin(p.id) }
+        val done = CountDownLatch(1); var said = ""; assertTrue(app.runner.startPlugin(PluginRun(p, code)) { said = it; done.countDown() })
+        return { assertTrue("no answer; out=${PluginConsole.lines.toList()}", done.await(90, TimeUnit.SECONDS)); inst.waitForIdleSync(); Thread.sleep(200); said }
+    }
+    private fun lines() = PluginConsole.lines.toList()
+
+    @Test fun aPluginSeesTheScreenAsItChangesAndPointsToTheRightPlace() {
+        paint(Color.RED); val at = IntArray(2); until("mark placed") { mark!!.getLocationOnScreen(at); mark!!.isLaidOut && at[1] > 0 }
+        val p = plugin(PluginPermission.SCREEN, PluginPermission.FILES); level(p, CageRecord(Level.T))
+        val end = start(p, """
+            const cam = await watch()
+            let f = await cam.next()
+            print("middle " + await f.color(Math.round(f.width / 2), Math.round(f.height / 2)))
+            let red = await f.find("#ff0000", {near: 12, min: 20000})
+            while (!red.length) { f = await cam.next(); red = await f.find("#ff0000", {near: 12, min: 20000}) }
+            print("red " + JSON.stringify(red[0]))
+            print("size " + f.width + "x" + f.height)
+            const card = await f.cut(red[0])
+            const raw = await f.pixels({area: red[0], width: 2, height: 2})
+            print("raw " + raw.data.length + " " + Array.from(raw.data.slice(0, 4)).join(","))
+            const seen = await f.match(card, {like: 0.95})
+            print("match " + seen.some(h => Math.abs(h.left - red[0].left) < 4 && Math.abs(h.top - red[0].top) < 4))
+            let n = 0, sum = 0
+            while (true) {
+              f = await cam.next()
+              const c = await f.color(red[0])
+              n++; sum += f.still ? 0 : f.age
+              const v = parseInt(c.slice(5), 16)
+              if (v > 200) break
+            }
+            print("blue after " + n + " frames, average age " + Math.round(sum / n))
+            await card.save("/sdcard/Download/fds_live_test_" + Date.now() + ".png").then(() => print("saved"), e => print("not saved: " + e.message))
+            await cam.stop()
+        """.trimIndent())
+        until("red found") { lines().any { it.startsWith("match") } }; paint(Color.BLUE)
+        assertEquals("插件运行完成", end()); val out = lines(); println("LIVE $out"); android.util.Log.i("FdsLive", out.toString())
+        val (w, h) = LiveScreen.size(ctx); assertTrue("$out", "size ${w}x$h" in out || out.any { it.startsWith("size ") && it.substringAfter("size ").split('x').map(String::toInt).let { (a, b) -> kotlin.math.abs(a - w) < 4 && kotlin.math.abs(b - h) < 4 } })
+        val r = Regex("\"(left|top|right|bottom)\":(\\d+)").findAll(out.first { it.startsWith("red") }).associate { it.groupValues[1] to it.groupValues[2].toInt() }
+        for ((k, v) in mapOf("left" to at[0], "top" to at[1], "right" to at[0] + 300, "bottom" to at[1] + 200)) assertTrue("$k $v in $out", kotlin.math.abs(r.getValue(k) - v) <= 6)
+        assertTrue("$out", "raw 16 255,0,0,255" in out && "match true" in out && out.any { it.startsWith("blue after") })
+        assertNull(LiveDesk.now)
+    }
+
+    @Test fun nothingIsGivenOnPagesThatAreNotAllowed() {
+        paint(Color.RED); val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T)); val dialer = other()!!
+        // 通知栏拉下来时一帧也不给，收起来继续
+        val loop = "const cam = await watch()\nawait cam.next()\nprint('first')\nwhile (true) { const f = await cam.next(); print('t ' + f.time) }"
+        start(p, loop); until("first frame") { "first" in lines() }
+        sh("cmd statusbar expand-notifications"); until("waits") { lines().lastOrNull()?.startsWith("（等着") == true }
+        val n = lines().size; Thread.sleep(2_500); assertEquals("${lines().takeLast(5)}", n, lines().size)
+        sh("cmd statusbar collapse"); until("goes on") { lines().size > n }
+        // 系统设置受保护
+        sh("am start -W -a android.settings.SETTINGS"); until("settings are held back") { lines().last().startsWith("（等着") }
+        dial(); until("dialer again") { lines().last().startsWith("t ") }
+        app.runner.cancel(); until("stopped") { !app.runner.taskBusy }; assertNull(LiveDesk.now)
+        // 没写明要用屏幕；写明了但用户禁止；都不行
+        assertTrue(start(plugin(), "await watch()")().contains("没有申请「屏幕」权限"))
+        level(p, CageRecord(Level.T, bans = setOf(Ban(Ban.ALL, Kind.APP, dialer)))); start(p, loop)().let { assertFalse(it, it == "插件运行完成"); assertFalse("${lines()}", "first" in lines()) }
+        level(p, CageRecord(Level.CHAT)); start(p, loop)().let { assertFalse(it, it == "插件运行完成") }
+    }
+}

@@ -1,0 +1,181 @@
+package app.fds
+
+/**
+ * 把一长串日志按任务切开：每个任务一张卡片（用了多久、问了几次 AI、动手几次、失败几次、哪里可疑），
+ * 看的时候先看小结；导出的时候带上小结和完整过程（排查问题要用）。纯逻辑，方便测试。
+ */
+object LogTasks {
+    /** 日志里一条记录：时间 + 内容（内容可能有好几行）。 */
+    class Entry(val stamp: String, val text: String) {
+        override fun toString() = stamp + "  " + text
+    }
+
+    class Task(val title: String, val entries: List<Entry>, val parts: List<Task> = emptyList()) {
+        /** 闲聊（走了聊天快车道）还是干活 */
+        val isChat: Boolean get() = parts.isNotEmpty() || entries.any { it.text.startsWith("聊天快车道") }
+        val start: String get() = entries.firstOrNull()?.stamp ?: ""
+        // 1.9.114：任务在「AI 回复 / 本次用量」那一行就结束了；后面外部连接的零散记录不算进用时（以前 24 秒的任务会显示 106 分钟）
+        val end: String get() = (entries.lastOrNull { it.text.startsWith("AI 回复：") || it.text.startsWith("本次用量") } ?: entries.lastOrNull())?.stamp ?: ""
+        val seconds: Long get() = span(start, end)
+        val asks: Int get() = entries.count { it.text.contains("次问 AI：") }
+        val calls: Int get() = entries.count { it.text.contains("AI 请求：") }
+        val fails: Int get() = entries.count { it.text.contains(" → 失败") || it.text.contains(" → 没等到") || it.text.contains(" → 已拒绝") }
+        val approvals: Int get() = (entries.count { it.text.contains("等待你批准：") } - entries.count { it.text.startsWith("已自动同意") }).coerceAtLeast(0)
+        val result: String get() = entries.lastOrNull { it.text.startsWith("AI 回复：") }?.text?.removePrefix("AI 回复：")?.trim() ?: ""
+        val usage: String get() = entries.lastOrNull { it.text.startsWith("本次用量") }?.text?.trim() ?: ""
+    }
+
+    private val stampRe = Regex("""^(\d{2}-\d{2} \d{2}:\d{2}:\d{2})  (.*)$""")
+    private const val NEW_TASK = "—— 新任务："
+
+    /** 修一下粘在一起的行（“输出 5611-29 17:16:17  …”这种，前一条少了换行）。 */
+    fun repair(text: String): String =
+        text.replace(Regex("""(?<=[^\s])(\d{2}-\d{2} \d{2}:\d{2}:\d{2}  )"""), "\n$1")
+
+    /** 按时间戳切成一条一条；没有时间戳的行算上一条的续行。 */
+    fun entries(text: String): List<Entry> {
+        val out = ArrayList<Entry>()
+        var stamp = ""
+        val sb = StringBuilder()
+        fun flush() { if (stamp.isNotEmpty() || sb.isNotBlank()) out.add(Entry(stamp, sb.toString().trimEnd())); sb.setLength(0) }
+        for (line in repair(text.replace("\r", "")).lines()) {
+            val m = stampRe.find(line)
+            if (m != null) {
+                flush()
+                stamp = m.groupValues[1]
+                sb.append(m.groupValues[2])
+            } else if (line.isNotEmpty() || sb.isNotEmpty()) {
+                if (sb.isNotEmpty()) sb.append('\n')
+                sb.append(line)
+            }
+        }
+        flush()
+        return out.filter { it.text.isNotBlank() }
+    }
+
+    /** 按“—— 新任务：”切成一个个任务（最早的在前）。 */
+    fun split(text: String): List<Task> {
+        val tasks = ArrayList<Task>()
+        var title = "（任务开始前的记录）"
+        var cur = ArrayList<Entry>()
+        for (e in entries(text)) {
+            if (e.text.startsWith(NEW_TASK)) {
+                if (cur.isNotEmpty()) tasks.add(Task(title, cur))
+                title = e.text.removePrefix(NEW_TASK).lineSequence().first().trim()
+                cur = ArrayList()
+            }
+            cur.add(e)
+        }
+        if (cur.isNotEmpty()) tasks.add(Task(title, cur))
+        return tasks
+    }
+
+    /**
+     * 1.9.85：连着的几句闲聊合成一条「闲聊」日志（中间只要做了一件事就断开），不再一句一条。tasks 按时间从早到晚。
+     */
+    fun grouped(tasks: List<Task>): List<Task> {
+        val out = ArrayList<Task>()
+        var run = ArrayList<Task>()
+        fun flush() {
+            if (run.size == 1) out.add(run[0])
+            else if (run.size > 1) out.add(Task("闲聊 " + run.size + " 句：" + run.first().title.take(20) + "…", run.flatMap { it.entries }, run.toList()))
+            run = ArrayList()
+        }
+        for (t in tasks) if (t.isChat) run.add(t) else { flush(); out.add(t) }
+        flush()
+        return out
+    }
+
+    /** 1.9.9：删掉一个任务的日志，返回剩下的日志全文（按开始时间 + 标题认人）。 */
+    fun without(text: String, start: String, title: String): String =
+        split(text).filter { !(it.start == start && it.title == title) }.joinToString("") { t ->
+            t.entries.joinToString("") { e -> (if (e.stamp.isEmpty()) e.text else e.stamp + "  " + e.text) + "\n" }
+        }
+
+    /** 两个“MM-dd HH:mm:ss”之间隔了多少秒（跨天也算，按每月 31 天估）。 */
+    fun span(a: String, b: String): Long {
+        fun sec(s: String): Long? {
+            val p = Regex("""(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})""").find(s)?.groupValues ?: return null
+            return (((p[1].toLong() * 31 + p[2].toLong()) * 24 + p[3].toLong()) * 60 + p[4].toLong()) * 60 + p[5].toLong()
+        }
+        val x = sec(a) ?: return 0
+        val y = sec(b) ?: return 0
+        return (y - x).coerceAtLeast(0)
+    }
+
+    fun duration(s: Long): String = if (s < 60) "$s 秒" else (s / 60).toString() + " 分 " + (s % 60) + " 秒"
+
+    /** 面向普通用户的结果摘要：不在列表直接展示工具返回的 JSON；原始结果仍保留在详情和导出。 */
+    fun userPreview(result: String): String {
+        if (result.isBlank()) return ""
+        val visible = result.lineSequence().takeWhile { raw ->
+            val line = raw.trim()
+            !line.startsWith("执行结果：") && !line.startsWith("执行结果:") &&
+                !line.startsWith("{\"") && !line.startsWith("[{\"")
+        }.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+        return visible.take(160).ifBlank { "结果包含技术详情，展开查看" }
+    }
+
+    enum class Outcome(val word: String) { DONE("已完成"), STOPPED("已停止"), FAILED("没成功"), OPEN("没做完") }
+
+    /** 结果只按日志里写的判断：有回复算完成，停止、连不上、超限各归各的，没有回复就是没做完。 */
+    fun outcome(t: Task): Outcome = t.result.let { r -> when {
+        r.isBlank() -> Outcome.OPEN
+        r == "已停止" -> Outcome.STOPPED
+        failureHelp(r, null) != null -> Outcome.FAILED
+        else -> Outcome.DONE
+    } }
+
+    /** 这个任务主要用了哪类工具，决定列表里的图标：file、web、app、time、code、image，看不出来是空的。 */
+    fun kind(t: Task): String {
+        val n = LinkedHashMap<String, Int>()
+        for (e in t.entries) { val at = e.text.indexOf("AI 请求："); if (at < 0) continue
+            val id = e.text.substring(at + 6).trim().takeWhile { it.isLetterOrDigit() || it == '.' || it == '_' }
+            val k = when (id.substringBefore('.')) {
+                "file", "files", "fs", "doc", "ws", "inbox", "xlsx", "docx" -> "file"; "web", "net" -> "web"; "screen", "apps", "app", "gesture", "phone" -> "app"
+                "calendar", "alarm", "timer", "schedule" -> "time"; "code", "gh", "compute", "python" -> "code"; "image", "tex", "vision", "img" -> "image"; else -> "" }
+            if (k.isNotEmpty()) n.merge(k, 1, Int::plus) }
+        return n.maxByOrNull { it.value }?.key.orEmpty()
+    }
+
+    /** 一行小结。 */
+    fun summary(t: Task): String = listOfNotNull(
+        "用时 " + duration(t.seconds),
+        "问 AI " + t.asks + " 次",
+        if (t.calls > 0) "动手 " + t.calls + " 次" else null,
+        if (t.fails > 0) "失败 " + t.fails + " 次" else null,
+        if (t.approvals > 0) "等你批准 " + t.approvals + " 次" else null
+    ).joinToString(" · ")
+
+    /** 用大白话指出可疑的地方（不问 AI，只看日志里的规律）。 */
+    fun hints(t: Task): List<String> {
+        val out = ArrayList<String>()
+        val reqs = t.entries.filter { it.text.contains("AI 请求：") }.map { it.text.substringAfter("AI 请求：").trim() }
+        reqs.groupingBy { it }.eachCount().filter { it.value >= 3 && !it.key.startsWith("screen.read") && !it.key.startsWith("screen.elements") && !it.key.startsWith("screen.wait") }
+            .entries.sortedByDescending { it.value }.take(3)
+            .forEach { out.add("同一个动作做了 " + it.value + " 次：" + it.key.take(60)) }
+        val failTexts = t.entries.filter { it.text.contains(" → 失败") }.map { it.text.substringAfter(" → 失败").trim() }
+        failTexts.groupingBy { it }.eachCount().filter { it.value >= 2 }.entries.sortedByDescending { it.value }.take(2)
+            .forEach { out.add("同样的失败出现 " + it.value + " 次：" + it.key.take(60)) }
+        if (t.asks >= 40) out.add("问了 AI " + t.asks + " 次，这件事可能绕了远路")
+        if (t.entries.any { it.text.startsWith("［提问官］") } || t.entries.any { it.text.startsWith("AI 议会") }) out.add("这次走了方案/议会，开头多花了些时间和用量")
+        if (t.result == "已停止") out.add("任务被停止了，没有正常做完")
+        else if (t.result.startsWith("连接 AI 失败")) out.add("连不上 AI")
+        else if (t.result.startsWith("任务跑了太久") || t.result.startsWith("已达到最大步数")) out.add("到了时间或步数上限")
+        return out
+    }
+
+    /** 导出一个任务：小结 + 可疑的地方 + 完整过程。 */
+    fun export(t: Task, appVersion: String = ""): String = buildString {
+        append(if (t.isChat) "FDS 闲聊日志" else "FDS 任务日志").append(if (appVersion.isNotEmpty()) "（v$appVersion）" else "").append('\n')
+        append("任务：").append(t.title).append('\n')
+        append("时间：").append(t.start).append(" → ").append(t.end).append('\n')
+        append("小结：").append(summary(t)).append('\n')
+        if (t.result.isNotEmpty()) append("结果：").append(t.result.take(300)).append('\n')
+        if (t.usage.isNotEmpty()) append(t.usage).append('\n')
+        val h = hints(t)
+        if (h.isNotEmpty()) { append("可疑的地方：\n"); h.forEach { append("  · ").append(it).append('\n') } }
+        append("\n—— 详细过程 ——\n")
+        t.entries.forEach { append(it.toString()).append('\n') }
+    }
+}

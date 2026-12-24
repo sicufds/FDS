@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { CipherMailbox } from "../src/cipher-mailbox.mjs";
+import { exchangeMailbox } from "../src/cipher-mailbox-wire.mjs";
+import { createMailboxHttpAdapter } from "../src/cipher-mailbox-http.mjs";
+
+const phone = {}, client = {};
+let now = 100;
+const mailbox = new CipherMailbox(phone, client, () => now);
+const bytes = (...a) => Uint8Array.from(a).buffer;
+const code = a => new Uint8Array(a)[0];
+const exchange = (role, ...a) => exchangeMailbox(mailbox, role, bytes(...a));
+assert.equal(code(exchange({}, 2)), 6);
+assert.equal(code(exchange(client, 2)), 3);
+assert.equal(code(exchange(phone, 1, 0, 0, 0, 1, 10, 20)), 1);
+assert.equal(code(exchange(phone, 1, 0, 0, 0, 1, 10, 20)), 1);
+assert.deepEqual([...new Uint8Array(exchange(client, 2))], [4,0,0,0,1,10,20]);
+assert.equal(code(exchange(client, 3, 0, 0, 0, 1)), 5);
+assert.equal(code(exchange(phone, 1, 0, 0, 0, 1, 10, 20)), 2);
+assert.equal(code(exchange(phone, 3, 0, 0, 0, 0)), 6);
+assert.equal(code(exchange(client, 2, 0)), 6);
+const handler = createMailboxHttpAdapter(mailbox, phone);
+const req = (body, headers = {}, method = "POST") => new Request("https://example.invalid/cipher-v1/test", {
+  method, body, headers: { "content-type": "application/octet-stream", ...headers }
+});
+let r = await handler(req(bytes(2)));
+assert.equal(r.status, 200);
+assert.equal(code(await r.arrayBuffer()), 3);
+assert.equal(r.headers.get("cache-control"), "no-store");
+r = await handler(req(bytes(2), {"content-length":"65542"}));
+assert.equal(r.status, 413);
+r = await handler(req(new Uint8Array(65542)));
+assert.equal(r.status, 413);
+r = await handler(req(bytes(2), {"content-length":"2"}));
+assert.equal(r.status, 400);
+r = await handler(req(bytes(2), {"content-encoding":"gzip"}));
+assert.equal(r.status, 400);
+now += 120000;
+r = await handler(req(bytes(2)));
+assert.equal(r.status, 410);
+console.log("cipher mailbox wire and HTTP adapter checks passed");

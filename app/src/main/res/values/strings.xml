@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_description">让 FDS 在你允许的任务中读取屏幕上可见的文字。目前只读取，不会点击或输入。</string>
+</resources>
