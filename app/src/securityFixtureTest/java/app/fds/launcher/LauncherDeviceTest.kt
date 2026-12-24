@@ -99,7 +99,7 @@ class LauncherDeviceTest {
     /** 真的从触摸屏来的手指（模拟器里用 root 往触摸屏设备里写），和插件的手指同时在一个窗口里：感知、合流、叫停、微调、归还。 */
     private fun twoHands() {
         val s0 = app.fds.tools.screen.FdsAccessibilityService::class.java.name; val wm = ctx.getSystemService(android.view.WindowManager::class.java)
-        val rooted = "uid=0" in sh("su 0 id"); val panels = TouchMath.panels(sh("getevent -pl")); note("touch: root $rooted panels $panels"); if (!rooted || panels.isEmpty()) { note("touch: skipped"); return }
+        val rooted = "uid=0" in sh("su 0 id"); val panels = TouchMath.panels(sh("getevent -pl")); note("touch: root $rooted panels $panels"); assertTrue("root $rooted panels $panels", rooted && panels.isNotEmpty())
         class Seen(val act: Int, val at: List<Triple<Int, Int, Int>>, val dev: Int)
         val seen = java.util.Collections.synchronizedList(ArrayList<Seen>()); val hands = java.util.Collections.synchronizedList(ArrayList<TouchLink.Hand>()); val at = IntArray(2); var pad: android.view.View? = null
         val P = app.fds.tools.screen.Strokes::P; fun s() = app.fds.tools.screen.FdsAccessibilityService.instance!!
@@ -117,7 +117,7 @@ class LauncherDeviceTest {
             fun move(p: TouchMath.Panel, x: Int, y: Int) = raw(p, x, y).let { (a, b) -> ev(p, 0x35 to a, 0x36 to b) }
             fun up(p: TouchMath.Panel) = ev(p, 0x39 to -1L, 0x14a to 0L)
             val panel = panels.firstOrNull { p -> seen.clear(); down(p, at[0] + 200, at[1] + 300); Thread.sleep(300); up(p); Thread.sleep(300); note("touch: ${p.path} -> ${seen.size} events ${seen.firstOrNull()?.at}"); seen.isNotEmpty() }
-            if (panel == null) { note("touch: no panel reaches the screen, skipped"); return }
+            if (panel == null) throw AssertionError("no panel reaches the screen: $panels")
 
             TouchLink.start(ctx); TouchLink.onHand = { hands.add(it) }; Thread.sleep(300); seen.clear()
             down(panel, at[0] + 250, at[1] + 350); until("felt", 5_000) { hands.any { it.kind == 0 } }; val h0 = hands.first { it.kind == 0 }; note("touch: felt at ${h0.x},${h0.y}, wanted ${at[0] + 250},${at[1] + 350}")
