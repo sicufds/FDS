@@ -166,7 +166,7 @@ class LiveScreenDeviceTest {
             fun p(x: Int, y: Int) = Strokes.P(at[0] + x, at[1] + y)
             fun press(vararg l: Strokes.P) = HeldFingers.press(s, l.toList(), null) { null }
             // 100 次，每次 25 毫秒
-            var h = press(p(40, 100)); assertEquals(listOf(0), acts())
+            var h = press(p(40, 100)); until("finger down") { acts().isNotEmpty() }; assertEquals(listOf(0), acts())
             val t = System.nanoTime(); for (i in 1..100) h.go(listOf(listOf(p(40 + i * 2, 100 + i % 5))), 25); val each = (System.nanoTime() - t) / 1e8 - 25
             assertEquals(listOf(0), acts()); h.release(); settle(); assertEquals(listOf(0, 1), acts())
             assertEquals(listOf(1, at[0] + 240, at[1] + 100, 1), seen.last()); android.util.Log.i("FdsLive", "NOTICE hold: extra per move ${"%.1f".format(each)} ms"); assertTrue("extra $each ms", each < 60)

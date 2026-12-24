@@ -379,6 +379,9 @@ def run(ws, main, bridge=None, undo=None, compute=False, isolated=False, fetch=N
     sys.argv = [main]
     os.chdir(ws)
     sys.path.insert(0, ws)
+    # 「文件没关」的提醒不是脚本的输出，混进去会让人以为出错了
+    import warnings
+    warnings.simplefilter("ignore", ResourceWarning)
     sys.addaudithook(hook)
     result = {"ok": True}
     try:
