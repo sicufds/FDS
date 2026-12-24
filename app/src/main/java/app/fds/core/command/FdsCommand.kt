@@ -286,7 +286,12 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
                 for (f in all) try { if (ok.isNotEmpty() && late()) throw Stop("时间到了。" + left(all.drop(ok.size))); at(f) { call("fs.delete", o("path" to real(f))) }; ok.add(f.substringAfterLast('/')) } catch (e: Stop) { throw Stop((if (ok.isEmpty()) "" else "已删除：" + ok.joinToString("、") + "\n") + e.message) }
                 "已移进回收站 ${ok.size} 个，30 天内可恢复：" + ok.joinToString("、") } }
             "file open" -> { val f = p(0); { at(f) { call("fs.open", o("path" to real(f))) }; "已打开 $f" } }
-            "app open" -> { val name = a.text(0); { val hit = apps(name)
+            "app link" -> { val url = a.text(0); if (':' !in url) throw CommandError("链接要带前缀，例如 https://、geo:、market://。只是打开应用就用 fds app open。" + v.usage())
+                val pkg = a.opts["app"]; if (pkg != null && '.' !in pkg) throw CommandError("--app 写包名，用 fds app list 查。");
+                { act("device.open_link", o("url" to url, "package" to pkg), "launch_requested", "已请求打开 ${url.take(80)}", "没能打开这个链接。") } }
+            "app settings" -> { val p = if (a.list.isEmpty()) "main" else a.text(0).lowercase().let { PAGES[it] ?: it }; if (p !in PAGES.values) throw CommandError("没有这一页。可以写：" + PAGES.values.joinToString("、") + "。");
+                { act("device.open_settings", o("page" to p), "launch_requested", "已请求打开系统设置的 $p 页", "没能打开设置。") } }
+            "app open" -> { val name = a.text(0); if ("://" in name) throw CommandError("打开链接用：fds app link \"$name\""); { val hit = apps(name)
                 when { hit.isEmpty() -> throw Stop("手机上没有叫「$name」的应用。用 fds app list 查名字。")
                     hit.size > 1 -> throw Stop("「$name」对应不止一个应用，请写全名或包名：" + hit.take(8).joinToString("、") { it.first + "（" + it.second + "）" })
                     else -> act("device.open_app", o("package" to hit[0].second), "launch_requested", "已请求打开 ${hit[0].first}（${hit[0].second}）", "没能打开 ${hit[0].first}。") } } }
@@ -355,6 +360,9 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
         private val NOUNS = mapOf("files" to "file", "fs" to "file", "apps" to "app", "screens" to "screen", "ui" to "screen", "文件" to "file", "应用" to "app", "屏幕" to "screen", "system" to "sys", "shell" to "sys", "adb" to "sys", "系统" to "sys", "网页" to "web", "http" to "web", "url" to "web", "撤回" to "undo")
         /** 要用 file.inspect 读的格式。 */
         private val PACKED = setOf("zip", "apk", "jar", "aar", "rwmod", "gguf", "7z")
+        /** 系统设置里能一步打开的页面，中文名也认。 */
+        private val PAGES = linkedMapOf("wifi" to "wifi", "蓝牙" to "bluetooth", "显示" to "display", "声音" to "sound", "电池" to "battery", "应用" to "apps", "存储" to "storage", "定位" to "location",
+            "飞行模式" to "airplane", "日期" to "date", "无障碍" to "accessibility", "开发者选项" to "developer", "关于手机" to "about", "设置" to "main", "wlan" to "wifi")
         private val IMAGES = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
         /** 手机存储以外的位置。 */
         private val OTHER = setOf("/data", "/system", "/vendor", "/proc", "/sys", "/dev", "/etc", "/mnt", "/apex", "/product", "/storage", "/root", "/tmp", "/home", "/usr", "/var")
@@ -376,6 +384,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("file", "rm", "<文件…>", "移进回收站，30 天内可恢复。可以写多个，也可以用 *。", 1, 100, "fds file rm /sdcard/Download/a.txt", setOf("delete", "del", "remove"), harmless = "rf"),
             Verb("file", "open", "<文件>", "用手机上的应用打开给用户看。", 1, 1, "fds file open /sdcard/Download/a.pdf"),
             Verb("app", "open", "<应用名或包名>", "打开应用。", 1, 1, "fds app open 设置", setOf("launch", "start", "run")),
+            Verb("app", "link", "<链接>", "一步打开应用里的某个页面，比打开应用再慢慢点快。地图 geo:0,0?q=地名、商店 market://details?id=包名、邮件草稿 mailto:地址、应用自己的网址都行。不确定链接怎么写就别猜。", 1, 1, "fds app link \"geo:0,0?q=米兰大教堂\"", setOf("url", "goto"), mapOf("app" to "指定由哪个应用打开，写包名")),
+            Verb("app", "settings", "[页]", "一步打开系统设置的某一页，不写就是首页：wifi、bluetooth、display、sound、battery、apps、storage、location、airplane、date、accessibility、developer、about。", 0, 1, "fds app settings battery", setOf("setting", "config")),
             Verb("app", "list", "[名字]", "列出手机上的应用和包名。", 0, 1, "fds app list 微信", setOf("ls", "find", "search"), reads = true, flags = JSON),
             Verb("screen", "read", "", "看现在屏幕上有什么，可以点的会带编号。", 0, 0, "fds screen read", setOf("look", "show", "dump"), reads = true, flags = JSON),
             Verb("screen", "tap", "<文字|#编号|x,y>", "点屏幕。文字不在这一屏时会自动往下找。", 1, 1, "fds screen tap 关于手机", setOf("click", "touch"), mapOf("nth" to "有几个相同文字时点第几个"), flags = mapOf("quick" to "只点坐标，不核对结果，最快")),

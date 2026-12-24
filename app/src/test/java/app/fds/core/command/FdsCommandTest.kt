@@ -47,6 +47,16 @@ class FdsCommandTest {
     private fun good(p: Phone, s: String) = p.run(s).let { assertTrue(it.second, it.first); it.second }
     private fun bad(p: Phone, s: String) = p.run(s).let { assertFalse(it.second, it.first); it.second }
 
+    @Test fun linksAndSettingsPagesOpenInOneStep() {
+        val got = ArrayList<Pair<String, JsonObject>>()
+        val f = FdsCommand({ t, a -> got.add(t to a); true to """{"launch_requested":true}""" })
+        for (c in listOf("fds app link 'geo:0,0?q=a b'", "fds app link market://details?id=a.b --app com.x.y", "fds app settings 电池", "fds app settings")) assertTrue(c, f.run(c).first)
+        assertEquals(listOf("device.open_link", "device.open_link", "device.open_settings", "device.open_settings"), got.map { it.first })
+        assertEquals("""{"url":"geo:0,0?q=a b"}""", got[0].second.toString()); assertEquals("""{"url":"market://details?id=a.b","package":"com.x.y"}""", got[1].second.toString())
+        assertEquals("""{"page":"battery"}""", got[2].second.toString()); assertEquals("""{"page":"main"}""", got[3].second.toString())
+        for (c in listOf("fds app link abc", "fds app settings xyz", "fds app open https://a.com")) assertFalse(c, f.run(c).first); assertEquals(4, got.size)
+    }
+
     @Test fun theWholeTidyingTaskIsOneMessage() {
         val p = Phone()
         val out = good(p, "fds file mkdir /sdcard/Download/命令测试/安装包 && fds file mv /sdcard/Download/命令测试/*.apk /sdcard/Download/命令测试/安装包/\nfds file ls /sdcard/Download/命令测试/安装包")

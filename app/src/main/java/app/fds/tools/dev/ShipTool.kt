@@ -216,7 +216,7 @@ class DevShipTool(private val context: Context) : Tool {
             put("state", "success"); put("run_id", id); put("commit", commit); put("version", version)
             put("apk", apk.name); put("install_dialog", seen)
             if (asked && !seen) put("notice", "安装界面没有弹到前台（系统可能拦了后台弹窗）。已发一条通知「FDS 新版本已就绪，点这里安装」：请用户下拉通知栏点它。")
-            put("next", if (shown) "系统安装界面已弹出，等用户点“安装”。装好后用 device.open_app 打开新版，把这次改的功能亲手点一遍验收。"
+            put("next", if (shown) "系统安装界面已弹出，等用户点“安装”。装好后自己验收：能用 display.own 就先打开你自己的屏幕（不占用户的），再 device.open_app 打开新版，用 screen.capture 看界面对不对，把这次改的功能亲手点一遍。"
                 else "要先允许 FDS 安装应用：系统设置页已打开，让用户打开开关后，再调 dev.ship action=status 安装。")
         }
     }
