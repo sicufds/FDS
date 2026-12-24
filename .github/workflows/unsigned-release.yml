@@ -1,0 +1,51 @@
+name: Unsigned FDS release check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build unsigned release from this commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e app/debug.keystore
+          gradle :app:testReleaseUnitTest :app:assembleRelease --stacktrace
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$apk"
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$bt/aapt" dump badging "$apk" > "$RUNNER_TEMP/package.txt"
+          grep "^package: name='app.fds.android' versionCode='[0-9]*' versionName='[0-9.]*'" "$RUNNER_TEMP/package.txt"
+          grep "^sdkVersion:'30'" "$RUNNER_TEMP/package.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/package.txt"; then exit 1; fi
+          if "$bt/apksigner" verify "$apk"; then exit 1; fi
+          sha256sum "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-fds-${{ github.sha }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3

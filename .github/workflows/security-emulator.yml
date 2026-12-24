@@ -1,0 +1,245 @@
+name: FDS Security Emulator
+
+on:
+  workflow_dispatch:
+    inputs:
+      embedded_python:
+        description: Test APK with pinned native Python (manual security workflow only)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  security-device-tests:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      FDS_EMBEDDED_PYTHON: ${{ inputs.embedded_python }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+          cache-disabled: true
+      - name: Generate an ephemeral signing key for app and worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e app/debug.keystore && test ! -L app/debug.keystore || exit 1
+          keytool -genkeypair -keystore app/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 7 -dname "CN=FDS Disposable Emulator"
+      - name: Prepare disposable Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_USER_HOME="$RUNNER_TEMP/fds-security-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          printf 'ANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\n' "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "SDK root: $SDK_ROOT"
+          TOOLS="$SDK_ROOT/cmdline-tools/latest/bin"
+          if [ ! -x "$TOOLS/sdkmanager" ] || [ ! -x "$TOOLS/avdmanager" ]; then
+            TOOLS=""
+            for candidate in "$SDK_ROOT"/cmdline-tools/*/bin; do
+              if [ -x "$candidate/sdkmanager" ] && [ -x "$candidate/avdmanager" ]; then
+                TOOLS="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -z "$TOOLS" ]; then
+            echo "::error::Android SDK command-line tools unavailable"
+            exit 1
+          fi
+          packages=()
+          test -x "$SDK_ROOT/emulator/emulator" || packages+=("emulator")
+          test -x "$SDK_ROOT/platform-tools/adb" || packages+=("platform-tools")
+          test -f "$SDK_ROOT/platforms/android-36/android.jar" || packages+=("platforms;android-36")
+          if [[ "$FDS_EMBEDDED_PYTHON" == true ]]; then
+            test -x "$SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang" || packages+=("ndk;27.2.12479018")
+          fi
+          test -f "$SDK_ROOT/system-images/android-35/google_apis/x86_64/system.img" || packages+=("system-images;android-35;google_apis;x86_64")
+          if (( ${#packages[@]} )); then
+            for attempt in 1 2 3; do
+              "$TOOLS/sdkmanager" --sdk_root="$SDK_ROOT" "${packages[@]}" && break
+              if (( attempt == 3 )); then exit 1; fi
+              sleep 8
+            done
+          fi
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$TOOLS/avdmanager" create avd --force --name fds_security_ci --path "$ANDROID_AVD_HOME/fds_security_ci.avd" --package "system-images;android-35;google_apis;x86_64" <<< no
+          "$TOOLS/avdmanager" list avd
+          test -f "$ANDROID_AVD_HOME/fds_security_ci.ini"
+          test -f "$ANDROID_AVD_HOME/fds_security_ci.avd/config.ini"
+          "$SDK_ROOT/emulator/emulator" -list-avds | grep -Fx fds_security_ci
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+      - name: Build embedded Python test-only library
+        if: inputs.embedded_python
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          bash experiments/bridge-embedded-python/build.sh --android-package
+      - name: Build and execute actual instrumentation tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p security-ci
+          emulator -avd fds_security_ci -port 5554 -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect -accel on >security-ci/emulator.log 2>&1 &
+          EMULATOR_PID=$!
+          export ANDROID_SERIAL=emulator-5554
+          cleanup() {
+            adb -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true
+            kill "$EMULATOR_PID" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          adb start-server
+          for i in $(seq 1 180); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              cat security-ci/emulator.log
+              echo "::error::Emulator exited before boot"
+              exit 1
+            fi
+            if [ "$(timeout 5 adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = "1" ]; then break; fi
+            sleep 2
+          done
+          if [ "$(timeout 5 adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" != "1" ]; then
+            cat security-ci/emulator.log
+            echo "::error::Android boot deadline exceeded"
+            exit 1
+          fi
+          test "$(adb -s "$ANDROID_SERIAL" shell getprop ro.product.cpu.abi | tr -d '\r')" = "x86_64"
+          adb -s "$ANDROID_SERIAL" shell input keyevent 82
+          # Slow-emulator "not responding" dialogs would cover the window under test.
+          adb -s "$ANDROID_SERIAL" shell settings put global hide_error_dialogs 1
+          # Single-APK feasibility must run before any companion is installed.
+          if adb -s "$ANDROID_SERIAL" shell pm path app.fds.android.pythonworker | grep -q '^package:'; then
+            echo 'Unexpected companion before single-APK test'; exit 1
+          fi
+          profiles=(-PfdsSecurityEmulator=true)
+          classes=app.fds.core.isolation.IsolatedComputeTest
+          if [[ "$FDS_EMBEDDED_PYTHON" == true ]]; then
+            profiles+=(-PfdsEmbeddedPython=true)
+            classes+=,app.fds.core.isolation.EmbeddedPythonIsolationTest
+          fi
+          gradle "${profiles[@]}" :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$classes" --stacktrace
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          names = {'singleApkLuaUsesDistinctUidAndCannotAccessHostCanary', 'outputBoundAndInterpreterStateIsNotReused',
+                   'singleApkLoopIsTerminatedByWatchdogAndNextJobWorks', 'singleApkRevocationKillsBoundWorker'}
+          required_python = {'pythonCoreRoleAdmissionWithoutCompanion', 'pythonRunsWithoutCompanionOrDevicePermissions', 'pythonFixedHeapAndOutputBound',
+                             'pythonWatchdogTerminatesAndRecovers', 'pythonRevocationTerminatesAndRecovers'} if os.environ.get('FDS_EMBEDDED_PYTHON') == 'true' else set()
+          for path in pathlib.Path('app/build/outputs/androidTest-results/connected').rglob('TEST-*.xml'):
+              for case in ET.parse(path).iter('testcase'):
+                  if not any(e.tag in ('failure', 'error', 'skipped') for e in case):
+                      if case.attrib.get('classname') == 'app.fds.core.isolation.IsolatedComputeTest':
+                          names.discard(case.attrib.get('name'))
+                      if case.attrib.get('classname') == 'app.fds.core.isolation.EmbeddedPythonIsolationTest':
+                          required_python.discard(case.attrib.get('name'))
+          if names or required_python:
+              raise SystemExit('Missing single-APK tests before Worker install: ' + str(names | required_python))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
+              print('All requested single-APK tests passed before installing the companion.', file=out)
+          PY
+          # Companion is built and installed only on this disposable emulator.
+          gradle -PfdsSecurityEmulator=true :security-python-worker:assembleDebug --stacktrace
+          adb -s "$ANDROID_SERIAL" install -r security-python-worker/build/outputs/apk/debug/security-python-worker-debug.apk
+          # The optional model runner is a separate APK with the same disposable signature.
+          gradle -PfdsSecurityEmulator=true :plugin-onnx:assembleDebug --stacktrace
+          adb -s "$ANDROID_SERIAL" install -r plugin-onnx/build/outputs/apk/debug/plugin-onnx-debug.apk
+          adb -s "$ANDROID_SERIAL" logcat -b main,system,crash -v time > security-ci/device.log 2>/dev/null &
+          # Keep the original isolatedProcess test strict: a companion success
+          # must not hide an isolatedProcess failure.
+          gradle "${profiles[@]}" :app:connectedDebugAndroidTest --stacktrace
+      - name: Verify actual device execution and publish only test names and status
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          required = {('app.fds.core.isolation.BridgePairingKeysTest', 'signingReuseForgetAndReplacement'),
+                      ('app.fds.relay.RelayResetDeviceTest', 'rotateClearsSavedGrantAndLeavesRelayOff'),
+                      ('app.fds.core.cage.NotificationFrameDeviceTest', 'ordinaryPageIsReadableAndShadeAndBannerAreDetected'),
+                      ('app.fds.core.cage.CageCoreDeviceTest', 'approvalTaskGrantTighteningAndBansAreEnforcedByCore'),
+                      ('app.fds.core.cage.CageCoreDeviceTest', 'bannedAppOnScreenBlocksDecisionAndFinalTouch'),
+                      ('app.fds.core.cage.CageCoreDeviceTest', 'unreadableOldRulesStopEverythingUntilReset'),
+                      ('app.fds.core.cage.CageCoreDeviceTest', 'approvingInTheRealPopupActuallyRunsTheStep'),
+                      ('app.fds.core.cage.CageCoreDeviceTest', 'coveredTapIsRefusedAndPicturesCanBeSent'),
+                      ('app.fds.core.cage.LinkTlsDeviceTest', 'pairThenReconnectWithTheSameKeyAndMoveAPicture'),
+                      ('app.fds.core.cage.LinkTlsDeviceTest', 'strangersWrongDevicesAndTamperingGetNothing'),
+                      ('app.fds.core.cage.CageCoreDeviceTest', 'rememberedGrantsMoveOnlyToTheOneMatchingPairing'),
+                      ('app.fds.core.cage.CageCoreDeviceTest', 'redirectsObeySiteBansAndUnreadableScreensStayUsable'),
+                      ('app.fds.core.cage.CageCoreDeviceTest', 'askingAStrongerOutsideAiDoesNotLendItsPermissions'),
+                      ('app.fds.core.cage.CageCoreDeviceTest', 'commonBansCoverEveryAgentAtEveryLevel'),
+                      ('app.fds.core.cage.PermissionPageDeviceTest', 'openPickLevelAndSave'),
+                      ('app.fds.core.cage.HeldApprovalDeviceTest', 'unansweredRequestWaitsInTheShadeAndRunsOnceWhenAllowed'),
+                      ('app.fds.plugin.PluginDeviceTest', 'codeRunsInTheSandboxAndMistakesPointToTheLine'),
+                      ('app.fds.plugin.PluginDeviceTest', 'theSandboxHasNothingOfThePhone'),
+                      ('app.fds.plugin.PluginDeviceTest', 'stopEndsEvenAnEndlessLoop'),
+                      ('app.fds.plugin.PluginDeviceTest', 'aPluginActsOnlyAsItselfWithinWhatItAskedFor'),
+                      ('app.fds.plugin.PluginDeviceTest', 'sharingAndInstallingKeepsTheAuthorAndStartsLow'),
+                      ('app.fds.plugin.PluginPageDeviceTest', 'runIsReachableWithAFingerWithAndWithoutTheKeyboard'),
+                      ('app.fds.plugin.LiveScreenDeviceTest', 'aPluginSeesTheScreenAsItChangesAndPointsToTheRightPlace'),
+                      ('app.fds.plugin.LiveScreenDeviceTest', 'nothingIsGivenOnPagesThatAreNotAllowed'),
+                      ('app.fds.plugin.ModelDeviceTest', 'aPluginRunsItsOwnModelAndIsToldToDownloadTheModule'),
+                      ('app.fds.update.UpdateCancelTest', 'cancelStopsTheDownloadAndSwitchTakesTheNewerVersion'),
+                      ('app.fds.core.ConfirmationAdmissionTest', 'legacyRelayChecksLeaseAgainAtWorkerAdmission'),
+                      ('app.fds.core.isolation.PythonPreviewLifecycleTest', 'computeToolRunsThroughLocalCoordinatorWithoutPreviewConsentOrDeviceGrant'),
+                      ('app.fds.core.isolation.PythonPreviewLifecycleTest', 'computeHasHardProcessLimitsAndCannotWriteOversizedFile'),
+                      ('app.fds.core.isolation.PythonPreviewLifecycleTest', 'computeBoundsCombinedOutputAndReportsTruncation'),
+                      ('app.fds.core.isolation.PythonPreviewLifecycleTest', 'computeDoesNotFormatUserException'),
+                      ('app.fds.core.isolation.PythonPreviewLifecycleTest', 'revokingActiveComputeKillsExactWorkerAndAllowsFreshCompute'),
+                      ('app.fds.core.isolation.PythonPreviewLifecycleTest', 'computeWatchdogKillsSleepingWorkerBeforeHostTimeout'),
+                      ('app.fds.core.isolation.IsolatedComputeTest', 'singleApkLuaUsesDistinctUidAndCannotAccessHostCanary'),
+                      ('app.fds.core.isolation.IsolatedComputeTest', 'outputBoundAndInterpreterStateIsNotReused'),
+                      ('app.fds.core.isolation.IsolatedComputeTest', 'singleApkLoopIsTerminatedByWatchdogAndNextJobWorks'),
+                      ('app.fds.core.isolation.IsolatedComputeTest', 'singleApkRevocationKillsBoundWorker')}
+          if os.environ.get('FDS_EMBEDDED_PYTHON') == 'true':
+              required.update(('app.fds.core.isolation.EmbeddedPythonIsolationTest', name) for name in (
+                  'pythonCoreRoleAdmissionWithoutCompanion', 'pythonRunsWithoutCompanionOrDevicePermissions', 'pythonFixedHeapAndOutputBound',
+                  'pythonWatchdogTerminatesAndRecovers', 'pythonRevocationTerminatesAndRecovers'))
+          passed = set()
+          bad = False
+          rows = []
+          for path in pathlib.Path('app/build/outputs/androidTest-results/connected').rglob('TEST-*.xml'):
+              for case in ET.parse(path).iter('testcase'):
+                  key = (case.attrib['classname'], case.attrib['name'])
+                  state = next((e.tag for e in case if e.tag in ('failure','error','skipped')), 'passed')
+                  if state == 'passed':
+                      passed.add(key)
+                  elif state != 'skipped' or key in required:
+                      bad = True
+                  rows.append(state + ' ' + '.'.join(key))
+                  # Plugin tests only use made-up content, so their reason may be shown.
+                  if state in ('failure', 'error') and key[0].startswith('app.fds.plugin.'):
+                      print('FAILED', key[1], ' '.join(''.join(e.text or '' for e in case).split())[:3000])
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
+              print('Passed unique device tests:', len(passed), file=out)
+              for row in sorted(rows):
+                  print('    ' + row, file=out)
+          if bad or required - passed:
+              # A test without a reason usually means its process ended. Say how, without publishing the rest of the log.
+              import re
+              kept = pathlib.Path('security-ci/device.log')
+              log = kept.read_text(errors='replace') if kept.exists() else ''
+              why = re.compile(r'Killing \d+:app\.fds(?!\S*:(isolated|file_preview))|Process app\.fds(?!\S*:(isolated|file_preview))\S* .*died|FATAL EXCEPTION|AndroidRuntime\(|/DEBUG +\(|F/libc|FdsModel')
+              for line in [l for l in log.splitlines() if why.search(l) and ' D/AndroidRuntime' not in l][-20:]:
+                  print('FAILED log', line[:400])
+              raise SystemExit('Device failures or missing required tests: ' + str(required - passed))
+          PY

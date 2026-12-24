@@ -1,0 +1,123 @@
+name: Build and distribute FDS
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: fds-official
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Prepare pinned NDK (embedded isolated Python)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if ! test -x "$SDK/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang"; then
+            manager="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            test -x "$manager" || manager="$(command -v sdkmanager)"
+            "$manager" --sdk_root="$SDK" "ndk;27.2.12479018"
+          fi
+          bash experiments/bridge-embedded-python/build.sh --android-package
+
+      - name: Build unsigned release from this commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e app/debug.keystore
+          gradle -PfdsEmbeddedPython=true :app:testReleaseUnitTest :app:assembleRelease --stacktrace
+          unzip -l app/build/outputs/apk/release/app-release-unsigned.apk | grep -q "lib/arm64-v8a/libfds_embed_python.so"
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$apk"
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$bt/aapt" dump badging "$apk" > "$RUNNER_TEMP/package.txt"
+          grep "^package: name='app.fds.android' versionCode='[0-9]*' versionName='[0-9.]*'" "$RUNNER_TEMP/package.txt"
+          grep "^sdkVersion:'30'" "$RUNNER_TEMP/package.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/package.txt"; then exit 1; fi
+          if "$bt/apksigner" verify "$apk"; then exit 1; fi
+          sha256sum "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-fds-${{ github.sha }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    needs: build
+    if: github.repository == 'sicufds/FDS' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-fds-${{ github.sha }}
+      - name: Validate unsigned build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mv app-release-unsigned.apk candidate.apk
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "BT=$bt" >> "$GITHUB_ENV"
+          "$bt/aapt" dump badging candidate.apk > package.txt
+          grep -Ex "native-code: 'arm64-v8a' *" package.txt
+          v=$(sed -n "s/^package: name='app.fds.android' versionCode='[0-9]*' versionName='\([0-9.]*\)'.*/\1/p" package.txt)
+          [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          latest=$(gh api repos/sicufds/fds-releases/releases/latest --jq .tag_name)
+          [[ $latest =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$latest" != "v$v"
+          test "$(printf '%s\n' "$latest" "v$v" | sort -V | tail -1)" = "v$v"
+          echo "V=$v" >> "$GITHUB_ENV"
+          echo "APK=FDS-$v.apk" >> "$GITHUB_ENV"
+      - name: Sign on isolated runner
+        env:
+          IDENTITY: ${{ secrets.FDS_RELEASE_IDENTITY }}
+          PIN: 2f18ec61bfc52f5a9403bd439b095a633674920cdd4e6199893d8c878a014646
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$PIN" =~ ^[0-9a-f]{64}$ ]] || { echo 'Missing approved public fingerprint'; exit 1; }
+          echo "$PIN" > expected
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          test -n "${IDENTITY:?Missing FDS_RELEASE_IDENTITY}"
+          printf '%s' "${IDENTITY%%.*}" | base64 -d > "$dir/key.der"
+          printf '%s' "${IDENTITY#*.}" | base64 -d > "$dir/cert.der"
+          unset IDENTITY
+          sha256sum "$dir/cert.der" | cut -d' ' -f1 | diff expected -
+          openssl pkey -inform DER -in "$dir/key.der" -pubout > "$dir/pub"
+          openssl x509 -inform DER -in "$dir/cert.der" -pubkey -noout | cmp "$dir/pub" -
+          "$BT/apksigner" sign --key "$dir/key.der" --cert "$dir/cert.der" \
+            --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+            --out "$APK" candidate.apk
+          "$BT/apksigner" verify --print-certs "$APK" > new.cert
+          awk '/certificate SHA-256 digest:/ {print $NF}' new.cert | diff expected -
+          "$BT/aapt" dump badging "$APK" > signed.txt
+          cmp package.txt signed.txt
+          sha256sum "$APK" | tee checksum
+      - name: Hand verified APK to distribution repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: official-fds-${{ github.sha }}
+          path: FDS-*.apk
+          if-no-files-found: error
+          retention-days: 30
