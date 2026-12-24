@@ -152,8 +152,6 @@ class LiveScreenDeviceTest {
         android.util.Log.i("FdsLive", "plugin swipe ${lines()}"); assertTrue("${lines()}", lines().single().toDouble() < 900)
     }
 
-    private fun touchAt(x: Float, y: Float) { val t = android.os.SystemClock.uptimeMillis(); for ((a, d) in listOf(0 to 0L, 1 to 40L)) { val e = android.view.MotionEvent.obtain(t, t + d, a, x, y, 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }; ui.injectInputEvent(e, true); e.recycle() } }
-
     /** 验收 1、2：按下、移动 100 次、松开，应用只收到一次按下和一次松开；中途松开马上生效。 */
     @Test fun aHeldFingerStaysDownUntilItIsReleased() {
         val seen = java.util.Collections.synchronizedList(ArrayList<List<Int>>()); val at = IntArray(2); val pad = java.util.concurrent.atomic.AtomicReference<View>(); val s = FdsAccessibilityService.instance!!
@@ -186,8 +184,10 @@ class LiveScreenDeviceTest {
             seen.clear(); h = press(p(60, 60)); assertTrue(s.swipeBetween(at[0] + 40f, at[1] + 150f, at[0] + 200f, at[1] + 150f, 60, exact = true)); settle(); assertEquals(listOf(0, 1, 0, 1), acts()); assertTrue(h.over != null)
             // 3 秒没动静自己松开
             seen.clear(); h = press(p(60, 60)); Thread.sleep(2_000); assertEquals(null, h.over); until("released when idle", 5_000) { h.over != null }; settle(); assertEquals(listOf(0, 1), acts())
-            // 用户碰了屏幕：下一次移动要报错
-            h = press(p(60, 60)); touchAt(at[0] + 200f, at[1] + 50f); val lost = runCatching { h.go(listOf(listOf(p(100, 60))), 25) }.exceptionOrNull(); assertTrue("$lost", lost?.message.orEmpty().contains("手指已经松开"))
+            // 停在原地也算按着
+            seen.clear(); h = press(p(60, 60)); h.stay(3_600); h.go(listOf(listOf(p(60, 60))), 25); h.go(listOf(listOf(p(90, 60))), 50); assertEquals(listOf(0), acts()); h.release(); settle(); assertEquals(listOf(0, 1), acts())
+            // 系统取消了手势（用户碰屏幕时也是这样）：下一次移动要报错。注入的触摸不会触发取消，用另一个手势顶掉它
+            h = press(p(60, 60)); s.dispatchGesture(android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(android.graphics.Path().apply { moveTo(at[0] + 200f, at[1] + 50f) }, 0, 20)).build(), null, null); Thread.sleep(300); val lost = runCatching { h.go(listOf(listOf(p(100, 60))), 25) }.exceptionOrNull(); assertTrue("$lost", lost?.message.orEmpty().contains("手指已经松开"))
         } finally { HeldFingers.letGo("测试结束"); inst.runOnMainSync { wm.removeViewImmediate(pad.get()) } }
     }
 

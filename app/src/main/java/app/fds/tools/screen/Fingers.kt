@@ -72,6 +72,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
 
     /** 发一段并等它走完。返回空 = 成功。只在拿着 [turn] 时调用。 */
     private fun send(piece: Strokes.Piece): String? {
+        if (strokes.isNotEmpty() && piece.paths.all { it.size == 1 }) return rest(piece.ms)
         val next = piece.paths.mapIndexed { i, l -> if (strokes.isEmpty()) GestureDescription.StrokeDescription(path(l), 0, piece.ms.toLong(), true) else strokes[i].continueStroke(path(l), 0, piece.ms.toLong(), true) }
         val done = CountDownLatch(1); var ok = false
         val sent = try { CageRuntime.within(scope) {
@@ -85,6 +86,13 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
         done.await(piece.ms + 1_500L, TimeUnit.MILLISECONDS)
         if (!ok) { strokes = emptyList(); return CANCELLED }
         strokes = next; at = piece.paths.map { it.last() }; last = System.nanoTime(); return null
+    }
+    /** 原地不动：手指本来就按着，不用再发。系统会把没有动静的一段算成失败。检查一样要做。 */
+    private fun rest(ms: Int): String? {
+        val end = System.nanoTime() + ms * 1_000_000L
+        try { CageRuntime.within(scope) { if (!shield()) "「屏蔽触摸」没有放行" else s.blockedAt(at.map { it.x to it.y }) } } catch (_: Exception) { "看不清前面是什么应用" }?.let { return it }
+        while (asked == null) { val left = (end - System.nanoTime()) / 1_000_000; if (left <= 0) break; try { Thread.sleep(minOf(left, 20)) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return "已停止" } }
+        last = System.nanoTime(); return asked
     }
     private fun build(l: List<GestureDescription.StrokeDescription>) = GestureDescription.Builder().apply { l.forEach(::addStroke) }.build()
 
