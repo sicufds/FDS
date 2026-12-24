@@ -62,8 +62,9 @@ object BuiltInShell {
         s = open(s)
         val apk = app.applicationInfo.sourceDir; check(Regex("[\\w/=.~+-]+").matches(apk))
         // 口令走标准输入，不出现在命令行里。先离开无线调试的进程组：关掉无线调试时，系统会结束它带起来的一整组
+        // 命令一结束，新版系统会马上收走还没独立出来的后台进程，所以等一秒，确认它活着再结束
         val command = "read -r FDS_T; export FDS_T; for g in /acct /dev/cg2_bpf /sys/fs/cgroup; do echo \$\$ > \$g/cgroup.procs; done 2>/dev/null; " +
-            "CLASSPATH=$apk setsid /system/bin/app_process /system/bin --nice-name=fds_launcher ${ShellMain::class.java.name} ${s.port} </dev/null >/dev/null 2>&1 & echo started"
+            "CLASSPATH=$apk setsid /system/bin/app_process /system/bin --nice-name=fds_launcher ${ShellMain::class.java.name} ${s.port} </dev/null >/dev/null 2>&1 & p=\$!; sleep 1; kill -0 \$p && echo started"
         val said = try { AdbLink.run(AdbIdentity.load(s.identity), port, command, (Base64.getEncoder().encodeToString(s.token) + "\n").toByteArray()) }
             catch (e: AdbLink.NotPaired) { keep(Saved(s.identity, s.token, s.port, false)); throw e }
         if ("started" !in said) throw java.io.IOException("服务没有启动：" + said.trim().take(120))
