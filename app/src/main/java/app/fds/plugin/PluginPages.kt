@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -252,7 +251,6 @@ private fun Asks(m: PluginManifest) {
 }
 
 /** 一个插件，分三页：「使用」看输出，「代码」，「设置」（别人写的是「介绍」，只能看）。「运行」一直在底部。 */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false, onClose: () -> Unit) {
     val c = LocalContext.current; val version by Plugins.changes.collectAsState()
@@ -272,18 +270,30 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
     var fetch by remember(id) { mutableStateOf(false) }
     var level by remember(id) { mutableStateOf(false) }
     val lacking = { PluginPermission.MODEL in p.manifest.permissions && !OptionalPackage.MODEL.ready(c) }
+    var turn by remember(id) { mutableStateOf(0) }       // 第几次点运行
     fun go() {
         if (PluginConsole.running) { note = "另一个插件还在运行，先停止它。"; return }
         if (lacking()) { fetch = true; return }
-        save(); note = ""; tab = "use"; PluginConsole.begin(id)
+        save(); note = ""; tab = "use"; turn++; PluginConsole.begin(id)
         app.runner.startPlugin(PluginRun(p, now)) { r -> if (PluginConsole.running && !app.runner.running) PluginConsole.refuse(r) }
     }
     LaunchedEffect(id) { if (runNow) go() }
-    // 有了新输出就跟着往下滚，不用自己去找
-    val seen = remember(id) { BringIntoViewRequester() }
-    LaunchedEffect(tab, running, PluginConsole.lines.size) { if (mine && tab == "use" && PluginConsole.lines.isNotEmpty()) { delay(120); seen.bringIntoView() } }
+    // 有了新输出就跟着往下滚，不用自己去找；自己往上翻了就停在那里。其他两页从头看
+    val scroll = rememberScrollState()
+    LaunchedEffect(tab, mine, turn) {
+        if (tab != "use") { scroll.scrollTo(0); return@LaunchedEffect }
+        var end = -1
+        if (mine) snapshotFlow { scroll.maxValue }.collect { max ->
+            if (max == Int.MAX_VALUE) return@collect
+            if (PluginConsole.lines.isEmpty()) { end = -1; return@collect }
+            if (end < 0 || scroll.value >= end - 60) scroll.scrollTo(max)
+            end = max
+        }
+    }
     val fault = if (mine) PluginConsole.result?.takeIf { !it.ok && it != PluginSession.STOPPED } else null
-    SkinPage(p.manifest.title, back, action = if (tab == "code" && p.mine) ({ SkinText("说明书") { onGuide() } }) else null, bottom = {
+    SkinPage(p.manifest.title, back, scroll = scroll, action = if (tab == "code" && p.mine) ({ SkinText("说明书") { onGuide() } }) else null, top = {
+        SkinTabs(if (p.mine) listOf("use" to "使用", "code" to "代码", "about" to "设置") else listOf("use" to "使用", "about" to "介绍", "code" to "代码"), tab) { tab = it }
+    }, bottom = {
         val focus = LocalFocusManager.current
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (tab == "code" && p.mine) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -293,8 +303,6 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
         }
     }) {
         ProtectSelf()
-        SkinTabs(if (p.mine) listOf("use" to "使用", "code" to "代码", "about" to "设置") else listOf("use" to "使用", "about" to "介绍", "code" to "代码"), tab) { tab = it }
-        Spacer(Modifier.height(14.dp))
         if (note.isNotEmpty()) Text(note, Modifier.padding(bottom = 10.dp), style = Type.bodyStrong, color = Color(s.blocked))
         when (tab) {
             "use" -> {
@@ -302,7 +310,6 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
                 if (about.isNotEmpty()) { Text(about, style = Type.body); Spacer(Modifier.height(14.dp)) }
                 SkinCard { SkinLink("信任级别", "决定哪些步骤要先问你", remember(level, version) { CageAccess.summary(c, p.subject) }, first = true) { level = true } }
                 if (mine) Output(if (fault != null && fault.line > 0) ({ tab = "code" }) else null, { fetch = true }) { tab = "about" }
-                Spacer(Modifier.height(1.dp).bringIntoViewRequester(seen))
             }
             "code" -> {
                 // 哪里错了，写在代码上面，对着改

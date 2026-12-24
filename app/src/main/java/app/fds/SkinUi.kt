@@ -244,7 +244,7 @@ internal fun FullWindow(onBack: () -> Unit, darkBack: Boolean, content: @Composa
 
 /** 整页：标题、返回，下面滚动。从弹出的面板里打开时也占满屏幕。 */
 @Composable
-internal fun SkinPage(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, bottom: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun SkinPage(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, top: (@Composable () -> Unit)? = null, bottom: (@Composable () -> Unit)? = null, scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
     FullWindow(onBack, androidx.core.graphics.ColorUtils.calculateLuminance(LocalSkin.current.bg) < 0.5) {
         SkinTheme {
             Column(Modifier.fillMaxSize().background(Color(LocalSkin.current.bg)).safeDrawingPadding()) {
@@ -255,7 +255,9 @@ internal fun SkinPage(title: String, onBack: () -> Unit, action: (@Composable ()
                     Text(title, Modifier.weight(1f), style = Type.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     if (action != null) action()
                 }
-                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), content = content)
+                // 分页按钮这类：内容再长也一直看得到
+                if (top != null) Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 14.dp)) { top() }
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), content = content)
                 // 固定在底部的主要操作，不用滑到页尾
                 if (bottom != null) { SkinLine(); Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) { bottom() } }
             }
