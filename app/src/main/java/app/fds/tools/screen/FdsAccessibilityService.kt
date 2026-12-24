@@ -133,11 +133,7 @@ class FdsAccessibilityService : AccessibilityService() {
     }
 
     /** 按住不放的手指走的每一段：同样的检查，只是「屏蔽触摸」的放行由 [HeldFingers] 从按下管到松开。 */
-    internal fun dispatchHeld(gesture: GestureDescription, callback: GestureResultCallback, handler: android.os.Handler): Boolean = dispatchChecked(gesture, callback, handler, false)
-
-    /** 现在还能不能在这些位置操作；返回空 = 能。 */
-    internal fun blockedAt(points: List<Pair<Int, Int>>): String? = if (app.fds.core.kernel.SelfGuard.active()) "FDS 的弹窗或权限页打开了"
-        else if (!app.fds.CageRuntime.touchAllowed()) "前面的应用换了" else app.fds.CageRuntime.covered(this, points)
+    internal fun dispatchHeld(gesture: GestureDescription, callback: GestureResultCallback, handler: android.os.Handler, sight: app.fds.CageRuntime.Sight): Boolean = dispatchChecked(gesture, callback, handler, false, sight)
 
     /** 几根手指同时、或者一下接一下地点。准确点在给的位置。 */
     internal fun tapMany(points: List<Pair<Int, Int>>, times: Int, ms: Long, gap: Long): Boolean {
@@ -151,10 +147,10 @@ class FdsAccessibilityService : AccessibilityService() {
         done.await(times * (ms + gap) + 1_500, TimeUnit.MILLISECONDS); return ok.get()
     }
 
-    private fun dispatchChecked(gesture: GestureDescription, callback: GestureResultCallback, handler: android.os.Handler?, shield: Boolean): Boolean {
-        if (app.fds.core.kernel.SelfGuard.active() || !app.fds.CageRuntime.touchAllowed()) return false
+    private fun dispatchChecked(gesture: GestureDescription, callback: GestureResultCallback, handler: android.os.Handler?, shield: Boolean, sight: app.fds.CageRuntime.Sight? = null): Boolean {
+        if (app.fds.core.kernel.SelfGuard.active() || sight?.fresh != true && !app.fds.CageRuntime.touchAllowed()) return false
         // 前台应用没变，也可能有别的窗口刚好盖在落点上
-        app.fds.CageRuntime.covered(this, starts(gesture))?.let {
+        starts(gesture).let { p -> if (sight?.fresh == true) sight.covered(p) else app.fds.CageRuntime.covered(this, p) }?.let {
             throw app.fds.core.tool.ToolException(app.fds.core.tool.ErrorCodes.TARGET_NOT_ALLOWED, "没有点下去：$it。先重新看一下屏幕再决定。") }
         val ticket = confirmationGate.beginInput() ?: return false
         var accepted = false

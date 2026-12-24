@@ -202,6 +202,8 @@ jobs:
                       ('app.fds.plugin.LiveScreenDeviceTest', 'aQuickSwipeIsExactAndDoesNotWait'),
                       ('app.fds.plugin.LiveScreenDeviceTest', 'aHeldFingerStaysDownUntilItIsReleased'),
                       ('app.fds.plugin.LiveScreenDeviceTest', 'aPluginHoldsOnlyWhereItMay'),
+                      ('app.fds.plugin.LiveScreenDeviceTest', 'aGlidingFingerFollowsTheNewestRouteWithoutLiftingOrJumping'),
+                      ('app.fds.plugin.LiveScreenDeviceTest', 'aPluginKeepsSeeingTheScreenWhileItsFingerGlides'),
                       ('app.fds.plugin.LiveScreenDeviceTest', 'aPluginStartsAndStopsFromTheFloatingButtonOverAnotherApp'),
                       ('app.fds.plugin.ModelDeviceTest', 'aPluginRunsItsOwnModelAndIsToldToDownloadTheModule'),
                       ('app.fds.TextReadingDeviceTest', 'readsTextWithoutAnywhereToReportUsage'),

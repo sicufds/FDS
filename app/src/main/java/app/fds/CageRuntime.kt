@@ -202,6 +202,19 @@ internal object CageRuntime {
         val s = scope.get() ?: return null
         val service = FdsAccessibilityService.instance ?: return "无障碍服务没有运行"
         val panes = try { panes(service) } catch (_: Exception) { return if (s.strict) "读不出落点上是什么窗口" else null }
+        return covered(c, s, panes, points)
+    }
+    /** 看过一遍的窗口布局。按住的手指一段接一段地走，同一个画面里 100 毫秒内不用每段都重新读一遍所有窗口。 */
+    internal class Sight(private val c: Context, private val s: Scope?, private val panes: List<app.fds.core.cage.Pane>?, private val generation: Long, private val at: Long) {
+        val fresh get() = BridgeForeground.generation() == generation && System.nanoTime() - at < 100_000_000L
+        fun covered(points: List<Pair<Int, Int>>): String? = if (s == null) null else if (panes == null) (if (s.strict) "读不出落点上是什么窗口" else null) else covered(c, s, panes, points)
+    }
+    /** 现在的窗口布局；空 = 前面的应用不在允许范围内。 */
+    internal fun sight(service: FdsAccessibilityService): Sight? {
+        val g = BridgeForeground.generation(); val t = System.nanoTime(); if (!touchAllowed()) return null
+        val s = scope.get(); return Sight(service, s, if (s == null) null else try { panes(service) } catch (_: Exception) { null }, g, t)
+    }
+    private fun covered(c: Context, s: Scope, panes: List<app.fds.core.cage.Pane>, points: List<Pair<Int, Int>>): String? {
         for ((x, y) in points) {
             val pkg = TouchTarget.blocker(panes, x, y, c.packageName, s.strict, s::permits) ?: continue
             if (pkg.isEmpty() && s.loose) continue

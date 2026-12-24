@@ -22,4 +22,14 @@ class StrokesTest {
         assertEquals(listOf(P(5, 5)), joined(listOf(P(5, 5)), listOf(listOf(P(5, 5))), 100).single().paths.single())
         val two = joined(listOf(P(0, 0), P(100, 100)), listOf(listOf(P(0, 50), P(100, 300))), 300); assertEquals(2, two.size); assertEquals(listOf(P(0, 25), P(100, 200)), two[0].paths.map { it.last() })
     }
+
+    @Test fun aGlideKeepsEachStopAtItsOwnMoment() {
+        val r = Strokes.Route(listOf(P(0, 0), P(100, 0), P(100, 240)), intArrayOf(0, 20, 260)); assertEquals(260, r.ms); assertEquals(P(100, 240), r.end)
+        assertEquals(P(50, 0), r.spot(10.0)); assertEquals(P(100, 0), r.spot(20.0)); assertEquals(P(100, 120), r.spot(140.0)); assertEquals(P(100, 240), r.spot(999.0))
+        // 一小段跨过拐角时，拐角不会被抄近路；晚到的一段把错过的拐角补上
+        assertEquals(listOf(P(0, 0), P(100, 0), P(100, 4)), r.leg(P(0, 0), 0.0, 24.0)); assertEquals(listOf(P(30, 0), P(100, 0), P(100, 180)), r.leg(P(30, 0), 6.0, 200.0))
+        // 停在原地的一段只有一个点；换路线时从手指现在的地方走，不跳回起点
+        assertEquals(listOf(P(100, 240)), r.leg(P(100, 240), 260.0, 300.0)); assertEquals(P(7, 9), r.leg(P(7, 9), 0.0, 10.0).first())
+        assertEquals(P(50, 0), Strokes.along(listOf(P(0, 0), P(100, 0), P(100, 100)), 0.25)); assertEquals(P(100, 50), Strokes.along(listOf(P(0, 0), P(100, 0), P(100, 100)), 0.75)); assertEquals(P(3, 3), Strokes.along(listOf(P(3, 3)), 0.5))
+    }
 }

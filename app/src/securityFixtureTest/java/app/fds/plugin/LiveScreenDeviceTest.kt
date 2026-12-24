@@ -191,6 +191,51 @@ class LiveScreenDeviceTest {
         } finally { HeldFingers.letGo("测试结束"); inst.runOnMainSync { wm.removeViewImmediate(pad.get()) } }
     }
 
+    /** glide 的验收：收下就返回；每 40 毫秒换一条路线，连续 10 秒，应用只收到一次按下和一次松开，轨迹不跳；中途停下马上松开。 */
+    @Test fun aGlidingFingerFollowsTheNewestRouteWithoutLiftingOrJumping() {
+        class Seen(val act: Int, val x: Int, val y: Int, val at: Long)
+        val seen = java.util.Collections.synchronizedList(ArrayList<Seen>()); val at = IntArray(2); val pad = java.util.concurrent.atomic.AtomicReference<View>(); val s = FdsAccessibilityService.instance!!
+        inst.runOnMainSync {
+            val v = View(ctx).apply { setBackgroundColor(Color.GRAY); setOnTouchListener { _, e -> for (i in 0 until e.historySize) seen.add(Seen(2, e.getHistoricalX(i).toInt() + at[0], e.getHistoricalY(i).toInt() + at[1], e.getHistoricalEventTime(i))); seen.add(Seen(e.actionMasked, e.rawX.toInt(), e.rawY.toInt(), e.eventTime)); true } }; pad.set(v)
+            wm.addView(v, WindowManager.LayoutParams(280, 200, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.OPAQUE))
+        }
+        fun acts() = seen.toList().map { it.act }.filter { it != 2 }
+        fun p(x: Int, y: Int) = Strokes.P(at[0] + x, at[1] + y)
+        fun far(a: Strokes.P, b: Seen) = kotlin.math.hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble())
+        try {
+            until("pad placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
+            val h = HeldFingers.press(s, listOf(p(40, 100)), null) { null }; until("down") { seen.isNotEmpty() }
+            val t = System.nanoTime(); h.glide(listOf(p(240, 100)), listOf(1_000)); val took = (System.nanoTime() - t) / 1e6; assertTrue("$took ms", took < 20)
+            Thread.sleep(500); val mid = seen.last(); assertTrue("half way: ${mid.x - at[0]}", mid.x - at[0] in 100..190); Thread.sleep(700); assertEquals(at[0] + 240, seen.last().x)
+            // 画圈，每 40 毫秒给一条 250 毫秒的新路线
+            val began = System.nanoTime(); var worst = 0.0; var slow = 0.0; var n = 0
+            fun ring(ms: Double) = p((140 + 90 * Math.cos(ms / 400)).toInt(), (100 + 70 * Math.sin(ms / 400)).toInt())
+            while (System.nanoTime() - began < 10_000_000_000L) { val now = (System.nanoTime() - began) / 1e6; val a = System.nanoTime(); val here = h.glide((1..5).map { ring(now + it * 50) }, (1..5).map { it * 50 }); val up = android.os.SystemClock.uptimeMillis(); slow = maxOf(slow, (System.nanoTime() - a) / 1e6)
+                if (n++ > 10) seen.toList().lastOrNull { it.at <= up }?.let { worst = maxOf(worst, far(here, it)) }; Thread.sleep(40) }
+            val path = seen.toList().filter { it.act == 2 }; val jump = path.drop(20).zipWithNext { a, b -> kotlin.math.hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble()) }.max()
+            android.util.Log.i("FdsLive", "NOTICE glide: $n routes, accepted in at most ${"%.1f".format(slow)} ms, off by at most ${"%.0f".format(worst)} px, largest step ${"%.0f".format(jump)} px, ${h.cost()}")
+            assertEquals(listOf(0), acts()); assertTrue("jump $jump", jump < 60); assertTrue("worst $worst", worst < 60)
+            // 走到一半停下
+            h.glide(listOf(p(40, 40)), listOf(2_000)); Thread.sleep(300); val r = System.nanoTime(); h.release("插件已经停止"); val off = (System.nanoTime() - r) / 1e6; Thread.sleep(200)
+            assertEquals(listOf(0, 1), acts()); assertTrue("released after $off ms", off < 100); assertTrue(runCatching { h.glide(listOf(p(50, 50)), listOf(100)) }.exceptionOrNull()!!.message!!.contains("手指已经松开：插件已经停止"))
+            // move 让路线作废；走完之后 3 秒没动静才松开
+            seen.clear(); val k = HeldFingers.press(s, listOf(p(40, 40)), null) { null }; k.glide(listOf(p(240, 40)), listOf(2_000)); Thread.sleep(200); k.go(listOf(listOf(p(60, 160))), 100); Thread.sleep(400); assertEquals(at[1] + 160, seen.last().y)
+            k.glide(listOf(p(200, 160)), listOf(1_500)); Thread.sleep(3_600); assertEquals(null, k.over); until("released when idle", 5_000) { k.over != null }; Thread.sleep(200); assertEquals(listOf(0, 1), acts())
+        } finally { HeldFingers.letGo("测试结束"); inst.runOnMainSync { wm.removeViewImmediate(pad.get()) } }
+    }
+
+    /** 插件里：收下路线后照样拿得到画面；换应用就松开。 */
+    @Test fun aPluginKeepsSeeingTheScreenWhileItsFingerGlides() {
+        val (w, h) = LiveScreen.size(ctx); val had = prefs.getBoolean("allow_touch", false); val p = plugin(PluginPermission.SCREEN)
+        try {
+            prefs.edit().putBoolean("allow_touch", true).commit(); level(p, CageRecord(Level.T)); paint(Color.RED)
+            val code = "const cam = await watch()\nawait cam.next()\nconst h = await hold(${w / 2}, ${h * 2 / 3})\nlet worst = 0, sum = 0, n = 0, frames = 0\nconst t0 = Date.now()\nwhile (Date.now() - t0 < 3000) {\n  const a = Date.now()\n  const at = await h.glide([[${w / 2} + 40 * (n % 2), ${h * 2 / 3}, 100], [${w / 2}, ${h * 2 / 3}, 1000]])\n  const ms = Date.now() - a; sum += ms; n++; worst = Math.max(worst, ms)\n  if (!(at.x >= ${w / 2 - 2} && at.x <= ${w / 2 + 42})) throw new Error('at ' + JSON.stringify(at))\n  await cam.next(); frames++\n}\nprint(JSON.stringify({ n, average: sum / n, worst, frames }))\nprint(JSON.stringify(await h.cost()))\nfor (const bad of [[[1, 1]], [[1, 1, 50], [2, 2, 50]], [[1, 1, 2001]]]) try { await h.glide(bad); print('no error') } catch (e) { print('error') }\nprint('gliding')\ntry { while (true) { await h.glide([[${w / 2} + 30, ${h * 2 / 3}, 500], [${w / 2}, ${h * 2 / 3}, 1000]]); await sleep(0.05) } } catch (e) { print(e.message) }"
+            val end = start(p, code); until("gliding", 60_000) { "gliding" in lines() || PluginConsole.result != null }; val out = lines(); android.util.Log.i("FdsLive", "NOTICE glide in a plugin: ${out.filter { it.startsWith("{") }}")
+            assertEquals("$out", 3, out.count { it == "error" }); assertTrue("$out", Regex("\"frames\":(\\d+)").find(out.first { it.startsWith("{") })!!.groupValues[1].toInt() > 5)
+            sh("am start -W -a android.settings.SETTINGS"); assertEquals("插件运行完成", end()); assertTrue("${lines()}", lines().last().contains("手指已经松开")); assertNull(HeldFingers.now)
+        } finally { prefs.edit().putBoolean("allow_touch", had).commit() }
+    }
+
     /** 验收 2、3：插件在别的应用里按住；点停止、换应用都会松开，之后的移动报错。权限不够时按不下去。 */
     @Test fun aPluginHoldsOnlyWhereItMay() {
         val (w, h) = LiveScreen.size(ctx); val had = prefs.getBoolean("allow_touch", false); val p = plugin(PluginPermission.SCREEN); val dialer = other()!!

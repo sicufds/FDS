@@ -41,6 +41,8 @@ go(to,ms){return ask('go',{hand:this.hand,to,ms}).then(()=>{this.at=to[to.length
 move(...a){const to=where(a);return this.go([to],a[0])}
 path(l,ms){return this.go(l.map(v=>many(v)?v.map(pt):[pt(v)]),ms)}
 stay(ms){return ask('stay',{hand:this.hand,ms}).then(()=>this)}
+glide(l){if(l instanceof Promise)throw new Error('路线'+LOST);return ask('glide',{hand:this.hand,to:(Array.isArray(l)?l:[]).map(v=>Array.isArray(v)?v.map(Number):[Number(v.x),Number(v.y),Number(v.ms)])}).then(o=>{this.at=[[o.x,o.y]];return o})}
+cost(){return ask('cost',{hand:this.hand})}
 up(){return ask('up',{hand:this.hand}).then(()=>undefined)}}
 const hold=async(...a)=>{const at=where(a);return new Finger(await ask('hold',{at}),at)};
 const withHold=async(at,f)=>{const h=await hold(at);try{await f(h)}finally{await h.up()}};

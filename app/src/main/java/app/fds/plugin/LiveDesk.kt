@@ -94,6 +94,12 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
                 val to = (o["to"] as? JsonArray).orEmpty().map { points(it) }; if (to.isEmpty() || to.size > 500) throw No("要移到哪里？路线写 1 到 500 个位置")
                 if (to.any { it.size != fingers }) throw No("按下了 $fingers 根手指，移动时也要写 $fingers 个位置"); moving { h.go(to, ms) } }
             "stay" -> { val h = finger(o); val ms = o.int("ms", 500); if (ms !in Strokes.MIN..60_000) throw No("停留的毫秒数写 ${Strokes.MIN} 到 60000"); moving { h.stay(ms) } }
+            "glide" -> { val h = finger(o); if (fingers != 1) throw No("glide 只能用一根手指。几根手指一起走用 move 或 path")
+                val l = (o["to"] as? JsonArray).orEmpty(); val times = l.map { p -> ((p as? JsonArray)?.takeIf { it.size == 3 }?.get(2) as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.let { Math.round(it).toInt() } ?: throw No("路线的每个位置写成 [横, 竖, 毫秒]") }
+                if (l.size !in 1..20 || times.first() < 1 || times.zipWithNext().any { (a, b) -> b <= a } || times.last() > 2_000) throw No("路线写 1 到 20 个位置，毫秒从这次调用算起，越往后越大，最长 2000")
+                val to = l.map { p -> points(JsonArray(listOf(JsonArray((p as JsonArray).take(2)))))[0] }
+                try { h.glide(to, times).let { buildJsonObject { put("x", it.x); put("y", it.y) } } } catch (e: HeldFingers.Lost) { throw No(e.message.orEmpty()) } }
+            "cost" -> { if (o.int("hand") != hand) throw No("手指已经松开"); buildJsonObject { finger?.cost()?.forEach { (k, v) -> put(k, Math.round(v * 10) / 10.0) } } }
             "up" -> { if (o.int("hand") == hand) finger?.release(); JsonNull }
             "load" -> about(step("fs.picture_read", buildJsonObject { put("path", real(o.text("path"))) }).int("picture"))
             "save" -> { val k = if (picture(id) != null) id else keep(shot()); step("fs.picture_write", buildJsonObject { put("path", real(o.text("path"))); put("picture", k.toString()) }); JsonNull }
@@ -112,20 +118,20 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     // ---- 按在屏幕上的手指 ----
 
     @Volatile private var finger: HeldFingers? = null; private var hand = 0; private var fingers = 1
-    private var decided = 0L; private var decidedAt = -1L
+    @Volatile private var decided = 0L; @Volatile private var decidedAt = -1L
     private fun finger(o: JsonObject) = finger?.takeIf { o.int("hand") == hand } ?: throw No("手指已经松开")
     private fun moving(act: () -> Unit): JsonElement { try { act() } catch (e: HeldFingers.Lost) { throw No(e.message.orEmpty()) }; return JsonNull }
 
     /** 用户同意了按住：真的按下去，并记住同意的是哪些应用。只由 [HoldTool] 调用。 */
     fun holding(s: FdsAccessibilityService, at: List<Strokes.P>, scope: CageRuntime.Scope?, apps: Set<String>) {
-        decided = 0; val h = HeldFingers.press(s, at, scope) { still(apps) }; finger = h; hand++; fingers = at.size
+        decided = 0; val h = HeldFingers.press(s, at, scope) { still(apps, it) }; finger = h; hand++; fingers = at.size
         // 按下的那一瞬间插件被停掉了
         if (out.stopped) h.release("插件已经停止")
     }
     /** 每次移动都按这个插件现在的权限再判断；同一个画面 100 毫秒内不重复算。返回空 = 可以。 */
-    private fun still(apps: Set<String>): String? {
+    private fun still(apps: Set<String>, again: Boolean): String? {
         if (out.stopped) return "插件已经停止"
-        val g = BridgeForeground.generation(); val t = System.nanoTime(); if (g == decidedAt && t - decided < 100_000_000L) return null
+        val g = BridgeForeground.generation(); val t = System.nanoTime(); if (!again && g == decidedAt && t - decided < 100_000_000L) return null
         val v = out.verdict("screen.hold")
         if (v.verdict == CageGate.Verdict.DENY) return v.reason
         if (v.verdict == CageGate.Verdict.ASK && !apps.containsAll(v.apps)) return "前面的应用换了"

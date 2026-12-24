@@ -263,6 +263,18 @@ await h.up()
 
 move 的最后一个数是移动多久，单位毫秒，8 到 10000，不写是 30。h.stay(500) 停在原地 500 毫秒；h.path([[600, 900], [700, 800]], 400) 依次经过几个位置。
 
+一边看画面一边移动，用 glide。它收下路线就返回，手指自己走，这时可以继续拿画面：
+
+```
+const h = await hold(540, 1200)
+const now = await h.glide([[640, 1200, 20], [640, 900, 260]])
+const f = await cam.next()
+await h.glide([[500, 900, 250]])
+await h.up()
+```
+
+每个位置是横、竖、从这次调用起的毫秒数，越往后越大，最多 20 个，最长 2000。再调用一次，没走完的旧路线就作废，从手指现在的位置接着走。返回的 now 是手指此刻的 x 和 y。走完会停在最后一个位置，还按着。只能用一根手指。h.cost() 告诉你平均每一小段花了多少毫秒，觉得慢时看它。
+
 现成的动作，做完会自己松开：
 
 ```
@@ -388,7 +400,7 @@ const out = await m.run([0.5, 1, 2])
 - await picture("位置")：读一张图片。
 - await tap(x, y)：点一下。
 - await swipe(x1, y1, x2, y2, 毫秒)：从一个位置滑到另一个位置，毫秒可以不写。
-- const h = await hold(x, y)：按住；h.move(x, y, 毫秒)、h.stay(毫秒)、h.path(位置清单, 毫秒)、h.up()。
+- const h = await hold(x, y)：按住；h.move(x, y, 毫秒)、h.stay(毫秒)、h.path(位置清单, 毫秒)、h.glide([[x, y, 毫秒], …]) 边走边看、h.up()。
 - press(x, y, 毫秒) 长按；taps(x, y, 几下, 间隔) 连点；drag(x1, y1, x2, y2, 毫秒, 先按多久) 拖动。
 - swipeHold(x1, y1, x2, y2, 毫秒, 停多久)；draw(位置清单, 毫秒)；pinch(x, y, 从, 到, 毫秒)；rotate(x, y, 半径, 角度, 毫秒)。前面都要写 await。
 - await model("位置")：打开一个模型；await m.run(画面)：运行；await m.close()：关掉。
