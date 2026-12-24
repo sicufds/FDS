@@ -61,7 +61,11 @@ class LauncherDeviceTest {
 
         val (code, p2) = window(); note("pairing port found by broadcast: ${find(true) == p2}")
         val chars = code.toCharArray(); BuiltInShell.pair(p2, chars); assertTrue(chars.all { it == '\u0000' }); assertEquals(BuiltInShell.State.OFF, BuiltInShell.state()); note("paired")
-        val t = System.nanoTime(); BuiltInShell.start(wifi); note("started in ${(System.nanoTime() - t) / 1_000_000} ms"); assertEquals(BuiltInShell.State.READY, BuiltInShell.state())
+        val t = System.nanoTime(); try { BuiltInShell.start(wifi) } catch (e: java.io.IOException) {
+            note("running: " + sh("ps -A -o USER,PID,PPID,ARGS").lines().filter { "launcher.Shell" in it || "fds_launcher" in it || "app_process" in it }.joinToString(" / "))
+            val by = "CLASSPATH=${ctx.applicationInfo.sourceDir} FDS_T=QUFB timeout 4 /system/bin/app_process /system/bin ${ShellMain::class.java.name} 9 2>&1; echo end \$?; ls -lZ ${ctx.applicationInfo.sourceDir} 2>&1; id"
+            note("by hand: " + runCatching { AdbLink.run(AdbIdentity.create(), wifi, by, ByteArray(0)) }.toString().replace('\n', ' ').take(900)); throw e
+        }; note("started in ${(System.nanoTime() - t) / 1_000_000} ms"); assertEquals(BuiltInShell.State.READY, BuiltInShell.state())
 
         assertEquals(0 to "2000", BuiltInShell.run("id -u").let { it.first to it.second.trim() }); assertTrue(ShizukuShell.ready())
         assertEquals(3, BuiltInShell.run("echo '中文 '\"'\"; exit 3").also { assertEquals("中文 '", it.second.trim()) }.first)
