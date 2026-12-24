@@ -127,6 +127,31 @@ class FdsAccessibilityService : AccessibilityService() {
 
     private fun dispatchGuarded(gesture: GestureDescription, callback: GestureResultCallback,
                                 handler: android.os.Handler?): Boolean {
+        // 按住的手指和新的手势不能同时在屏幕上
+        HeldFingers.letGo("插件又点了或滑了屏幕")
+        return dispatchChecked(gesture, callback, handler, true)
+    }
+
+    /** 按住不放的手指走的每一段：同样的检查，只是「屏蔽触摸」的放行由 [HeldFingers] 从按下管到松开。 */
+    internal fun dispatchHeld(gesture: GestureDescription, callback: GestureResultCallback, handler: android.os.Handler): Boolean = dispatchChecked(gesture, callback, handler, false)
+
+    /** 现在还能不能在这些位置操作；返回空 = 能。 */
+    internal fun blockedAt(points: List<Pair<Int, Int>>): String? = if (app.fds.core.kernel.SelfGuard.active()) "FDS 的弹窗或权限页打开了"
+        else if (!app.fds.CageRuntime.touchAllowed()) "前面的应用换了" else app.fds.CageRuntime.covered(this, points)
+
+    /** 几根手指同时、或者一下接一下地点。准确点在给的位置。 */
+    internal fun tapMany(points: List<Pair<Int, Int>>, times: Int, ms: Long, gap: Long): Boolean {
+        val b = GestureDescription.Builder()
+        for (i in 0 until times) for ((x, y) in points) b.addStroke(GestureDescription.StrokeDescription(Path().apply { moveTo(x.toFloat(), y.toFloat()) }, i * (ms + gap), ms))
+        val done = CountDownLatch(1); val ok = AtomicBoolean(false)
+        if (!dispatchGuarded(b.build(), object : GestureResultCallback() {
+                override fun onCompleted(g: GestureDescription?) { ok.set(true); done.countDown() }
+                override fun onCancelled(g: GestureDescription?) { done.countDown() }
+            }, null)) return false
+        done.await(times * (ms + gap) + 1_500, TimeUnit.MILLISECONDS); return ok.get()
+    }
+
+    private fun dispatchChecked(gesture: GestureDescription, callback: GestureResultCallback, handler: android.os.Handler?, shield: Boolean): Boolean {
         if (app.fds.core.kernel.SelfGuard.active() || !app.fds.CageRuntime.touchAllowed()) return false
         // 前台应用没变，也可能有别的窗口刚好盖在落点上
         app.fds.CageRuntime.covered(this, starts(gesture))?.let {
@@ -135,22 +160,22 @@ class FdsAccessibilityService : AccessibilityService() {
         var accepted = false
         // 屏蔽人手触摸开着时，FDS 自己的手势临时放行
         try {
-            if (!TouchShield.beginPass(this, ticket)) return false
+            if (shield && !TouchShield.beginPass(this, ticket)) return false
             accepted = dispatchGesture(gesture, object : GestureResultCallback() {
                 override fun onCompleted(g: GestureDescription?) {
-                    TouchShield.endPass(this@FdsAccessibilityService, ticket)
+                    if (shield) TouchShield.endPass(this@FdsAccessibilityService, ticket)
                     confirmationGate.endInput(ticket)
                     callback.onCompleted(g)
                 }
                 override fun onCancelled(g: GestureDescription?) {
-                    TouchShield.endPass(this@FdsAccessibilityService, ticket)
+                    if (shield) TouchShield.endPass(this@FdsAccessibilityService, ticket)
                     confirmationGate.endInput(ticket)
                     callback.onCancelled(g)
                 }
             }, handler)
             return accepted
         } finally {
-            if (!accepted) { TouchShield.endPass(this, ticket); confirmationGate.endInput(ticket) }
+            if (!accepted) { if (shield) TouchShield.endPass(this, ticket); confirmationGate.endInput(ticket) }
         }
     }
 

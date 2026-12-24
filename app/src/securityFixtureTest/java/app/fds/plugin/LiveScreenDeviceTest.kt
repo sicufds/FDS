@@ -18,7 +18,9 @@ import app.fds.core.cage.CageRecord
 import app.fds.core.cage.Kind
 import app.fds.core.tool.ToolException
 import app.fds.tools.screen.FdsAccessibilityService
+import app.fds.tools.screen.HeldFingers
 import app.fds.tools.screen.ScreenPrivacy
+import app.fds.tools.screen.Strokes
 import app.fds.tools.screen.SwipeTool
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -148,6 +150,67 @@ class LiveScreenDeviceTest {
             prefs.edit().putBoolean("allow_touch", true).commit(); assertEquals("插件运行完成", start(p, code)())
         } finally { prefs.edit().putBoolean("allow_touch", had).commit() }
         android.util.Log.i("FdsLive", "plugin swipe ${lines()}"); assertTrue("${lines()}", lines().single().toDouble() < 900)
+    }
+
+    private fun touchAt(x: Float, y: Float) { val t = android.os.SystemClock.uptimeMillis(); for ((a, d) in listOf(0 to 0L, 1 to 40L)) { val e = android.view.MotionEvent.obtain(t, t + d, a, x, y, 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }; ui.injectInputEvent(e, true); e.recycle() } }
+
+    /** 验收 1、2：按下、移动 100 次、松开，应用只收到一次按下和一次松开；中途松开马上生效。 */
+    @Test fun aHeldFingerStaysDownUntilItIsReleased() {
+        val seen = java.util.Collections.synchronizedList(ArrayList<List<Int>>()); val at = IntArray(2); val pad = java.util.concurrent.atomic.AtomicReference<View>(); val s = FdsAccessibilityService.instance!!
+        inst.runOnMainSync {
+            val v = View(ctx).apply { setBackgroundColor(Color.GRAY); setOnTouchListener { _, e -> seen.add(listOf(e.actionMasked, e.rawX.toInt(), e.rawY.toInt(), e.pointerCount)); true } }; pad.set(v)
+            wm.addView(v, WindowManager.LayoutParams(280, 200, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.OPAQUE))
+        }
+        fun acts() = seen.toList().map { it[0] }.filter { it != android.view.MotionEvent.ACTION_MOVE }
+        fun settle() { Thread.sleep(300) }
+        try {
+            until("pad placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
+            fun p(x: Int, y: Int) = Strokes.P(at[0] + x, at[1] + y)
+            fun press(vararg l: Strokes.P) = HeldFingers.press(s, l.toList(), null) { null }
+            // 100 次，每次 25 毫秒
+            var h = press(p(40, 100)); assertEquals(listOf(0), acts())
+            val t = System.nanoTime(); for (i in 1..100) h.go(listOf(listOf(p(40 + i * 2, 100 + i % 5))), 25); val each = (System.nanoTime() - t) / 1e8 - 25
+            assertEquals(listOf(0), acts()); h.release(); settle(); assertEquals(listOf(0, 1), acts())
+            assertEquals(listOf(1, at[0] + 240, at[1] + 100, 1), seen.last()); android.util.Log.i("FdsLive", "NOTICE hold: extra per move ${"%.1f".format(each)} ms"); assertTrue("extra $each ms", each < 60)
+            h.release(); assertTrue(runCatching { h.go(listOf(listOf(p(50, 50))), 25) }.exceptionOrNull()!!.message!!.contains("手指已经松开"))
+            // 长长的移动走到一半被叫停
+            seen.clear(); h = press(p(40, 50)); val said = java.util.concurrent.atomic.AtomicReference<Throwable>(); val w = Thread { said.set(runCatching { h.go(listOf(listOf(p(240, 50))), 5_000) }.exceptionOrNull()) }.apply { start() }
+            Thread.sleep(400); val r = System.nanoTime(); h.release("插件已经停止"); val took = (System.nanoTime() - r) / 1_000_000; w.join(2_000); settle()
+            assertEquals(listOf(0, 1), acts()); assertTrue("$took ms", took < 500); assertTrue("${said.get()}", said.get()!!.message!!.contains("插件已经停止")); android.util.Log.i("FdsLive", "NOTICE hold: released after $took ms")
+            // 两根手指
+            seen.clear(); h = press(p(100, 100), p(140, 100)); h.go(listOf(listOf(p(40, 100), p(220, 100))), 300); h.release(); settle()
+            assertEquals("$seen", listOf(0, 5, 6, 1), acts()); assertEquals(2, seen.maxOf { it[3] })
+            // 连点两下
+            seen.clear(); assertTrue(s.tapMany(listOf(p(100, 100).let { it.x to it.y }), 2, 50, 80)); settle(); assertEquals(listOf(0, 1, 0, 1), acts())
+            // 别的滑动插进来：先松开，再滑
+            seen.clear(); h = press(p(60, 60)); assertTrue(s.swipeBetween(at[0] + 40f, at[1] + 150f, at[0] + 200f, at[1] + 150f, 60, exact = true)); settle(); assertEquals(listOf(0, 1, 0, 1), acts()); assertTrue(h.over != null)
+            // 3 秒没动静自己松开
+            seen.clear(); h = press(p(60, 60)); Thread.sleep(2_000); assertEquals(null, h.over); until("released when idle", 5_000) { h.over != null }; settle(); assertEquals(listOf(0, 1), acts())
+            // 用户碰了屏幕：下一次移动要报错
+            h = press(p(60, 60)); touchAt(at[0] + 200f, at[1] + 50f); val lost = runCatching { h.go(listOf(listOf(p(100, 60))), 25) }.exceptionOrNull(); assertTrue("$lost", lost?.message.orEmpty().contains("手指已经松开"))
+        } finally { HeldFingers.letGo("测试结束"); inst.runOnMainSync { wm.removeViewImmediate(pad.get()) } }
+    }
+
+    /** 验收 2、3：插件在别的应用里按住；点停止、换应用都会松开，之后的移动报错。权限不够时按不下去。 */
+    @Test fun aPluginHoldsOnlyWhereItMay() {
+        val (w, h) = LiveScreen.size(ctx); val had = prefs.getBoolean("allow_touch", false); val p = plugin(PluginPermission.SCREEN); val dialer = other()!!
+        val move = "const h = await hold(${w / 2}, ${h / 3})\nprint('down')\n"
+        try {
+            prefs.edit().putBoolean("allow_touch", true).commit(); level(p, CageRecord(Level.T))
+            assertEquals("插件运行完成", start(p, move + "const t = Date.now()\nfor (let i = 0; i < 60; i++) await h.move(${w / 2} + i % 30, ${h / 3}, 25)\nconst ms = (Date.now() - t) / 60 - 25\nawait h.up()\nawait h.up()\nprint(ms)\ntry { await h.move(9, 9) } catch (e) { print(e.message) }")())
+            android.util.Log.i("FdsLive", "NOTICE hold in a plugin: extra per move ${lines()[1]} ms"); assertTrue("${lines()}", lines()[1].toDouble() < 120 && lines()[2].contains("手指已经松开")); assertNull(HeldFingers.now)
+            // 每一种现成的动作都能走完
+            assertEquals("${lines()}", "插件运行完成", start(p, "const x = ${w / 2}, y = ${h / 3}\nawait press(x, y, 300)\nawait taps(x, y)\nawait drag(x, y, x + 40, y, 200, 300)\nawait swipeHold(x, y, x + 40, y, 100, 200)\nawait draw([[x, y], [x + 40, y + 20], [x, y + 40]], 300)\nawait pinch(x, y, 60, 160, 200)\nawait rotate(x, y, 60, 45, 200)\nprint('all')")()); assertEquals(listOf("all"), lines())
+            dial()
+            // 点停止
+            val end = start(p, move + "await h.stay(20000)"); until("down") { "down" in lines() && HeldFingers.now != null }; app.runner.cancel(); until("let go", 2_000) { HeldFingers.now == null }; end()
+            // 换应用
+            dial(); val gone = start(p, move + "try { while (true) await h.move(${w / 2}, ${h / 3}, 25) } catch (e) { print(e.message) }"); until("down") { "down" in lines() }; Thread.sleep(300)
+            sh("am start -W -a android.settings.SETTINGS"); assertEquals("插件运行完成", gone()); assertTrue("${lines()}", lines().last().contains("手指已经松开")); assertNull(HeldFingers.now)
+            // 禁止的应用、没申请权限
+            dial(); level(p, CageRecord(Level.T, bans = setOf(Ban(Ban.ALL, Kind.APP, dialer)))); assertFalse(start(p, move)() == "插件运行完成"); assertFalse("down" in lines())
+            assertTrue(start(plugin(), move)().contains("没有申请「屏幕」权限"))
+        } finally { prefs.edit().putBoolean("allow_touch", had).commit() }
     }
 
     /** 浮窗：在别的应用里用手指启动、停止；智能体的点击启动不了；开着也不影响插件操作下面的应用。 */

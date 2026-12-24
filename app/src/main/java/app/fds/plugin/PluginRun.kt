@@ -26,7 +26,7 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
     @Volatile private var models: () -> Unit = {}
 
     /** 按了停止：隔离进程当场结束，写了死循环也停得下来。 */
-    override fun abort() { aborted = true; engine?.close(); LiveDesk.now?.close(); models() }
+    override fun abort() { aborted = true; val d = LiveDesk.now; Thread { d?.close() }.start(); engine?.close(); models() }
     /** 它不是 AI，只是借用任务的停止机制。 */
     override fun complete(messages: JsonArray, tools: JsonArray): JsonObject = throw java.io.IOException("插件不能对话")
 

@@ -33,10 +33,30 @@ if(v instanceof Picture)inputs.push({name:k,picture:v.id,area:box(o.area),width:
 else{const d=v.data===undefined?v:v.data;const n=d.length;let s=v.shape||i.shape;if(!v.shape){const know=s.filter(e=>e>0).reduce((p,e)=>p*e,1);s=s.map(e=>e>0?e:s.filter(q=>q<1).length===1?n/know:1)}inputs.push({name:k,shape:s,data:pack(d,i.type)})}}
 return ask('run',{model:this.id,inputs}).then(async l=>{const r={};for(const t of l)r[t.name]=await got(t);return r})}
 close(){return ask('forget',{model:this.id})}}
+const pt=v=>{if(v instanceof Promise)throw new Error('位置'+LOST);if(Array.isArray(v))return[v[0],v[1]].map(Number);if(v&&typeof v==='object')return[Number(v.x),Number(v.y)];throw new Error('位置写成 [横, 竖]')};
+const many=v=>Array.isArray(v)&&typeof v[0]==='object';
+const where=a=>{const v=a.shift();if(many(v))return v.map(pt);if(v&&typeof v==='object')return[pt(v)];return[[Number(v),Number(a.shift())]]};
+class Finger{constructor(n,at){Object.defineProperty(this,'hand',{value:n});this.at=at}
+go(to,ms){return ask('go',{hand:this.hand,to,ms}).then(()=>{this.at=to[to.length-1];return this})}
+move(...a){const to=where(a);return this.go([to],a[0])}
+path(l,ms){return this.go(l.map(v=>many(v)?v.map(pt):[pt(v)]),ms)}
+stay(ms){return ask('stay',{hand:this.hand,ms}).then(()=>this)}
+up(){return ask('up',{hand:this.hand}).then(()=>undefined)}}
+const hold=async(...a)=>{const at=where(a);return new Finger(await ask('hold',{at}),at)};
+const withHold=async(at,f)=>{const h=await hold(at);try{await f(h)}finally{await h.up()}};
+const turn=(x,y,r,d)=>{const a=d*Math.PI/180;return[[x+r*Math.cos(a),y+r*Math.sin(a)],[x-r*Math.cos(a),y-r*Math.sin(a)]]};
 const cam={next:()=>ask('next').then(o=>new Picture(o)),stop:()=>ask('close')};
 const api={fds,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
 tap:(x,y)=>{if(x&&typeof x==='object'){y=x.y;x=x.x}return call('fds','screen tap '+Math.round(x)+','+Math.round(y)+' --quick')},
 swipe:(...a)=>{const p=[];while(p.length<4&&a.length){const v=a.shift();if(v&&typeof v==='object')p.push(v.x,v.y);else p.push(v)}const n=p.map(v=>Math.round(v));return call('fds','screen swipe '+n[0]+','+n[1]+' '+n[2]+','+n[3]+' --quick'+(a[0]===undefined?'':' --ms '+Math.round(a[0])))},
+hold,
+press:(...a)=>{const at=where(a);return withHold(at,h=>h.stay(a[0]===undefined?600:a[0]))},
+taps:(...a)=>{const at=where(a);const[times=2,gap,ms]=a;return ask('taps',{at,times,gap,ms}).then(()=>undefined)},
+drag:(...a)=>{const p=where(a),q=where(a);const[ms=400,wait=600]=a;return withHold(p,async h=>{await h.stay(wait);await h.go([q],ms);await h.stay(60)})},
+swipeHold:(...a)=>{const p=where(a),q=where(a);const[ms=200,stay=600]=a;return withHold(p,async h=>{await h.go([q],ms);await h.stay(stay)})},
+draw:(l,ms=500)=>{const f=l.map(v=>many(v)?v.map(pt):[pt(v)]);return withHold(f[0],h=>f.length>1?h.go(f.slice(1),ms):undefined)},
+pinch:(x,y,from,to,ms=400)=>withHold(turn(x,y,from/2,45),h=>h.go([turn(x,y,to/2,45)],ms)),
+rotate:(x,y,r,deg,ms=500)=>{const n=Math.max(2,Math.min(120,Math.ceil(Math.abs(deg)/6)));return withHold(turn(x,y,r,0),h=>h.go(Array.from({length:n},(_,i)=>turn(x,y,r,deg*(i+1)/n)),ms))},
 print:(...a)=>{send({kind:'print',text:a.map(str).join(' ')})},
 input:(t,o)=>call('input',JSON.stringify([str(t===undefined?'':t),Array.isArray(o)?o.map(str):[]])),
 sleep:s=>call('sleep',Number(s)||0),

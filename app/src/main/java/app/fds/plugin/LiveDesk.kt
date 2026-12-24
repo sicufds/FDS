@@ -6,8 +6,10 @@ import app.fds.core.cage.CageGate
 import app.fds.core.cage.NotificationFrame
 import app.fds.core.kernel.SelfGuard
 import app.fds.tools.screen.FdsAccessibilityService
+import app.fds.tools.screen.HeldFingers
 import app.fds.tools.screen.PairingScreenGuard
 import app.fds.tools.screen.ScreenPrivacy
+import app.fds.tools.screen.Strokes
 import kotlin.math.max
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -61,7 +63,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     fun handOver(f: android.os.ParcelFileDescriptor, size: Long) { file?.first?.close(); file = f to size }
     private val models = HashMap<Int, ModelRunner.Model>()
 
-    fun close() { guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
+    fun close() { finger?.release("插件已经结束"); guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
 
     fun run(o: JsonObject): Pair<Boolean, String> = try { true to act(o).toString() } catch (e: No) { false to e.message.orEmpty() }
         catch (e: IllegalArgumentException) { false to (e.message ?: "写法不对") } catch (e: IllegalStateException) { false to (e.message ?: "没有成功") }
@@ -84,6 +86,15 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
             "pixels" -> { val f = shot(); val w = o.int("width", area?.let { ((it.right - it.left) / f.scale).toInt() } ?: f.w); val h = o.int("height", area?.let { ((it.bottom - it.top) / f.scale).toInt() } ?: f.h)
                 if (w < 1 || h < 1 || w.toLong() * h > 4_000_000) throw No("一次最多取 400 万个像素")
                 val name = "px${++given}"; out.give(name, f.pixels(area, w, h)); buildJsonObject { put("width", w); put("height", h); put("data", name) } }
+            "hold" -> { val p = points(o["at"]); step("screen.hold", buildJsonObject { put("at", p.joinToString(";") { "${it.x},${it.y}" }) }); JsonPrimitive(hand) }
+            "taps" -> { val p = points(o["at"]); val n = o.int("times", 1); val ms = o.int("ms", 50); val gap = o.int("gap", 80)
+                if (n !in 1..10 || n * p.size > 10) throw No("一次最多点 10 下，几根手指一起点时合起来算"); if (ms !in 8..1500 || gap !in 20..1500 || n * (ms + gap) > 6000) throw No("每下的毫秒数写 8 到 1500，间隔写 20 到 1500，加起来不超过 6 秒")
+                step("screen.hold", buildJsonObject { put("at", p.joinToString(";") { "${it.x},${it.y}" }); put("times", n); put("ms", ms); put("gap", gap) }); JsonNull }
+            "go" -> { val h = finger(o); val ms = o.int("ms", 30); if (ms !in Strokes.MIN..LONGEST) throw No("移动的毫秒数写 ${Strokes.MIN} 到 $LONGEST")
+                val to = (o["to"] as? JsonArray).orEmpty().map { points(it) }; if (to.isEmpty() || to.size > 500) throw No("要移到哪里？路线写 1 到 500 个位置")
+                if (to.any { it.size != fingers }) throw No("按下了 $fingers 根手指，移动时也要写 $fingers 个位置"); moving { h.go(to, ms) } }
+            "stay" -> { val h = finger(o); val ms = o.int("ms", 500); if (ms !in Strokes.MIN..60_000) throw No("停留的毫秒数写 ${Strokes.MIN} 到 60000"); moving { h.stay(ms) } }
+            "up" -> { if (o.int("hand") == hand) finger?.release(); JsonNull }
             "load" -> about(step("fs.picture_read", buildJsonObject { put("path", real(o.text("path"))) }).int("picture"))
             "save" -> { val k = if (picture(id) != null) id else keep(shot()); step("fs.picture_write", buildJsonObject { put("path", real(o.text("path"))); put("picture", k.toString()) }); JsonNull }
             "drop" -> { synchronized(pictures) { pictures.remove(id)?.let { kept -= it.px.size } }; JsonNull }
@@ -96,6 +107,36 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
             "forget" -> { models.remove(o.int("model"))?.let { out.models().drop(it) }; JsonNull }
             else -> throw No("不认识的请求：$op")
         }
+    }
+
+    // ---- 按在屏幕上的手指 ----
+
+    @Volatile private var finger: HeldFingers? = null; private var hand = 0; private var fingers = 1
+    private var decided = 0L; private var decidedAt = -1L
+    private fun finger(o: JsonObject) = finger?.takeIf { o.int("hand") == hand } ?: throw No("手指已经松开")
+    private fun moving(act: () -> Unit): JsonElement { try { act() } catch (e: HeldFingers.Lost) { throw No(e.message.orEmpty()) }; return JsonNull }
+
+    /** 用户同意了按住：真的按下去，并记住同意的是哪些应用。只由 [HoldTool] 调用。 */
+    fun holding(s: FdsAccessibilityService, at: List<Strokes.P>, scope: CageRuntime.Scope?, apps: Set<String>) {
+        decided = 0; val h = HeldFingers.press(s, at, scope) { still(apps) }; finger = h; hand++; fingers = at.size
+        // 按下的那一瞬间插件被停掉了
+        if (out.stopped) h.release("插件已经停止")
+    }
+    /** 每次移动都按这个插件现在的权限再判断；同一个画面 100 毫秒内不重复算。返回空 = 可以。 */
+    private fun still(apps: Set<String>): String? {
+        if (out.stopped) return "插件已经停止"
+        val g = BridgeForeground.generation(); val t = System.nanoTime(); if (g == decidedAt && t - decided < 100_000_000L) return null
+        val v = out.verdict("screen.hold")
+        if (v.verdict == CageGate.Verdict.DENY) return v.reason
+        if (v.verdict == CageGate.Verdict.ASK && !apps.containsAll(v.apps)) return "前面的应用换了"
+        decidedAt = g; decided = t; return null
+    }
+    /** 一个点，或者几根手指各一个点：[[x, y], …]。 */
+    private fun points(a: JsonElement?): List<Strokes.P> {
+        val l = (a as? JsonArray)?.map { p -> val v = (p as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull }; if (v == null || v.size != 2 || v.any { it == null || !it.isFinite() }) throw No("位置要写成两个数：横、竖"); Strokes.P(Math.round(v[0]!!).toInt(), Math.round(v[1]!!).toInt()) }.orEmpty()
+        if (l.isEmpty() || l.size > HeldFingers.MAX) throw No("手指写 1 到 ${HeldFingers.MAX} 根")
+        FdsAccessibilityService.instance?.let { s -> val (w, h) = LiveScreen.size(s); l.firstOrNull { it.x !in 0 until w || it.y !in 0 until h }?.let { throw No("位置（${it.x}，${it.y}）在屏幕外面，屏幕是 $w × $h") } }
+        return l
     }
 
     private fun shape(s: LongArray) = JsonArray(s.map { JsonPrimitive(it) })
@@ -198,6 +239,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     companion object {
         /** 正在运行的插件。同一时间只有一个。 */
         @Volatile var now: LiveDesk? = null
+        private const val LONGEST = 10_000
         private const val FRAMES = 4; private const val PICTURES = 500; private const val MODELS = 4; private const val PIXELS = 20_000_000L; private const val STILL = 1_000_000_000L
         /** 切换应用的动画时间，毫秒。 */
         private const val SETTLE = 400L

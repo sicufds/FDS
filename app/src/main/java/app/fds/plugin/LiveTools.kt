@@ -44,6 +44,29 @@ internal class WatchTool(private val c: Context) : Tool {
     }
 }
 
+/**
+ * 用手指按屏幕：按住不放、连点。权限和 screen.swipe 一样，这里是用户同意的那一步；
+ * 按住之后的每次移动由 [LiveDesk] 按同一份权限再判断。
+ */
+internal class HoldTool : Tool {
+    override val descriptor = ToolDescriptor(id = "screen.hold", version = 1, name = "按住屏幕", description = "插件用手指按住屏幕，可以移动，直到松开；或者连点。",
+        inputSchema = buildJsonObject { put("type", "object"); put("properties", buildJsonObject { put("at", buildJsonObject { put("type", "string"); put("maxLength", 200) })
+            for (k in listOf("times", "ms", "gap")) put(k, buildJsonObject { put("type", "integer") }) }); put("required", buildJsonArray { add(JsonPrimitive("at")) }); put("additionalProperties", false) },
+        risk = RiskLevel.HIGH, requiredCapabilities = setOf(app.fds.core.tool.Capability.ACCESSIBILITY_TOUCH), approval = ApprovalMode.ALWAYS, timeoutMs = 10_000, readOnly = false)
+    private fun points(a: JsonObject) = a.text("at").split(';').map { p -> p.split(',').let { app.fds.tools.screen.Strokes.P(it[0].toInt(), it[1].toInt()) } }
+    override fun describeAction(arguments: JsonObject): String { val n = arguments.text("times").toIntOrNull() ?: 0; val p = points(arguments); val at = p.joinToString("、") { "（${it.x}，${it.y}）" }
+        return if (n > 0) (if (p.size > 1) "${p.size} 根手指" else "") + "点屏幕位置$at" + (if (n > 1) "，连点 $n 下" else "") else "按住屏幕位置$at，可以在这个应用里移动，直到松开" }
+    override fun execute(arguments: JsonObject): JsonObject {
+        val d = desk(); val s = app.fds.tools.screen.FdsAccessibilityService.instance ?: throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "无障碍服务没有运行")
+        val pkg = s.rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (pkg.isNotEmpty() && app.fds.tools.screen.ScreenPrivacy.isProtected(pkg)) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "前面的应用受保护，不能操作")
+        val p = points(arguments); val n = arguments.text("times").toIntOrNull() ?: 0
+        if (n > 0) { if (!s.tapMany(p.map { it.x to it.y }, n, arguments.text("ms").toLong(), arguments.text("gap").toLong())) throw ToolException(ErrorCodes.EXECUTION_FAILED, "没有点下去，多半是你碰了屏幕") }
+        else try { d.holding(s, p, CageRuntime.held(), CageRuntime.visibleApps().orEmpty()) } catch (e: app.fds.tools.screen.HeldFingers.Lost) { throw ToolException(ErrorCodes.EXECUTION_FAILED, e.message.orEmpty()) }
+        return buildJsonObject { put("ok", true) }
+    }
+}
+
 /** 从手机文件里读一张图，给插件拿去在画面里找。 */
 internal class PictureReadTool(private val c: Context) : Tool {
     override val descriptor = ToolDescriptor(id = "fs.picture_read", version = 1, name = "读取图片", description = "插件读一张图片，用来在画面里找它。", inputSchema = path(),

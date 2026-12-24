@@ -106,7 +106,7 @@ internal object ToolEffects {
         // B 操控。读屏可能读到通知栏
         put("screen.read screen.elements screen.read_image screen.wait_for screen.wait_text", Cls.B, holds = setOf(Holds.SCREEN, Holds.NOTIFICATION))
         put("screen.capture", Cls.B, Cls.D1, holds = setOf(Holds.SCREEN, Holds.NOTIFICATION))
-        put("screen.tap screen.tap_point screen.tap_keys screen.long_press screen.swipe screen.type_text", Cls.B, holds = setOf(Holds.SCREEN), touchesFds = true)
+        put("screen.tap screen.tap_point screen.tap_keys screen.long_press screen.swipe screen.hold screen.type_text", Cls.B, holds = setOf(Holds.SCREEN), touchesFds = true)
         // 只给插件：同意连续看某个应用。露出通知的画面在给出去之前就扣下，见 plugin/LiveDesk
         put("screen.watch", Cls.B, holds = setOf(Holds.SCREEN))
         put("screen.scroll screen.back screen.nav screen.label_icon playbook", Cls.B)

@@ -171,6 +171,8 @@ internal object CageRuntime {
         }
     }
     private val scope = ThreadLocal<Scope>()
+    /** 这一步获准的范围。按住不放的手指要带着它，直到松开。 */
+    internal fun held(): Scope? = scope.get()
 
     /** Direct and approved actions both keep the exact inspected application set. */
     fun scopeFor(c: Context, subject: String, d: ToolDescriptor, apps: Set<String>): Scope? {

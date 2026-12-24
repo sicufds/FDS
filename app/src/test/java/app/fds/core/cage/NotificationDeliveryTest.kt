@@ -46,12 +46,12 @@ class NotificationDeliveryTest {
     @Test fun navigationStillWorksAfterReadingNotifications() {
         // 读完通知至少要能收起通知栏、打开应用、问用户，否则任务会卡死
         for (id in listOf("screen.read", "screen.back", "screen.scroll", "screen.nav", "device.open_app", "user.ask",
-            "screen.tap", "screen.tap_point", "screen.long_press", "screen.swipe", "fds.task_result", "calc.eval"))
+            "screen.tap", "screen.tap_point", "screen.long_press", "screen.swipe", "screen.hold", "fds.task_result", "calc.eval"))
             assertEquals(id, NotificationDelivery.After.DIRECT, after(id))
-        for (id in listOf("screen.tap", "screen.tap_point", "screen.long_press", "screen.swipe"))
+        for (id in listOf("screen.tap", "screen.tap_point", "screen.long_press", "screen.swipe", "screen.hold"))
             assertEquals(id, NotificationDelivery.After.DIRECT, after(id))
         // 键盘开着时点屏幕等于打字
-        for (id in listOf("screen.tap", "screen.tap_point", "screen.long_press", "screen.swipe"))
+        for (id in listOf("screen.tap", "screen.tap_point", "screen.long_press", "screen.swipe", "screen.hold"))
             assertEquals(id, NotificationDelivery.After.ASK, after(id, keyboard = true))
         assertEquals(NotificationDelivery.After.DIRECT, after("screen.back", keyboard = true))
     }
@@ -70,7 +70,7 @@ class NotificationDeliveryTest {
         assertEquals(setOf("calc.eval", "methods", "screen.read", "screen.read_image", "screen.elements", "screen.wait_for",
             "screen.capture", "image.view", "screen.wait_text", "notifications.read", "fds.task_result", "screen.back", "screen.scroll", "screen.nav",
             "device.open_app", "device.list_apps", "app.find", "user.ask", "perm.request", "trust.request",
-            "screen.tap", "screen.tap_point", "screen.long_press", "screen.swipe"), direct)
+            "screen.tap", "screen.tap_point", "screen.long_press", "screen.swipe", "screen.hold"), direct)
     }
 
     @Test fun confirmationShowsRealArgumentsAndSaysWhatIsHidden() {

@@ -259,6 +259,7 @@ class FdsCore(context: Context) {
         register(ScrollTool())
         register(BackTool())
         registerForPlugins(app.fds.plugin.WatchTool(context))
+        registerForPlugins(app.fds.plugin.HoldTool())
         registerForPlugins(app.fds.plugin.PictureReadTool(context))
         registerForPlugins(app.fds.plugin.PictureWriteTool(context))
         registerForPlugins(app.fds.plugin.ModelOpenTool(context))

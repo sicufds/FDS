@@ -30,7 +30,7 @@ internal object NotificationDelivery {
     /** 参数只用来指定应用、方向或给用户看的话，带不走内容。 */
     private val navigation = setOf("screen.back", "screen.scroll", "screen.nav", "device.open_app", "device.list_apps",
         "app.find", "user.ask", "perm.request", "trust.request")
-    private val touches = setOf("screen.tap", "screen.tap_point", "screen.long_press", "screen.swipe")
+    private val touches = setOf("screen.tap", "screen.tap_point", "screen.long_press", "screen.swipe", "screen.hold")
 
     enum class After { DIRECT, ASK, DENY }
 
