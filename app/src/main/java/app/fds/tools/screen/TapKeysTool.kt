@@ -95,7 +95,8 @@ class TapKeysTool : Tool {
     private fun press(service: FdsAccessibilityService, node: AccessibilityNodeInfo): Boolean {
         val b = Rect()
         node.getBoundsInScreen(b)
-        if (!b.isEmpty && node.isVisibleToUser) {
+        // 用户的手正在用屏幕时，走下面不碰屏幕的点法
+        if (!b.isEmpty && node.isVisibleToUser && !(HandWatch.busy() && node.isClickable)) {
             if (service.humanTouch()) { if (service.humanTap(b)) return true }
             else if (service.tapAt(b.centerX(), b.centerY())) return true
         }

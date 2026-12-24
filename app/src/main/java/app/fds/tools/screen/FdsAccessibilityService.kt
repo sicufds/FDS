@@ -44,6 +44,7 @@ class FdsAccessibilityService : AccessibilityService() {
         try {
             if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
                 app.fds.SocialAccounts.onWindow(packageName, event?.packageName?.toString().orEmpty())
+            if (event?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) { HandWatch.onScroll(); return }
             val pkg = event?.packageName?.toString() ?: return
             if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
                 // 只要一闪而过的提示（toast，比如“发送成功”“网络错误”），通知栏里的通知不看
@@ -83,34 +84,41 @@ class FdsAccessibilityService : AccessibilityService() {
      * Taps a point on the screen like a finger would. Blocks (up to 2 s): call from a background thread.
      * Used when an element does not offer a normal "click" action.
      */
-    fun tapAt(x: Int, y: Int, durationMs: Long = 60): Boolean {
+    fun tapAt(x: Int, y: Int, durationMs: Long = 60, quick: Boolean = false): Boolean {
         lastTapX = x
         lastTapY = y
-        lastTapAt = System.currentTimeMillis()
-        val path = Path()
-        path.moveTo(x.toFloat(), y.toFloat())
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
-            .build()
-        val latch = CountDownLatch(1)
-        val completed = AtomicBoolean(false)
-        val accepted = dispatchGuarded(
-            gesture,
-            object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    completed.set(true)
-                    latch.countDown()
-                }
+        // 用户的手碰了屏幕，系统会取消这一下，应用收不到点击：等手离开、画面没变，再点一次。长按可能已经生效，不重来
+        for (round in 0..1) {
+            lastTapAt = System.currentTimeMillis()
+            val path = Path()
+            path.moveTo(x.toFloat(), y.toFloat())
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+                .build()
+            val latch = CountDownLatch(1)
+            val completed = AtomicBoolean(false)
+            val cancelled = AtomicBoolean(false)
+            val accepted = dispatchGuarded(
+                gesture,
+                object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        completed.set(true)
+                        latch.countDown()
+                    }
 
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    latch.countDown()
-                }
-            },
-            null
-        )
-        if (!accepted) return false
-        latch.await(2, TimeUnit.SECONDS)
-        return completed.get()
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        cancelled.set(true)
+                        latch.countDown()
+                    }
+                },
+                null, wait = !quick
+            )
+            if (!accepted) return false
+            latch.await(2, TimeUnit.SECONDS)
+            if (completed.get()) return true
+            if (!cancelled.get() || quick || durationMs > 300) return false
+        }
+        return false
     }
 
     /** True when taps and swipes should look like a real finger (small random offsets, uneven speed). */
@@ -125,8 +133,10 @@ class FdsAccessibilityService : AccessibilityService() {
         at[0].toInt() to at[1].toInt()
     }
 
+    /** wait：用户的手在屏幕上时先等它离开。要求最快的那几种不等，直接返回没点成。 */
     private fun dispatchGuarded(gesture: GestureDescription, callback: GestureResultCallback,
-                                handler: android.os.Handler?): Boolean {
+                                handler: android.os.Handler?, wait: Boolean = true): Boolean {
+        if (wait) HandWatch.handsOff(this) else HandWatch.arm(this)
         // 按住的手指和新的手势不能同时在屏幕上
         HeldFingers.letGo("插件又点了或滑了屏幕")
         return dispatchChecked(gesture, callback, handler, true)
@@ -143,7 +153,7 @@ class FdsAccessibilityService : AccessibilityService() {
         if (!dispatchGuarded(b.build(), object : GestureResultCallback() {
                 override fun onCompleted(g: GestureDescription?) { ok.set(true); done.countDown() }
                 override fun onCancelled(g: GestureDescription?) { done.countDown() }
-            }, null)) return false
+            }, null, wait = false)) return false
         done.await(times * (ms + gap) + 1_500, TimeUnit.MILLISECONDS); return ok.get()
     }
 
@@ -164,6 +174,7 @@ class FdsAccessibilityService : AccessibilityService() {
                     callback.onCompleted(g)
                 }
                 override fun onCancelled(g: GestureDescription?) {
+                    HandWatch.interrupted()
                     if (shield) TouchShield.endPass(this@FdsAccessibilityService, ticket)
                     confirmationGate.endInput(ticket)
                     callback.onCancelled(g)
@@ -250,7 +261,7 @@ class FdsAccessibilityService : AccessibilityService() {
                 override fun onCompleted(gestureDescription: GestureDescription?) { completed.set(true); latch.countDown() }
                 override fun onCancelled(gestureDescription: GestureDescription?) { latch.countDown() }
             },
-            null
+            null, wait = !exact
         )
         if (!accepted) return false
         latch.await(3, TimeUnit.SECONDS)

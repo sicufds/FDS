@@ -214,6 +214,16 @@ class FdsCommandTest {
         assertTrue(half, half.contains("已移动 2 个到 /sdcard/安装包/") && half.contains("还有 1 个没有处理，请接着发：/sdcard/Download/命令测试/记事本_3.0.apk"))
     }
 
+    @Test fun askingThePersonToDoOneStep() {
+        var answer = """{"done":true,"note":"x"}"""; val got = ArrayList<JsonObject>()
+        fun cmd(inPhone: Boolean) = FdsCommand({ t, a -> assertEquals("user.help", t); got.add(a); true to answer }).apply { local = inPhone }
+        assertTrue(cmd(true).run("fds user hand \"点一下圈住的图标\" --at 540,1200").first)
+        assertEquals("""{"x":540,"y":1200,"request":"点一下圈住的图标","seconds":120}""", got.last().toString())
+        cmd(true).run("fds user hand 输入密码 --at #3 --seconds 30"); assertEquals("""{"element":3,"request":"输入密码","seconds":30}""", got.last().toString())
+        cmd(false).run("fds user hand 点登录 --at 登录 --seconds 150"); assertEquals("外部 AI 等不了那么久", """{"text":"登录","request":"点登录","seconds":40}""", got.last().toString())
+        answer = """{"done":false,"note":"用户不想做这一步。"}"""; assertEquals(false to "用户不想做这一步。", cmd(true).run("fds user hand 点一下 && fds screen read"). let { it.first to it.second.lines().first { l -> !l.startsWith("$") } })
+    }
+
     /** 交给另一台手机的那一段，拆开再拼回去意思不能变。 */
     @Test fun aCommandForAnotherPhoneArrivesUnchanged() {
         fun words(s: String) = CommandLine.split(s).map { l -> l.words.map { it.text } to l.body }

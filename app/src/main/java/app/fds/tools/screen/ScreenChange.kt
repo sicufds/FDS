@@ -131,6 +131,7 @@ object ScreenChange {
             if (now != null && visualChanged(before.thumb, now)) { changed = true; visualOnly = true }
         }
         out.put("screen_changed", changed)
+        if (HandWatch.touchedSince(before.at)) out.put("user_touched", "这几秒用户也碰了屏幕，变化不一定是这一步造成的")
         if (visualOnly) {
             out.put("visual_only", true)
             out.put("note", "读屏的文字没变，但画面变了（多半是自绘的地方，比如计算器显示屏、游戏）。看不出具体变成了什么；关键结果用 screen.read_image 看一眼，别重复点。")

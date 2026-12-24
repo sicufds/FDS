@@ -152,7 +152,7 @@ class TapTool : Tool {
                 val sigBefore = ScreenChange.signature(service)
                 // 和 screen.scroll 一样：能像手指一样滑就滑（有些列表只认手势），不行再发滚动指令
                 var ok = false
-                if (service.humanTouch()) {
+                if (service.humanTouch() && !HandWatch.busy()) {
                     val b = Rect(); sc.getBoundsInScreen(b)
                     if (!b.isEmpty) ok = service.humanSwipe(b, true)
                 }
@@ -204,7 +204,8 @@ class TapTool : Tool {
         val target = clickableSelfOrParent(node)
         var method = "click"
         var done = false
-        if (service.humanTouch()) {
+        // 用户的手正在用屏幕：先用不碰屏幕的点法，两边互不打断
+        if (service.humanTouch() && !HandWatch.busy()) {
             // Like a finger: somewhere inside the element, not always the exact middle.
             val b = Rect()
             node.getBoundsInScreen(b)

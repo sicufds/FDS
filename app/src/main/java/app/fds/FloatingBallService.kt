@@ -542,6 +542,10 @@ class FloatingBallService : Service(), AssistantHost {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         )
 
+        val baton = ViewLook.button(this)
+        baton.text = "我做到一半，你接着做"
+        baton.setOnClickListener { submit(Baton.take(edit.text.toString())) }
+        box.addView(baton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         if (app.fds.plugin.Plugins.all(this).isNotEmpty()) {
             val plugins = ViewLook.button(this)
             plugins.text = "插件"

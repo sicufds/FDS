@@ -258,9 +258,11 @@ class AgentRunner(
     }
 
     private fun waitWhilePaused() {
+        if (!paused) return
         while (paused && !cancelRequested) {
             try { Thread.sleep(300) } catch (e: InterruptedException) { return }
         }
+        if (!cancelRequested) supplements.add(Baton.RESUMED)
     }
 
     @Volatile

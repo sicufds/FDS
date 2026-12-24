@@ -72,7 +72,7 @@ class ScrollTool : Tool {
         }
         val before = ScreenChange.snap(service, image = true)
         var done = false
-        if (service.humanTouch()) {
+        if (service.humanTouch() && !HandWatch.busy()) {
             val b = android.graphics.Rect()
             area.getBoundsInScreen(b)
             if (!b.isEmpty) done = service.humanSwipe(b, direction == "down")

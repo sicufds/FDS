@@ -299,6 +299,9 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
                 put("app", r.str("package")); put("texts", JsonArray(r.arr("texts")))
                 put("items", buildJsonArray { r.arr("elements").mapNotNull { it as? JsonObject }.forEach { e -> add(o("n" to e.str("n").toIntOrNull(), "text" to e.str("label").ifEmpty { e.str("accessibility_description") },
                     "type" to e.str("type"), "on" to e["checked"]?.let { e.str("checked") == "true" })) } }) }.toString() })
+            "user hand" -> { val s = int("seconds") ?: if (local) HELP_S else HELP_FAR_S; if (s !in 10..150) throw CommandError("--seconds 写 10 到 150。")
+                val at = a.opts["at"]?.let { t -> Regex("#(\\d+)").matchEntire(t)?.let { o("element" to it.groupValues[1].toInt()) } ?: Regex("(\\d+)[,，](\\d+)").matchEntire(t)?.let { o("x" to it.groupValues[1].toInt(), "y" to it.groupValues[2].toInt()) } ?: o("text" to t) } ?: o();
+                { val r = call("user.help", JsonObject(at + o("request" to a.text(0), "seconds" to if (local) s else minOf(s, HELP_FAR_S)))); if (r.str("done") != "true") throw Stop(r.str("note")); "用户做好了。先用 fds screen read 重新看屏幕。" } }
             "web get" -> { val url = a.text(0).let { if ("://" in it) it else "https://$it" }; val from = int("offset");
                 { val r = call("web.fetch", o("url" to url, "offset" to from)); r.str("text") + r.str("next_offset").let { if (it.isEmpty()) "" else "\n（还有内容。接着读加 --offset $it）" } } }
             "screen tap" -> { val (xy, t0) = target(a, true); val quick = "quick" in a.opts; if (quick && !xy) throw CommandError("--quick 只能和坐标一起用，例如 fds screen tap 500,800 --quick。")
@@ -337,6 +340,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
     companion object {
         private const val BUDGET_MS = 45_000L
         private const val MAX_ITEMS = 2_000
+        /** 等用户动手多久。外部 AI 一次最多等中转站 110 秒，要留余地。 */
+        private const val HELP_S = 120; private const val HELP_FAR_S = 40
         /** 工具的说明和报错里写的是工具名，换成对应的命令，AI 才知道下一步怎么写。 */
         private val COMMANDS = mapOf("screen.read_image" to "screen ocr", "screen.wait_text" to "screen wait", "screen.capture" to "screen shot", "screen.read" to "screen read", "screen.back" to "screen back",
             "screen.scroll" to "screen scroll", "screen.tap" to "screen tap", "device.open_app" to "app open", "device.list_apps" to "app list", "file.read" to "file cat", "doc.read" to "file cat", "file.list" to "file ls", "fs.list" to "file ls")
@@ -382,6 +387,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("screen", "wait", "<文字>", "等屏幕上出现这段文字，最多 15 秒。", 1, 1, "fds screen wait 加载完成", options = mapOf("seconds" to "最多等几秒，1 到 15"), reads = true),
             Verb("screen", "ocr", "", "截图认出上面的文字和位置。计算器显示屏、游戏这类读不到文字的地方用它。", 0, 0, "fds screen ocr", setOf("text", "image", "readimage", "read_image"), reads = true, flags = JSON),
             Verb("screen", "shot", "", "截图，返回图片路径。", 0, 0, "fds screen shot", setOf("screenshot", "capture")),
+            Verb("user", "hand", "<要他做什么>", "请用户亲手做一小步，等他做完。自己点不中、要输密码或过人机验证时用。不要请他替你付款或授权。", 1, 1, "fds user hand \"点一下圈住的图标\" --at 540,1200", setOf("do", "assist"), mapOf("at" to "圈出位置：屏幕上的文字、#编号或 x,y", "seconds" to "最多等几秒，10 到 150，不写是 $HELP_S")),
             Verb("web", "get", "<网址>", "读一个公开网页或接口的文字，不带登录信息。", 1, 1, "fds web get https://example.com", setOf("fetch", "read", "open", "curl"), mapOf("offset" to "从第几个字开始读"), reads = true),
             Verb("sys", "", "<系统命令>", "用高级权限执行一条系统命令，例如停用应用、限制后台、看电池。只认列出的写法。" + SystemCommand.list(), 1, 1, "fds sys pm disable-user --user 0 com.example.app"),
             Verb("on", "", "<设备> <命令>", "让用户的另一台手机执行一条 fds 命令，写法和本机一样；不写内容就列出有哪些设备。需要确认时弹窗在那台手机上。", 0, 100, "fds on 备用机 screen read"),

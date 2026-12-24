@@ -45,7 +45,7 @@ internal object Remember {
         "screen.wait", "screen.wait_for", "screen.wait_text", "settings.set_brightness", "settings.set_dnd",
         "settings.set_volume", "share.text", "shizuku.list_packages", "social.inbox", "social.me",
         "social.open", "social.post", "social.reply", "spec.list", "spec.read", "spec.save", "stage.effect", "system.look",
-        "store.search", "task.later", "task.steps", "timer.set", "trust.request", "ui.preview", "undo", "user.ask", "video.understand",
+        "store.search", "task.later", "task.steps", "timer.set", "trust.request", "ui.preview", "undo", "user.ask", "user.help", "video.understand",
         "vision.detect", "vision.look", "web.ask_ai", "web.ask_result", "web.download", "web.fetch", "web.search",
         "webtool.create", "workflow", "workspace.request", "ws.export", "ws.import", "ws.zip",
         "focus.start", "focus.status", "focus.stop", "ledger.add", "ledger.query"

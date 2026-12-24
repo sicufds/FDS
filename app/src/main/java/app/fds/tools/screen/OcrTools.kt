@@ -252,12 +252,12 @@ class TapPointTool : Tool {
             throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "the position is outside the screen")
         }
         if ((arguments["quick"] as? JsonPrimitive)?.booleanOrNull == true) {
-            if (!service.tapAt(x, y, QUICK_MS)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "the tap was not accepted")
+            if (!service.tapAt(x, y, QUICK_MS, quick = true)) throw ToolException(ErrorCodes.EXECUTION_FAILED, if (HandWatch.busy()) HandWatch.BUSY else "the tap was not accepted")
             return buildJsonObject { put("tapped", true); put("x", x); put("y", y) }
         }
         val before = ScreenChange.snap(service, image = true)
         if (!service.tapAt(service.nudged(x), service.nudged(y))) {
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "the tap was not accepted")
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, if (HandWatch.busy()) HandWatch.BUSY else "the tap was not accepted")
         }
         return buildJsonObject {
             put("tapped", true)

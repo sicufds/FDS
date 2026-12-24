@@ -117,6 +117,7 @@ class FdsCore(context: Context) {
         register(EchoTool())
         register(ListAppsTool(context))
         register(AskUserTool { question, options -> asker.ask(question, options) })
+        register(app.fds.tools.user.HelpTool())
         register(app.fds.tools.user.PermRequestTool(context) { question, options -> asker.ask(question, options) })
         register(app.fds.tools.user.WorkspaceRequestTool(context) { question, options -> asker.ask(question, options) })
         register(app.fds.tools.user.TrustRequestTool(context))

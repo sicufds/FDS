@@ -101,7 +101,7 @@ class LongPressTool : Tool {
             }
         }
         val before = ScreenChange.snap(service, image = true)
-        if (!service.tapAt(x, y, duration)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "the long press was not accepted")
+        if (!service.tapAt(x, y, duration)) throw ToolException(ErrorCodes.EXECUTION_FAILED, if (HandWatch.busy()) HandWatch.CUT else "the long press was not accepted")
         return buildJsonObject {
             put("long_pressed", true)
             put("x", x); put("y", y)
@@ -154,12 +154,12 @@ class SwipeTool : Tool {
         val quick = (arguments["quick"] as? JsonPrimitive)?.booleanOrNull == true
         val duration = (intArg(arguments, "duration_ms") ?: if (quick) 100 else 400).coerceIn(20, 1500).toLong()
         if (quick) {
-            if (!service.swipeBetween(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration, exact = true)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "the swipe was not accepted")
+            if (!service.swipeBetween(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration, exact = true)) throw ToolException(ErrorCodes.EXECUTION_FAILED, if (HandWatch.busy()) HandWatch.CUT else "the swipe was not accepted")
             return buildJsonObject { put("swiped", true) }
         }
         val before = ScreenChange.snap(service, image = true)
         if (!service.swipeBetween(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration)) {
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "the swipe was not accepted")
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, if (HandWatch.busy()) HandWatch.CUT else "the swipe was not accepted")
         }
         return buildJsonObject {
             put("swiped", true)

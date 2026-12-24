@@ -429,7 +429,7 @@ class AgentLoop(
                     }
                 } catch (e: Throwable) { }
                 // 1.9.44：同一个工具报同一种错，连续第 3 次起就明确叫它换做法（日志里常见同一个错重试几十次）
-                val failSig = if (resultText.contains("\"ok\":false")) name + "|" + resultText.replace(Regex("\\d+"), "#").take(120) else ""
+                val failSig = if (resultText.contains("\"ok\":false") && app.fds.tools.screen.HandWatch.NOT_A_FAILURE !in resultText) name + "|" + resultText.replace(Regex("\\d+"), "#").take(120) else ""
                 if (failSig.isNotEmpty() && failSig == lastFailSig) sameFailCount++ else { sameFailCount = if (failSig.isEmpty()) 0 else 1; lastFailSig = failSig }
                 if (sameFailCount == 3) try {
                     val msg = Regex("\"message\"\\s*:\\s*\"([^\"]{4,100})").find(resultText)?.groupValues?.get(1) ?: ""
@@ -1391,7 +1391,7 @@ class AgentLoop(
         const val HELP_NAME = "tools_help"
 
         /** 这些最常用、细节最要紧的工具，每步都发完整说明；其他只发第一句（需要时 AI 用 tools_help 查）。 */
-        val FULL_DESC = setOf("screen.read", "screen.tap", "screen.elements", "screen.tap_point", "screen.type_text", "task.steps", "user.ask", "trust.request")
+        val FULL_DESC = setOf("screen.read", "screen.tap", "screen.elements", "screen.tap_point", "screen.type_text", "task.steps", "user.ask", "user.help", "trust.request")
         /** 完整方案的工具目录里也要给全文：只看一句话写不对参数。 */
         val FULL_PLAN = setOf("trust.request")
 
