@@ -30,6 +30,8 @@ object Legal {
         "• Shizuku API（RikkaApps）— Apache License 2.0\n" +
         "• llama.cpp — MIT License；Android 封装 llamacpp-kotlin（ljcamargo）\n" +
         "• ONNX Runtime（Microsoft，只在「模型运行模块」里）— MIT License\n" +
+        "• Python（CPython）— PSF License；手机上的两种版本：Chaquopy — MIT License，Pyodide — Mozilla Public License 2.0（源码 github.com/pyodide/pyodide）\n" +
+        "• Pillow — MIT-CMU License；openpyxl、et_xmlfile — MIT License；pypdf — BSD 3-Clause License\n" +
         "• Google ML Kit 文字识别（中文）— 受 ML Kit 服务条款约束\n\n" +
         "各云端 AI 服务的名称和商标归其各自所有者所有；FDS 与这些服务商没有隶属或合作关系。"
 }

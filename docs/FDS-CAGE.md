@@ -97,7 +97,9 @@ adb 级 shell 可以停用或清除应用（包括 FDS）、修改安全设置�
 ### 5.2 A 类的隔离还不完整
 1.9.301 起，JavaScript（code.js、code.run、工作区 .js）在系统 WebView 提供的隔离进程里运行，Lua 在 FDS 自己的 isolatedProcess 里运行，两者都换了系统身份，没有 FDS 的文件、权限和网络，超时、停止、内存用完都只结束它自己。code.js、code.lua 因此按 A 类对外部智能体直接开放。手机的 WebView 太旧、没有隔离环境时，JavaScript 退回断网的网页内核，这时外部智能体仍要先问（Query.jsIsolated）。
 
-Python（code.exec、code.phone）还没迁移：它和 FDS 用同一个系统身份，靠审计钩子限制，不是隔离边界。compute.python 在独立进程，只对本地智能体开放。进展见 isolated-script-migration.md。
+1.9.302 起，普通 Python（code.exec）也在这个隔离进程里运行（PyBox）。工作区的文件拷贝进去，改动列成清单交回来，由 PyTree 重新检查路径、确认没有被别人改过、全部备份成功后才写回；超时、停止或内存用完就一个字都不写。隔离环境交回的内容一律当成不可信。手机的 WebView 太旧时退回原来的方式。对外部智能体仍然先问：它会改工作区的文件，要不要放开由产品负责人决定。
+
+操作手机的脚本（code.phone）、文件程序（FsProgram）和 TeX 排版还用原来的 Python：和 FDS 同一个系统身份，靠审计钩子限制，不是隔离边界。compute.python 在独立进程，只对本地智能体开放。进展见 isolated-script-migration.md。
 
 ### 5.3 提示注入
 T 级智能体会读取网页、通知和文件，其中的文字可能诱导它执行操作。级别越高，第 3 节底线越必须由执行层保证，不能依赖模型判断。

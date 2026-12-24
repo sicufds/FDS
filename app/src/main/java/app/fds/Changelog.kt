@@ -13,6 +13,12 @@ object Changelog {
     const val SHOW_LAST = 3
 
     val ALL: List<Entry> = listOf(
+        Entry("1.9.302", "12-24", listOf(
+            "AI 跑的 Python 也放进系统的隔离进程：拿不到 FDS 的文件和权限，也不能联网。文件是拷贝进去的，改动先备份再写回工作区",
+            "代码超时、被停止或出了意外，工作区的文件一个都不会动；以前会留下改了一半的",
+            "更新后第一次跑 Python 会慢几秒，之后就快了。安装包大了约 8 MB",
+            "操作手机的脚本（code.phone）还是原来的方式，每次照旧先问"
+        )),
         Entry("1.9.301", "12-24", listOf(
             "AI 跑的 JavaScript 和 Lua 改在系统的隔离进程里运行：拿不到 FDS 的文件和权限，也不能联网",
             "代码写了死循环或占满内存，只结束它自己，不再拖住网页版 AI 或 FDS",

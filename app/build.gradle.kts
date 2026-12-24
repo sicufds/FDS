@@ -82,8 +82,8 @@ android {
         // 最低版本暂定 Android 10（API 29），Phase 0 兼容性测试后再最终确定
         minSdk = 30
         targetSdk = 35
-        versionCode = 566
-        versionName = "1.9.301"
+        versionCode = 567
+        versionName = "1.9.302"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Phones are 64-bit ARM; leaving out the other CPU types keeps the text-recognition library from bloating the APK.
         ndk {
