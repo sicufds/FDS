@@ -61,7 +61,7 @@ class PythonIsolationDeviceTest {
             }
             if (tool == "screen.tap") "{\"ok\":false,\"message\":\"没找到\"}" else org.json.JSONObject().put("ok", true).put("data", data).toString()
         }, { false }, inlineSource = code)
-        Log.i("FdsLive", "NOTICE phone script: isolated=${PyBox.interactive} ${SystemClock.elapsedRealtime() - t} ms")
+        Log.i("FdsLive", "NOTICE phone script: isolated=${PyBox.interactive} ${SystemClock.elapsedRealtime() - t} ms ${r.toString().take(170)}")
         assertTrue("$r", r.getBoolean("ok")); assertEquals("旧内容 你好\n好了\n从手机来\n没找到\n100", r.getString("output").trim())
         assertEquals(listOf("screen.read", "ws.export", "ws.import", "screen.tap"), seen.take(4)); assertEquals("好了", File(dir, "结果.txt").readText())
     }

@@ -264,5 +264,9 @@ jobs:
               why = re.compile(r'Killing \d+:app\.fds(?!\S*:(isolated|file_preview))|Process app\.fds(?!\S*:(isolated|file_preview))\S* .*died|FATAL EXCEPTION|AndroidRuntime\(|/DEBUG +\(|F/libc|FdsModel')
               for line in [l for l in log.splitlines() if why.search(l) and ' D/AndroidRuntime' not in l][-20:]:
                   print('FAILED log', line[:400])
+              # 模拟器自己断线时，测试没有报错内容，原因在它的日志末尾
+              own = pathlib.Path('security-ci/emulator.log')
+              for line in (own.read_text(errors='replace').splitlines()[-12:] if own.exists() else []):
+                  print('FAILED emulator', line[:300])
               raise SystemExit('Device failures or missing required tests: ' + str(required - passed))
           PY
