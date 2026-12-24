@@ -193,7 +193,10 @@ class CageCoreDeviceTest {
         assertTrue(soft.loose); assertFalse(soft.strict); assertTrue(soft.allows(null, null)); assertTrue(soft.allows(emptySet(), "a.app")); assertTrue(soft.allows(setOf("a.app")))
         assertFalse(soft.allows(null, "com.tencent.mm")); assertFalse(soft.allows(setOf("a.app", "com.tencent.mm"))); assertFalse(soft.permits("com.tencent.mm")); assertTrue(soft.permits("a.app"))
         assertFalse(CageRuntime.Scope(emptySet(), setOf("a.app"), only).allows(setOf("a.app")))
-        assertNull(CageRuntime.scopeFor(ctx, id, Fake("screen.tap").descriptor, emptySet()))
+        // 认不出前面是什么应用、又没有禁令：照样能点，只拦默认不操作的那些
+        val open = CageRuntime.scopeFor(ctx, id, Fake("screen.tap").descriptor, emptySet())!!
+        assertTrue(open.loose); assertTrue(open.allows(null, null)); assertTrue(open.allows(null, "a.app")); assertTrue(open.permits("a.app")); assertFalse(open.allows(null, "com.tencent.mm"))
+        CageRuntime.within(open) { assertTrue(CageRuntime.touchAllowed()); assertTrue(CageRuntime.nodeAllowed(null)); assertFalse(CageRuntime.nodeAllowed("com.tencent.mm")) }
     }
 
     /** 真的弹窗、真的点允许：同意之后这一步必须能执行。1.9.281 在真机上全部失败，就是漏了这条路。 */
