@@ -16,14 +16,15 @@ internal data class AccessAsk(
 ) {
     val longTerm: Boolean get() = level != null
 
-    /** 不能申请时返回理由，不弹窗。record：生效中的记录（含旧禁令）。 */
-    fun problem(record: CageRecord, current: Level, blocked: Boolean): String? = when {
+    /** 不能申请时返回理由，不弹窗。record：生效中的记录（含旧禁令）。declined：默认不操作的应用。 */
+    fun problem(record: CageRecord, current: Level, blocked: Boolean, declined: Set<String> = emptySet()): String? = when {
         blocked || record.suspended || !record.valid || current == Level.CHAT -> "该智能体已暂停、仅对话或权限不可用，不能申请。请用户在权限管理中调整。"
         level == Level.DPM -> "专用设备（DPM）只能由用户本人在设置中开启，不能申请。"
         level != null && level < Level.G -> "长期申请只能是 G 或 T。"
         hours != null && hours !in 1..MAX_HOURS -> "时长应为 1 到 $MAX_HOURS 小时，0 表示不限时。"
         lists.empty || !lists.valid -> "请写明要用到的应用、文件夹、仓库或网站。"
         !CageGate.acceptsTemp(record, lists) -> "这个范围与用户的禁令重叠，不能申请，也不要申请解除禁令。"
+        lists.apps.any { it in declined } -> Declined.why(lists.apps.first { it in declined }, "trust.request")
         level != null && next(record, current, limited = false) == settled(record, current) -> "已经有这些权限，直接使用即可。"
         else -> null
     }

@@ -12,6 +12,7 @@ import app.fds.core.cage.CageRecord
 import app.fds.core.cage.Ban
 import app.fds.core.cage.CageTarget
 import app.fds.core.cage.CageGate
+import app.fds.core.cage.Declined
 import app.fds.core.cage.Kind
 import app.fds.core.cage.Lists
 import app.fds.core.cage.MAX_BANS
@@ -84,12 +85,40 @@ internal object CageAccess {
 
     private fun putCommon(c: Context, bans: Set<Ban>): Boolean {
         if (bans.size > MAX_BANS || !prefs(c).edit().putString(COMMON, Cage.encode(CageRecord(bans = bans)).toString()).commit()) return false
-        // 正在跑的任务和外部连接手里的判断全部作废
+        commonChanged(c)
+        return true
+    }
+
+    /** 正在跑的任务和外部连接手里的判断全部作废。 */
+    private fun commonChanged(c: Context) {
         commonChanges.incrementAndGet()
         ((Characters.ids(prefs(c)) + app.fds.plugin.Plugins.roles(c)).map { Principals.localId(it) } + try { app.fds.relay.ExternalPairing.current.connections().map { Principals.externalId(it.id) } } catch (_: Exception) { emptyList() })
             .forEach { Principals.invalidate(it) }
-        return true
     }
+
+    // ---- 默认禁令：公开说过不接受 AI 操作的应用，见 Declined ----
+
+    /** 只记用户解除过的包名，名单更新后新加的应用照样默认禁止。 */
+    private const val LIFTED = "cage_declined_lifted_v1"
+    private fun lifted(c: Context): Set<String> = try { prefs(c).getStringSet(LIFTED, null).orEmpty().toSet() } catch (_: ClassCastException) { emptySet() }
+    private fun putLifted(c: Context, v: Set<String>): Boolean = prefs(c).edit().putStringSet(LIFTED, v).commit().also { if (it) commonChanged(c) }
+
+    /** 现在默认不操作的应用。 */
+    fun declined(c: Context): Set<String> = lifted(c).let { off -> if (off.isEmpty()) Declined.apps.keys else Declined.apps.keys - off }
+
+    /** 手机上装了的：包名 to 是否仍禁止。 */
+    fun declinedHere(c: Context): List<Pair<String, Boolean>> = lifted(c).let { off -> launcherApps(c).map { it.first }.filter { it in Declined.apps }.map { it to (it !in off) } }
+
+    /** 正在生效的全局禁令数，含默认的；记录损坏返回 null。 */
+    fun commonCount(c: Context): Int? = commonBans(c)?.let { b -> b.size + declinedHere(c).count { it.second } }
+
+    /** 只给本机设置页用：解除要验证本人。 */
+    fun liftDeclined(c: Context, pkg: String, done: (String) -> Unit) =
+        SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "解除默认禁令", "「" + CageRuntime.appName(c, pkg) + "」的开发者公开说过不接受 AI 操作。解除后，各智能体按自己的级别使用它，你的账号有可能因此被限制。",
+            { synchronized(this) { if (pkg in Declined.apps && putLifted(c, lifted(c) + pkg)) "已解除" else "没有保存，请重新打开这一页再试。" } }, done)
+
+    /** 恢复只会更严，立即生效。 */
+    @Synchronized fun restoreDeclined(c: Context, pkg: String): Boolean = putLifted(c, lifted(c) - pkg)
 
     /** 只给本机设置页用：加禁令只会更严，立即生效。 */
     @Synchronized fun addCommonBans(c: Context, add: Set<Ban>): Boolean {
@@ -150,7 +179,7 @@ internal object CageAccess {
     fun canRequest(c: Context, subject: String, add: Lists): Boolean {
         val r = enforcementRecord(c, subject) ?: return false
         val s = snapshot(c, subject)
-        return !s.blocked && s.effectiveLevel != Level.CHAT && CageGate.acceptsTemp(r, add)
+        return !s.blocked && s.effectiveLevel != Level.CHAT && CageGate.acceptsTemp(r, add) && add.apps.none { it in declined(c) }
     }
 
     @Synchronized fun grantTemp(c: Context, subject: String, add: Lists, minutes: Int, expectedGeneration: Long): Boolean {

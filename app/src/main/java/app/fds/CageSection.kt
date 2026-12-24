@@ -134,7 +134,7 @@ internal fun CageSection(subject: String, title: String) {
     }
 
     if (lv != Level.CHAT) {
-        SkinSection("禁令", "只对该智能体生效，高于一切级别，AI 不能申请解除。" + (CageAccess.commonBans(c)?.size ?: 0).let { if (it > 0) "另有 $it 项全局禁令同时生效。" else "" }) {
+        SkinSection("禁令", "只对该智能体生效，高于一切级别，AI 不能申请解除。" + (remember { CageAccess.commonCount(c) } ?: 0).let { if (it > 0) "另有 $it 项全局禁令同时生效。" else "" }) {
             var adding by remember { mutableStateOf(false) }
             SkinCard {
                 draft.bans.sortedBy { CageAccess.banLabel(it) }.forEachIndexed { n, b ->

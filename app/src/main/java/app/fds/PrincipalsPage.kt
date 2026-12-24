@@ -54,7 +54,7 @@ fun PrincipalsSection() {
         }
         Row(Modifier.fillMaxWidth().clickable { common = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("BAN · 全局禁令", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Text(remember(tick) { CageAccess.commonBans(c)?.let { if (it.isEmpty()) "未添加" else "${it.size} 项" } ?: "记录损坏，已全部停用" },
+            Text(remember(tick) { CageAccess.commonCount(c)?.let { if (it == 0) "未添加" else "$it 项" } ?: "记录损坏，已全部停用" },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("  ›", color = MaterialTheme.colorScheme.primary)
         }
@@ -75,12 +75,14 @@ internal fun CommonBans() = SkinTheme {
     var adding by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     val bans = remember(tick) { CageAccess.commonBans(c) }
+    val declined = remember(tick) { CageAccess.declinedHere(c) }
+    var note by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth()) {
         SkinBlock {
-            Text(if (bans == null) "记录无法读取" else if (bans.isEmpty()) "未添加" else "${bans.size} 项生效中", style = Type.title)
-            Text("对所有智能体生效，包括外部 AI 和 DPM 级。不能读取、修改或打开，AI 不能申请解除。", style = Type.small, color = Color(Skin.ON_BLOCK_MUTED))
+            Text(if (bans == null) "记录无法读取" else (bans.size + declined.count { it.second }).let { if (it == 0) "未添加" else "$it 项生效中" }, style = Type.title)
+            Text("对所有智能体生效，包括外部 AI 和 DPM 级。AI 不能申请解除。", style = Type.small, color = Color(Skin.ON_BLOCK_MUTED))
         }
-        SkinSection("由你添加", "应用、文件夹、仓库、网站，或某一类操作。添加后立即生效，解除需要验证本人。") {
+        SkinSection("由你添加", "不能读取、修改或打开。可以是应用、文件夹、仓库、网站，或某一类操作。添加后立即生效，解除需要验证本人。") {
             if (bans == null) {
                 Text("为避免漏掉你的限制，所有智能体的操作已停用。", style = Type.body, color = Color(skin.blocked), modifier = Modifier.padding(bottom = 10.dp))
                 SkinButton("清空并重新添加", Modifier.fillMaxWidth()) { CageAccess.resetCommonBans(c) { msg = it; tick++ } }
@@ -102,6 +104,19 @@ internal fun CommonBans() = SkinTheme {
                 Text(t, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), style = Type.body)
             }
         } }
+        SkinSection("默认禁止", "这些应用的开发者公开说过不接受 AI 操作。智能体不读它们的屏幕，也不在里面点击、输入；打开应用、读取通知不受影响。想用哪个，可以自己解除。") {
+            SkinCard {
+                if (declined.isEmpty()) Text("手机上没有装这类应用。", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), style = Type.body)
+                declined.forEachIndexed { n, (pkg, on) ->
+                    SkinItem(CageRuntime.appName(c, pkg), if (on) "" else "已解除", if (on) "解除" else "恢复", n == 0) {
+                        if (on) CageAccess.liftDeclined(c, pkg) { note = if (it == "已解除") "已解除：" + CageRuntime.appName(c, pkg) else it; tick++ }
+                        else { note = if (CageAccess.restoreDeclined(c, pkg)) "已恢复：" + CageRuntime.appName(c, pkg) else "没有保存，请重新打开这一页再试。"; tick++ }
+                    }
+                }
+            }
+            if (note.isNotEmpty()) Text(note, style = Type.small, color = Color(skin.ink), modifier = Modifier.padding(top = 8.dp))
+            Text("只列出手机上装了的。名单按 ${app.fds.core.cage.Declined.AS_OF}公布的拒绝清单整理，不一定全。", style = Type.small, color = Color(skin.muted), modifier = Modifier.padding(top = 8.dp))
+        }
         if (adding) BanPage({ adding = false }) { new ->
             msg = if (CageAccess.addCommonBans(c, new)) "已生效，禁止：" + new.map { CageAccess.banName(c, it) }.sorted().joinToString("、") else "没有保存，请重新打开这一页再试。"
             adding = false; tick++

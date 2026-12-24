@@ -201,7 +201,9 @@ internal object CageGate {
         val remembered: Boolean = false,
         val account: Account? = null,
         /** 全局禁令，已经并在 record 里；对谁都一样，委托给别的角色也照样有效。 */
-        val shared: Set<Ban> = emptySet()
+        val shared: Set<Ban> = emptySet(),
+        /** 默认不替用户操作的应用，见 [Declined]。只在认得出对象时拦。 */
+        val declined: Set<String> = emptySet()
     )
 
     /** 任何级别都逐次确认：删除、系统级改动、联系他人。 */
@@ -246,6 +248,7 @@ internal object CageGate {
         if (Cls.FORBIDDEN in e.classes) return deny("任何级别都不提供这个操作。")
 
         banned(q.id, e, q.targets, r.bans)?.let { return deny(it) }
+        if (Cls.B in e.classes) q.targets.known[Kind.APP].orEmpty().firstOrNull { it in q.declined }?.let { return deny(Declined.why(it, q.id)) }
 
         if (!s.network && e.network.any { it != Effect.READ_NOTIFICATION }) return deny("用户已关闭该智能体的联网，不要申请重新开启。")
         if (!s.readNotifications && Effect.READ_NOTIFICATION in e.network) return deny("用户已关闭该智能体读取通知，不要申请重新开启。")

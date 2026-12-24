@@ -136,7 +136,7 @@ internal object CageRuntime {
             strict = d.approval == ApprovalMode.ALWAYS || d.risk == RiskLevel.HIGH,
             sharedWorkspace = !local && Workspaces.assigned(c, Workspaces.REMOTE) == null,
             infrastructure = infra, granted = granted(subject, holder, snap.effectiveLevel),
-            remembered = remembered(c, subject, d.id, a), account = account(c, subject, e, a, snap.e4), shared = CageAccess.commonBans(c).orEmpty()
+            remembered = remembered(c, subject, d.id, a), account = account(c, subject, e, a, snap.e4), shared = CageAccess.commonBans(c).orEmpty(), declined = CageAccess.declined(c)
         )).copy(apps = targets.known[Kind.APP].orEmpty(), level = snap.effectiveLevel, generation = generation)
             .takeIf { generation == CageAccess.generation(subject) } ?: CageGate.Decision(CageGate.Verdict.DENY, "权限已变化")
     } catch (_: Exception) { CageGate.Decision(CageGate.Verdict.DENY, "权限判断出错，为了安全先不执行。") }
@@ -156,15 +156,17 @@ internal object CageRuntime {
     }
 
     /** 执行期间仍要遵守的应用范围，挂在执行线程上，由点击、输入的最终出口核对。 */
-    class Scope(private val bans: Set<String>, private val only: ((String) -> Boolean)?) {
+    class Scope(private val bans: Set<String>, private val declined: Set<String>, private val only: ((String) -> Boolean)?) {
+        constructor(bans: Set<String>, only: ((String) -> Boolean)?) : this(bans, emptySet(), only)
         val strict: Boolean get() = bans.isNotEmpty()
+        /** 除了默认不操作的那些应用，没有别的限制：认不出窗口属于谁时照常执行。 */
+        val loose: Boolean get() = bans.isEmpty() && only == null
         /** 接住点击的那个窗口。状态栏和导航栏随时都在，只受禁令限制。 */
-        fun permits(pkg: String): Boolean = bans.none { it.equals(pkg, true) } && (only == null || TouchTarget.systemUi(pkg) || only.invoke(pkg))
+        fun permits(pkg: String): Boolean = bans.none { it.equals(pkg, true) } && pkg !in declined && (only == null || TouchTarget.systemUi(pkg) || only.invoke(pkg))
         /** front：窗口列表里有读不出来的窗口时，退而看前台应用；设了应用禁令时不退让。 */
         fun allows(apps: Set<String>?, front: String? = null): Boolean = when {
-            bans.isEmpty() && only == null -> true
-            apps.isNullOrEmpty() -> bans.isEmpty() && !front.isNullOrBlank() && only?.invoke(front) == true
-            else -> apps.none { p -> bans.any { it.equals(p, true) } } && (only == null || apps.all(only))
+            apps.isNullOrEmpty() -> front !in declined && (loose || bans.isEmpty() && !front.isNullOrBlank() && only?.invoke(front) == true)
+            else -> apps.none { p -> p in declined || bans.any { it.equals(p, true) } } && (only == null || apps.all(only))
         }
     }
     private val scope = ThreadLocal<Scope>()
@@ -172,13 +174,14 @@ internal object CageRuntime {
     /** Direct and approved actions both keep the exact inspected application set. */
     fun scopeFor(c: Context, subject: String, d: ToolDescriptor, apps: Set<String>): Scope? {
         val r = CageAccess.enforcementRecord(c, subject) ?: return Scope(emptySet()) { false }
+        val declined = CageAccess.declined(c)
         val e = ToolEffects.of(d.id) { "" }
         if (e == null || Cls.B !in e.classes || d.id in CageTarget.STEPPED || d.id in CageTarget.LEAVE) return null
         val bans = r.bans.filter { it.kind == Kind.APP && it.covers(Cls.B) }.map { it.value }.toSet()
         // 上网页版、派给别的应用这类工具会自己切换应用，只核对禁令
         // 判断时就读不出有哪些应用（部分机型、游戏）：没有应用禁令时按原有规则执行，否则会什么都点不了
-        if (d.id.startsWith("screen.")) return if (apps.isEmpty() && bans.isEmpty()) null else Scope(bans) { it in apps }
-        return if (bans.isEmpty()) null else Scope(bans, null)
+        if (d.id.startsWith("screen.")) return if (apps.isEmpty() && bans.isEmpty()) Scope(bans, declined, null) else Scope(bans, declined) { it in apps }
+        return Scope(bans, declined, null)
     }
 
     fun <T> within(s: Scope?, block: () -> T): T {
@@ -198,6 +201,7 @@ internal object CageRuntime {
         val panes = try { panes(service) } catch (_: Exception) { return if (s.strict) "读不出落点上是什么窗口" else null }
         for ((x, y) in points) {
             val pkg = TouchTarget.blocker(panes, x, y, c.packageName, s.strict, s::permits) ?: continue
+            if (pkg.isEmpty() && s.loose) continue
             return when (pkg) {
                 "" -> "认不出落点上是哪个应用的窗口"
                 c.packageName -> "落点被 FDS 的悬浮窗挡住了"

@@ -14,11 +14,11 @@ class CageGateTest {
 
     private fun decide(id: String, r: CageRecord, args: JsonObject = JsonObject(emptyMap()), local: Boolean = true, visible: Set<String>? = setOf("a.app"),
                        opens: String? = null, strict: Boolean = false, shared: Boolean = true, granted: Set<Grant> = emptySet(), remembered: Boolean = false,
-                       account: Account? = null, legacy: Level = Level.Z, owner: Boolean = false): CageGate.Decision {
+                       account: Account? = null, legacy: Level = Level.Z, owner: Boolean = false, declined: Set<String> = emptySet()): CageGate.Decision {
         val e = ToolEffects.of(id) { (args[it] as? JsonPrimitive)?.contentOrNull.orEmpty() }
         val t = e?.let { CageTarget.of(id, it, args, visible, opens) } ?: Targets()
         val s = Cage.snapshot(me, true, r, legacy, now, owner, true, true, false, false)
-        return CageGate.decide(CageGate.Query(id, e, t, local, r, s, now, strict, shared, { it == "home.app" }, granted, remembered, account))
+        return CageGate.decide(CageGate.Query(id, e, t, local, r, s, now, strict, shared, { it == "home.app" }, granted, remembered, account, declined = declined))
     }
     private fun v(id: String, r: CageRecord, vararg a: Pair<String, String>) = decide(id, r, args(*a)).verdict
     private val z = CageRecord(Level.Z, fallback = Level.CHAT)
@@ -32,6 +32,37 @@ class CageGateTest {
         assertEquals(ASK, decide("webtool.create", z, strict = true).verdict)
         // 只问真正需要问的那一类
         assertEquals(setOf(Cls.D2), decide("web.download", z, args("url" to "https://a.com/x", "path" to "Download/x")).asks)
+    }
+
+    /** 默认不操作的应用：任何级别都不读屏、不点；打开和其他事情照常；认不出前面是什么时不拦。 */
+    @Test fun declinedAppsAreNotOperatedByDefault() {
+        val wx = "com.tencent.mm"; val off = setOf(wx)
+        val dpm = CageRecord(Level.DPM)
+        for ((r, owner) in listOf(z to false, g.copy(lists = Lists(setOf(wx))) to false, t to false, dpm to true)) for (id in listOf("screen.read", "screen.capture", "screen.tap", "screen.type_text", "screen.watch")) {
+            val d = decide(id, r, visible = off, owner = owner, declined = off)
+            assertEquals("$id ${r.level}", DENY, d.verdict); assertTrue(d.reason, "微信" in d.reason && "全局禁令" in d.reason)
+        }
+        // 用户点过「本次允许」「以后都允许」也不能越过
+        assertEquals(DENY, decide("screen.tap", z, visible = off, granted = setOf(Grant(Cls.B, Kind.APP, wx)), remembered = true, declined = off).verdict)
+        // 分屏里有一个就算
+        assertEquals(DENY, decide("screen.tap", t, visible = setOf("a.app", wx), declined = off).verdict)
+        // 离开、打开、别的应用、认不出来的画面都照常
+        for (id in listOf("screen.back", "screen.nav")) assertEquals(id, DIRECT, decide(id, t, visible = off, declined = off).verdict)
+        assertEquals(DIRECT, decide("device.open_app", t, args("package" to wx), opens = wx, declined = off).verdict)
+        assertEquals(DIRECT, decide("screen.tap", t, declined = off).verdict); assertEquals(DIRECT, decide("screen.tap", t, visible = null, declined = off).verdict)
+        assertEquals(DIRECT, decide("code.phone", t, declined = off).verdict)
+        // 请别的 AI 应用帮忙要操作它的界面，改用网页版
+        val ask = decide("ai_app.ask", t, opens = "com.deepseek.chat", declined = setOf("com.deepseek.chat"))
+        assertEquals(DENY, ask.verdict); assertTrue(ask.reason, "web.ask_ai" in ask.reason)
+    }
+
+    @Test fun declinedListIsUsable() {
+        assertEquals(CageTarget.normal(Kind.APP, "com.tencent.mm"), "com.tencent.mm")
+        assertTrue(Declined.apps.size > 90)
+        for ((pkg, name) in Declined.apps) { assertEquals(pkg, CageTarget.normal(Kind.APP, pkg)); assertTrue(pkg, name.isNotBlank() && ' ' !in name)
+            // 固定禁止的不重复列；输入法会出现在所有应用里，不能收
+            assertFalse(pkg, app.fds.tools.screen.ScreenPrivacy.isMoneyApp(pkg)); assertFalse(pkg, "sogou" in pkg || "inputmethod" in pkg || "ime" == pkg.substringAfterLast('.')) }
+        for (own in listOf("app.fds.android", "com.openai.chatgpt", "com.anthropic.claude")) assertFalse(own, own in Declined.apps)
     }
 
     @Test fun generalTrustUsesLists() {

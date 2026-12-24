@@ -74,7 +74,7 @@ internal object AccessRequest {
         if (ask == null) return Outcome(false, "没有弹窗，用户还不知道：$wrong。")
         val record = CageAccess.enforcementRecord(c, subject) ?: return Outcome(false, "权限记录无法读取，不能申请。请用户在权限管理中检查。")
         val current = CageAccess.effective(c, subject)
-        ask.problem(record, current, CageAccess.snapshot(c, subject).blocked)?.let { return Outcome(false, "没有弹窗：$it") }
+        ask.problem(record, current, CageAccess.snapshot(c, subject).blocked, CageAccess.declined(c))?.let { return Outcome(false, "没有弹窗：$it") }
         if (ask.longTerm && refused[holder] == true) return Outcome(false, "用户在这次任务里已经拒绝过长期权限，不要再申请。需要时逐步操作，由用户逐次确认。")
         val generation = CageAccess.generation(subject)
         val external = subject.startsWith("ext:")

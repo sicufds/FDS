@@ -188,6 +188,11 @@ class CageCoreDeviceTest {
         val only: (String) -> Boolean = { it == "a.app" }
         assertTrue(CageRuntime.Scope(emptySet(), only).allows(null, "a.app")); assertFalse(CageRuntime.Scope(emptySet(), only).allows(null, "b.app"))
         assertFalse(CageRuntime.Scope(setOf("x.y"), only).allows(null, "a.app"))
+        // 默认不操作的应用：认出来就拦，认不出来时和没有禁令一样
+        val soft = CageRuntime.Scope(emptySet(), setOf("com.tencent.mm"), null)
+        assertTrue(soft.loose); assertFalse(soft.strict); assertTrue(soft.allows(null, null)); assertTrue(soft.allows(emptySet(), "a.app")); assertTrue(soft.allows(setOf("a.app")))
+        assertFalse(soft.allows(null, "com.tencent.mm")); assertFalse(soft.allows(setOf("a.app", "com.tencent.mm"))); assertFalse(soft.permits("com.tencent.mm")); assertTrue(soft.permits("a.app"))
+        assertFalse(CageRuntime.Scope(emptySet(), setOf("a.app"), only).allows(setOf("a.app")))
         assertNull(CageRuntime.scopeFor(ctx, id, Fake("screen.tap").descriptor, emptySet()))
     }
 
@@ -396,5 +401,21 @@ class CageCoreDeviceTest {
             for (p in listOf(me, gpt)) assertEquals(CageGate.Verdict.DENY, v(p, "calc.eval"))
             assertFalse(CageAccess.addCommonBans(ctx, setOf(Ban(Ban.ALL, Kind.APP, claude))))
         } finally { app.fds.relay.ExternalPairing.current = pairing; prefs.edit().apply { if (old == null) remove(key) else putString(key, old) }.commit() }
+    }
+
+    /** 默认禁令：新装就有，用户解除过的不会自己回来，恢复立即生效，正在跑的任务要作废。 */
+    @Test fun declinedAppsFollowTheUsersChoice() {
+        val key = "cage_declined_lifted_v1"; val old = prefs.getStringSet(key, null)?.toSet(); val wx = "com.tencent.mm"; val me = "local:" + Principals.pinLocal(ctx).roleId
+        fun v(id: String) = CageRuntime.decide(ctx, me, Any(), Fake(id).descriptor, call(id, "package" to wx).arguments).verdict
+        try {
+            assertTrue(prefs.edit().remove(key).remove("cage_ban_all_v1").putString("cage_records_v1", JsonObject(mapOf(me to Cage.encode(CageRecord(Level.T)))).toString()).commit())
+            Principals.put(ctx, me, Principals.Policy())
+            assertTrue(wx in CageAccess.declined(ctx)); assertEquals(CageGate.Verdict.DIRECT, v("device.open_app"))
+            assertFalse(CageAccess.canRequest(ctx, me, Lists(apps = setOf(wx)))); assertTrue(CageAccess.canRequest(ctx, me, Lists(apps = setOf("a.app"))))
+            assertTrue(prefs.edit().putStringSet(key, setOf(wx)).commit()); assertFalse(wx in CageAccess.declined(ctx)); assertTrue("com.taobao.taobao" in CageAccess.declined(ctx))
+            assertTrue(CageAccess.canRequest(ctx, me, Lists(apps = setOf(wx))))
+            val before = CageAccess.generation(me); assertTrue(CageAccess.restoreDeclined(ctx, wx)); assertTrue(wx in CageAccess.declined(ctx)); assertNotEquals(before, CageAccess.generation(me))
+            assertTrue(prefs.edit().putString(key, "坏").commit()); assertTrue(wx in CageAccess.declined(ctx))
+        } finally { prefs.edit().apply { if (old == null) remove(key) else putStringSet(key, old) }.commit() }
     }
 }

@@ -191,6 +191,7 @@ class RelayService : Service() {
         fun norm(k: Kind, v: Set<String>) = v.mapNotNull { CageTarget.normal(k, it) }.toSet()
         val scope = Lists(norm(Kind.APP, apps), norm(Kind.FOLDER, folders), norm(Kind.REPO, repos))
         val expectedGeneration = CageAccess.generation(principal)
+        scope.apps.firstOrNull { it in CageAccess.declined(this) }?.let { return false to app.fds.core.cage.Declined.why(it, "trust.request") }
         if (scope.apps.size != apps.size || scope.repos.size != repos.size ||
             scope.folders.size != folders.size || !CageAccess.canRequest(this, principal, scope))
             return false to "这个范围不能申请：格式不对、与用户的禁令重叠，或该智能体已暂停、仅对话。不要申请解除禁令。"

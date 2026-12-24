@@ -14,6 +14,15 @@ class AccessAskTest {
     private val g = CageRecord(Level.G, lists = Lists(apps = setOf("old.app")))
     private fun ask(l: Level?, lists: Lists = some, h: Int? = 24) = AccessAsk(l, lists, h)
 
+    @Test fun declinedAppsCannotBeRequested() {
+        val r = CageRecord(Level.Z, fallback = Level.CHAT); val wx = "com.tencent.mm"
+        for (level in listOf(null, Level.G)) {
+            val ask = AccessAsk(level, Lists(apps = setOf("a.app", wx)))
+            assertNull(ask.problem(r, Level.Z, false)); assertTrue(ask.problem(r, Level.Z, false, setOf(wx))!!.contains("微信"))
+            assertNull(AccessAsk(level, Lists(apps = setOf("a.app"))).problem(r, Level.Z, false, setOf(wx)))
+        }
+    }
+
     @Test fun whatCannotBeRequestedNeverReachesThePopup() {
         assertNull(ask(null).problem(z, Level.Z, false)); assertNull(ask(Level.G).problem(z, Level.Z, false)); assertNull(ask(Level.T).problem(g, Level.G, false))
         for (l in listOf(Level.DPM, Level.Z, Level.CHAT)) assertNotNull("$l", ask(l).problem(g, Level.G, false))
