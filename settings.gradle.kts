@@ -15,7 +15,6 @@ dependencyResolutionManagement {
             url = uri("https://jitpack.io")
             content {
                 includeGroup("com.github.k2-fsa.sherpa-onnx")
-                includeModule("com.github.MuntashirAkon.spake2-java", "spake2-java")
             }
         }
     }

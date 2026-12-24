@@ -1,6 +1,7 @@
 package app.fds.tools.shizuku
 
 import android.content.Context
+import app.fds.launcher.BuiltInShell
 import app.fds.update.confirmationGate
 import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
@@ -46,8 +47,8 @@ object ShizukuShell {
 
     private fun shizukuReady(): Boolean = running() && granted()
 
-    /** True when commands can be run right now (through Shizuku, or through root if the user allowed it). */
-    fun ready(): Boolean = shizukuReady() || rootEnabled
+    /** True when commands can be run right now (FDS 自带的服务、Shizuku，或用户允许的 root). */
+    fun ready(): Boolean = BuiltInShell.ready() || shizukuReady() || rootEnabled
 
     /**
      * Asks for root once (the root manager app, e.g. Magisk or KernelSU, shows its own allow box).
@@ -91,16 +92,18 @@ object ShizukuShell {
 
     // Typed read-only diagnostic used only by the existing foreground/account path.
     // If Shizuku goes away, fail closed. Never surprise the user with a Root fallback.
-    internal fun authorizedShizuku(): Boolean = shizukuReady()
+    internal fun authorizedShizuku(): Boolean = BuiltInShell.ready() || shizukuReady()
 
     internal fun readResumedActivities(): String? = confirmationGate.input<String?>(null) {
-        if (!shizukuReady()) null else try {
-            val (code, out) = runShizuku("dumpsys activity activities | grep -E '^[[:space:]]*(topResumedActivity[[:space:]]*=|mResumedActivity[[:space:]]*:)'")
-            out.takeIf { code == 0 && shizukuReady() && it.length < 6000 }
+        if (!authorizedShizuku()) null else try {
+            val (code, out) = (if (BuiltInShell.ready()) BuiltInShell::run2 else ::runShizuku)("dumpsys activity activities | grep -E '^[[:space:]]*(topResumedActivity[[:space:]]*=|mResumedActivity[[:space:]]*:)'")
+            out.takeIf { code == 0 && authorizedShizuku() && it.length < 6000 }
         } catch (_: Exception) { null }
     }
 
     private fun runAdmitted(command: String): Pair<Int, String> {
+        // 先用自带的。它断开时不能换一条路再做一遍：刚才那一步可能已经执行了
+        if (BuiltInShell.ready()) return BuiltInShell.run(command).let { (code, out) -> code to out.trim().take(6000) }
         if (!shizukuReady() && rootEnabled) return runRoot(command)
         return runShizuku(command)
     }

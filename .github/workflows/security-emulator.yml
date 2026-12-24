@@ -173,8 +173,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, pathlib, xml.etree.ElementTree as ET
-          required = {('app.fds.core.isolation.BridgePairingKeysTest', 'signingReuseForgetAndReplacement'),
-                      ('app.fds.relay.RelayResetDeviceTest', 'rotateClearsSavedGrantAndLeavesRelayOff'),
+          required = {('app.fds.relay.RelayResetDeviceTest', 'rotateClearsSavedGrantAndLeavesRelayOff'),
                       ('app.fds.core.cage.NotificationFrameDeviceTest', 'ordinaryPageIsReadableAndShadeAndBannerAreDetected'),
                       ('app.fds.core.cage.CageCoreDeviceTest', 'approvalTaskGrantTighteningAndBansAreEnforcedByCore'),
                       ('app.fds.core.cage.CageCoreDeviceTest', 'bannedAppOnScreenBlocksDecisionAndFinalTouch'),

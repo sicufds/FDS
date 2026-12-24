@@ -1,0 +1,74 @@
+package app.fds.launcher
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.nsd.NsdManager
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import androidx.test.platform.app.InstrumentationRegistry
+import app.fds.tools.shizuku.ShizukuShell
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/** 内置高级权限：和系统真正的无线调试配对、连接、启动，再执行命令、停止、拒绝冒充。 */
+class LauncherDeviceTest {
+    private val inst = InstrumentationRegistry.getInstrumentation(); private val ctx = inst.targetContext; private val ui = inst.uiAutomation
+    private fun sh(c: String) = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(c)).use { String(it.readBytes()).trim() }
+    private fun note(s: String) = Log.i("FdsLive", "NOTICE launcher: $s")
+    private fun until(what: String, ms: Long = 20_000, ok: () -> Boolean) { val end = System.currentTimeMillis() + ms; while (!ok()) { assertTrue(what, System.currentTimeMillis() < end); Thread.sleep(200) } }
+    @After fun clean() { BuiltInShell.forget(); ui.dropShellPermissionIdentity(); sh("settings put global adb_wifi_enabled 0"); sh("settings delete global ${ShellWire.PROOF}") }
+
+    private fun find(pairing: Boolean): Int? { val got = java.util.concurrent.atomic.AtomicReference<Int?>(); val done = CountDownLatch(1)
+        inst.runOnMainSync { PortFinder(ctx.getSystemService(NsdManager::class.java), pairing, 20_000) { got.set(it); done.countDown() }.start() }; done.await(25, TimeUnit.SECONDS); return got.get() }
+
+    /** 让系统打开配对，拿到它显示的六位码和端口。 */
+    private fun window(): Pair<String, Int> {
+        var code = ""; var port = 0; val both = CountDownLatch(2)
+        val r = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent) {
+            i.getStringExtra("pairing_code")?.takeIf { code.isEmpty() }?.let { code = it; both.countDown() }
+            i.getIntExtra("adb_port", 0).takeIf { it > 0 && port == 0 }?.let { port = it; both.countDown() } } }
+        ui.adoptShellPermissionIdentity()
+        ctx.registerReceiver(r, IntentFilter("com.android.server.adb.WIRELESS_DEBUG_PAIRING_RESULT"), null, null, Context.RECEIVER_EXPORTED)
+        try { note("pairing window: " + sh("service call adb 8").take(60)); assertTrue("code=${code.length} port=$port", both.await(20, TimeUnit.SECONDS)) } finally { ctx.unregisterReceiver(r); ui.dropShellPermissionIdentity() }
+        return code to port
+    }
+
+    @Test fun pairsStartsRunsAndStopsWithTheSystemsOwnWirelessDebugging() {
+        assumeTrue(BuiltInShell.supported); BuiltInShell.init(ctx); BuiltInShell.forget(); assertEquals(BuiltInShell.State.UNPAIRED, BuiltInShell.state())
+        sh("svc wifi enable"); until("wifi", 40_000) { "is connected to" in sh("cmd wifi status") }
+        val bssid = Regex("BSSID: ([0-9a-f:]{17})").find(sh("cmd wifi status"))?.groupValues?.get(1); note("wifi $bssid")
+        sh("settings put global adb_wifi_enabled 1"); Thread.sleep(1_500); sh("service call adb 4 i32 1 s16 $bssid"); Thread.sleep(500); sh("settings put global adb_wifi_enabled 1")
+        var wifi = 0; until("wireless debugging is on; enabled=" + sh("settings get global adb_wifi_enabled")) { wifi = sh("getprop service.adb.tls.port").toIntOrNull() ?: 0; wifi > 0 }
+        note("connect port ok, found by broadcast: ${find(false) == wifi}")
+
+        // 没配对过：系统不认；码不对：配不上
+        val stranger = runCatching { AdbLink.run(AdbIdentity.create(), wifi, "id", ByteArray(0)) }.exceptionOrNull(); assertTrue("$stranger", stranger is AdbLink.NotPaired)
+        val (one, p1) = window(); val wrong = (if (one[0] == '9') "1" else "9") + one.drop(1)
+        val bad = runCatching { BuiltInShell.pair(p1, wrong.toCharArray()) }.exceptionOrNull(); assertTrue("$bad", bad is AdbLink.WrongCode); assertEquals(BuiltInShell.State.UNPAIRED, BuiltInShell.state())
+        sh("service call adb 11"); Thread.sleep(1_000)
+
+        val (code, p2) = window(); note("pairing port found by broadcast: ${find(true) == p2}")
+        val chars = code.toCharArray(); BuiltInShell.pair(p2, chars); assertTrue(chars.all { it == '\u0000' }); assertEquals(BuiltInShell.State.OFF, BuiltInShell.state()); note("paired")
+        val t = System.nanoTime(); BuiltInShell.start(wifi); note("started in ${(System.nanoTime() - t) / 1_000_000} ms"); assertEquals(BuiltInShell.State.READY, BuiltInShell.state())
+
+        assertEquals(0 to "2000", BuiltInShell.run("id -u").let { it.first to it.second.trim() }); assertTrue(ShizukuShell.ready())
+        assertEquals(3, BuiltInShell.run("echo '中文 '\"'\"; exit 3").also { assertEquals("中文 '", it.second.trim()) }.first)
+        assertEquals(124, BuiltInShell.run("sleep 30", 500).first)
+        val long = BuiltInShell.run("seq 1 200000"); assertEquals(ShellMain.MAX, long.second.length); assertEquals(0 to "still here", ShizukuShell.run("echo still here"))
+        val n = System.nanoTime(); repeat(50) { BuiltInShell.run("true") }; note("one command ${(System.nanoTime() - n) / 50_000_000} ms")
+        assertEquals("null", sh("settings get global ${ShellWire.PROOF}")); assertFalse("the key must not be on a command line", Regex("[A-Za-z0-9+/]{43}=").containsMatchIn(sh("ps -A -o ARGS")))
+
+        // 关掉无线调试以后还在不在：各家不一样，只记下来
+        sh("settings put global adb_wifi_enabled 0"); Thread.sleep(2_500); note("still running after wireless debugging is off: ${BuiltInShell.ping()}")
+        if (BuiltInShell.ready()) { BuiltInShell.stop(); until("gone") { "fds_launcher" !in sh("ps -A -o ARGS") } }
+        assertEquals(BuiltInShell.State.OFF, BuiltInShell.state()); assertTrue(runCatching { BuiltInShell.run("id") }.isFailure)
+    }
+}

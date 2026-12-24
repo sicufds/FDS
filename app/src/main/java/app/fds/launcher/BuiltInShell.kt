@@ -1,0 +1,120 @@
+package app.fds.launcher
+
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import app.fds.core.ai.KeyVault
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+
+/**
+ * FDS 自带的高级权限服务，不用另装 Shizuku。配对和启动都由用户在本机完成（[LauncherService]）。
+ * 这里只管它在不在、把命令交给它。谁能用、用来做什么，仍由 Core 和现有工具的护栏决定，这个类不注册成工具。
+ */
+object BuiltInShell {
+    enum class State { UNSUPPORTED, UNPAIRED, OFF, READY }
+    private const val SLOT = "launcher"
+    private class Saved(val identity: String, val token: ByteArray, val port: Int, val paired: Boolean) {
+        fun text() = listOf(identity, Base64.getEncoder().encodeToString(token), port, paired).joinToString("|")
+    }
+    private class Live(val s: Socket, val i: DataInputStream, val o: DataOutputStream)
+
+    val supported get() = Build.VERSION.SDK_INT >= 31
+    private lateinit var app: Context
+    @Volatile private var saved: Saved? = null
+    @Volatile private var live: Live? = null
+    private var door: ServerSocket? = null
+    /** 最近一次没成功的原因，给页面看。 */
+    @Volatile var problem = ""
+        internal set
+
+    /** 应用启动时调用：配对过就开门，等还在运行的服务连回来。 */
+    fun init(c: Context) { app = c.applicationContext; if (supported) Thread({ try { load()?.takeIf { it.paired }?.let(::open) } catch (_: Exception) { } }, "fds-launcher").apply { isDaemon = true; start() } }
+
+    private fun load(): Saved? = saved ?: KeyVault(app).load(SLOT)?.split('|')?.takeIf { it.size == 4 }?.let { Saved(it[0], Base64.getDecoder().decode(it[1]), it[2].toInt(), it[3] == "true") }?.also { saved = it }
+    private fun keep(s: Saved) { KeyVault(app).save(s.text(), SLOT); saved = s }
+
+    fun state(): State = when { !supported -> State.UNSUPPORTED; ready() -> State.READY; saved?.paired == true -> State.OFF; else -> State.UNPAIRED }
+    /** 连接断了要马上知道，不能等到执行命令才发现。对面不会主动说话，读得到东西就是断了。 */
+    fun ready(): Boolean { val l = live ?: return false; if (!lock.tryAcquire()) return true
+        return try { l.s.soTimeout = 1; try { l.i.read(); drop(l); false } catch (_: java.net.SocketTimeoutException) { true } catch (_: java.io.IOException) { drop(l); false } } finally { lock.release() } }
+
+    /** 配对。阻塞，在后台线程用；失败时抛出，message 可以直接给用户看。 */
+    @androidx.annotation.RequiresApi(31)
+    internal fun pair(port: Int, code: CharArray) {
+        val was = try { load() } catch (_: Exception) { null }
+        val id = was?.let { AdbIdentity.load(it.identity) } ?: AdbIdentity.create()
+        AdbLink.pair(id, port, code)
+        keep(Saved(id.save(), was?.token ?: ByteArray(32).also { SecureRandom().nextBytes(it) }, was?.port ?: 0, true)); problem = ""
+    }
+
+    /** 连上无线调试，启动服务，等它回来报到。 */
+    @androidx.annotation.RequiresApi(31)
+    internal fun start(port: Int) {
+        if (ready() && ping()) return
+        var s = load()?.takeIf { it.paired } ?: throw AdbLink.NotPaired()
+        s = open(s)
+        val apk = app.applicationInfo.sourceDir; check(Regex("[\\w/=.~+-]+").matches(apk))
+        // 口令走标准输入，不出现在命令行里。先离开无线调试的进程组：关掉无线调试时，系统会结束它带起来的一整组
+        val command = "read -r FDS_T; export FDS_T; for g in /acct /dev/cg2_bpf /sys/fs/cgroup; do echo \$\$ > \$g/cgroup.procs; done 2>/dev/null; " +
+            "CLASSPATH=$apk setsid /system/bin/app_process /system/bin --nice-name=fds_launcher ${ShellMain::class.java.name} ${s.port} </dev/null >/dev/null 2>&1 & echo started"
+        val said = try { AdbLink.run(AdbIdentity.load(s.identity), port, command, (Base64.getEncoder().encodeToString(s.token) + "\n").toByteArray()) }
+            catch (e: AdbLink.NotPaired) { keep(Saved(s.identity, s.token, s.port, false)); throw e }
+        if ("started" !in said) throw java.io.IOException("服务没有启动：" + said.trim().take(120))
+        val end = System.nanoTime() + 20_000_000_000L
+        while (!ready()) { if (System.nanoTime() > end) throw java.io.IOException("服务启动了，但没有连回 FDS。再试一次；还不行就重启手机"); Thread.sleep(100) }
+        problem = ""
+    }
+
+    /** 开门等服务来连。端口被别的应用占了就换一个。 */
+    @Synchronized private fun open(s: Saved): Saved {
+        if (door?.isClosed == false) return saved!!
+        val here = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+        val d = try { if (s.port == 0) throw java.io.IOException() else ServerSocket(s.port, 4, here) } catch (_: java.io.IOException) { ServerSocket(0, 4, here) }
+        door = d; val now = if (d.localPort == s.port) s else Saved(s.identity, s.token, d.localPort, s.paired).also(::keep)
+        Thread({ while (!d.isClosed) { val c = try { d.accept() } catch (_: java.io.IOException) { break }; try { meet(c, now.token) } catch (_: Exception) { try { c.close() } catch (_: Exception) { } } } }, "fds-launcher-door").apply { isDaemon = true; start() }
+        return now
+    }
+
+    /** 互相核对身份。冒充的应用写不了系统设置，过不了最后一关。 */
+    private fun meet(c: Socket, key: ByteArray) {
+        c.soTimeout = 8_000; c.tcpNoDelay = true
+        val i = DataInputStream(c.inputStream.buffered()); val o = DataOutputStream(c.outputStream.buffered())
+        if (i.readInt() != ShellWire.VERSION) { c.close(); return }
+        val theirs = ByteArray(32).also(i::readFully); val mine = ShellWire.nonce()
+        o.write(mine); o.write(ShellWire.mac(key, "app", theirs, mine)); o.flush()
+        val uid = i.readInt(); val proof = Settings.Global.getString(app.contentResolver, ShellWire.PROOF).orEmpty()
+        val right = ShellWire.hex(ShellWire.mac(key, "service", theirs, mine))
+        if (uid !in setOf(0, 2000) || !MessageDigest.isEqual(proof.toByteArray(), right.toByteArray())) { c.close(); return }
+        o.writeInt(1); o.flush(); c.soTimeout = 0
+        val old = live; live = Live(c, i, o); try { old?.s?.close() } catch (_: Exception) { }
+    }
+
+    /** 一次只说一件事。 */
+    private val lock = java.util.concurrent.Semaphore(1)
+    /** 执行 FDS 自己拼好的命令。服务不在时抛出。 */
+    internal fun run(command: String, limitMs: Int = 60_000): Pair<Int, String> {
+        if (!ready()) throw java.io.IOException("FDS 的高级权限服务没有运行")
+        lock.acquire()
+        return try { talk(live ?: throw java.io.IOException("FDS 的高级权限服务没有运行"), command, limitMs) } finally { lock.release() }
+    }
+    private fun talk(l: Live, command: String, limitMs: Int): Pair<Int, String> =
+        try {
+            l.s.soTimeout = limitMs + 5_000; l.o.writeInt(limitMs); ShellWire.put(l.o, command.toByteArray()); l.o.flush()
+            val code = l.i.readInt(); code to String(ShellWire.get(l.i, ShellMain.MAX))
+        } catch (e: java.io.IOException) { drop(l); throw java.io.IOException("FDS 的高级权限服务断开了，不能确定刚才那一步有没有执行") }
+    internal fun run2(command: String) = run(command, 5_000)
+    private fun drop(l: Live) { if (live === l) live = null; try { l.s.close() } catch (_: Exception) { } }
+    /** 真的问一声，不只看连接在不在。 */
+    fun ping(): Boolean = try { run("id -u", 3_000).let { it.first == 0 && it.second.trim() in setOf("0", "2000") } } catch (_: Exception) { false }
+
+    fun stop() { val l = live ?: return; lock.acquire(); try { l.o.writeInt(ShellWire.STOP); l.o.flush() } catch (_: Exception) { } finally { drop(l); lock.release() } }
+    /** 停掉服务并删除本机的钥匙。系统「已配对的设备」里那一条要用户自己删。 */
+    @Synchronized fun forget() { stop(); try { door?.close() } catch (_: Exception) { }; door = null; KeyVault(app).clear(SLOT); saved = null; problem = "" }
+}

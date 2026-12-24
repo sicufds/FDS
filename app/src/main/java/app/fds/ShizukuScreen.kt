@@ -39,13 +39,14 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
     var state by remember { mutableStateOf(ShizukuShell.state(context)) }
     var allow by remember { mutableStateOf(prefs.getBoolean("allow_shizuku", false)) }
     var rootOk by remember { mutableStateOf(prefs.getBoolean("root_ok", false)) }
+    var own by remember { mutableStateOf(false) }
     var rootMsg by remember { mutableStateOf("") }
     var setupMsg by remember { mutableStateOf("") }
     var rootBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         while (true) {
-            state = ShizukuShell.state(context)
+            state = ShizukuShell.state(context); own = app.fds.launcher.BuiltInShell.ready()
             delay(1000)
         }
     }
@@ -57,11 +58,10 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
         SkinHead("高级权限", onBack)
         Text(
             "开启后 AI 可以：强制停止应用、开关 WLAN/蓝牙/移动数据/飞行模式、列出全部应用。" +
-                "每个动作仍会先问你，支付、银行类应用不会被碰。通过 Shizuku（没 root）或 Root（已 root）任选一种即可。",
+                "每个动作仍会先问你，支付、银行类应用不会被碰。下面三种任选一种，优先用 FDS 自带的。",
             style = MaterialTheme.typography.bodySmall
         )
-        // 内置启动器还不能用，只在测试包里显示
-        if (context.packageName == BridgeDiagnostics.TEST_PACKAGE) BridgeGuideSection { openBridgeSetupSettings(context) }
+        app.fds.launcher.LauncherSection()
         Text("Shizuku", style = MaterialTheme.typography.titleSmall)
         when (state) {
             ShizukuState.NOT_INSTALLED -> {
@@ -138,7 +138,7 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
             }) { Text("检测并授权 Root") }
             if (rootMsg.isNotEmpty()) Text(rootMsg, style = MaterialTheme.typography.bodySmall)
         }
-        if (state == ShizukuState.READY || rootOk) {
+        if (own || state == ShizukuState.READY || rootOk) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("允许 AI 使用高级权限", modifier = Modifier.weight(1f))
                 Switch(checked = allow, onCheckedChange = {

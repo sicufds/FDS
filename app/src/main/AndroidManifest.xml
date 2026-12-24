@@ -162,11 +162,6 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.DeviceDefault.Dialog" />
         <activity
-            android:name=".BridgePairingActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale" />
-        <activity
             android:name=".HeldApprovalActivity"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -180,6 +175,14 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".launcher.LauncherService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Guides the user through pairing and starting the built-in shell service" />
+        </service>
         <service
             android:name=".plugin.PluginFloatService"
             android:exported="false"

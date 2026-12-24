@@ -1,0 +1,72 @@
+name: Launcher Test
+
+# 只跑内置高级权限的设备测试：和模拟器里系统自己的无线调试配对、启动。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+          cache-disabled: true
+      - name: Run on an emulator
+        shell: bash
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore app/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 7 -dname "CN=FDS Disposable Emulator"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android" ANDROID_AVD_HOME="$RUNNER_TEMP/android/avd"
+          mkdir -p "$ANDROID_AVD_HOME" out
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          TOOLS="$(ls -d "$SDK"/cmdline-tools/*/bin | tail -1)"
+          export PATH="$SDK/platform-tools:$SDK/emulator:$TOOLS:$PATH"
+          (yes || true) | sdkmanager --install emulator platform-tools "platforms;android-36" "system-images;android-$API;google_apis;x86_64" > out/sdk.log
+          avdmanager create avd --force --name t --package "system-images;android-$API;google_apis;x86_64" <<< no
+          emulator -avd t -port 5554 -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect -accel on > out/emulator.log 2>&1 &
+          trap 'adb -s emulator-5554 emu kill || true' EXIT
+          gradle -PfdsSecurityEmulator=true :app:assembleDebug :app:assembleDebugAndroidTest
+          for i in $(seq 1 150); do [ "$(timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ] && break; sleep 2; done
+          adb -s emulator-5554 shell settings put global hide_error_dialogs 1
+          adb -s emulator-5554 logcat -b main,system,crash -v time > out/device.log &
+          code=0
+          gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.fds.launcher.LauncherDeviceTest || code=$?
+          sleep 2
+          grep -h 'NOTICE ' out/device.log | sed 's/.*NOTICE /::notice::/' | cut -c1-220 || true
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          n = 0
+          for p in pathlib.Path('app/build/outputs/androidTest-results/connected').rglob('TEST-*.xml'):
+              for c in ET.parse(p).iter('testcase'):
+                  bad = [e for e in c if e.tag in ('failure', 'error', 'skipped')]
+                  n += not bad
+                  for e in bad:
+                      print('FAILED', c.attrib['name'], ' '.join((e.text or '').split())[:1500])
+          print('passed', n)
+          raise SystemExit(0 if n else 'Error: no test passed')
+          PY
+          if [ $code != 0 ]; then grep -hE 'adbd|AdbDebugging|fds_launcher|AndroidRuntime|avc: ' out/device.log | tail -60 | sed 's/^/FAILED log /' | cut -c1-300; fi
+          exit $code

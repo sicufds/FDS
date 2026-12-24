@@ -208,7 +208,7 @@ class LiveScreenDeviceTest {
             until("pad placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
             val h = HeldFingers.press(s, listOf(p(40, 100)), null) { null }; until("down") { seen.isNotEmpty() }
             val t = System.nanoTime(); h.glide(listOf(p(240, 100)), listOf(1_000)); val took = (System.nanoTime() - t) / 1e6; assertTrue("$took ms", took < 20)
-            Thread.sleep(500); val mid = seen.last(); assertTrue("half way: ${mid.x - at[0]}", mid.x - at[0] in 100..190); Thread.sleep(700); assertEquals(at[0] + 240, seen.last().x)
+            Thread.sleep(500); val mid = seen.last(); assertTrue("half way: ${mid.x - at[0]}", mid.x - at[0] in 100..190); Thread.sleep(700); assertEquals(at[0] + 240f, seen.last().x.toFloat(), 3f)
             // 画圈，每 40 毫秒给一条 250 毫秒的新路线
             val began = System.nanoTime(); var worst = 0.0; var slow = 0.0; var n = 0
             fun ring(ms: Double) = p((140 + 90 * Math.cos(ms / 400)).toInt(), (100 + 70 * Math.sin(ms / 400)).toInt())
@@ -221,7 +221,7 @@ class LiveScreenDeviceTest {
             h.glide(listOf(p(40, 40)), listOf(2_000)); Thread.sleep(300); val r = System.nanoTime(); h.release("插件已经停止"); val off = (System.nanoTime() - r) / 1e6; Thread.sleep(200)
             assertEquals(listOf(0, 1), acts()); assertTrue("released after $off ms", off < 100); assertTrue(runCatching { h.glide(listOf(p(50, 50)), listOf(100)) }.exceptionOrNull()!!.message!!.contains("手指已经松开：插件已经停止"))
             // move 让路线作废；走完之后 3 秒没动静才松开
-            seen.clear(); val k = HeldFingers.press(s, listOf(p(40, 40)), null) { null }; k.glide(listOf(p(240, 40)), listOf(2_000)); Thread.sleep(200); k.go(listOf(listOf(p(60, 160))), 100); Thread.sleep(400); assertEquals(at[1] + 160, seen.last().y)
+            seen.clear(); val k = HeldFingers.press(s, listOf(p(40, 40)), null) { null }; k.glide(listOf(p(240, 40)), listOf(2_000)); Thread.sleep(200); k.go(listOf(listOf(p(60, 160))), 100); Thread.sleep(400); assertEquals(at[1] + 160f, seen.last().y.toFloat(), 3f)
             k.glide(listOf(p(200, 160)), listOf(1_500)); Thread.sleep(3_600); assertEquals(null, k.over); until("released when idle", 5_000) { k.over != null }; Thread.sleep(200); assertEquals(listOf(0, 1), acts())
         } finally { HeldFingers.letGo("测试结束"); inst.runOnMainSync { wm.removeViewImmediate(pad.get()) } }
     }

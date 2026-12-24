@@ -1,4 +1,3 @@
-import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -161,32 +160,6 @@ kotlin {
 }
 
 dependencies {
-    if (securityEmulator && !signedUpdateProfile) {
-        debugImplementation("org.conscrypt:conscrypt-android:2.5.2")
-        debugImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
-        // Resolve just the JAR. Only the verified copy reaches the classpath.
-        val bootstrapJar = configurations.detachedConfiguration(
-            project.dependencies.create("com.github.MuntashirAkon.spake2-java:spake2-java:3.0.0@jar")
-        ).apply { isTransitive = false }
-        val checkedJar = layout.buildDirectory.file("verified-b2/spake2-java-3.0.0.jar")
-        val expected = "f7be2826afb0fd4fb2a9c328d4f26adc12fb8b8832413741367f476de4d1a30d"
-        val verifyJar = tasks.register("verifyBridgeSpake2") {
-            inputs.files(bootstrapJar)
-            inputs.property("expectedSha256", expected)
-            outputs.file(checkedJar)
-            outputs.upToDateWhen { false }
-            doLast {
-                val bytes = bootstrapJar.singleFile.readBytes()
-                val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-                    .joinToString("") { "%02x".format(it) }
-                check(digest == expected) { "B2 SPAKE2 artifact checksum mismatch" }
-                val dest = checkedJar.get().asFile
-                dest.parentFile.mkdirs()
-                dest.writeBytes(bytes)
-            }
-        }
-        debugImplementation(files(checkedJar).builtBy(verifyJar))
-    }
     implementation(platform("androidx.compose:compose-bom:2025.01.00"))
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.ui:ui")

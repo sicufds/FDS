@@ -16,6 +16,7 @@ class FdsApp : Application() {
         val prefs = getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
         prefs.edit().remove(app.fds.relay.DevTask.ENABLE).remove("touch_shield").apply()
         app.fds.modules.ModuleHost.init(this)
+        app.fds.launcher.BuiltInShell.init(this)
         // 配对更新：先同步恢复升级闸门（先于任何任务入口），再在后台核实上次安装；核实前闸门保持关闭
         app.fds.update.UpgradeGate.init(this)
         if (BuildConfig.FDS_WORKER_PRODUCTION) Thread {
