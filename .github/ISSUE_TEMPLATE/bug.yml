@@ -1,0 +1,54 @@
+name: 遇到问题
+description: 有功能用不了、报错或闪退
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 你做了什么，本来以为会怎样，结果怎样。有截图更好，先遮掉个人信息
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎么重现
+      placeholder: |
+        1. 打开……
+        2. 点……
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: FDS 版本
+      description: 在「设置」→「帮助与关于」里看
+      placeholder: 1.9.298
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: 手机型号和安卓版本
+      placeholder: 荣耀 X，Android 15
+    validations:
+      required: true
+  - type: dropdown
+    id: brain
+    attributes:
+      label: 用的哪种方式
+      options:
+        - 写插件或运行插件
+        - 外部 AI 连接手机（Claude、ChatGPT 等）
+        - 手机里的智能体，API 钥匙
+        - 手机里的智能体，网页版 AI
+        - 手机本地模型
+        - 其他，或者不确定
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: 插件代码或日志
+      description: 日志在「关于」→「分享日志」。先看一遍，删掉钥匙和个人信息
+      render: text

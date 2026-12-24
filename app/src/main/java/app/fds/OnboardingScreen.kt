@@ -73,7 +73,7 @@ fun OnboardingScreen(
         Text("已完成 $doneN / 4 步" + (if (doneN == 4) "，可以开始用了！" else "。每一步都会说明为什么需要，✓ 表示已经好了。"),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         ProgressLine(doneN / 4f)
-        Text("最少只要做完 ①：写代码、做表格、处理文件和模组都不需要后面的权限。②③④ 是让 AI 操作手机屏幕时才要的，可以以后再开。",
+        Text("最少只要做完 ①：写代码、做表格、处理工作区里的文件都不需要后面的权限。②③④ 是让 AI 操作手机屏幕时才要的，可以以后再开。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Text((if (modelReady) "✓ " else "① ") + "选一个 AI", style = MaterialTheme.typography.titleMedium)
@@ -101,7 +101,7 @@ fun OnboardingScreen(
             Column(Modifier.padding(14.dp)) {
                 Text((if (screenOn) "✓ " else "") + "④ 允许 AI 操作屏幕", style = MaterialTheme.typography.titleMedium)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("读屏幕、打字、点击滑动、截图识别（点击每次都会先问你，银行支付类应用不碰）", modifier = Modifier.weight(1f))
+                    Text("读屏幕、打字、点击滑动、截图识别。智能体从 Z 级开始，每一步都先问你；银行支付类应用不碰", modifier = Modifier.weight(1f))
                     Switch(checked = screenOn, onCheckedChange = onScreenSwitch)
                 }
             }
@@ -120,15 +120,15 @@ fun OnboardingScreen(
         }
 
         Text("⑥ 试一试", style = MaterialTheme.typography.titleMedium)
-        Text("先聊一句，再让它真的动一下手机。做的时候可以在「记录」→ 实时终端，看它每一步在想什么、点了哪里。",
+        Text("先聊一句，再让它真的动一下手机。做的时候可以在「记录」里的实时终端，看它每一步做了什么。",
             style = MaterialTheme.typography.bodySmall)
         Button(enabled = modelReady && !aiRunning, onClick = { onTry("你好，请用两三句话介绍一下你能帮我做什么。") }) { Text("让 AI 自我介绍一下") }
-        Button(enabled = canAiHelp && !aiRunning, onClick = { onTry("打开计算器，算一下 128×7，告诉我结果") }) { Text("让 AI 操作手机：打开计算器算 128×7") }
+        Button(enabled = canAiHelp && !aiRunning, onClick = { onTry("打开浏览器，搜索明天的天气，看完告诉我要不要带伞。只看网页，不要登录，也不要下载东西。") }) { Text("让 AI 操作手机：查明天要不要带伞") }
         if (!canAiHelp) Text("操作手机要先完成 ①②③④。", style = MaterialTheme.typography.bodySmall)
 
         Text("⑦ 试试拿手好戏", style = MaterialTheme.typography.titleMedium)
         Text("FDS 最擅长的两件事：没有电脑也能写程序、处理文件。这两个只要做完 ① 就能试，都在 FDS 自己的工作区里做，不碰你的文件。" +
-            "运行代码前会弹窗问你，点「允许（本次任务里这一类不再问）」就行。", style = MaterialTheme.typography.bodySmall)
+            "如果弹窗问你，勾上「本次任务不再询问」再点「允许」，后面就不会一直问。", style = MaterialTheme.typography.bodySmall)
         Button(enabled = modelReady && !aiRunning, onClick = {
             onTry("在编程工作区写一个 Python 小程序 files/demo/primes.py：找出 1 到 100 里的所有质数，再算它们的和。写完运行，把结果告诉我，并用一两句大白话讲讲代码是怎么算的。")
         }) { Text("让 AI 写个小程序并运行") }
@@ -138,6 +138,6 @@ fun OnboardingScreen(
         if (!modelReady) Text("先做完 ① 选好 AI。", style = MaterialTheme.typography.bodySmall)
 
         Button(onClick = onFinish) { Text("完成引导，进入主页") }
-        Text("以后想再看这个引导：「我的」→ 帮助 → 新手引导。", style = MaterialTheme.typography.bodySmall)
+        Text("以后想再看这个引导：「我的」→ 右上角齿轮 →「帮助与关于」→「新手引导」。", style = MaterialTheme.typography.bodySmall)
     }
 }

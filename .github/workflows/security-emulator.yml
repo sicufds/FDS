@@ -198,6 +198,7 @@ jobs:
                       ('app.fds.plugin.LiveScreenDeviceTest', 'aPluginSeesTheScreenAsItChangesAndPointsToTheRightPlace'),
                       ('app.fds.plugin.LiveScreenDeviceTest', 'nothingIsGivenOnPagesThatAreNotAllowed'),
                       ('app.fds.plugin.ModelDeviceTest', 'aPluginRunsItsOwnModelAndIsToldToDownloadTheModule'),
+                      ('app.fds.TextReadingDeviceTest', 'readsTextWithoutAnywhereToReportUsage'),
                       ('app.fds.update.UpdateCancelTest', 'cancelStopsTheDownloadAndSwitchTakesTheNewerVersion'),
                       ('app.fds.core.ConfirmationAdmissionTest', 'legacyRelayChecksLeaseAgainAtWorkerAdmission'),
                       ('app.fds.core.isolation.PythonPreviewLifecycleTest', 'computeToolRunsThroughLocalCoordinatorWithoutPreviewConsentOrDeviceGrant'),

@@ -1,41 +1,73 @@
 # FDS
 
-**让任何 AI 安全地用好你的安卓手机。**
+**写几行代码，让安卓手机自己看、自己判断、自己动手。**
 
-FDS 是一个开源安卓应用。它不是又一个聊天 AI，而是 AI 和手机之间的一层：给 AI 一套能真正办事的工具，同时把「能做什么」的决定权留在你手里。手机里的 AI 可以用，Claude、ChatGPT 这类外部 AI 配对后也可以用。
+FDS 是一个开源的安卓应用。你可以在手机上写插件，也可以把 Claude、ChatGPT 这类 AI 接到手机上。能做什么、不能做什么，由你决定。只要一部手机，不用电脑。
 
-## 能做什么
+[下载最新版](https://github.com/sicufds/fds-releases/releases/latest)，需要 Android 11 或更高、ARM64 的手机。
 
-- **操作手机**：读屏、点按、输入、打开应用和应用内页面；闹钟、日程、音量、地图等常用动作直接完成；能分清应用和它的分身。
-- **处理文件**：读写 Word、Excel、PDF、图片、压缩包；每个智能体有自己的工作区。
-- **跑代码**：Python、JavaScript、Lua 在隔离环境里运行，不联网、碰不到别处的文件。
-- **对话里的小部件**：图表、计算器、小演示直接画在回复里，能点能改，喜欢的可以存成「我的工具」。
-- **联网与开发**：搜索、读网页、调用开源工具接口；GitHub 拉代码、提交、云端构建，只用一部手机也能做应用。
-- **多个智能体**：可以建多个角色，各有人设、记忆和权限；常做的事自动记成配方，下次更快。
+## 三种用法
 
-## 理念
+### 1. 写插件
 
-- **权限你说了算**：每个智能体单独设级别：C 仅对话、Z 零信任、G 一般信任、T 绝对信任，可以限时，随时能收回。另外可以设禁令，任何级别都不能越过。
-- **做错能撤回**：AI 改、写、删文件前自动备份，一次任务的改动可以一键撤回。
-- **做没做成要核对**：AI 说做完了，FDS 会去看屏幕、看文件，确认是不是真的做成了。
-- **有些事永远不做**：不付款、不输密码和验证码、不碰银行支付类应用、不替你在社交软件里发消息。任何授权都解锁不了这些。
-- **自己选 AI**：自带钥匙（DeepSeek、智谱、Kimi、OpenAI 等），或用网页版 AI、手机本地模型；钥匙加密存在本机。
-- **开源，不收功能费**；你的数据不上传到 FDS 的服务器，只发给你选的 AI 服务商。
+用 JavaScript 写，在手机上编辑和运行，报错会指出是第几行。插件能连续看屏幕、找颜色、按图找图、运行自己的 ONNX 模型、点击、整理文件、读网页。
 
-## 技术
+```js
+const cam = await watch()
+while (true) {
+  const f = await cam.next()
+  const list = await f.find("#ff3b30", { min: 200 })
+  if (list.length > 0) await tap(list[0])
+}
+```
 
-- **统一执行入口**：所有工具调用都经过同一个协调器：校验 → 策略 → 审批 → 备份 → 执行 → 审计。没有绕过它的后门。
-- **配对登录**：外部 AI 通过标准 MCP 连接器接入，用一次性配对码 + OAuth 登录；每个 AI 有独立身份和权限，地址本身不是钥匙，可以单独撤销。
-- **分层能力**：普通权限 → 无障碍 → Shizuku / Root，按设备实际具备的能力选择执行路径；能力不足时明确告诉你，不猜、不静默提权。内置权限启动器（免另装 Shizuku）正在开发。
-- **隔离计算**：代码在不联网、有资源上限的环境里跑，可以随时取消。
-- Kotlin + Jetpack Compose；GitHub Actions 自动构建、跑单元测试和安卓模拟器安全测试；签名密钥和令牌从不进仓库。
+写好可以做成 `.fdsmod` 发给别人，对方导入就能用，不需要谁来审核。
 
-## 如实说明
+从「我的」→「插件与扩展」→「写一个插件」开始，里面有从第一行代码讲起的说明书。技术细节见 [docs/PLUGIN-SDK.md](docs/PLUGIN-SDK.md)。
 
-- 撤回只管文件。已经发出去的内容、在别的应用里做完的操作撤不回。
-- 手机本地模型、网页版 AI、AI 团队还是预览。
-- 应用里「我的 → 帮助 → FDS 能做什么」有完整清单，「一键自检」能检查每一层是否正常。
+### 2. 把你在用的 AI 接到手机上
 
-## 下载
+支持 MCP 的 AI（Claude、ChatGPT 等）用一次性配对码连接，之后可以在手机上整理文件、打开应用、读屏幕、跑代码。每个 AI 有自己的身份和权限，可以单独收回。
 
-前往[正式版下载页](https://github.com/sicufds/fds-releases/releases/latest)，支持 Android 11 及以上的 ARM64 手机。本仓库用于源码、测试和构建。
+### 3. 直接用手机里的智能体
+
+可以用自己的 API 钥匙，也可以登录 DeepSeek、Kimi 等网页版来用，不需要钥匙。可以建多个智能体，每个有自己的人设、记忆和权限。
+
+## 权限怎么管
+
+每个智能体和插件单独设级别，默认从 Z 级开始。
+
+| 级别 | 意思 |
+| --- | --- |
+| C 仅对话 | 只能聊天 |
+| Z 零信任 | 要动手机时，先问你 |
+| G 一般信任 | 你列出的应用、文件夹、网站可以直接用，其他的先问 |
+| T 绝对信任 | 大部分操作直接做 |
+
+- 级别可以限时，到期自动降回去，也可以随时收回。
+- 可以设禁令，比如「谁都不能碰这个应用」。任何级别都不能越过禁令。
+- 改文件之前自动备份，可以撤回。
+
+**任何级别都不做的事：** 付款和转账、操作银行和支付应用、输入密码和验证码、用你本人的社交账号发送内容、修改 FDS 自己的权限。
+
+## 使用前要知道
+
+- 撤回只管文件。已经发出去的内容、在别的应用里做完的操作，撤不回。
+- 有些应用不允许 AI 或自动化操作，可能会限制你的账号。用之前看一下它的规定。
+- 模型会出错。重要的事请自己核对。
+- 网页版 AI 靠识别网页来工作，网站改版后可能暂时不能用。
+- 用外部 AI 连接手机时，内容会经过 FDS 的中转站。中转站只转发，不保存内容。
+
+每一项数据去了哪里，见[隐私说明](docs/PRIVACY.md)。为什么要这些权限，见[权限说明](docs/PERMISSIONS.md)。
+
+## 参与
+
+- 遇到问题或有想法：[提一个 Issue](https://github.com/sicufds/FDS/issues/new/choose)
+- 想改代码：先看 [CONTRIBUTING.md](CONTRIBUTING.md)
+- 发现安全问题：按 [SECURITY.md](SECURITY.md) 私下告诉我们，不要公开发
+
+FDS 免费，不按功能收费，以 [Apache License 2.0](LICENSE) 开源。
+
+## English
+
+FDS is an open-source Android app that lets you script your phone and connect AI assistants to it. Write JavaScript plugins on the phone itself (live screen frames, colour and image matching, your own ONNX models, taps, files, web), or pair an MCP client such as Claude or ChatGPT. Every agent and plugin has its own permission level, bans override every level, and file changes can be undone. Payments, banking apps, passwords and sending from your own social accounts are off limits at every level. Android 11+, ARM64. The app and its guide are in Chinese for now.

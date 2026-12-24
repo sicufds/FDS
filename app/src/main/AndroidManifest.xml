@@ -62,6 +62,14 @@
         android:icon="@mipmap/ic_launcher"
         android:label="FDS"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- 文字识别用的 ML Kit 自带使用统计。去掉它的发送端，事件没有地方可发，识别不受影响 -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            android:exported="false">
+            <meta-data
+                android:name="backend:com.google.android.datatransport.cct.CctBackendFactory"
+                tools:node="remove" />
+        </service>
         <service
             android:name=".tools.screen.FdsAccessibilityService"
             android:exported="true"

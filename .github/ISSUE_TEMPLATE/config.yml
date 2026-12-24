@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全问题
+    url: https://github.com/sicufds/FDS/security
+    about: 绕过权限、泄露数据这类问题请私下报告，不要公开发

@@ -1,0 +1,15 @@
+name: 提个想法
+description: 想要的功能、插件缺的接口、用着别扭的地方
+labels: [idea]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: 你想做成什么事
+      description: 先说要做的事，再说想要的功能
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: 现在是怎么做的，卡在哪里
