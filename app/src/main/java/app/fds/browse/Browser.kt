@@ -19,7 +19,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.Surface
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JsResult
@@ -58,6 +57,9 @@ object Browser {
     const val USER = "user"
 
     internal val main = Handler(Looper.getMainLooper())
+    /** 用户正开着浏览器的页面看：他可能在登录，这时智能体截不到手机屏幕。 */
+    internal val lookers: MutableSet<Any> = ConcurrentHashMap.newKeySet()
+    internal val looking: Boolean get() = lookers.isNotEmpty()
     private val pages = ConcurrentHashMap<String, Page>()
     /** 收起来的页面：下次用时从这里重新打开。 */
     private val left = ConcurrentHashMap<String, String>()
@@ -196,7 +198,7 @@ object Browser {
                 override fun onJsBeforeUnload(v: WebView, u: String, m: String, r: JsResult): Boolean { r.confirm(); return true }
             }
             room.window!!.apply { setFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE); setBackgroundDrawable(android.graphics.drawable.ColorDrawable(-1)) }
-            room.setContentView(web, android.view.ViewGroup.LayoutParams(-1, -1)); room.show()
+            room.setContentView(web, android.view.ViewGroup.LayoutParams(-1, -1)); room.show(); web.viewTreeObserver.addOnDrawListener { fresh = true }
         }
         /** 这个网站进不进得去。用户自己动手时只拦本机和局域网。 */
         internal fun stop(h: String): String? = if (PageRules.inside(h)) "不能访问本机或局域网地址" else if (yours || subject == USER) null else PageRules.site(CageHost.normal(h)) ?: banned(CageHost.normal(h))
@@ -204,8 +206,15 @@ object Browser {
         internal fun destroy() { dead = true; CookieManager.getInstance().flush(); try { web.stopLoading(); room.setContentView(android.view.View(c)); web.destroy() } catch (_: Exception) { }
             try { room.dismiss() } catch (_: Exception) { }; display.release(); sink.close() }
 
-        /** 把画面接到用户正看着的地方；空 = 收回来。 */
-        fun showOn(s: Surface?) { if (!dead) try { display.surface = s ?: sink.surface } catch (_: Exception) { } }
+        /** 上次拿走画面以后，网页又画过新的。 */
+        @Volatile internal var fresh = true
+        /** 把现在的画面拷一份给用户看，拷完在主线程回来。不把这块屏幕直接接过去：有的手机那样是黑的，而拷出来的在哪都有。 */
+        internal fun copy(to: Bitmap, done: (Boolean) -> Unit) { if (dead) return done(false); fresh = false
+            try { android.view.PixelCopy.request(room.window!!, to, { r -> main.post { done(r == android.view.PixelCopy.SUCCESS) } }, back) } catch (_: Exception) { main.post { done(false) } } }
+        /** 正给用户看这一页的是谁。只有他能说「不看了」：连开两次时，先开的退下去不能把后开的画面收走。 */
+        @Volatile internal var viewer: Any? = null
+        /** 用户在看时，网页里的视频也画进这一份画面里，不单独成一层，不然拷不到。 */
+        internal fun seen(on: Boolean) { watched = on; if (!dead) web.setLayerType(if (on) android.view.View.LAYER_TYPE_HARDWARE else android.view.View.LAYER_TYPE_NONE, null) }
         internal fun hook() { if (!dead) web.evaluateJavascript(script) { } }
         /** 用户的手。坐标已经换算成页面这块屏幕上的。 */
         fun touch(e: MotionEvent) { if (!dead) web.dispatchTouchEvent(e) }

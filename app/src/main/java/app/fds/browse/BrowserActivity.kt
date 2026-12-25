@@ -2,12 +2,11 @@ package app.fds.browse
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -23,6 +22,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 看内置浏览器：画面是活的，用手点、划、双指放大都行，字在下面填。登录、验证码、付款都在这里由用户自己来。
+ * 用户自己能截屏；填密码时下面的框只显示圆点，智能体也截不到这一页。
  * 只认用户的手：智能体点这个页面没有反应。用户一伸手，智能体就停下，等他离开这个页面。
  */
 class BrowserActivity : Activity() {
@@ -36,12 +36,14 @@ class BrowserActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         if (intent.getBooleanExtra("close", false)) { Browser.closeAll(); finish(); return }
-        // 这里会填密码：不让截图和录屏拍到
-        window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(layout())
         try { show(intent.getStringExtra("page")?.let(Browser::of) ?: Browser.list().firstOrNull() ?: Browser.open(this, Browser.USER, "我")) }
         catch (e: Exception) { say("浏览器打不开：" + (e.message ?: "")); finish() }
     }
+
+    /** 已经开着时再打开一次：还是这一个页面，换到要看的那一页。 */
+    override fun onNewIntent(i: android.content.Intent) { super.onNewIntent(i); setIntent(i)
+        if (i.getBooleanExtra("close", false)) { Browser.closeAll(); finish() } else i.getStringExtra("page")?.let(Browser::of)?.let(::show) }
 
     private fun label(t: String, size: Float, color: Int) = TextView(this).apply { text = t; textSize = size; setTextColor(color) }
     private fun round(color: Int, edge: Int = 0) = android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = dp(14).toFloat(); if (edge != 0) setStroke(maxOf(1, dp(1)), edge) }
@@ -67,8 +69,10 @@ class BrowserActivity : Activity() {
     private fun header() { val p = page ?: return; tabs.removeAllViews()
         for (x in Browser.list()) tabs.addView(button((if (x.keep) "● " else "") + x.name + "：" + x.host.ifEmpty { "空白页" }, x === p) { show(x) }, LinearLayout.LayoutParams(-2, dp(48)).apply { rightMargin = dp(8) })
         if (!address.isFocused) address.setText(p.url.takeIf { it.startsWith("http") }.orEmpty())
-        state.text = when { p.subject == Browser.USER -> "登录一次，以后智能体也能用这个账号打开这个网站"; p.yours -> "你在操作，${p.name} 停下了。离开这个页面它就接着做"; else -> "${p.name} 在用。想自己来，直接点网页" } }
-    private fun show(p: Browser.Page) { page?.let { it.showOn(null); it.watched = false; it.yours = false; free(it) }; page = p; p.watched = true; help(p); screen.attach(); header() }
+        state.text = when { blind > 3 -> "画面出不来，点「刷新」试试"; p.url.isEmpty() || p.url == "about:blank" -> "在上面写网址，或者要搜的词，再点「前往」"; p.subject == Browser.USER -> "登录一次，以后智能体也能用这个账号打开这个网站"; p.yours -> "你在操作，${p.name} 停下了。离开这个页面它就接着做"; else -> "${p.name} 在用。想自己来，直接点网页" } }
+    private fun show(p: Browser.Page) { page?.takeIf { it !== p }?.let(::leave); page = p; take(p); screen.start(); header() }
+    private fun take(p: Browser.Page) { p.viewer = this; p.seen(true); help(p) }
+    private fun leave(p: Browser.Page) { if (p.viewer !== this) return; p.viewer = null; p.seen(false); p.used = System.currentTimeMillis(); if (chosen == null) { p.yours = false; /* 正在选文件时还算用户在用 */ free(p) } }
     private fun help(p: Browser.Page) { p.asker = ::asked; p.taker = ::offered; p.picker = ::choose }
     private fun free(p: Browser.Page) { p.asker = null; p.taker = null; p.picker = null }
     /** 用户动手了。 */
@@ -111,27 +115,46 @@ class BrowserActivity : Activity() {
             if (enter && (t.isEmpty() || r?.yes("ok") == true)) p.key(KeyEvent.KEYCODE_ENTER)
             runOnUiThread { if (t.isEmpty() || r?.yes("ok") == true) field.setText("") else say("先点一下网页里要填的地方") } } } }
 
-    private val watch = object : Runnable { override fun run() { val p = page; if (p != null && Browser.of(p.subject) !== p) { say("这个页面已经关了"); Browser.list().firstOrNull()?.let(::show) ?: run { finish(); return } }; header(); Browser.main.postDelayed(this, 1_000) } }
-    override fun onStart() { super.onStart(); page?.let { it.watched = true; help(it); screen.attach() }; Browser.main.post(watch) }
-    override fun onStop() { Browser.main.removeCallbacks(watch); page?.let { it.showOn(null); it.watched = false; it.used = System.currentTimeMillis(); if (chosen == null) { it.yours = false; /* 正在选文件时还算用户在用 */ free(it) } }; super.onStop() }
+    /** 网页里选中的是密码框：下面的框也只显示圆点，键盘也不记。框里还有字时不变回来，免得露出来。 */
+    private var secret = false; private val aiming = java.util.concurrent.atomic.AtomicBoolean()
+    private fun aim() { val p = page ?: return; if (p.dead || !aiming.compareAndSet(false, true)) return
+        try { work.execute { val on = try { p.js("(function(){let e=document.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;while(e&&e.tagName==='IFRAME'&&e.contentDocument)e=e.contentDocument.activeElement;return JSON.stringify({secret:!!e&&e.tagName==='INPUT'&&e.type==='password'})})()").yes("secret") } catch (_: Exception) { secret } finally { aiming.set(false) }
+            runOnUiThread { if (!isFinishing && page === p && on != secret && (on || field.text.isEmpty())) { secret = on; val text = android.text.InputType.TYPE_CLASS_TEXT
+                field.inputType = if (on) text or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else text; field.typeface = android.graphics.Typeface.DEFAULT; field.setSelection(field.text.length)
+                field.hint = if (on) "在这里填密码，只交给这个网页" else "点网页里的框，再在这里打字" } } } } catch (_: java.util.concurrent.RejectedExecutionException) { aiming.set(false) } }
+
+    private val watch = object : Runnable { override fun run() { val p = page; if (p != null && Browser.of(p.subject) !== p) { say("这个页面已经关了"); Browser.list().firstOrNull()?.let(::show) ?: run { finish(); return } }; header(); aim(); Browser.main.postDelayed(this, 1_000) } }
+    override fun onStart() { super.onStart(); Browser.lookers.add(this); page?.let { take(it); screen.start() }; Browser.main.post(watch) }
+    override fun onStop() { Browser.lookers.remove(this); Browser.main.removeCallbacks(watch); screen.stop(); page?.let(::leave); super.onStop() }
     override fun onDestroy() { chosen?.let { it(null) }; chosen = null; page?.takeIf { !it.watched }?.let { it.yours = false; free(it) }; work.shutdown(); super.onDestroy() }
 
-    /** 网页的画面直接画在这里；手的位置换算回网页的大小。 */
-    internal inner class Screen(c: Context) : SurfaceView(c), SurfaceHolder.Callback {
-        private var ready = false; private var hand = false; private var x0 = 0f; private var y0 = 0f; private var t0 = 0L
-        init { holder.setFixedSize(Browser.W, Browser.H); holder.addCallback(this); contentDescription = "网页画面" }
+    private var blind = 0
+
+    /** 网页的画面画在这里：有新画面才拷，最多一秒三十张；手的位置换算回网页的大小。 */
+    internal inner class Screen(c: Context) : View(c) {
+        // 三张轮着用：一张正显示，一张可能还在往屏幕上送，一张在拷
+        private val sheets = arrayOfNulls<Bitmap>(3); private var next = 0; private var now: Bitmap? = null; private var on = false; private var busy = false; private var last = 0L
+        private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG); private val area = android.graphics.Rect()
+        private var hand = false; private var x0 = 0f; private var y0 = 0f; private var t0 = 0L
+        init { contentDescription = "网页画面"; setBackgroundColor(-1) }
         override fun onMeasure(w: Int, h: Int) { val mw = MeasureSpec.getSize(w); val mh = MeasureSpec.getSize(h); val z = minOf(mw.toFloat() / Browser.W, mh.toFloat() / Browser.H); setMeasuredDimension((Browser.W * z).toInt(), (Browser.H * z).toInt()) }
-        fun attach() { if (ready) page?.showOn(holder.surface) }
-        override fun surfaceCreated(s: SurfaceHolder) {}
-        override fun surfaceChanged(s: SurfaceHolder, f: Int, w: Int, h: Int) { ready = true; attach() }
-        override fun surfaceDestroyed(s: SurfaceHolder) { ready = false; page?.showOn(null) }
+        override fun onDraw(c: android.graphics.Canvas) { val b = now ?: return; area.set(0, 0, width, height); c.drawBitmap(b, null, area, paint) }
+        fun start() { on = true; now = null; blind = 0; page?.fresh = true; invalidate(); Browser.main.removeCallbacks(turn); Browser.main.post(turn) }
+        fun stop() { on = false; Browser.main.removeCallbacks(turn); now = null; sheets.fill(null) }
+        private val turn: Runnable = Runnable { step() }
+        private fun step() { val p = page ?: return; if (!on || busy) return; val t = android.os.SystemClock.uptimeMillis()
+            // 没有新画面就不拷；一秒还是补一次，免得漏掉
+            if (!p.fresh && t - last < 1_000) { Browser.main.postDelayed(turn, 33); return }
+            val b = sheets[next] ?: Bitmap.createBitmap(Browser.W, Browser.H, Bitmap.Config.ARGB_8888).also { sheets[next] = it }; busy = true; last = t
+            p.copy(b) { ok -> busy = false; if (on && page === p) { if (ok) { now = b; next = (next + 1) % sheets.size; blind = 0; invalidate() } else { blind++; p.fresh = true } }
+                if (on) { Browser.main.removeCallbacks(turn); Browser.main.postDelayed(turn, if (ok) maxOf(1L, 33 - (android.os.SystemClock.uptimeMillis() - t)) else 300L) } } }
         @android.annotation.SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
             if (e.actionMasked == MotionEvent.ACTION_DOWN) hand = PluginFloat.byHand(e.flags, e.deviceId)
             if (!hand) return true
             val m = MotionEvent.obtain(e); m.transform(android.graphics.Matrix().apply { setScale(Browser.W.toFloat() / width, Browser.H.toFloat() / height) }); mine { it.touch(m) }
             when (e.actionMasked) { MotionEvent.ACTION_DOWN -> { x0 = e.x; y0 = e.y; t0 = e.eventTime; page?.hook() }; MotionEvent.ACTION_POINTER_DOWN -> t0 = 0L
-                MotionEvent.ACTION_UP -> if (e.eventTime - t0 < 500 && kotlin.math.hypot(e.x - x0, e.y - y0) < android.view.ViewConfiguration.get(context).scaledTouchSlop) pick(m.x, m.y) }
+                MotionEvent.ACTION_UP -> if (e.eventTime - t0 < 500 && kotlin.math.hypot(e.x - x0, e.y - y0) < android.view.ViewConfiguration.get(context).scaledTouchSlop) { pick(m.x, m.y); postDelayed(::aim, 300) } }
             m.recycle(); return true
         }
     }

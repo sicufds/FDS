@@ -59,7 +59,8 @@ object ScreenOcr {
     } }
 
     private fun captureRaw(service: AccessibilityService): Bitmap? {
-        if (Build.VERSION.SDK_INT < 30) return null
+        // 用户正在内置浏览器里，可能在登录：他自己能截屏，智能体不行
+        if (Build.VERSION.SDK_INT < 30 || app.fds.browse.Browser.looking) return null
         val before = PairingScreenGuard.captureWindow(service) ?: return null
         val result = CompletableFuture<Bitmap?>()
         lastError.set(0)

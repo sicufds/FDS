@@ -178,6 +178,7 @@
         <activity
             android:name=".browse.BrowserActivity"
             android:exported="false"
+            android:launchMode="singleTask"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"

@@ -35,9 +35,9 @@ internal object BrowserCheck {
             // 画面
             val far = use("click", "n" to number(now, "底下")); assertEquals("底下", far.str("title")); val shot = p.shot()!!; val blue = (0 until 100).count { shot.getPixel(700 + it, 400) and 0xffffff == 0x2040ff }; note("browser: shot ${shot.width}x${shot.height}, blue $blue"); assertTrue(blue > 80)
             assertEquals("true", use("go", "action" to "up").str("moved"))
-            // 画面接到用户看的地方，再收回来
-            val seen = java.util.concurrent.CountDownLatch(1); val r = android.media.ImageReader.newInstance(Browser.W, Browser.H, android.graphics.PixelFormat.RGBA_8888, 2).apply { setOnImageAvailableListener({ it.acquireLatestImage()?.close(); seen.countDown() }, Browser.main) }
-            onMain { p.showOn(r.surface) }; assertTrue("user sees it", seen.await(5, java.util.concurrent.TimeUnit.SECONDS)); assertNotNull(p.shot()); onMain { p.showOn(null) }; r.close(); assertNotNull(p.shot())
+            // 给用户看的那一份：不管网页动没动，拷出来都是真的画面
+            val copied = java.util.concurrent.CountDownLatch(1); val seen = android.graphics.Bitmap.createBitmap(Browser.W, Browser.H, android.graphics.Bitmap.Config.ARGB_8888); var got = false
+            onMain { p.seen(true); p.copy(seen) { got = it; copied.countDown() } }; assertTrue("copied", copied.await(5, java.util.concurrent.TimeUnit.SECONDS) && got); assertEquals(0x2040ff, seen.getPixel(900, 500) and 0xffffff); onMain { p.seen(false) }
             // 用户伸手：智能体停下；他走了再继续
             p.yours = true; assertTrue("自己用" in why("read")); p.yours = false
             // 社交网站只看不发，同一个页面换个地址
@@ -103,6 +103,31 @@ internal object BrowserCheck {
                 touch(b.left + b.width() * 450f / Browser.W, b.top + b.height() * y.toFloat() / Browser.H)
                 var r: android.graphics.Rect? = null; wait("list with $name", 10_000) { r = find(name); r != null }; Thread.sleep(500); find(name)!!.let { touch(it.exactCenterX(), it.exactCenterY()) }; wait("page got $want, has ${title()}", 10_000) { title() == want } }
             assertFalse(p.dead)
+        } finally { Browser.closeAll(); onMain { } }
+    }
+
+    /** 用户眼睛看到的：真的在手机屏幕上截一张图，网页的颜色得在上面，换了颜色也跟着换；密码框只显示圆点；这时智能体截不到。 */
+    fun eyes(c: android.content.Context, ui: android.app.UiAutomation, onMain: (() -> Unit) -> Unit, note: (String) -> Unit) {
+        val p = Browser.open(c, Browser.USER, "我"); page(p, "<body style='margin:0;background:#2040ff'><input id=p type=password style='position:absolute;left:0;top:0;width:900px;height:200px;background:#2040ff;border:0'><input id=t style='position:absolute;left:0;top:1000px;width:900px;height:200px;background:#2040ff;border:0'></body>", onMain)
+        c.startActivity(android.content.Intent(c, BrowserActivity::class.java).putExtra("page", Browser.USER).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        ui.serviceInfo = ui.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS }
+        fun box(): android.graphics.Rect? { val q = ArrayDeque(ui.windows.mapNotNull { it.root }); while (q.isNotEmpty()) { val n = q.removeFirst(); if (n.contentDescription?.toString() == "网页画面") return android.graphics.Rect().also(n::getBoundsInScreen); for (i in 0 until n.childCount) n.getChild(i)?.let(q::add) }; return null }
+        fun near(a: Int, b: Int) = listOf(16, 8, 0).all { kotlin.math.abs((a shr it and 255) - (b shr it and 255)) < 12 }
+        fun part(want: Int): Int { val b = box() ?: return 0; val s = ui.takeScreenshot()?.let { it.copy(android.graphics.Bitmap.Config.ARGB_8888, false) } ?: return 0
+            return (1..9).sumOf { x -> (4..9).count { y -> near(s.getPixel(b.left + b.width() * x / 10, b.top + b.height() * y / 10), want) } } }
+        try {
+            wait("browser shown", 25_000) { (box()?.height() ?: 0) > 100 }
+            wait("blue on the real screen: ${part(0x2040ff)}/54", 10_000) { part(0x2040ff) > 45 }; note("browser: user sees blue ${part(0x2040ff)}/54")
+            onMain { p.web.evaluateJavascript("document.body.style.background='#e08020'") { } }; wait("then orange: ${part(0xe08020)}/54", 10_000) { part(0xe08020) > 35 }; note("browser: then orange ${part(0xe08020)}/54")
+            // 从通知、对话里再打开一次：画面不能变黑
+            repeat(2) { c.startActivity(android.content.Intent(c, BrowserActivity::class.java).putExtra("page", Browser.USER).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)); Thread.sleep(2_500) }
+            wait("opened again: ${part(0xe08020)}/54", 10_000) { part(0xe08020) > 35 }; assertTrue(p.watched)
+            // 停一会儿不动，画面还在
+            Thread.sleep(3_000); assertTrue("still there", part(0xe08020) > 35)
+            fun hint(t: String): Boolean { val q = ArrayDeque(ui.windows.mapNotNull { it.root }); while (q.isNotEmpty()) { val n = q.removeFirst(); if (n.hintText?.toString()?.contains(t) == true) return true; for (i in 0 until n.childCount) n.getChild(i)?.let(q::add) }; return false }
+            onMain { p.web.evaluateJavascript("document.getElementById('p').focus()") { } }; wait("dots for a password", 8_000) { hint("填密码") }
+            onMain { p.web.evaluateJavascript("document.getElementById('t').focus()") { } }; wait("plain again", 8_000) { hint("再在这里打字") }
+            assertTrue(Browser.looking); c.startActivity(android.content.Intent(c, app.fds.MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); wait("not looking", 10_000) { !Browser.looking }
         } finally { Browser.closeAll(); onMain { } }
     }
 }
