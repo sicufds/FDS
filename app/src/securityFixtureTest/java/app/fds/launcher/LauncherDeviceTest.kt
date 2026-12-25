@@ -144,7 +144,8 @@ class LauncherDeviceTest {
             TouchLink.join(false); until("given back", 5_000) { !TouchLink.joined }; Thread.sleep(300); seen.clear(); down(panel, hx, y); up(panel); until("native again", 5_000) { seen.size >= 2 }; note("touch: native again device ${seen[0].dev}"); assertTrue(seen[0].dev > 0)
             // FDS 突然没了：触摸屏自己回来
             TouchLink.join(true); until("joined again", 5_000) { TouchLink.joined }; TouchLink.stop(); Thread.sleep(800); seen.clear(); down(panel, hx, y); up(panel); until("native after a drop", 5_000) { seen.isNotEmpty() }; assertTrue(seen[0].dev > 0)
-        } finally { app.fds.tools.screen.HeldFingers.letGo("测试结束"); TouchLink.stop(); inst.runOnMainSync { pad?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) } }; sh("settings put secure enabled_accessibility_services null"); sh("settings put secure accessibility_enabled 0") }
+            // 模拟器的键盘碰到真实触摸后，会弹出整屏的「试试手写笔」教程，挡住后面的测试
+        } finally { sh("settings put secure stylus_handwriting_enabled 0"); app.fds.tools.screen.HeldFingers.letGo("测试结束"); TouchLink.stop(); inst.runOnMainSync { pad?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) } }; sh("settings put secure enabled_accessibility_services null"); sh("settings put secure accessibility_enabled 0") }
     }
 
     @Test fun aBrowserOnAScreenNobodySees() = app.fds.browse.BrowserCheck.run(ctx, { inst.runOnMainSync(it) }) { note(it) }

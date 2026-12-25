@@ -20,10 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35]
-        touch: [probe, full]
-        classes:
-          - app.fds.launcher.LauncherDeviceTest#pairsStartsRunsAndStopsWithTheSystemsOwnWirelessDebugging,app.fds.plugin.LiveScreenDeviceTest,app.fds.plugin.PluginPageDeviceTest
+        api: [31, 35]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,8 +40,7 @@ jobs:
         shell: bash
         env:
           API: ${{ matrix.api }}
-          CLASSES: ${{ matrix.classes }}
-          TOUCH: ${{ matrix.touch }}
+          CLASSES: ${{ inputs.classes }}
         run: |
           set -euo pipefail
           keytool -genkeypair -keystore app/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 7 -dname "CN=FDS Disposable Emulator"
@@ -63,7 +59,7 @@ jobs:
           adb -s emulator-5554 shell settings put global hide_error_dialogs 1
           adb -s emulator-5554 logcat -b main,system,crash -v time > out/device.log &
           code=0
-          gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$CLASSES" "-Pandroid.testInstrumentationRunnerArguments.touch=$TOUCH" || code=$?
+          gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$CLASSES" || code=$?
           sleep 2
           grep -h 'NOTICE ' out/device.log | sed 's/.*NOTICE /::notice::/' | cut -c1-220 || true
           python3 - <<'PY'
