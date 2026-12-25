@@ -71,7 +71,8 @@ class PluginPageDeviceTest {
         inst.uiAutomation.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { k -> val b = Rect().also { k.getBoundsInScreen(it) }; if (b.height() > 200) r.bottom = minOf(r.bottom, b.top) }
         return r
     }
-    private fun inside(t: String): Rect = button(t).also { b -> assertTrue("$t $b must be inside ${reachable()}, windows " + inst.uiAutomation.windows.joinToString { w -> "${w.type}/${w.displayId}/${w.title}/" + Rect().also { w.getBoundsInScreen(it) }.toShortString() }, reachable().contains(b) && b.height() >= 40 * page.resources.displayMetrics.density) }
+    private fun words(n: android.view.accessibility.AccessibilityNodeInfo?): String = if (n == null) "" else listOfNotNull(n.text, n.contentDescription).joinToString("") { " " + it } + (0 until n.childCount).joinToString("") { words(n.getChild(it)) }
+    private fun inside(t: String): Rect = button(t).also { b -> assertTrue("$t $b must be inside ${reachable()}, windows " + inst.uiAutomation.windows.joinToString { w -> "${w.type}/${w.displayId}/${w.title}/" + Rect().also { w.getBoundsInScreen(it) }.toShortString() + if (w.type == 2) words(w.root).take(600) else "" }, reachable().contains(b) && b.height() >= 40 * page.resources.displayMetrics.density) }
 
     /** 真的露在屏幕上，没有被键盘或底部按钮挡住。 */
     private fun seen(t: String) { text(t); Thread.sleep(1_000); val b = Rect().also { text(t).getBoundsInScreen(it) }; assertTrue("$t $b in ${reachable()}", reachable().contains(b) && b.bottom <= button("运行").top) }

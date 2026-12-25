@@ -221,7 +221,9 @@ class LiveScreenDeviceTest {
             h.glide(listOf(p(40, 40)), listOf(2_000)); Thread.sleep(300); val r = System.nanoTime(); h.release("插件已经停止"); val off = (System.nanoTime() - r) / 1e6; Thread.sleep(200)
             assertEquals(listOf(0, 1), acts()); assertTrue("released after $off ms", off < 100); assertTrue(runCatching { h.glide(listOf(p(50, 50)), listOf(100)) }.exceptionOrNull()!!.message!!.contains("手指已经松开：插件已经停止"))
             // move 让路线作废；走完之后 3 秒没动静才松开
-            seen.clear(); val k = HeldFingers.press(s, listOf(p(40, 40)), null) { null }; k.glide(listOf(p(240, 40)), listOf(2_000)); Thread.sleep(200); k.go(listOf(listOf(p(60, 160))), 100); Thread.sleep(400); assertEquals(at[1] + 160f, seen.last().y.toFloat(), 3f)
+            seen.clear(); val k = HeldFingers.press(s, listOf(p(40, 40)), null) { null }; k.glide(listOf(p(240, 40)), listOf(2_000)); Thread.sleep(200); k.go(listOf(listOf(p(60, 160))), 100); Thread.sleep(400)
+            // 100 毫秒走 120 像素。安卓把移动交给应用前会按速度往前预测最多 8 毫秒，所以收到的最后一点最多超出 9.6 像素；松开时给的是准的
+            assertEquals(at[1] + 160f, seen.last().y.toFloat(), 10f); assertEquals(p(60, 160), k.where()[0])
             k.glide(listOf(p(200, 160)), listOf(1_500)); Thread.sleep(3_600); assertEquals(null, k.over); until("released when idle", 5_000) { k.over != null }; Thread.sleep(200); assertEquals(listOf(0, 1), acts())
         } finally { HeldFingers.letGo("测试结束"); inst.runOnMainSync { wm.removeViewImmediate(pad.get()) } }
     }

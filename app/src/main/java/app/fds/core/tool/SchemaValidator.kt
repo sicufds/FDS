@@ -61,6 +61,7 @@ object SchemaValidator {
                 if (prim == null || prim.isString || prim.doubleOrNull == null) errors.add("$name must be a number")
             "boolean" ->
                 if (prim == null || prim.isString || prim.booleanOrNull == null) errors.add("$name must be a boolean")
+            "object" -> if (value !is JsonObject) errors.add("$name must be an object")
             "array" -> {
                 val arr = value as? JsonArray
                 if (arr == null) {

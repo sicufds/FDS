@@ -120,6 +120,8 @@ class LauncherDeviceTest {
             val panel = panels.firstOrNull { p -> seen.clear(); down(p, hx, y); Thread.sleep(300); up(p); Thread.sleep(300); note("touch: ${p.path} -> ${seen.size} events ${seen.firstOrNull()?.at}"); seen.isNotEmpty() }
             if (panel == null) throw AssertionError("no panel reaches the screen: " + sh("su 0 sh /data/local/tmp/fds_ev.sh") + sh("cat /data/local/tmp/fds_ev.sh") + " / " + sh("getevent -pl ${panels[0].path}").replace(Regex("\\s+"), " ").take(900))
 
+            // 只发真实触摸、不接手：用来分清是谁影响了后面的测试
+            if (InstrumentationRegistry.getArguments().getString("touch") == "probe") return
             TouchLink.start(ctx); TouchLink.onHand = { hands.add(it) }; Thread.sleep(300); seen.clear()
             down(panel, hx + 20, y + 30); until("felt", 5_000) { hands.any { it.kind == 0 } }; val h0 = hands.first { it.kind == 0 }; note("touch: felt at ${h0.x},${h0.y}, wanted ${hx + 20},${y + 30}")
             assertTrue(kotlin.math.abs(h0.x - hx - 20) <= 3 && kotlin.math.abs(h0.y - y - 30) <= 3); assertEquals("只看不接手", 1, seen.count { it.act == 0 })
