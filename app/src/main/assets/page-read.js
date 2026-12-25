@@ -1,6 +1,6 @@
 (function(){
-if(window.__fdsp&&window.__fdsp.v===2){window.__fdsp.hook();return}
-const P={v:2,els:[],moved:0};
+if(window.__fdsp&&window.__fdsp.v===3){window.__fdsp.hook();return}
+const P={v:3,els:[],ids:new WeakMap(),moved:0};
 try{new MutationObserver(()=>{P.moved++}).observe(document,{childList:true,subtree:true,characterData:true,attributes:true})}catch(e){}
 const one=s=>String(s||'').replace(/\s+/g,' ').trim();
 const up=e=>(e.tagName||'').toUpperCase();
@@ -24,7 +24,10 @@ if(r==='link')return'链接';if(r==='tab')return'标签页';if(r==='checkbox'||r
 if(/^(menuitem|menuitemcheckbox|menuitemradio|option|treeitem)$/.test(r))return'选项';
 if(t==='VIDEO'||t==='AUDIO')return'播放器';
 if(e.hasAttribute('onclick'))return'按钮';return''};
-const search=e=>e.type==='search'||(e.getAttribute('role')||'')==='searchbox'||/search|搜/i.test([e.name,e.id,e.placeholder,e.getAttribute('aria-label'),e.getAttribute('aria-placeholder'),e.closest('form')&&e.closest('form').getAttribute('action'),e.closest('[role=search]')?'search':''].join(' '));
+// 有的搜索框里写的是热搜词，只有它或外面那几层的名字里带 search。只认一行的输入框；沾到评论、弹幕、私信的一律不算
+const near=e=>{if(up(e)!=='INPUT'||!/^(text|search|)$/.test(e.getAttribute('type')||''))return false;let hit=false,x=e;
+for(let i=0;x&&x.getAttribute&&i<7;i++,x=x.parentElement){const s=(x.id||'')+' '+(x.getAttribute('class')||'');if(/comment|reply|danm|barrage|message|whisper|chat|publish|compos|editor|(^|[-_ ])(dm|im|post|send)([-_ ]|$)/i.test(s))return false;if(i<4&&/search/i.test(s))hit=true}return hit};
+const search=e=>near(e)||e.type==='search'||(e.getAttribute('role')||'')==='searchbox'||/search|搜/i.test([e.name,e.id,e.placeholder,e.getAttribute('aria-label'),e.getAttribute('aria-placeholder'),e.closest('form')&&e.closest('form').getAttribute('action'),e.closest('[role=search]')?'search':''].join(' '));
 const shown=e=>{const s=getComputedStyle(e);if(s.display==='none'||s.visibility==='hidden'||Number(s.opacity)<0.02)return false;return true};
 const what=e=>{const k=kind(e),o={kind:k,label:label(e).slice(0,80)};
 if(k==='输入框'){if(secret(e))o.secret=true;else{const v=one('value'in e?e.value:e.innerText);if(v)o.value=v.slice(0,80);if(search(e))o.search=true}}
@@ -34,8 +37,17 @@ if(k==='标签页')o.on=e.getAttribute('aria-selected')==='true';
 if(k==='链接'){try{const u=new URL(e.href||e.getAttribute('href'),e.baseURI);o.to=u.origin===location.origin?u.pathname+u.search:u.href;o.to=o.to.slice(0,160)}catch(x){}}
 const t=up(e);if(t==='INPUT'&&/^(submit|image)$/.test(e.type)||t==='BUTTON'&&e.form&&e.type==='submit')o.submit=true;
 if(e.disabled||e.getAttribute('aria-disabled')==='true')o.off=true;return o};
-P.look=()=>{P.els=[];const out=[];let line='',left=30000,frames=0;
-const br=()=>{if(line.trim())out.push(line.trim());line=''};
+// 给人看的地址：去掉跟踪码，转回看得懂的字，太长就截断（有 … 的不完整，要去就点编号）
+const JUNK=/^(utm_.*|spm.*|track_?id|from|from_.*|ref|ref_.*|refer|referer|referrer|share.*|source|src|m?source|csource|vd_source|form|cvid|sp|pq|sc|qs|sk|lq|ghsh|ghacc|ghpl|ecount|efirst|filters|fbclid|gclid|mkt|hotrank|live_from|session.*|sid|fpig)$/i;
+const plain=t=>{try{return decodeURIComponent(t)}catch(x){return t}};
+const where=u=>{if(!u||/^javascript:/i.test(u))return'';let x;try{x=new URL(u)}catch(e){return u.slice(0,80)}
+if(!/^https?:$/.test(x.protocol))return u.slice(0,80);const q=[];let cut=false;
+for(const[k,v]of x.searchParams){if(JUNK.test(k))continue;if(q.length>=3||v.length>40){cut=true;if(v.length>40&&q.length<3)q.push(k+'='+v.slice(0,20))}else q.push(k+'='+v)}
+let p=plain(x.pathname);if(p.length>90){p=p.slice(0,90);cut=true}
+const own=x.origin===location.origin;if(own&&x.pathname===location.pathname&&!q.length)return plain(x.hash).slice(0,40);
+return(own?'':x.host.replace(/^www\./,''))+(p==='/'&&!own&&!q.length?'':p)+(q.length?'?'+q.join('&'):'')+(cut?'…':'')};
+P.look=()=>{const out=[];let line='',left=30000,frames=0;
+const br=()=>{const t=line.trim();if(t&&t!=='##')out.push({s:t});line=''};
 const walk=n=>{if(--left<0)return;
 if(n.nodeType===3){const t=one(n.data);if(t)line+=(line&&!line.endsWith(' ')?' ':'')+t;return}
 if(n.nodeType!==1&&n.nodeType!==11)return;
@@ -44,17 +56,36 @@ if(t==='BR'){br();return}
 if(t==='IFRAME'){let d=null;try{d=n.contentDocument}catch(e){}if(d&&d.body)walk(d.body);else{const r=n.getBoundingClientRect();if(r.width>60&&r.height>30)frames++}return}
 const k=kind(n);let r=null;
 if(k){r=n.getBoundingClientRect();if(r.width>=1&&r.height>=1||n.type==='checkbox'||n.type==='radio'){
-const o=what(n),i=P.els.push(n);const full=k==='输入框'||k==='下拉'?o.label:label(n);const deep=full.length>80||(k!=='输入框'&&k!=='下拉'&&n.querySelector&&n.querySelector('a[href],button,input,textarea,[role=button]'));
-br();line='['+i+'] '+k+(o.label?'「'+(deep?o.label.slice(0,40)+(o.label.length>40?'…':''):o.label)+'」':'（没有文字）')+(o.secret?' 要用户自己填':'')+(o.value?' 现在是「'+o.value+'」':'')+(o.options?' 可选：'+o.options.join('、').slice(0,300):'')+('on'in o?(o.on?' 已选':' 未选'):'')+(o.off?' 不能点':'')+(o.to&&k==='链接'?' → '+o.to:'');br();
+const o=what(n);const full=k==='输入框'||k==='下拉'?o.label:label(n);const deep=full.length>80||(k!=='输入框'&&k!=='下拉'&&n.querySelector&&n.querySelector('a[href],button,input,textarea,[role=button]'));
+br();out.push({e:n,o,href:k==='链接'?(n.href||'').split('#')[0]:'',text:deep?o.label.slice(0,40)+(o.label.length>40?'…':''):o.label,also:'',deep:!!deep,
+more:(o.secret?' 要用户自己填':'')+(o.search?'（搜索用）':'')+(o.value?' 现在是「'+o.value+'」':'')+(o.options?' 可选：'+o.options.join('、').slice(0,300):'')+('on'in o?(o.on?' 已选':' 未选'):'')+(o.off?' 不能点':'')});
 if(!deep)return}else return}
 const h=/^H[1-6]$/.test(t);const d=getComputedStyle(n).display;const b=!/^(inline|inline-block|inline-flex|contents)$/.test(d);
 if(b)br();if(h)line='## ';
 const root=n.shadowRoot||n;for(const c of(t==='SLOT'&&n.assignedNodes().length?n.assignedNodes():root.childNodes))walk(c);
-if(b||h){if(line==='## ')line='';br()}return}
+if(b||h)br();return}
 for(const c of n.childNodes)walk(c)};
 walk(document.body||document.documentElement);br();
-if(frames)out.push('（还有 '+frames+' 块嵌在别的网站里的内容，读不出来，可以截图看）');
-return JSON.stringify({title:document.title||'',url:location.href,text:out.join('\n'),count:P.els.length,cut:left<0,busy:document.readyState!=='complete'})};
+// 封面和标题是同一个链接：合成一条，点哪个都一样，字多的在前
+const list=[];for(const x of out){const p=list[list.length-1];
+if(x.e&&p&&p.e&&x.href&&x.href===p.href&&!x.more&&!p.more&&!p.deep&&!x.deep&&/^http/.test(x.href)&&x.href!==location.href.split('#')[0]){
+if(x.text&&x.text!==p.text){const letters=t=>t.replace(/[\d\s.:,万亿kKmM]/g,'').length;if(letters(x.text)>letters(p.text)){p.also=[p.text,p.also].filter(Boolean).join(' ');p.e=x.e;p.o=x.o;p.text=x.text}else p.also=[p.also,x.text].filter(Boolean).join(' ')}continue}
+list.push(x)}
+// 编号跟着东西走：页面没换，同一个东西一直是同一个号
+P.els.forEach((e,i)=>{if(e&&!e.isConnected){P.ids.delete(e);P.els[i]=null}});
+const names={};for(const x of list)if(x.e){let n=P.ids.get(x.e);if(!n){n=P.els.push(x.e);P.ids.set(x.e,n)}x.n=n;const to=x.o.kind==='链接'?where(x.o.kind==='链接'&&x.e.href?x.e.href:''):'';
+x.line=x.o.kind+(x.text?'「'+x.text+'」':'（没有文字）')+(x.also?' '+x.also:'')+x.more+(to?' → '+to:'');names[n]=x.line.slice(0,80)}
+// 一串短链接、短按钮（菜单）写成一行
+const lines=[];for(let i=0;i<list.length;){const x=list[i];const short=y=>y&&y.e&&(y.o.kind==='链接'||y.o.kind==='按钮')&&y.o.kind===x.o.kind&&y.text&&y.text.length<=14&&!y.also&&!y.more&&!y.deep;
+if(x.e&&short(x)){let j=i;while(short(list[j]))j++;if(j-i>=4){for(let a=i;a<j;a+=12)lines.push(x.o.kind+'：'+list.slice(a,Math.min(j,a+12)).map(y=>'['+y.n+'] '+y.text).join('　'));i=j;continue}}
+lines.push(x.e?'['+x.n+'] '+x.line:x.s);i++}
+if(frames)lines.push('（还有 '+frames+' 块嵌在别的网站里的内容，读不出来，可以截图看）');
+// 和上次读的比：页面没换、变得不多，就能只说变化
+const at=location.origin+location.pathname+location.search;const was=P.last&&P.last.at===at?P.last.lines:null;let diff=null;
+if(was){const count=new Map();for(const l of was)count.set(l,(count.get(l)||0)+1);const added=[];for(const l of lines){const c=count.get(l)||0;if(c)count.set(l,c-1);else added.push(l)}
+const gone=[];for(const[l,c]of count)for(let i=0;i<c;i++)gone.push(l);if(added.length+gone.length<=Math.max(12,lines.length*0.6))diff={added,gone}}
+P.last={at,lines};
+return JSON.stringify({title:document.title||'',url:location.href,text:lines.join('\n'),names,count:Object.keys(names).length,diff,cut:left<0,busy:document.readyState!=='complete'})};
 P.tell=i=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});return JSON.stringify(what(e))};
 P.state=()=>JSON.stringify({ready:document.readyState,moved:P.moved,url:location.href});
 P.at=i=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});

@@ -127,6 +127,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             } else list.add(t)
             i++
         }
+        // 最后一项就是要写的话：中间有空格、忘了加引号，也当成一句
+        if (verb.tail && line.body == null && list.size > verb.max) { val last = list.drop(verb.max - 1).joinToString(" ") { it.text }; while (list.size >= verb.max) list.removeAt(list.size - 1); list.add(CommandLine.Word(last, true)) }
         val a = Args(verb, list, opts, line.body)
         if (line.body != null && !verb.body) throw CommandError("fds $n ${verb.name} 不接受 << 多行内容。" + verb.usage())
         val count = list.size + if (line.body != null) 1 else 0
@@ -149,7 +151,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
     }
     /** 屏幕动作：flag 是工具用来表示「真的做了」的字段；工具说没做就是没做，工具没核实的也照实写。 */
     private fun number(t: String) = t.trim('[', ']', '#').toIntOrNull()?.takeIf { it > 0 } ?: throw CommandError("编号写网页里 [ ] 中的数字，例如 fds browser click 12。")
-    private fun page(r: JsonObject) = r.str("title") + "\n" + r.str("url") + "\n" + r.str("notice").let { if (it.isEmpty()) "" else "注意：$it\n" } + "\n" + r.str("text") + r.str("next_offset").let { if (it.isEmpty()) "" else "\n（还有内容。接着读：fds browser read --offset $it）" }
+    private fun page(r: JsonObject) = r.str("title") + "\n" + r.str("url") + "\n" + r.str("notice").let { if (it.isEmpty()) "" else "注意：$it\n" } + "\n" + r.str("text").let { if (r["part"] != null) asCommands(it) else it } + r.str("next_offset").let { if (it.isEmpty()) "" else "\n（还有内容。接着读：fds browser read --offset $it）" }
     private fun act(tool: String, args: JsonObject, flag: String, done: String, failed: String): String {
         val r = call(tool, args); if (r.str(flag) == "false") throw Stop(failed)
         val more = listOf("popup_closed", "note", "account").map { asCommands(r.str(it)) }.filter { it.isNotEmpty() }
@@ -312,10 +314,10 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             "web get" -> { val url = a.text(0).let { if ("://" in it) it else "https://$it" }; val from = int("offset");
                 { val r = call("web.fetch", o("url" to url, "offset" to from)); r.str("text") + r.str("next_offset").let { if (it.isEmpty()) "" else "\n（还有内容。接着读加 --offset $it）" } } }
             "browser open" -> { val url = a.text(0).let { if ("://" in it) it else "https://$it" }; { page(call("browser.open", o("url" to url))) } }
-            "browser read" -> { val from = int("offset"); { page(call("browser.read", o("offset" to from))) } }
+            "browser read", "browser find" -> { val from = int("offset"); val word = if (a.verb.name == "find") a.text(0) else a.opts["find"]; { page(call("browser.read", o("offset" to from, "find" to word))) } }
             "browser click" -> { val n = number(a.text(0)); { page(call("browser.click", o("n" to n))) } }
             "browser type" -> { val n = number(a.text(0)); val more = "append" in a.opts; { val r = call("browser.type", o("n" to n, "text" to a.text(1), "append" to if (more) true else null)); if (r.str("typed") != "true") throw Stop(r.str("note").ifEmpty { "没有填进去。" }); "已经填好，现在是「${r.str("now")}」。要提交再点按钮，或者 fds browser go enter。" } }
-            "browser go" -> { val d = a.text(0).lowercase(); { val r = call("browser.go", o("action" to d)); if (r["moved"] != null) (if (r.str("moved") == "true") "翻了一屏。" else "没有动，已经到头。") + "看画面用 fds browser shot，看文字用 fds browser read。" else page(r) } }
+            "browser go" -> { val d = a.text(0).lowercase(); { val r = call("browser.go", o("action" to d)); if (r["moved"] != null) (if (r.str("moved") == "true") "翻了一屏。" else "没有动，已经到头。") + r.str("text").let { if (it.isEmpty()) "看画面用 fds browser shot，看文字用 fds browser read。" else "\n$it" } else page(r) } }
             "browser upload" -> { val n = number(a.text(0)); val f = p(1); { at(f) { page(call("browser.upload", o("n" to n, "path" to real(f)))) } } }
             "browser download" -> ({ val r = call("browser.download", o()); "已存到 ${r.str("path")}（${r.str("size")}）。" + r.str("note") })
             "browser shot" -> ({ "已截图：" + call("browser.shot", o()).str("path") })
@@ -349,7 +351,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
     class Verb(val noun: String, val name: String, val args: String, val desc: String, val min: Int, val max: Int, val example: String,
                val alias: Set<String> = emptySet(), val options: Map<String, String> = emptyMap(), val body: Boolean = false, val harmless: String = "",
                /** 只看不改，能从只读入口执行。 */ val reads: Boolean = false,
-               /** 不带值的选项。 */ val flags: Map<String, String> = emptyMap()) {
+               /** 不带值的选项。 */ val flags: Map<String, String> = emptyMap(),
+               /** 最后一项是一句话，有空格也不用加引号。 */ val tail: Boolean = false) {
         val head get() = ("fds $noun $name").trim() + if (args.isEmpty()) "" else " $args"
         fun usage() = "\n写法：$head\n例如：$example"
         fun full() = "$head\n$desc" + (options + flags).entries.joinToString("") { (k, d) -> "\n  --$k  $d" } + "\n例如：$example"
@@ -363,8 +366,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
         /** 工具的说明和报错里写的是工具名，换成对应的命令，AI 才知道下一步怎么写。 */
         private val COMMANDS = mapOf("screen.read_image" to "screen ocr", "screen.wait_text" to "screen wait", "screen.capture" to "screen shot", "screen.read" to "screen read", "screen.back" to "screen back",
             "screen.scroll" to "screen scroll", "screen.tap" to "screen tap", "device.open_app" to "app open", "device.list_apps" to "app list", "file.read" to "file cat", "doc.read" to "file cat", "file.list" to "file ls", "fs.list" to "file ls")
-        private val TOOL = Regex("(?<![A-Za-z0-9_.])(?:screen|device|file|doc|fs)\\.[a-z_]+")
-        private fun asCommands(text: String) = TOOL.replace(text) { m -> COMMANDS[m.value]?.let { "fds $it" } ?: m.value }
+        private val TOOL = Regex("(?<![A-Za-z0-9_.])(?:screen|device|file|doc|fs|browser)\\.[a-z_]+")
+        private fun asCommands(text: String) = TOOL.replace(text) { m -> COMMANDS[m.value]?.let { "fds $it" } ?: if (m.value.startsWith("browser.")) "fds " + m.value.replace('.', ' ') else m.value }
         const val ROOT = "/sdcard"
         private val HELP = setOf("help", "--help", "-h", "-help")
         private val MISSING = listOf("不存在", "找不到", "not_found")
@@ -401,21 +404,22 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("screen", "read", "", "看现在屏幕上有什么，可以点的会带编号。", 0, 0, "fds screen read", setOf("look", "show", "dump"), reads = true, flags = JSON),
             Verb("screen", "tap", "<文字|#编号|x,y>", "点屏幕。文字不在这一屏时会自动往下找。", 1, 1, "fds screen tap 关于手机", setOf("click", "touch"), mapOf("nth" to "有几个相同文字时点第几个"), flags = mapOf("quick" to "只点坐标，不核对结果，最快")),
             Verb("screen", "press", "<文字|#编号|x,y>", "长按。", 1, 1, "fds screen press #3", setOf("long", "longpress", "long-press", "hold"), mapOf("nth" to "有几个相同文字时长按第几个")),
-            Verb("screen", "type", "<文字>", "在当前输入框里输入，会替换原有内容。", 1, 1, "fds screen type \"铁锈战争\"", setOf("input", "text")),
+            Verb("screen", "type", "<文字>", "在当前输入框里输入，会替换原有内容。", 1, 1, "fds screen type \"铁锈战争\"", setOf("input", "text"), tail = true),
             Verb("screen", "scroll", "[up|down]", "翻一页，不写就是向下。", 0, 1, "fds screen scroll down"),
             Verb("screen", "swipe", "<x1,y1> <x2,y2>", "从一点滑到另一点。", 2, 2, "fds screen swipe 540,1600 540,600", options = mapOf("ms" to "滑多久，20 到 1500 毫秒，不写是 400，加了 --quick 是 100"), flags = mapOf("quick" to "只滑，不核对结果，最快")),
             Verb("screen", "back", "", "返回上一页。", 0, 0, "fds screen back"),
             Verb("screen", "home", "", "回到桌面。", 0, 0, "fds screen home"),
             Verb("screen", "recents", "", "打开最近任务。", 0, 0, "fds screen recents"),
-            Verb("screen", "wait", "<文字>", "等屏幕上出现这段文字，最多 15 秒。", 1, 1, "fds screen wait 加载完成", options = mapOf("seconds" to "最多等几秒，1 到 15"), reads = true),
+            Verb("screen", "wait", "<文字>", "等屏幕上出现这段文字，最多 15 秒。", 1, 1, "fds screen wait 加载完成", options = mapOf("seconds" to "最多等几秒，1 到 15"), reads = true, tail = true),
             Verb("screen", "ocr", "", "截图认出上面的文字和位置。计算器显示屏、游戏这类读不到文字的地方用它。", 0, 0, "fds screen ocr", setOf("text", "image", "readimage", "read_image"), reads = true, flags = JSON),
             Verb("screen", "shot", "", "截图，返回图片路径。", 0, 0, "fds screen shot", setOf("screenshot", "capture")),
             Verb("screen", "own", "[open|close|status]", "打开或关掉你自己的屏幕。打开后你的 fds screen 和 fds app open 都在那里，不占用户的屏幕，用户照常用手机。事情要好几步时先打开，做完关掉。", 0, 1, "fds screen own open && fds app open 计算器 && fds screen read", setOf("self", "virtual")),
             Verb("user", "hand", "<要他做什么>", "请用户亲手做一小步，等他做完。自己点不中、要输密码或过人机验证时用。不要请他替你付款或授权。", 1, 1, "fds user hand \"点一下圈住的图标\" --at 540,1200", setOf("do", "assist"), mapOf("at" to "圈出位置：屏幕上的文字、#编号或 x,y", "seconds" to "最多等几秒，10 到 150，不写是 $HELP_S")),
             Verb("browser", "open", "<网址>", "在 FDS 内置的电脑版浏览器里打开网页，用用户在里面登录过的账号，不占用户的屏幕。能点能填的前面有 [编号]。只要公开网页的文字用 fds web get 更快。", 1, 1, "fds browser open https://github.com", setOf("goto", "start")),
-            Verb("browser", "read", "", "重新读现在这一页。", 0, 0, "fds browser read", setOf("look", "dump"), mapOf("offset" to "从第几个字开始读"), reads = true),
-            Verb("browser", "click", "<编号>", "点网页里的一个东西，返回点完以后的页面。", 1, 1, "fds browser click 12", setOf("tap")),
-            Verb("browser", "type", "<编号> <文字>", "在输入框里填字，或在下拉里选一项。不会自动提交。", 2, 2, "fds browser type 3 \"要搜的字\"", setOf("fill", "input"), mapOf("append" to "接在原来的后面")),
+            Verb("browser", "read", "", "重新读现在这一页。", 0, 0, "fds browser read", setOf("look", "dump"), mapOf("find" to "只看含这个词的几行", "offset" to "从第几个字开始读"), reads = true),
+            Verb("browser", "find", "<文字>", "在现在这一页里找，只返回含这个词的几行，比读整页省。", 1, 1, "fds browser find 登录", setOf("search", "grep"), reads = true, tail = true),
+            Verb("browser", "click", "<编号>", "点网页里的一个东西。换了页面就返回新页面，没换就只说变化。", 1, 1, "fds browser click 12", setOf("tap")),
+            Verb("browser", "type", "<编号> <文字>", "在输入框里填字，或在下拉里选一项。不会自动提交。", 2, 2, "fds browser type 3 \"要搜的字\"", setOf("fill", "input"), mapOf("append" to "接在原来的后面"), tail = true),
             Verb("browser", "go", "<down|up|back|forward|reload|enter|escape>", "翻一屏、后退、前进、重新载入、按回车、关掉弹层。", 1, 1, "fds browser go down"),
             Verb("browser", "upload", "<编号> <文件>", "点网页上「选文件」的地方，把手机里的一个文件交给它。每次都问用户。", 2, 2, "fds browser upload 7 /sdcard/Download/a.pdf", setOf("attach")),
             Verb("browser", "download", "", "网页说要下载时，把文件存进「下载/FDS」。每次都问用户。", 0, 0, "fds browser download", setOf("save")),

@@ -264,4 +264,15 @@ class FdsCommandTest {
         assertTrue(c.run("fds file write '/sdcard/a' 'x\\ny'").first); assertEquals("x\\ny", got!!["content"]!!.jsonPrimitive.content)
         assertEquals("""{"text":"你好","next":2}""", c.run("fds file cat '/sdcard/a' --json").second)
     }
+
+    @Test fun aSentenceNeedsNoQuotes() {
+        val got = ArrayList<Pair<String, JsonObject>>()
+        val f = FdsCommand({ t, a -> got.add(t to a); true to """{"typed":true,"now":"安卓 智能体","text":"页面没有换，用 browser.read","part":true,"moved":true,"appeared":true}""" })
+        for (c in listOf("fds browser type 9 安卓 智能体", "fds browser type 9 \"安卓 智能体\"", "fds browser type [9] 安卓 '智能体'")) { assertTrue(c, f.run(c).first); assertEquals("""{"n":9,"text":"安卓 智能体"}""", got.last().second.toString()) }
+        f.run("fds browser find 登录 按钮").let { assertTrue(it.second, it.first && "fds browser read" in it.second) }; assertEquals("browser.read" to """{"find":"登录 按钮"}""", got.last().let { it.first to it.second.toString() })
+        f.run("fds browser read --find 登录"); assertEquals("""{"find":"登录"}""", got.last().second.toString()); assertTrue("翻了一屏" in f.run("fds browser go down").second)
+        assertTrue(f.run("fds screen type 你好 世界").first); assertTrue("你好 世界" in got.last().second.toString())
+        // 地址和文件名照旧要写清楚，不替他猜
+        assertFalse(f.run("fds browser open a.com b.com").first); assertFalse(f.run("fds file cat /sdcard/a b.txt").first)
+    }
 }

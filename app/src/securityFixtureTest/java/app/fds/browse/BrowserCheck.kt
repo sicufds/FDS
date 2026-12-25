@@ -17,7 +17,7 @@ internal object BrowserCheck {
         val me = "local:web-test"; val tools = BrowserTool.all(c).associateBy { it.descriptor.id.removePrefix("browser.") }
         fun use(id: String, vararg p: Pair<String, Any>) = CageRuntime.calledBy(me, Any()) { tools.getValue(id).execute(buildJsonObject { p.forEach { (k, v) -> when (v) { is Int -> put(k, v); is Boolean -> put(k, v); else -> put(k, v.toString()) } } }) }
         fun why(id: String, vararg p: Pair<String, Any>) = runCatching { use(id, *p) }.exceptionOrNull()?.message.orEmpty()
-        fun number(text: String, word: String) = Regex("\\[(\\d+)] [^\\n]*$word").find(text)?.groupValues?.get(1)?.toInt() ?: throw AssertionError("no $word in $text")
+        fun number(text: String, word: String) = Regex("\\[(\\d+)] [^\\n\\[]*$word").find(text)?.groupValues?.get(1)?.toInt() ?: throw AssertionError("no $word in $text")
         try {
             assertTrue("还没有打开" in why("read"))
             val t = System.nanoTime(); val p = Browser.open(c, me, "测试"); note("browser: page in ${(System.nanoTime() - t) / 1_000_000} ms")
@@ -26,12 +26,12 @@ internal object BrowserCheck {
             note("browser: " + p.js("JSON.stringify({w:innerWidth,h:innerHeight,r:devicePixelRatio,v:document.visibilityState,ua:navigator.userAgent})")); assertEquals("visible", p.js("JSON.stringify({v:document.visibilityState})").str("v"))
             val text = use("read").str("text"); note("browser: read " + text.replace('\n', '|').take(500)); assertTrue(text, "你好" in text)
             val hit = use("click", "n" to number(text, "按我")); assertEquals("点到了", hit.str("title")); assertTrue(hit.str("text"), "点过" in hit.str("text"))
-            var now = hit.str("text"); val typed = use("type", "n" to number(now, "名字"), "text" to "小明 abc"); note("browser: typed $typed"); assertEquals("true", typed.str("typed")); assertEquals("填了小明 abc", p.js("JSON.stringify({t:document.title})").str("t"))
+            assertEquals("只说变化: $hit", "true", hit.str("changed_only")); assertTrue(hit.str("text"), "名字" !in hit.str("text")); var now = use("read").str("text"); assertEquals("编号不变", number(text, "名字"), number(now, "名字")); use("read", "find" to "密码").str("text").let { assertTrue(it, "密码" in it && "提交" !in it && it.length < 200) }; val typed = use("type", "n" to number(now, "名字"), "text" to "小明 abc"); note("browser: typed $typed"); assertEquals("true", typed.str("typed")); assertEquals("填了小明 abc", p.js("JSON.stringify({t:document.title})").str("t"))
             assertTrue("自己填" in why("type", "n" to number(now, "密码"), "text" to "x"))
             use("type", "n" to number(now, "搜索"), "text" to "词"); assertEquals("提交了", use("go", "action" to "enter").str("title"))
             now = use("read").str("text"); val asked = use("click", "n" to number(now, "「删」")); assertEquals("没删", asked.str("title")); assertTrue(asked.toString(), "取消" in asked.str("notice"))
             // 点不过去的地方：付款网站、局域网
-            now = asked.str("text"); for (w in listOf("付款去", "路由器")) { val r = runCatching { use("click", "n" to number(now, w)) }; note("browser: $w -> ${r.getOrNull()?.str("notice") ?: r.exceptionOrNull()?.message}"); assertEquals("page.example.com", p.host); now = use("read").str("text") }
+            now = use("read").str("text"); for (w in listOf("付款去", "路由器")) { val r = runCatching { use("click", "n" to number(now, w)) }; note("browser: $w -> ${r.getOrNull()?.str("notice") ?: r.exceptionOrNull()?.message}"); assertEquals("page.example.com", p.host); now = use("read").str("text") }
             // 画面
             val far = use("click", "n" to number(now, "底下")); assertEquals("底下", far.str("title")); val shot = p.shot()!!; val blue = (0 until 100).count { shot.getPixel(700 + it, 400) and 0xffffff == 0x2040ff }; note("browser: shot ${shot.width}x${shot.height}, blue $blue"); assertTrue(blue > 80)
             assertEquals("true", use("go", "action" to "up").str("moved"))
@@ -42,6 +42,10 @@ internal object BrowserCheck {
             p.yours = true; assertTrue("自己用" in why("read")); p.yours = false
             // 社交网站只看不发，同一个页面换个地址
             put("https://x.com/home"); now = use("read").str("text"); assertTrue("只看不发" in why("click", "n" to number(now, "点赞"))); assertEquals("一", p.js("JSON.stringify({t:document.title})").str("t"))
+            // 搜索框里写的是热搜词，也认得出来；评论、弹幕照样不替用户写
+            onMain { p.web.loadDataWithBaseURL("https://www.bilibili.com/", "<form id=nav-searchform onsubmit=\"document.title='搜'+q.value;return false\"><div class=nav-search-content><input class=nav-search-input name=q placeholder=今天的热词></div></form><div class=comment-box><div class=search-x><input placeholder=发一条评论></div></div><textarea placeholder=写点什么></textarea>", "text/html", "utf-8", "https://www.bilibili.com/") }; p.settle(15_000, 800)
+            now = use("read").str("text"); use("type", "n" to number(now, "今天的热词"), "text" to "安卓 智能体").let { assertEquals("true", it.str("typed")) }; assertEquals("搜安卓 智能体", use("go", "action" to "enter").str("title"))
+            for (w in listOf("发一条评论", "写点什么")) assertTrue(w, "只看不发" in why("type", "n" to number(now, w), "text" to "x"))
             put("https://www.alipay.com/"); assertTrue(why("read"), "付款或银行" in why("read"))
             assertEquals("true", use("close").str("closed")); assertTrue(Browser.of(me) == null); assertTrue("还没有打开" in why("read"))
         } finally { Browser.close(me) }

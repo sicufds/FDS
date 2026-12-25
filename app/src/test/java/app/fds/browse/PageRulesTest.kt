@@ -45,4 +45,14 @@ class PageRulesTest {
     @Test fun addressesGetTheirMissingPart() {
         assertEquals("https://github.com/a", BrowserTool.address("github.com/a")); assertEquals("http://a.com", BrowserTool.address(" http://a.com ")); assertEquals("https://a.com:8443/x", BrowserTool.address("a.com:8443/x")); assertEquals("javascript:alert(1)", BrowserTool.address("javascript:alert(1)"))
     }
+    @Test fun onlyWhatChangedIsSaid() {
+        assertTrue("和刚才一样" in PageText.changes(emptyList(), emptyList()))
+        val t = PageText.changes(listOf("登录成功", "[22] 按钮「退出」"), List(9) { "旧$it" }); assertTrue(t, "新出现：\n登录成功\n[22] 按钮「退出」" in t && "不见了：\n旧0" in t && "一共 9 行" in t && "旧7" !in t)
+        PageText.changes(List(500) { "一行很长的字".repeat(5) }, emptyList()).let { assertTrue(it.length < 4_200); assertTrue("还有" in it) }
+    }
+    @Test fun lookingForOneThing() {
+        val page = (1..50).joinToString("\n") { "行$it" } + "\n[3] 按钮「登录」\n尾\nLOGIN 登录 帮助"
+        assertEquals("「登录」有 2 处：\n行50\n[3] 按钮「登录」\n尾\nLOGIN 登录 帮助", PageText.find(page, "登录")); assertEquals("「行10」有 1 处：\n行9\n行10\n行11", PageText.find(page, "行10"))
+        assertTrue("login" , "有 1 处" in PageText.find(page, "login")); assertTrue("没有「注册」" in PageText.find(page, "注册")); assertTrue(PageText.find("a\n".repeat(9_000), "a").length < 4_200)
+    }
 }
