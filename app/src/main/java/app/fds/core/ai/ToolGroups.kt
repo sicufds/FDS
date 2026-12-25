@@ -98,6 +98,25 @@ object ToolGroups {
 
     fun byId(id: String): Group? = ALL.firstOrNull { it.id == id }
 
+    // ---- 走哪条路：网页的事在内置浏览器里做，不去点手机应用 ----
+
+    enum class Road { WEB, PHONE, OTHER }
+    /** 明说要用手机上的应用，或者只有应用里才有。 */
+    private val ON_PHONE = Regex("应用|客户端|屏幕|手机上|手机里|界面|通知|剪贴板|微信|支付宝|淘宝|计算器|(?<![a-z])app(?![a-z])")
+    private val SITE = Regex("https?:|www\\.|\\.(com|cn|org|net|io|tv)(?![a-z])|(?<![a-z])x\\.com|推特|twitter|b站|哔哩|bilibili|微博|知乎|github|豆瓣|贴吧|小红书|百度|谷歌|google|youtube|油管|reddit|网站|网页|网址")
+    private val VISIT = Regex("打开|进入|进去|登录|访问|逛|刷|看|搜|找|查|去|上")
+    /** 做网站、改仓库、下载东西：说到了网站，但不是去看它。 */
+    private val MAKE = Regex("(做|写|搭|建|开发|设计|生成).{0,6}(网站|网页)|仓库|推送|构建|commit|发版|代码|下载")
+    /** before：用户上一句话。只说「打开这个」时，看他刚才是不是在说浏览器。 */
+    fun road(text: String, before: String = ""): Road {
+        val t = text.lowercase()
+        if ("浏览器" in t && !Regex("手机(的|上的|自带的?)?浏览器|系统浏览器").containsMatchIn(t)) return Road.WEB
+        if (ON_PHONE.containsMatchIn(t)) return Road.PHONE
+        if (SITE.containsMatchIn(t) && VISIT.containsMatchIn(t) && !MAKE.containsMatchIn(t)) return Road.WEB
+        if ("screen" !in forText(t)) return Road.OTHER
+        return if (t.length <= 30 && "浏览器" in before && !MAKE.containsMatchIn(t)) Road.WEB else Road.PHONE
+    }
+
     /** 根据文字（任务、最近的对话）判断需要哪些组。 */
     fun forText(text: String): Set<String> {
         val t = text.lowercase()

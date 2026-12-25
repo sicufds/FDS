@@ -5,6 +5,9 @@ package app.fds.core.runtime
  * 不含人设、不含全部工具说明：工具再多，这里也不跟着变大。
  */
 object V3Prompt {
+    /** 模型说这件事没法一次写完。 */
+    const val STEPS = "【一步步做】"
+
     const val BUDGET = 8000
 
     val PROTOCOL = """你是 FDS 的规划者。你只负责想：用 submit_plan 交一份完整方案；FDS 在用户手机上执行、检查、记录，改动可撤回。
@@ -18,11 +21,11 @@ object V3Prompt {
 2. 文件、数据、代码、文档类 → kind=script：一段完整 Python，在工作区（当前目录）运行，只用相对路径。常见库一般可用（openpyxl、matplotlib 等），导入失败就换纯 Python 写法。
    生成的文件都写进 outputs（FDS 会逐个检查）。脚本里自己核对结果；全部没问题时最后 print('【交付】' + 给用户的一两句话)，有问题就不要打印【交付】，而是把哪里不对打印清楚。
    清洗数据时，删除、合并、修正了什么，在【交付】里如实说。
-3. 操作手机屏幕 → kind=plan：steps 每步一个动作，用 do 写：
+3. 用户点名要操作手机上的某个应用，又没有工具能直接做 → kind=plan：steps 每步一个动作，用 do 写：
    open{app} · tap{text} · type{text} · keys{keys:[…]} · scroll{dir} · back · wait{text,timeout} · assert{any:[…]} ·
    read{pattern,into}（读不到字会自动截图识字）· if_seen{text,then:[…],else:[…]} · call{tool,args,into}。
    例：[{"do":"open","app":"计算器"},{"do":"keys","keys":["AC","1","2","×","3","="]},{"do":"read","pattern":"(?m)^([\\d,.]+)$","into":"r"}]，answer 里用 {r}。
-4. 只需回答、不用动手 → kind=answer。
+4. 只需回答、不用动手 → kind=answer。要边看边做的（在内置浏览器 browser.* 里打开网站、点、填，或做不出一次写完的方案）→ kind=answer，answer 只写【一步步做】，FDS 会换成一步一步来。能在网页上做的事不要去开手机应用。
 【路径】工作区写 files/a.csv；手机存储必须写 手机:/文件夹/文件（如 手机:/Download/a.pdf），不加「手机:」会被当成工作区。file.list 的 path=手机:/文件夹 列手机文件夹；file.op 的 action 有 mkdir/move/copy/delete（删除进回收站），move/copy 要写 to。
 5. 脚本或计划要用下面目录里的工具，写进 tools；没写的 FDS 会拒绝。
 6. 不碰密码和付款；发送、发布由用户自己按。这些 FDS 会强制拦下。

@@ -360,7 +360,7 @@ class AgentRunner(
                     try { TaskConsole.finish(result) } catch (e: Exception) { }
                     try { AiTerminal.add("done", "任务结束，交给你的回答：\n" + result) } catch (e: Exception) { }
                     try { AssistantSignals.progress?.invoke(null) } catch (e: Exception) { }
-                    try { WorkingGlow.done() } catch (e: Throwable) { }
+                    try { WorkingGlow.done(!result.startsWith("已停止")) } catch (e: Throwable) { }
                     try { WorkflowRuns.onTaskDone(result) } catch (e: Exception) { }
                     lastResult = result
                     // Reporting completion is independent of draining worker threads.
@@ -717,7 +717,7 @@ class AgentRunner(
             var runTask = baseTask
             // 配方：同样的话做成功过，先照上次的步骤做；这时不再做方案、不开议会、不派团队（体检、出门玩、接着做、开发模式不用配方）
             val plainTask = !bench && !outingTask && !task.startsWith(Checkpoint.RESUME_TAG) && !devOn
-            val recipe = if (plainTask && !chatOnly) try { Recipes.find(prefs, task) } catch (e: Throwable) { null } else null
+            val recipe = if (plainTask && !chatOnly) try { if (ToolGroups.road(task) == ToolGroups.Road.WEB) null else Recipes.find(prefs, task) } catch (e: Throwable) { null } else null
             if (recipe != null) log.add("配方：这句话以前做成过，跳过方案和议会，先照着做 " + recipe.steps.size + " 步")
             // 陪伴开着、用户只是在聊天/说心情：不当任务办，不走方案、议会、团队和润色
             val chatMode = chatOnly || (plainTask && recipe == null && fastChat)
@@ -1480,7 +1480,8 @@ class AgentRunner(
     private fun secondsLimit(): Int = prefs.getInt("max_minutes", 0).let { if (it <= 0) Int.MAX_VALUE / 1000 else it * 60 }
 
     /** 这次任务（和最近两句对话）相关的工具组：只给这些组的工具说明和提示词，省 token。 */
-    private fun groupsFor(task: String): Set<String> = ToolGroups.forText(
+    private fun groupsFor(task: String): Set<String> = groupsOf(task).let { g -> if (ToolGroups.road(task, conversation.history().lastOrNull { (it["role"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "user" }?.let { (it["content"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.take(300) }.orEmpty()) == ToolGroups.Road.WEB) g - "screen" + "browser" else g }
+    private fun groupsOf(task: String): Set<String> = ToolGroups.forText(
         task + " " + conversation.history().filter { (it["role"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "user" }.takeLast(2).joinToString(" ") {
             ((it["content"] as? kotlinx.serialization.json.JsonPrimitive)?.let { p -> if (p.isString) p.content else "" } ?: "").take(300)
         }

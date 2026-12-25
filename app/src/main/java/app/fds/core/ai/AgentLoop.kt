@@ -118,6 +118,8 @@ class AgentLoop(
     private fun roleLive(): Boolean = rolePin?.live() ?: true
     private fun restrictedApps(): Boolean = rolePin?.let { app.fds.Principals.hasAppExclusions(it.policy) } == true
     private fun stopped(): Boolean = isCancelled() || !roleLive()
+    /** 是用户按了停止，还是权限中途变了：两件事分开说。 */
+    private fun stopWords() = if (isCancelled()) "已停止" else "已停止：这个智能体的权限刚刚变了，手里的任务不能接着用旧权限做。请再说一次。"
     /** 这次任务用户的原话（技能要能匹配它）。 */
     private var goalText = ""
     /** 1.8.18：用户在任务中途开了开关（perm.request），对应工具立刻放出来。 */
@@ -207,13 +209,16 @@ class AgentLoop(
             }
         }
         // 时间观念：每个任务开头写上“现在”是什么时候
+        val road = ToolGroups.road(focus ?: goal, history.lastOrNull { roleOf(it) == "user" }?.let { textOf(it).take(300) }.orEmpty())
         messages.add(message("user", app.fds.TimeSense.header(lastTalk, startedAt, agenda = try { agenda() } catch (e: Throwable) { emptyList() }) +
             (try { app.fds.TimeSense.relHints(goal.take(600), startedAt) } catch (e: Throwable) { "" }) + goal +
-            (if (scriptFirst && recipe.isNullOrEmpty()) (if ("screen" !in ToolGroups.forText(focus ?: goal)) SCRIPT_FIRST else PLAN_FIRST) else "")  /* 1.9.117：操作屏幕的任务要看一步做一步，不套脚本优先 */))
+            (if (scriptFirst && recipe.isNullOrEmpty()) when (road) { ToolGroups.Road.WEB -> WEB_FIRST; ToolGroups.Road.PHONE -> PLAN_FIRST; else -> SCRIPT_FIRST } else "")  /* 1.9.117：操作屏幕的任务要看一步做一步，不套脚本优先 */))
         unlocked.clear()
         // 只看用户自己说的话来打开工具组（方案、议会决议里的字会把一大堆工具都打开，每步白发几万字）
         // 只看用户自己最近说的话，AI 之前的长回复里什么词都有，会把工具组全打开
         unlocked.addAll(ToolGroups.pick((focus ?: goal) + " " + history.filter { roleOf(it) == "user" }.takeLast(2).joinToString(" ") { textOf(it).take(300) }, { groupCost(it) }))
+        // 网页的事：浏览器一定带上，点手机屏幕的那一大组不带，免得它顺手去开应用
+        if (road == ToolGroups.Road.WEB) { unlocked.remove("screen"); unlocked.add("browser") }
         var tools = buildTools()
         term("task", "开始：" + goal.substringBefore("\n\n（这是聊天，不是任务").take(600))
         term("sys", "提示词 " + systemPrompt.length + " 字 · 工具 " + tools.size + " 个（说明 " + tools.toString().length + " 字）· 已打开工具组：" + (if (unlocked.isEmpty()) "无" else unlocked.joinToString("、")))
@@ -265,7 +270,7 @@ class AgentLoop(
         }
         var skillRan = false
         // 1.9.122：本地技能库命中就不问 AI，直接按学会的计划做；没做成再交给 AI 从现场接着做
-        if (scriptFirst && recipe.isNullOrEmpty()) try {
+        if (scriptFirst && recipe.isNullOrEmpty() && road != ToolGroups.Road.WEB) try {  // 学会的技能都是点手机屏幕的
             val list = app.fds.core.plan.Skills.load(skillsLoad())
             val hit = app.fds.core.plan.Skills.match(list, goalText)
             if (hit != null) {
@@ -291,7 +296,7 @@ class AgentLoop(
             }
         } catch (e: Throwable) { }
         // 1.9.129：运行时 v3：问一次要完整方案，本地执行、验收；做不成才往下走老办法
-        if (v3 && !skillRan && recipe.isNullOrEmpty() && !isCancelled()) {
+        if (v3 && !skillRan && recipe.isNullOrEmpty() && !isCancelled() && road != ToolGroups.Road.WEB) {  // 网页要看一步做一步，没法一次写完
             v3Committing = false
             val r = try { runV3(goal, messages) } catch (e: Throwable) {
                 contract = null
@@ -325,7 +330,7 @@ class AgentLoop(
             step++
             if (step > stepCap && !keepGoing("已经做了 $stepCap 步")) return "已经做了 $stepCap 步，你选择不继续（或没有回答）。做完的步骤都留着，说「继续」就接着做。"
             waitIfPaused()
-            if (stopped()) return "已停止或角色权限已变化"
+            if (stopped()) return stopWords()
             if (System.currentTimeMillis() > deadline + waitedMs && !keepGoing("已经做了 " + (maxSeconds / 60) + " 分钟")) return "已经做了很久，你选择不继续（或没有回答）。做完的步骤都留着，说「继续」就接着做。"
             while (true) {
                 val extra = pollSupplement() ?: break
@@ -1047,6 +1052,7 @@ class AgentLoop(
             val got = app.fds.core.runtime.Envelopes.fromMessage(reply)
             if (got == null) {
                 val text = (reply["content"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
+                if (app.fds.core.runtime.V3Prompt.STEPS in text) { stats("改成一步步做"); return null }
                 if (round == 0 && (reply["tool_calls"] as? JsonArray).isNullOrEmpty() && text.isNotBlank() && !text.contains("<tool_call")) {
                     stats("直接回答"); return text
                 }
@@ -1071,6 +1077,7 @@ class AgentLoop(
             }
             showPlan(env, problems)
             if (problems.isNotEmpty()) { repairs++; feedback(app.fds.core.runtime.V3Prompt.repair(problems, "")); continue }
+            if (env.kind == "answer" && app.fds.core.runtime.V3Prompt.STEPS in env.answer) { stats("改成一步步做"); return null }
             if (env.kind == "answer") { stats("直接回答"); return env.answer.trim() }
             if (env.kind == "program") {
                 val host = programHost
@@ -1106,7 +1113,7 @@ class AgentLoop(
                 val pin = host.pin()             // 1.9.142：展示审批前固定任务句柄和停止代数
                 val yes = try { askApproval("phone.files", card) } catch (e: Exception) { false }
                 if (!yes) { stats("没有批准"); return "你没有批准这份变更清单，什么都没改。\n\n" + card }
-                if (stopped()) return "已停止或角色权限已变化"
+                if (stopped()) return stopWords()
                 v3Committing = true   // D03：从这里起可能已有真实改动，出错也不能再退回老办法
                 // 1.9.139：批准→统一授权库签发并消费一张只绑定这份清单的提交许可；拿不到就不执行
                 if (m.fingerprint != approvedFp) return "清单在批准后变了，没有执行。"
@@ -1384,7 +1391,7 @@ class AgentLoop(
         private const val CODE_TOTAL_MS = 600_000L
         /** 命令会用到的几类工具；全都没开放时不提供命令。 */
         private val COMMAND_STEPS = listOf("fs.list", "screen.read", "device.open_app")
-        const val COMMAND_DESC = "在手机上执行 fds 命令，写法和命令行一样。手机存储里的文件、打开应用、看屏幕和点屏幕、撤回改动，优先用它；几步可以用 && 连起来一次做完，前一步失败后面就不执行。文件写真实路径 /sdcard/…。" +
+        const val COMMAND_DESC = "在手机上执行 fds 命令，写法和命令行一样。手机存储里的文件、网页、撤回改动，优先用它，也能打开应用、看屏幕和点屏幕；几步可以用 && 连起来一次做完，前一步失败后面就不执行。文件写真实路径 /sdcard/…。" +
             "常用：fds file ls /sdcard/Download（内容重复的会标出来）；fds file mv /sdcard/Download/*.apk /sdcard/Download/安装包/；fds file cat <文件>；fds file write <文件> <内容>；" +
             "fds browser open github.com（内置浏览器，看网页、点、填都用它）；fds app open 设置 && fds screen read；fds screen tap 关于手机 && fds screen read；fds undo。全部写法：fds help。工作区里的文件（files/…、repos/…）仍用 file_* 工具。"
         private const val DENIED_TEXT = "用户没有同意这一步。停下来问用户想怎么做，不要换个写法再试。"
@@ -1566,6 +1573,11 @@ internal const val PLAN_FIRST = "\n\n【计划优先】这件事要操作手机�
     "不确定的按钮名先用常见写法，弹窗用 if_seen 处理；read 读不到字时 FDS 会自动截图识字，不用你再单独截图；计划失败会告诉你卡在哪一步和现在的屏幕，只重写剩下的步骤。" +
     "【顺便教会 FDS】这类事以后可能换个参数再做时，在 plan.run 里加 skill：{\"match\":正则（用命名槽位 (?<a>\\d+) 抠出会变的部分，必须能匹配用户这句话）,\"slots\":{\"a\":\"int\"}（int/number/word/text）," +
     "\"pos\":[另外两种说法],\"neg\":[两句不该匹配的话],\"steps\":[同上，会变的地方写 {a}],\"answer\":\"…{r}…\"}。FDS 校验通过才收下，只允许看和点的步骤。"
+
+/** 网页上的事：直接用内置浏览器，看一步做一步。 */
+internal const val WEB_FIRST = "\n\n【用内置浏览器】这件事在网页上做。第一步就用 browser.open 打开那个网站（只要公开文字、不用登录时可以用 web.fetch），再看返回的内容，用 browser.click、browser.type、browser.go 接着做。" +
+    "有专门工具的（读 B 站视频内容、GitHub 仓库）先用专门工具。不要打开手机上的应用，也不要问用户要不要打开。用户只是说「打开某网站」时，打开后说一两句看到了什么，页面留着不要关，告诉他点下面的「看网页」就能自己看、自己点。" +
+    "要登录才能做的，也请他点「看网页」自己登录，登录完再说一声。内置浏览器进不去或做不到时，如实说原因，再问他要不要改用手机应用。"
 
 /** plan.run 成功时要交给用户的话（计划里的 answer）。 */
 /** C07：只有明确的「撤回刚才的整理」类祈使句才算；否定、提问都不算。 */

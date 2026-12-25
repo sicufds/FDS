@@ -30,6 +30,17 @@ class ToolGroupsTest {
         assertEquals("code", ToolGroups.groupOf("gh.pull")?.id)
     }
 
+    /** 网站在内置浏览器里开，点名的应用才去手机上开。 */
+    @Test fun websitesGoToTheBrowserAndNamedAppsToThePhone() {
+        val web = ToolGroups.Road.WEB; val phone = ToolGroups.Road.PHONE; val other = ToolGroups.Road.OTHER
+        for (t in listOf("打开bilibili", "用浏览器打开哔哩哔哩", "用内置浏览器工具", "打开 x.com 看看", "去知乎搜一下露营装备", "登录 https://example.com 看看订单", "看看 GitHub 上有什么新项目")) assertEquals(t, web, ToolGroups.road(t))
+        for (t in listOf("打开微信", "打开计算器算一下 128×7", "打开 b站 app", "在手机上打开知乎应用", "用手机浏览器应用打开 example.com", "点一下右上角")) assertEquals(t, phone, ToolGroups.road(t))
+        for (t in listOf("把这个仓库推送到 github", "帮我做一个网页", "整理一下下载文件夹", "你好")) assertTrue(t, ToolGroups.road(t) != web)
+        assertEquals(other, ToolGroups.road("你好"))
+        // 刚说完用浏览器，接着只说打开什么
+        assertEquals(web, ToolGroups.road("打开游民星空", "用内置浏览器工具")); assertEquals(phone, ToolGroups.road("打开游民星空")); assertEquals(phone, ToolGroups.road("打开微信", "用内置浏览器工具"))
+    }
+
     @Test fun keywordsPickGroups() {
         assertTrue("companion" in ToolGroups.forText("午饭 28"))
         assertTrue("sched" in ToolGroups.forText("每天早上帮我查天气"))

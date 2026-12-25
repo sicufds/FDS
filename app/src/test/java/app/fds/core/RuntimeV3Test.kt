@@ -125,6 +125,7 @@ class RuntimeV3Test {
         val p = V3Prompt.build(V3Prompt.catalog(lines), "说明".repeat(5000))
         assertTrue("提示词 " + p.length, p.length <= V3Prompt.BUDGET + 200)
         assertTrue(p.contains("submit_plan"))
+        assertTrue(p.contains(V3Prompt.STEPS) && p.contains("browser.*"))
     }
 
     @Test fun stepToolsWalksNested() {

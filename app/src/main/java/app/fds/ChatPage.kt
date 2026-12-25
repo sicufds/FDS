@@ -251,6 +251,7 @@ internal fun ChatPage(
                                 }
                             }
                             SelectionContainer { Column { AnswerText(PersonaGuard.fix(t.answer), 14) } }
+                            if (i == turns.size - 1 && !running) SeePage(c, roleId)
                             if (i == turns.size - 1 && !running) TaskChangesCard(prev?.timeMs ?: 0L, t.timeMs + 60_000L)
                             // 1.9.209：满意的回答存成范例，换了哪家 AI 都照这个风格
                             if (!proactive && t.answer.isNotBlank()) {
@@ -322,6 +323,7 @@ internal fun ChatPage(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 SmallAction("停止", onClick = onStop)
                                 SmallAction("查看进度", onClick = onOpenWork)
+                                SeePage(c, roleId)
                             }
                         }
                     }
@@ -397,4 +399,12 @@ private fun AiBubble(name: String, tag: String, content: @Composable ColumnScope
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
         }
     }
+}
+
+/** 它在内置浏览器里开着网页时，点一下就能看到，也能自己点、自己登录。 */
+@Composable
+private fun SeePage(c: android.content.Context, roleId: String) {
+    val subject = Principals.localId(roleId); var on by remember(subject) { mutableStateOf(app.fds.browse.Browser.of(subject) != null) }
+    LaunchedEffect(subject) { while (true) { on = app.fds.browse.Browser.of(subject) != null; kotlinx.coroutines.delay(700) } }
+    if (on) SmallAction("看网页") { c.startActivity(android.content.Intent(c, app.fds.browse.BrowserActivity::class.java).putExtra("page", subject)) }
 }
