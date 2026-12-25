@@ -213,9 +213,11 @@ class LiveScreenDeviceTest {
             android.util.Log.i("FdsLive", "NOTICE two holds: ${both.size} events, ${a.cost()} ${b.cost()}")
             // 一根停着，另一根走；先松开后按的，先按的还能走
             val stay = Thread { runCatching { a.stay(20_000) } }.apply { start() }; b.go(listOf(listOf(p(140, 160))), 400); assertNull(a.over); b.release(); Thread.sleep(200); assertNull(a.over); assertEquals(6, acts().last())
-            a.cancel(); stay.join(2_000); a.go(listOf(listOf(p(100, 40))), 200); assertEquals(100, seen.last().at.values.single().first)
+            a.cancel(); stay.join(2_000); a.go(listOf(listOf(p(100, 40))), 200); assertEquals(p(100, 40), a.where()[0])
             // 再按一根，这次先松开先按的
-            val c = press(200, 160); a.release(); Thread.sleep(200); assertNull(c.over); c.go(listOf(listOf(p(100, 160))), 200); assertEquals(100, seen.last().at.values.single().first); c.release(); Thread.sleep(200)
+            val c = press(200, 160); a.release(); Thread.sleep(200); assertNull(c.over)
+            // 移动中的位置，安卓会按时间插算，差几个像素；松开那一刻给的是准的
+            assertTrue("${seen.last { it.act == 6 }.at}", (100 to 40) in seen.last { it.act == 6 }.at.values); c.go(listOf(listOf(p(100, 160))), 200); assertEquals(p(100, 160), c.where()[0]); c.release(); Thread.sleep(200); assertEquals(100 to 160, seen.last().at.values.single())
             assertEquals("${acts()}", listOf(0, 5, 6, 5, 6, 1), acts()); assertNull(HeldFingers.now)
             // 用完 10 根：再按就说清楚，已经按着的不受影响
             val many = HeldFingers.press(s, (0 until 10).map { p(20 + it * 25, 100) }, null) { null }; assertTrue(runCatching { press(30, 30) }.exceptionOrNull()!!.message!!.contains("最多按 10 根")); assertNull(many.over)
