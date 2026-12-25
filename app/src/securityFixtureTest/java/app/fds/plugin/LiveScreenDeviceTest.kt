@@ -137,7 +137,7 @@ class LiveScreenDeviceTest {
             // 快，但不跳过权限：没有级别、前面的应用也不在名单里，一样被拦
             val no = runCatching { swipe(100) }.exceptionOrNull(); assertTrue("$no", no is ToolException); assertTrue("$seen", seen.isEmpty())
             for (ms in listOf(100, 40, 20)) {
-                val took = ScreenPrivacy.underCage(true) { swipe(ms) }; until("finger up") { seen.lastOrNull()?.first == android.view.MotionEvent.ACTION_UP }
+                val took = ScreenPrivacy.underCage(true) { swipe(ms) }; until("finger up after $ms took $took: ${seen.toList()}") { seen.lastOrNull()?.first == android.view.MotionEvent.ACTION_UP }
                 android.util.Log.i("FdsLive", "swipe $ms took $took: $seen")
                 assertEquals("$seen", Triple(android.view.MotionEvent.ACTION_DOWN, from.toFloat(), y.toFloat()), seen.first()); assertEquals("$seen", to.toFloat(), seen.last().second, 1f); assertEquals("$seen", y.toFloat(), seen.last().third, 1f)
                 assertTrue("$ms took $took", took < ms + 700)
@@ -231,12 +231,12 @@ class LiveScreenDeviceTest {
             val told = java.util.Collections.synchronizedList(ArrayList<String>())
             PluginPanel.open(kotlinx.serialization.json.Json.parseToJsonElement("[{\"type\":\"button\",\"id\":\"fire\",\"text\":\"按住\"},{\"type\":\"text\",\"text\":\"${"很长 ".repeat(120)}\"}]") as kotlinx.serialization.json.JsonArray) { id, v -> told.add("$id ${v.content}") }
             inst.runOnMainSync { pad.set(android.widget.ScrollView(ctx).apply { addView(PluginPanel.view(ctx, PluginPanel.now!!)) }) }; show(pad.get(), 200); at[1] = 0; until("panel placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
-            val t0 = android.os.SystemClock.uptimeMillis(); fun touch(act: Int, y: Int) { val m = android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), act, at[0] + 140f, at[1] + y.toFloat(), 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }; assertTrue(ui.injectInputEvent(m, true)); m.recycle(); Thread.sleep(60) }
+            val t0 = android.os.SystemClock.uptimeMillis(); fun touch(act: Int, y: Int, sure: Boolean = true) { val m = android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), act, at[0] + 140f, at[1] + y.toFloat(), 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }; val ok = ui.injectInputEvent(m, true); assertTrue("touch $act", ok || !sure); m.recycle(); Thread.sleep(60) }
             touch(0, 20); touch(1, 20); until("a click") { told.toList() == listOf("fire true") }; told.clear()
             PluginPanel.set(kotlinx.serialization.json.Json.parseToJsonElement("{\"id\":\"fire\",\"press\":true}") as JsonObject)
             touch(0, 20); assertEquals(listOf("fire down"), told.toList()); for (y in 22..60 step 6) touch(2, y); assertEquals(listOf("fire down"), told.toList()); touch(1, 60); assertEquals("fire up", told[1]); told.clear()
             // 按着的时候界面没了，也算松开
-            touch(0, 20); hide(); until("up when it goes away") { told.toList() == listOf("fire down", "fire up") }; touch(1, 20)
+            touch(0, 20); hide(); until("up when it goes away") { told.toList() == listOf("fire down", "fire up") }; touch(1, 20, sure = false)
         } finally { HeldFingers.letGo("测试结束"); hide(); PluginPanel.close() }
     }
 
