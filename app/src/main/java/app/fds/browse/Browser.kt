@@ -178,6 +178,7 @@ object Browser {
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean { val u = r.url
                     // 嵌在网页里的预览（例如 PDF）常是网页自己拼出来的，不是要打开别的应用
                     if (!r.isForMainFrame && u.scheme in setOf("about", "data", "blob")) return false
+                    if (r.isForMainFrame && (u.scheme == "blob" || u.scheme == "data")) { grab(u.toString(), "", 0); return true }
                     if (u.scheme != "https" && u.scheme != "http") { said = "网页想打开别的应用，没有让它打开"; return true }
                     if (!r.isForMainFrame) return false
                     val no = stop(u.host.orEmpty()) ?: return false; said = "没有去 ${u.host}：$no"; return true }
@@ -207,8 +208,11 @@ object Browser {
         private fun offer(o: PageFiles.Offer?) { val t = taker
             if (o == null) { said = "网页给了一个文件，但是拿不出来，存不下来。看看它有没有别的下载方式"; if (yours) t?.invoke(PageFiles.NONE) }
             else if (yours && t != null) t(o) else if (file == null) { file = o; said = "网页要下载「${o.name}」${o.sized()}，还没有下。要的话用 browser.download，会先问用户" } }
+        private var lastMade = ""; private var madeAt = 0L
         /** 网页自己拼出来的文件：先让网页留住它，名字和大小记下来。 */
         private fun grab(u: String, mime: String, turn: Int) { if (dead) return
+            // 有的手机上同一次点击会来两遍
+            if (turn == 0) { val now = SystemClock.uptimeMillis(); if (u == lastMade && now - madeAt < 2_000) return; lastMade = u; madeAt = now }
             web.evaluateJavascript("(function(){try{return ${if (turn == 0) "__fdsp.grab(${JsonPrimitive(u)})" else "__fdsp.grabbed()"}}catch(e){return null}})()") { v ->
                 val r = try { Json.parseToJsonElement((Json.parseToJsonElement(v) as JsonPrimitive).content) as JsonObject } catch (_: Exception) { null }
                 if (r?.yes("wait") == true && turn < 20) main.postDelayed({ grab(u, mime, turn + 1) }, 150) else offer(if (r == null || r.num("size") == null) null else PageFiles.made(r.str("name"), mime.ifEmpty { r.str("type") }, r.num("size")!!.toLong(), place)) } }
