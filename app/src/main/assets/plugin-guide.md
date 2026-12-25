@@ -289,7 +289,22 @@ await rotate(540, 1200, 300, 90, 500)
 
 从上到下是：长按 600 毫秒；长按后拖过去；滑过去后停住 600 毫秒再松开；连点 2 下；沿着几个位置画线；两根手指从相距 200 张开到 800，反过来写就是缩小；两根手指在半径 300 的圈上转 90 度。
 
-多根手指自己控制：hold([[300, 900], [700, 900]])，之后 move 也给同样多的位置。最多 10 根。
+多根手指一起走：hold([[300, 900], [700, 900]])，之后 move 也给同样多的位置。
+
+多根手指各走各的：写几次 hold，每一个互不影响，各自移动、各自松开：
+
+```
+const fire = await hold(900, 1500)
+const look = await hold(540, 900)
+fire.stay(60000)
+await look.glide([[740, 900, 300]])
+await sleep(0.5)
+await look.up()
+await fire.cancel()
+await fire.up()
+```
+
+fire.stay 前面没写 await，所以不等它，接着往下做；它让手指一直按着，不会因为 3 秒没动作就松开。要提前松开，先 cancel 再 up。所有手指加起来最多 10 根。用完一定要 up，忘了的话它要 3 秒后才松开。
 
 这些情况会自动松开：插件结束或停止、换了应用、弹出别的窗口、3 秒没有新动作、又调用了 tap 或 swipe、你自己碰了屏幕（用了 touch.concurrent 就不会）。松开后再 move 会报错「手指已经松开」。
 
@@ -476,10 +491,29 @@ while (!ui.shut) {
 除了 text 和 row，每样都要写 id。界面开着，插件就一直在，写 ui.close() 才结束。
 
 - ui.on("id", 函数)：用户动了它就做这件事，函数里能拿到现在的值。
+- ui.on("id", "down", 函数) 和 ui.on("id", "up", 函数)：只给按钮用，手指按下时做一件事，松开时做另一件。手滑出去、浮窗收起来也算松开，所以按下之后一定有一次松开。
 - ui.value("id")：现在的值。
 - ui.set("id", 新的文字或值)：改掉它。写 { text: "请稍等", off: true } 可以同时改几样，off 是点不了。
 - await ui.next()：等用户动一下，得到 { id, value }。没有写 ui.on 的才会到这里。
 - 再写一次 panel([…]) 就换成新的一套。
+
+按住按钮就一直按着屏幕上的某个位置，松开就停，可以这样写：
+
+```
+const ui = await panel([{ type: "button", id: "fire", text: "按住", main: true }])
+await touch.concurrent()
+let h = null
+ui.on("fire", "down", async () => {
+  h = await hold(900, 1500)
+  h.stay(60000)
+})
+ui.on("fire", "up", async () => {
+  if (h) { await h.cancel(); await h.up() }
+  h = null
+})
+```
+
+同一个按钮的「松开」会等「按下」的函数做完才开始，所以里面的 h.stay 不要写 await。你的手按着浮窗时，安卓会取消插件的手指，要先写 touch.concurrent()，两边才能同时按。
 
 界面只认你的手，手机里的智能体点不到。有界面时 print 的内容不显示在浮窗里，回到插件页能看到。
 
@@ -519,14 +553,14 @@ await fds.tool("clipboard.write", { text: "你好" })
 - await picture("位置")：读一张图片。
 - await tap(x, y)：点一下。
 - await swipe(x1, y1, x2, y2, 毫秒)：从一个位置滑到另一个位置，毫秒可以不写。
-- const h = await hold(x, y)：按住；h.move(x, y, 毫秒)、h.stay(毫秒)、h.path(位置清单, 毫秒)、h.glide([[x, y, 毫秒], …]) 边走边看、h.up()。
+- const h = await hold(x, y)：按住；h.move(x, y, 毫秒)、h.stay(毫秒)、h.path(位置清单, 毫秒)、h.glide([[x, y, 毫秒], …]) 边走边看、h.up()。可以同时有几个 hold，各走各的，加起来最多 10 根手指。
 - await h.cancel()：马上停在原地；await h.moveBy(横, 竖, 毫秒)：挪一点；h.timestamp、f.timestamp：发生的时刻。
 - const t = await touch.observe([左, 上, 右, 下])：看真实的手指；await t.next()、t.on("down", f)、t.on("up", f)、t.pressed、t.stop()。
 - const both = await touch.concurrent()：和用户的手同时操作；await both.stop()；await touch.now()：现在的时刻。
 - press(x, y, 毫秒) 长按；taps(x, y, 几下, 间隔) 连点；drag(x1, y1, x2, y2, 毫秒, 先按多久) 拖动。
 - swipeHold(x1, y1, x2, y2, 毫秒, 停多久)；draw(位置清单, 毫秒)；pinch(x, y, 从, 到, 毫秒)；rotate(x, y, 半径, 角度, 毫秒)。前面都要写 await。
 - await model("位置")：打开一个模型；await m.run(画面)：运行；await m.close()：关掉。
-- const ui = await panel([…])：在浮窗里显示界面；ui.on、ui.value、ui.set、await ui.next()、ui.close()。
+- const ui = await panel([…])：在浮窗里显示界面；ui.on("id", 函数)、ui.on("id", "down" 或 "up", 函数)、ui.value、ui.set、await ui.next()、ui.close()。
 - await fds.tools("词")：查有哪些工具；await fds.tool("工具", { 参数 })：用一个工具。
 
 其余就是普通的 JavaScript，网上的教程都适用。不能用的有：网页专用的东西（document、window）、fetch、setTimeout、import。

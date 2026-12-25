@@ -1386,7 +1386,7 @@ class AgentLoop(
         private val COMMAND_STEPS = listOf("fs.list", "screen.read", "device.open_app")
         const val COMMAND_DESC = "在手机上执行 fds 命令，写法和命令行一样。手机存储里的文件、打开应用、看屏幕和点屏幕、撤回改动，优先用它；几步可以用 && 连起来一次做完，前一步失败后面就不执行。文件写真实路径 /sdcard/…。" +
             "常用：fds file ls /sdcard/Download（内容重复的会标出来）；fds file mv /sdcard/Download/*.apk /sdcard/Download/安装包/；fds file cat <文件>；fds file write <文件> <内容>；" +
-            "fds app open 设置 && fds screen read；fds screen tap 关于手机 && fds screen read；fds undo。全部写法：fds help。工作区里的文件（files/…、repos/…）仍用 file_* 工具。"
+            "fds browser open github.com（内置浏览器，看网页、点、填都用它）；fds app open 设置 && fds screen read；fds screen tap 关于手机 && fds screen read；fds undo。全部写法：fds help。工作区里的文件（files/…、repos/…）仍用 file_* 工具。"
         private const val DENIED_TEXT = "用户没有同意这一步。停下来问用户想怎么做，不要换个写法再试。"
         const val SEARCH_ID = "tools.search"
         const val SEARCH_NAME = "tools_search"

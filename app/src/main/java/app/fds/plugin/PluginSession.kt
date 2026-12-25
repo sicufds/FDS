@@ -68,7 +68,7 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
                             host.ask((a[0] as JsonPrimitive).content.take(200), (a[1] as JsonArray).map { (it as JsonPrimitive).content.take(40) }.take(4)) })
                         "live" -> { val a = Json.parseToJsonElement(text) as JsonObject; val op = (a["op"] as? JsonPrimitive)?.contentOrNull
                             if (op == "hold" || op == "observe") lively = true
-                            val slow = when (op) { "next" -> "eyes"; "go", "stay" -> "fingers"; else -> null }
+                            val slow = when (op) { "next" -> "eyes"; "go", "stay" -> "fingers${((a["hand"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0) % 10}"; else -> null }
                             if (slow == null) reply(o, host.live(a)) else lane(slow).execute { try { reply(o, try { host.live(a) } catch (e: Exception) { false to "运行环境出错：" + (e.message ?: e.javaClass.simpleName).take(200) }) } catch (_: Exception) { } } }
                         "tool" -> reply(o, host.tool(Json.parseToJsonElement(text) as JsonArray, false))
                         "tools" -> reply(o, host.tool(JsonArray(listOf(JsonPrimitive(text))), true))

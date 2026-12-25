@@ -193,6 +193,51 @@ class LiveScreenDeviceTest {
         } finally { HeldFingers.letGo("测试结束"); inst.runOnMainSync { wm.removeViewImmediate(pad.get()) } }
     }
 
+    /** 两组手指同时按着：各走各的、各自松开，谁也不打断谁；浮窗按钮的按下和松开。 */
+    @Test fun twoHoldsMoveOnTheirOwnAndAButtonTellsPressFromRelease() {
+        class Seen(val act: Int, val at: Map<Int, Pair<Int, Int>>)
+        val seen = java.util.Collections.synchronizedList(ArrayList<Seen>()); val at = IntArray(2); val pad = java.util.concurrent.atomic.AtomicReference<View>(); val s = FdsAccessibilityService.instance!!
+        fun show(v: View, h: Int) = inst.runOnMainSync { pad.set(v); wm.addView(v, WindowManager.LayoutParams(280, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.OPAQUE)) }
+        fun hide() = pad.getAndSet(null)?.let { v -> inst.runOnMainSync { wm.removeViewImmediate(v) } }
+        fun acts() = seen.toList().map { it.act }.filter { it != 2 }
+        fun p(x: Int, y: Int) = Strokes.P(at[0] + x, at[1] + y)
+        fun press(x: Int, y: Int) = HeldFingers.press(s, listOf(p(x, y)), null) { null }
+        try {
+            show(View(ctx).apply { setBackgroundColor(Color.GRAY); setOnTouchListener { _, e -> seen.add(Seen(e.actionMasked, (0 until e.pointerCount).associate { e.getPointerId(it) to (e.getX(it).toInt() to e.getY(it).toInt()) })); true } }, 200)
+            until("pad placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
+            // 第一根正在走时按下第二根，两根同时走
+            val a = press(40, 40); a.glide(listOf(p(240, 40)), listOf(1_500)); Thread.sleep(300); val b = press(240, 160); assertNull(a.over)
+            b.glide(listOf(p(40, 160)), listOf(1_000)); Thread.sleep(1_500)
+            assertNull(a.over); assertNull(b.over); assertEquals(p(240, 40), a.where()[0]); assertEquals(p(40, 160), b.where()[0]); assertEquals("${acts()}", listOf(0, 5), acts())
+            val both = seen.toList().filter { it.at.size == 2 }; assertTrue("${both.size} events", both.size > 20); for (id in 0..1) { val xs = both.map { it.at.getValue(id).first }; assertTrue("$xs", xs.max() - xs.min() > 100); assertTrue("$xs", xs.zipWithNext { m, n -> kotlin.math.abs(m - n) }.max() < 70) }
+            android.util.Log.i("FdsLive", "NOTICE two holds: ${both.size} events, ${a.cost()} ${b.cost()}")
+            // 一根停着，另一根走；先松开后按的，先按的还能走
+            val stay = Thread { runCatching { a.stay(20_000) } }.apply { start() }; b.go(listOf(listOf(p(140, 160))), 400); assertNull(a.over); b.release(); Thread.sleep(200); assertNull(a.over); assertEquals(6, acts().last())
+            a.cancel(); stay.join(2_000); a.go(listOf(listOf(p(100, 40))), 200); assertEquals(100, seen.last().at.values.single().first)
+            // 再按一根，这次先松开先按的
+            val c = press(200, 160); a.release(); Thread.sleep(200); assertNull(c.over); c.go(listOf(listOf(p(100, 160))), 200); assertEquals(100, seen.last().at.values.single().first); c.release(); Thread.sleep(200)
+            assertEquals("${acts()}", listOf(0, 5, 6, 5, 6, 1), acts()); assertNull(HeldFingers.now)
+            // 用完 10 根：再按就说清楚，已经按着的不受影响
+            val many = HeldFingers.press(s, (0 until 10).map { p(20 + it * 25, 100) }, null) { null }; assertTrue(runCatching { press(30, 30) }.exceptionOrNull()!!.message!!.contains("最多按 10 根")); assertNull(many.over)
+            // 手势被顶掉：两组都要知道
+            many.release(); Thread.sleep(200); val d = press(60, 60); val e = press(200, 60)
+            s.dispatchGesture(android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(android.graphics.Path().apply { moveTo(at[0] + 200f, at[1] + 150f) }, 0, 20)).build(), null, null)
+            Thread.sleep(200); assertTrue(runCatching { d.go(listOf(listOf(p(100, 60))), 100) }.isFailure); until("both let go", 3_000) { d.over != null && e.over != null && HeldFingers.now == null }
+            hide()
+
+            // 按钮：外面套着能滚动的一层，按住时手动一动也不会断
+            val told = java.util.Collections.synchronizedList(ArrayList<String>())
+            PluginPanel.open(kotlinx.serialization.json.Json.parseToJsonElement("[{\"type\":\"button\",\"id\":\"fire\",\"text\":\"按住\"},{\"type\":\"text\",\"text\":\"${"很长 ".repeat(120)}\"}]") as kotlinx.serialization.json.JsonArray) { id, v -> told.add("$id ${v.content}") }
+            inst.runOnMainSync { pad.set(android.widget.ScrollView(ctx).apply { addView(PluginPanel.view(ctx, PluginPanel.now!!)) }) }; show(pad.get(), 200); at[1] = 0; until("panel placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
+            val t0 = android.os.SystemClock.uptimeMillis(); fun touch(act: Int, y: Int) { val m = android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), act, at[0] + 140f, at[1] + y.toFloat(), 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }; assertTrue(ui.injectInputEvent(m, true)); m.recycle(); Thread.sleep(60) }
+            touch(0, 20); touch(1, 20); until("a click") { told.toList() == listOf("fire true") }; told.clear()
+            PluginPanel.set(kotlinx.serialization.json.Json.parseToJsonElement("{\"id\":\"fire\",\"press\":true}") as JsonObject)
+            touch(0, 20); assertEquals(listOf("fire down"), told.toList()); for (y in 22..60 step 6) touch(2, y); assertEquals(listOf("fire down"), told.toList()); touch(1, 60); assertEquals("fire up", told[1]); told.clear()
+            // 按着的时候界面没了，也算松开
+            touch(0, 20); hide(); until("up when it goes away") { told.toList() == listOf("fire down", "fire up") }; touch(1, 20)
+        } finally { HeldFingers.letGo("测试结束"); hide(); PluginPanel.close() }
+    }
+
     /** glide 的验收：收下就返回；每 40 毫秒换一条路线，连续 10 秒，应用只收到一次按下和一次松开，轨迹不跳；中途停下马上松开。 */
     @Test fun aGlidingFingerFollowsTheNewestRouteWithoutLiftingOrJumping() {
         class Seen(val act: Int, val x: Int, val y: Int, val at: Long)

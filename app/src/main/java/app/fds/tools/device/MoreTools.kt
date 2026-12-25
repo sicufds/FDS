@@ -134,7 +134,7 @@ class OpenUrlTool(context: Context) : Tool {
 
     override val descriptor = quickDescriptor(
         "device.open_url", "打开网页",
-        "用浏览器打开一个网址（只支持 http 和 https）。",
+        "在手机上装的浏览器应用里打开一个网址给用户看，会占用户的屏幕（只支持 http 和 https）。你自己要看网页、点、填，用内置浏览器 browser.open。",
         schemaOf(buildJsonObject { put("url", strProp(500)) }, listOf("url"))
     )
 

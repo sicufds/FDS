@@ -65,9 +65,11 @@ internal object TouchLink {
     /** 要不要把两边合在一起。用户的手还按着时，要等它离开才真正开始。 */
     @Volatile var wanted = false; private set
     fun join(on: Boolean) { wanted = on; val v = live ?: return; say(v) { it.writeInt(TouchWire.JOIN); it.writeInt(if (on) 1 else 0) } }
-    /** 插件现在全部的手指。返回 false = 现在发不出去。 */
-    fun fingers(l: Map<Int, app.fds.tools.screen.Strokes.P>): Boolean { val v = live ?: return false; if (!v.on && l.isNotEmpty()) return false
-        say(v) { o -> o.writeInt(TouchWire.FINGERS); o.writeInt(l.size); for ((n, p) in l) { o.writeInt(n); o.writeFloat(p.x.toFloat()); o.writeFloat(p.y.toFloat()) } }; return !v.over }
+    private val parts = HashMap<Any, Map<Int, app.fds.tools.screen.Strokes.P>>()
+    /** who 现在全部的手指；几组手指各报各的，合在一起发。编号不能重。返回 false = 现在发不出去。 */
+    fun fingers(mine: Map<Int, app.fds.tools.screen.Strokes.P>, who: Any = this): Boolean = synchronized(parts) { if (mine.isEmpty()) parts.remove(who); val v = live ?: return false; if (!v.on && mine.isNotEmpty()) return false
+        if (mine.isNotEmpty()) parts[who] = mine; val l = parts.values.flatMap { it.entries }.take(10)
+        say(v) { o -> o.writeInt(TouchWire.FINGERS); o.writeInt(l.size); for ((n, p) in l) { o.writeInt(n); o.writeFloat(p.x.toFloat()); o.writeFloat(p.y.toFloat()) } }; !v.over }
     /** 要按下之前问：这一下走不走这条线。说好了一起操作、但用户的手还没离开过时，等一会儿；等不到就抛出。 */
     fun ready(): Boolean { if (!wanted) return false
         val end = System.nanoTime() + 1_500_000_000L; while (!joined) { if (!wanted || !open) return false; if (System.nanoTime() > end) throw app.fds.tools.screen.HeldFingers.Lost("先把手离开一下屏幕，插件才能和你一起操作"); Thread.sleep(8) }; return true }
@@ -86,6 +88,6 @@ internal object TouchLink {
         if (ok) l.withIndex().filter { it.value.to == end && it.value.m.length > 0f }.let { e -> if (e.isNotEmpty()) fingers(e.associate { (n, s) -> s.m.getPosTan(s.m.length, at, null); n to p() }) }
         fingers(emptyMap()); done(ok) }
 
-    fun stop() { onHand = null; wanted = false; live?.let(::end); if (::ctx.isInitialized) ctx.getSystemService(DisplayManager::class.java).unregisterDisplayListener(turns) }
+    fun stop() { onHand = null; wanted = false; synchronized(parts) { parts.clear() }; live?.let(::end); if (::ctx.isInitialized) ctx.getSystemService(DisplayManager::class.java).unregisterDisplayListener(turns) }
     const val NEED = "这个接口要用 FDS 自带的高级权限服务。先到「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限，在最上面启动它（安卓 12 以上）"
 }

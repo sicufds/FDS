@@ -37,4 +37,11 @@ class StrokesTest {
         assertEquals(listOf(P(100, 240)), r.leg(P(100, 240), 260.0, 300.0)); assertEquals(P(7, 9), r.leg(P(7, 9), 0.0, 10.0).first())
         assertEquals(P(50, 0), Strokes.along(listOf(P(0, 0), P(100, 0), P(100, 100)), 0.25)); assertEquals(P(100, 50), Strokes.along(listOf(P(0, 0), P(100, 0), P(100, 100)), 0.75)); assertEquals(P(3, 3), Strokes.along(listOf(P(3, 3)), 0.5))
     }
+
+    @Test fun aPartOfAPathKeepsItsCorners() {
+        val l = listOf(Strokes.P(0, 0), Strokes.P(100, 0), Strokes.P(100, 100))
+        org.junit.Assert.assertEquals(listOf(Strokes.P(50, 0), Strokes.P(100, 0), Strokes.P(100, 50)), Strokes.part(l, 0.25, 0.75))
+        org.junit.Assert.assertEquals(listOf(Strokes.P(100, 50), Strokes.P(100, 100)), Strokes.part(l, 0.75, 1.0))
+        org.junit.Assert.assertEquals(listOf(Strokes.P(7, 7)), Strokes.part(listOf(Strokes.P(7, 7)), 0.0, 0.5))
+    }
 }

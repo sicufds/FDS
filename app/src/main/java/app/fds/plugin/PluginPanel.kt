@@ -27,6 +27,8 @@ internal object PluginPanel {
         @Volatile var text = text; internal set
         @Volatile var value = value; internal set
         @Volatile var off = false; internal set
+        /** 插件要知道按下和松开，不只是点了一下。 */
+        @Volatile var press = false; internal set
     }
     class Bad(message: String) : Exception(message)
     private const val MAX = 40; private const val ROW = 4; private const val TEXT = 500
@@ -78,11 +80,24 @@ internal object PluginPanel {
         o["text"]?.let { i.text = (it as? JsonPrimitive)?.contentOrNull.orEmpty().take(TEXT) }
         (o["value"] as? JsonPrimitive)?.let { v -> when (i.kind) { Kind.SWITCH -> v.booleanOrNull?.let { b -> i.value = JsonPrimitive(b) }; Kind.SLIDER -> v.doubleOrNull?.takeIf { it.isFinite() }?.let { d -> i.value = JsonPrimitive(snap(d, i.from, i.to, i.step)) }
             Kind.CHOICE -> if (v.contentOrNull in i.options) i.value = v; else -> {} } }
+        if (o["press"] != null) { i.press = true; return }
         (o["off"] as? JsonPrimitive)?.booleanOrNull?.let { i.off = it }
         if (synchronized(dirty) { dirty.add(i.id) && dirty.size == 1 }) ui.postDelayed({ val l = synchronized(dirty) { dirty.toList().also { dirty.clear() } }; for (id in l) views[id]?.invoke() }, 16)
     }
     private val dirty = LinkedHashSet<String>()
     private fun hit(i: Item, v: JsonPrimitive) { if (!i.off) { if (i.kind != Kind.BUTTON) i.value = v; tell?.invoke(i.id, v) } }
+
+    /** 按钮的按下和松开。手滑出去、按钮没了、浮窗收起来，也都算松开：按下之后一定有一次松开。 */
+    @Suppress("ClickableViewAccessibility")
+    private fun feel(v: View, i: Item) {
+        var on = false; fun up() { if (on) { on = false; tell?.invoke(i.id, JsonPrimitive("up")) } }
+        v.setOnTouchListener { _, e -> when (e.actionMasked) {
+            // 按住时手会轻微移动，别让外面的滚动和拖动把它抢走
+            android.view.MotionEvent.ACTION_DOWN -> if (i.press && !i.off) { on = true; v.parent?.requestDisallowInterceptTouchEvent(true); tell?.invoke(i.id, JsonPrimitive("down")) }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> up()
+        }; false }
+        v.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener { override fun onViewAttachedToWindow(x: View) {}; override fun onViewDetachedFromWindow(x: View) = up() })
+    }
 
     /** 画出来。只在界面线程调用。 */
     fun view(c: Context, list: List<Item>): View {
@@ -95,7 +110,7 @@ internal object PluginPanel {
             Kind.TEXT -> label(if (i.big) 22f else 15f, i.big).also { v -> i.color?.let(v::setTextColor); keep(i) { v.text = i.text } }
             Kind.BUTTON -> label(15f, true).also { v -> v.gravity = Gravity.CENTER; v.minHeight = dp(48); v.maxLines = 2; v.ellipsize = TextUtils.TruncateAt.END; v.setPadding(dp(8), dp(6), dp(8), dp(6))
                 v.setTextColor(if (i.main) s.onPrimary else s.primary); v.background = if (i.main) shape(s.primary, null) else shape(null, s.outline)
-                v.setOnClickListener { hit(i, JsonPrimitive(true)) }; keep(i) { v.text = i.text.ifEmpty { i.id }; faint(v, i.off) } }
+                v.setOnClickListener { hit(i, JsonPrimitive(true)) }; feel(v, i); keep(i) { v.text = i.text.ifEmpty { i.id }; faint(v, i.off) } }
             Kind.SWITCH -> { var mute = false; Switch(c).also { v -> v.textSize = 15f; v.setTextColor(s.ink); v.minHeight = dp(48)
                 val on = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()); v.thumbTintList = ColorStateList(on, intArrayOf(s.primary, s.muted)); v.trackTintList = ColorStateList(on, intArrayOf(s.primary and 0xFFFFFF or (0x80 shl 24), s.outline))
                 v.setOnCheckedChangeListener { _, b -> if (!mute) hit(i, JsonPrimitive(b)) }; keep(i) { mute = true; v.text = i.text.ifEmpty { i.id }; v.isChecked = i.value.boolean; mute = false; faint(v, i.off) } } }

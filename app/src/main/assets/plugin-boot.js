@@ -62,9 +62,11 @@ const withHold=async(at,f)=>{const h=await hold(at);try{await f(h)}finally{await
 const turn=(x,y,r,d)=>{const a=d*Math.PI/180;return[[x+r*Math.cos(a),y+r*Math.sin(a)],[x-r*Math.cos(a),y-r*Math.sin(a)]]};
 let pan=null;
 const bad=e=>{ended=null;open=0;send({kind:'fail',text:e instanceof Error?(e.name==='FdsError'?'':e.name+': ')+e.message:str(e),stack:e instanceof Error?String(e.stack):''})};
-class Panel{constructor(v,k){const h=(n,value)=>Object.defineProperty(this,n,{value,writable:true});h('v',v);h('k',k);h('f',{});h('busy',{});h('again',{});h('past',[]);h('w',[]);h('shut',false)}
+class Panel{constructor(v,k){const h=(n,value)=>Object.defineProperty(this,n,{value,writable:true});h('v',v);h('k',k);h('f',{});h('line',{});h('busy',{});h('again',{});h('past',[]);h('w',[]);h('shut',false)}
 value(id){return this.v[id]}
-on(id,f){if(!(id in this.k))throw new Error('界面里没有 id 是「'+id+'」的东西');this.f[id]=f;return this}
+on(id,kind,f){if(!(id in this.k))throw new Error('界面里没有 id 是「'+id+'」的东西');if(typeof kind==='function'){this.f[id]=kind;return this}
+if(kind!=='down'&&kind!=='up')throw new Error('第二个写 "down"（按下）或 "up"（松开），或者直接写函数');if(this.k[id]!=='button')throw new Error('只有按钮能分开按下和松开');if(typeof f!=='function')throw new Error('第三个写函数');
+this.f[id+'\n'+kind]=f;if(!this.shut)send({kind:'panel',text:JSON.stringify({op:'set',id,press:true})});return this}
 set(id,x){if(this.shut)return;if(!(id in this.k))throw new Error('界面里没有 id 是「'+id+'」的东西');const o=x!==null&&typeof x==='object'&&!(x instanceof Promise)?x:typeof x==='boolean'||(typeof x==='number'&&this.k[id]==='slider')||this.k[id]==='choice'?{value:x}:{text:str(x)};if(o.value!==undefined&&id in this.v)this.v[id]=o.value;send({kind:'panel',text:JSON.stringify({...o,op:'set',id})})}
 next(){return this.past.length?Promise.resolve(this.past.shift()):new Promise(r=>this.w.push(r))}
 close(){if(this.shut)return Promise.resolve();this.shut=true;pan=null;return call('panel',JSON.stringify({op:'close'})).then(()=>{open--;end()})}}
@@ -91,7 +93,7 @@ for(const k in api)Object.defineProperty(globalThis,k,{value:api[k]});
 const hide=(k,value)=>Object.defineProperty(globalThis,k,{value,enumerable:false});
 hide('__next',()=>q.length?Promise.resolve(JSON.stringify(q.splice(0))):new Promise(r=>{wake=r}));
 hide('__reply',(id,ok,text)=>{const w=wait[id];if(!w)return'';delete wait[id];open--;if(ok)w[0](text);else{const e=w[2];e.message=text;e.name='FdsError';w[1](e)}Promise.resolve().then(()=>Promise.resolve()).then(end);return''});
-hide('__event',(id,value)=>{const p=pan;if(!p)return'';const press=p.k[id]==='button';if(!press)p.v[id]=value;
+hide('__event',(id,value)=>{const p=pan;if(!p)return'';const press=p.k[id]==='button';if(press&&value!==true){const f=p.f[id+'\n'+value];if(f)p.line[id]=(p.line[id]||Promise.resolve()).then(()=>f(p)).catch(bad);return''}if(!press)p.v[id]=value;
 if(p.f[id]){if(!p.busy[id])fire(p,id);else if(!press)p.again[id]=true}
 else{const e={id,value};if(p.w.length)p.w.shift()(e);else{p.past.push(e);if(p.past.length>100)p.past.shift()}}return''});
 hide('__hand',m=>{const t=eyes[m.watch];if(!t)return'';const e={kind:m.kind,id:m.id,x:m.x,y:m.y,timestamp:m.timestamp};t.fingers=t.fingers.filter(v=>v.id!==e.id);if(e.kind==='down')t.fingers.push({id:e.id,x:e.x,y:e.y});

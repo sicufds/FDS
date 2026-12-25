@@ -39,6 +39,12 @@ class ToolPackTest {
         assertEquals(3, got.size)
     }
 
+    /** 说「用浏览器打开……」时，内置浏览器这一组一定要带上。 */
+    @Test fun browserWordsBringTheBrowser() {
+        for (t in listOf("用浏览器打开哔哩哔哩", "用内置的浏览器工具", "打开 x.com 看看")) assertTrue(t, "browser" in ToolGroups.pick(t, { if (it == "screen") 11_900 else 2_000 }))
+        assertTrue("browser" in ToolGroups.pick("打开哔哩哔哩", { 3_000 }))
+    }
+
     @Test fun strongerMatchWins() {
         val got = ToolGroups.pick("公用词 暗号19号", ::cost, budget = 4_000)
         assertEquals(setOf("plug20"), got)

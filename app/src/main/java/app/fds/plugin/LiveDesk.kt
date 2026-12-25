@@ -67,7 +67,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     fun handOver(f: android.os.ParcelFileDescriptor, size: Long) { file?.first?.close(); file = f to size }
     private val models = HashMap<Int, ModelRunner.Model>()
 
-    fun close() { finger?.release("插件已经结束"); quit(); guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
+    fun close() { letGo("插件已经结束"); quit(); guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
 
     fun run(o: JsonObject): Pair<Boolean, String> = try { true to act(o).toString() } catch (e: No) { false to e.message.orEmpty() }
         catch (e: IllegalArgumentException) { false to (e.message ?: "写法不对") } catch (e: IllegalStateException) { false to (e.message ?: "没有成功") }
@@ -95,29 +95,29 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
                 step("screen.hold", buildJsonObject { put("at", p.joinToString(";") { "${it.x},${it.y}" }); put("times", n); put("ms", ms); put("gap", gap) }); JsonNull }
             "go" -> { val h = finger(o); val ms = o.int("ms", 30); if (ms !in Strokes.MIN..LONGEST) throw No("移动的毫秒数写 ${Strokes.MIN} 到 $LONGEST")
                 val to = (o["to"] as? JsonArray).orEmpty().map { points(it) }; if (to.isEmpty() || to.size > 500) throw No("要移到哪里？路线写 1 到 500 个位置")
-                if (to.any { it.size != fingers }) throw No("按下了 $fingers 根手指，移动时也要写 $fingers 个位置"); moving(h) { h.go(to, ms) } }
+                val n = h.slots.size; if (to.any { it.size != n }) throw No("按下了 $n 根手指，移动时也要写 $n 个位置"); moving(h) { h.go(to, ms) } }
             "stay" -> { val h = finger(o); val ms = o.int("ms", 500); if (ms !in Strokes.MIN..60_000) throw No("停留的毫秒数写 ${Strokes.MIN} 到 60000"); moving(h) { h.stay(ms) } }
             "cut" -> if (o["hand"] != null) moving(finger(o)) { finger(o).cancel() } else about(keep(shot().cut(area ?: throw No("cut 要写剪哪一块：[左, 上, 右, 下]"))))
-            "nudge" -> { val h = finger(o); if (fingers != 1) throw No("moveBy 只能用一根手指"); val ms = o.int("ms", 30); if (ms !in Strokes.MIN..2_000) throw No("moveBy 的毫秒数写 ${Strokes.MIN} 到 2000")
+            "nudge" -> { val h = finger(o); if (h.slots.size != 1) throw No("moveBy 只能用一根手指"); val ms = o.int("ms", 30); if (ms !in Strokes.MIN..2_000) throw No("moveBy 的毫秒数写 ${Strokes.MIN} 到 2000")
                 val (dx, dy) = listOf("dx", "dy").map { k -> (o[k] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it in -20_000.0..20_000.0 }?.let { Math.round(it).toInt() } ?: throw No("moveBy 写成 moveBy(横着挪多少, 竖着挪多少, 毫秒)") }
                 val (w, z) = FdsAccessibilityService.instance?.let { LiveScreen.size(it) } ?: throw No("无障碍服务没有打开")
                 spot(System.nanoTime()) { h.moveBy(dx, dy, ms) { p -> Strokes.P(p.x.coerceIn(0, w - 1), p.y.coerceIn(0, z - 1)) } } }
             "observe" -> { val a = area; val n = next.incrementAndGet(); touch("observe"); watchers[n] = Watcher(a); JsonPrimitive(n) }
             "unobserve" -> { watchers.remove(o.int("watch")); rest(); JsonNull }
-            "together" -> { if (app.fds.tools.screen.TouchShield.enabled(out.context ?: throw No("这里不能用"))) throw No("「屏蔽人手触摸」开着，不能一起操作。先在 AI 权限里关掉它"); finger?.release("换成和用户一起操作")
+            "together" -> { if (app.fds.tools.screen.TouchShield.enabled(out.context ?: throw No("这里不能用"))) throw No("「屏蔽人手触摸」开着，不能一起操作。先在 AI 权限里关掉它"); letGo("换成和用户一起操作")
                 together = true; try { touch("together") } catch (e: Exception) { together = false; rest(); throw e }
                 // 手还按着就先不等，等他离开时自己开始；系统不让接的要当场说
                 val end = System.nanoTime() + 1_500_000_000L; while (!app.fds.launcher.TouchLink.joined && app.fds.launcher.TouchLink.why.isEmpty() && app.fds.launcher.TouchLink.open && System.nanoTime() < end) Thread.sleep(10)
                 app.fds.launcher.TouchLink.why.takeIf { it.isNotEmpty() }?.let { together = false; rest(); throw No(it) }; JsonNull }
-            "apart" -> { together = false; finger?.release("不再一起操作"); rest(); JsonNull }
+            "apart" -> { together = false; letGo("不再一起操作"); rest(); JsonNull }
             "now" -> JsonPrimitive(moment(System.nanoTime()))
-            "glide" -> { val h = finger(o); if (fingers != 1) throw No("glide 只能用一根手指。几根手指一起走用 move 或 path")
+            "glide" -> { val h = finger(o); if (h.slots.size != 1) throw No("glide 只能用一根手指。几根手指一起走用 move 或 path")
                 val l = (o["to"] as? JsonArray).orEmpty(); val times = l.map { p -> ((p as? JsonArray)?.takeIf { it.size == 3 }?.get(2) as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.let { Math.round(it).toInt() } ?: throw No("路线的每个位置写成 [横, 竖, 毫秒]") }
                 if (l.size !in 1..20 || times.first() < 1 || times.zipWithNext().any { (a, b) -> b <= a } || times.last() > 2_000) throw No("路线写 1 到 20 个位置，毫秒从这次调用算起，越往后越大，最长 2000")
                 val to = l.map { p -> points(JsonArray(listOf(JsonArray((p as JsonArray).take(2)))))[0] }
                 spot(System.nanoTime()) { h.glide(to, times) } }
-            "cost" -> { if (o.int("hand") != hand) throw No("手指已经松开"); buildJsonObject { finger?.cost()?.forEach { (k, v) -> put(k, Math.round(v * 10) / 10.0) } } }
-            "up" -> { if (o.int("hand") == hand) finger?.release(); JsonNull }
+            "cost" -> { val h = finger(o); buildJsonObject { h.cost().forEach { (k, v) -> put(k, Math.round(v * 10) / 10.0) } } }
+            "up" -> { fingers[o.int("hand")]?.release(); JsonNull }
             "load" -> about(step("fs.picture_read", buildJsonObject { put("path", real(o.text("path"))) }).int("picture"))
             "save" -> { val k = if (picture(id) != null) id else keep(shot()); step("fs.picture_write", buildJsonObject { put("path", real(o.text("path"))); put("picture", k.toString()) }); JsonNull }
             "drop" -> { synchronized(pictures) { pictures.remove(id)?.let { kept -= it.px.size } }; JsonNull }
@@ -134,9 +134,11 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
 
     // ---- 按在屏幕上的手指 ----
 
-    @Volatile private var finger: HeldFingers? = null; private var hand = 0; private var fingers = 1
+    /** 按下过的，各有各的编号。松开的留一会儿，好说清为什么松开了。 */
+    private val fingers = java.util.concurrent.ConcurrentHashMap<Int, HeldFingers>(); private var hand = 0; private var count = 0
+    private fun letGo(why: String) = fingers.values.forEach { it.release(why) }
     @Volatile private var decided = 0L; @Volatile private var decidedAt = -1L
-    private fun finger(o: JsonObject) = finger?.takeIf { o.int("hand") == hand } ?: throw No("手指已经松开")
+    private fun finger(o: JsonObject) = fingers[o.int("hand")] ?: throw No("手指已经松开")
     /** 走完或者中途停下，告诉插件手指最后在哪。 */
     private fun moving(h: HeldFingers, act: () -> Unit): JsonElement { try { act() } catch (e: HeldFingers.Lost) { throw No(e.message.orEmpty()) }
         return buildJsonObject { put("at", buildJsonArray { h.where().forEach { p -> add(buildJsonArray { add(JsonPrimitive(p.x)); add(JsonPrimitive(p.y)) }) } }); put("timestamp", moment(System.nanoTime())) } }
@@ -163,7 +165,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         if (toucher?.isAlive == true) return
         toucher = Thread({ try { while (!out.stopped && app.fds.launcher.TouchLink.open) {
             val ok = try { out.within { mayTouch() } } catch (e: InterruptedException) { throw e } catch (_: Exception) { false }
-            if (!ok && together && touching) finger?.release("前面的应用换了，或者弹出了别的窗口")
+            if (!ok && together && touching) letGo("前面的应用换了，或者弹出了别的窗口")
             touching = ok; val want = ok && together; if (want != app.fds.launcher.TouchLink.wanted) app.fds.launcher.TouchLink.join(want)
             Thread.sleep(50)
         } } catch (_: InterruptedException) { }; touching = false }, "fds-touch-guard").apply { isDaemon = true; start() }
@@ -194,7 +196,9 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
 
     /** 用户同意了按住：真的按下去，并记住同意的是哪些应用。只由 [HoldTool] 调用。 */
     fun holding(s: FdsAccessibilityService, at: List<Strokes.P>, scope: CageRuntime.Scope?, apps: Set<String>) {
-        decided = 0; val h = HeldFingers.press(s, at, scope) { still(apps, it) }; finger = h; hand++; fingers = at.size
+        decided = 0; val h = HeldFingers.press(s, at, scope) { still(apps, it) }; if (fingers.size > 40) fingers.entries.removeAll { it.value.over != null }
+        // 最后一位是占的位置：同时按着的几组不会一样，脚本那边靠它分开排队
+        hand = ++count * 10 + h.slots[0]; fingers[hand] = h
         // 按下的那一瞬间插件被停掉了
         if (out.stopped) h.release("插件已经停止")
     }

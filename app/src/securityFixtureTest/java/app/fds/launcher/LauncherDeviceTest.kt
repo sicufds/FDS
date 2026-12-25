@@ -138,6 +138,10 @@ class LauncherDeviceTest {
             f.moveBy(-60, 0, 40) { it }; Thread.sleep(200); assertEquals(stop.x - 60, f.where()[0].x)
             // 用户的手先离开，插件的手指还在；再点一下别处也不打断
             up(panel); Thread.sleep(200); assertEquals(6, seen.toList().last { it.act != 2 }.act); down(panel, hx, y + 50); up(panel); Thread.sleep(200); assertEquals(null, f.over); f.release(); Thread.sleep(200); assertEquals(1, seen.last().act); assertFalse(seen.any { it.act == 3 })
+            // 用户的手按着，插件两组手指各走各的
+            seen.clear(); down(panel, hx, y); val a = app.fds.tools.screen.HeldFingers.press(s(), listOf(P(px, y)), null) { null }; val b = app.fds.tools.screen.HeldFingers.press(s(), listOf(P(px, y + 200)), null) { null }
+            a.glide(listOf(P(px - 60, y)), listOf(400)); b.glide(listOf(P(px + 40, y + 200)), listOf(400)); Thread.sleep(700); assertEquals(3, seen.last().at.size); assertEquals(P(px - 60, y), a.where()[0]); assertEquals(P(px + 40, y + 200), b.where()[0])
+            a.release(); Thread.sleep(100); assertEquals(null, b.over); assertEquals(2, seen.last { it.act == 6 }.at.size - 1); b.release(); up(panel); Thread.sleep(200); assertEquals(listOf(0, 5, 5, 6, 6, 1), seen.toList().map { it.act }.filter { it != 2 })
             // 普通的点击也走这条线
             seen.clear(); down(panel, hx, y); Thread.sleep(150); assertTrue(s().tapAt(px, y, 60)); up(panel); Thread.sleep(300); assertEquals(listOf(0, 5, 6, 1), seen.toList().map { it.act }.filter { it != 2 })
             // 还回去以后，触摸屏直接归系统
