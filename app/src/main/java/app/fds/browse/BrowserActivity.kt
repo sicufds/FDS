@@ -28,6 +28,7 @@ import kotlinx.serialization.json.JsonPrimitive
 class BrowserActivity : Activity() {
     private var page: Browser.Page? = null
     private lateinit var address: EditText; private lateinit var field: EditText; private lateinit var tabs: LinearLayout; private lateinit var screen: Screen; private lateinit var state: TextView
+    private lateinit var tabRow: View; private lateinit var addressRow: View; private lateinit var fieldRow: View; private lateinit var buttonRow: View
     private val work = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "fds-browser-hand").apply { isDaemon = true } }
     private val k by lazy { Skin.of(this) }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -36,7 +37,10 @@ class BrowserActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         if (intent.getBooleanExtra("close", false)) { Browser.closeAll(); finish(); return }
+        window.setDecorFitsSystemWindows(false); window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         setContentView(layout())
+        val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (androidx.core.graphics.ColorUtils.calculateLuminance(k.bg) > 0.5) light else 0, light)
         try { show(intent.getStringExtra("page")?.let(Browser::of) ?: Browser.list().firstOrNull() ?: Browser.open(this, Browser.USER, "我")) }
         catch (e: Exception) { say("浏览器打不开：" + (e.message ?: "")); finish() }
     }
@@ -52,19 +56,28 @@ class BrowserActivity : Activity() {
     private fun input(h: String, action: Int) = EditText(this).apply { hint = h; textSize = 15f; setTextColor(k.ink); setHintTextColor(k.muted); background = round(k.card, k.outline); setPadding(dp(14), 0, dp(14), 0); minHeight = dp(48); isSingleLine = true; imeOptions = action or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING; if (android.os.Build.VERSION.SDK_INT >= 34) setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES) }
 
     internal fun layout(): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; setBackgroundColor(k.bg); fitsSystemWindows = true; setPadding(dp(12), dp(8), dp(12), dp(8))
-        tabs = LinearLayout(this@BrowserActivity); addView(HorizontalScrollView(this@BrowserActivity).apply { isHorizontalScrollBarEnabled = false; addView(tabs) })
+        orientation = LinearLayout.VERTICAL; setBackgroundColor(k.bg); setPadding(dp(12), dp(8), dp(12), dp(8))
+        // 键盘出来时整页让到它上面，不然打字的框会被盖住
+        setOnApplyWindowInsetsListener { v, i -> val s = i.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout()); val up = i.getInsets(android.view.WindowInsets.Type.ime()).bottom
+            v.setPadding(s.left + dp(12), s.top + dp(8), s.right + dp(12), maxOf(s.bottom, up) + dp(8)); typing = up > s.bottom; arrange(); android.view.WindowInsets.CONSUMED }
+        tabs = LinearLayout(this@BrowserActivity); tabRow = HorizontalScrollView(this@BrowserActivity).apply { isHorizontalScrollBarEnabled = false; addView(tabs) }; addView(tabRow)
         address = input("网址", EditorInfo.IME_ACTION_GO).apply { inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI or android.text.InputType.TYPE_CLASS_TEXT; setOnEditorActionListener { _, _, _ -> go(); true } }
-        addView(LinearLayout(this@BrowserActivity).apply { setPadding(0, dp(8), 0, dp(8)); addView(address, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("前往", true) { go() }, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(8) }) })
+        addressRow = LinearLayout(this@BrowserActivity).apply { setPadding(0, dp(8), 0, dp(8)); addView(address, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("前往", true) { go() }, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(8) }) }; addView(addressRow)
         screen = Screen(this@BrowserActivity); addView(android.widget.FrameLayout(this@BrowserActivity).apply { addView(screen, android.widget.FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)) }, LinearLayout.LayoutParams(-1, 0, 1f))
         state = label("", 13f, k.muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)) }; addView(state)
         field = input("点网页里的框，再在这里打字", EditorInfo.IME_ACTION_DONE).apply { setOnEditorActionListener { _, _, _ -> fill(false); true } }
-        addView(LinearLayout(this@BrowserActivity).apply { addView(field, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("填进去", true) { fill(false) }, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(8) }) })
-        addView(LinearLayout(this@BrowserActivity).apply { setPadding(0, dp(8), 0, 0)
+        fieldRow = LinearLayout(this@BrowserActivity).apply { addView(field, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("填进去", true) { fill(false) }, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(8) }) }; addView(fieldRow)
+        buttonRow = LinearLayout(this@BrowserActivity).apply { setPadding(0, dp(8), 0, 0)
             fun add(v: View) = addView(v, LinearLayout.LayoutParams(0, dp(48), 1f).apply { if (childCount > 0) leftMargin = dp(6) }).also { v.setPadding(0, 0, 0, 0) }
             add(button("后退") { mine { p -> if (p.web.canGoBack()) p.web.goBack() } }); add(button("回车") { fill(true) }); add(button("刷新") { mine { it.web.reload() } })
-            add(button("常驻") { page?.let { Browser.keep(it, !it.keep); say(if (it.keep) "它会一直开着，手机重启后也会自己打开。会多用一点电" else "空闲半小时会收起来，登录还在"); header() } }); add(button("关掉") { page?.let { Browser.close(it.subject) }; Browser.list().firstOrNull()?.let(::show) ?: finish() }) })
+            add(button("常驻") { page?.let { Browser.keep(it, !it.keep); say(if (it.keep) "它会一直开着，手机重启后也会自己打开。会多用一点电" else "空闲半小时会收起来，登录还在"); header() } }); add(button("关掉") { page?.let { Browser.close(it.subject) }; Browser.list().firstOrNull()?.let(::show) ?: finish() }) }; addView(buttonRow)
+        address.setOnFocusChangeListener { _, _ -> arrange() }
     }
+
+    /** 正在打字时只留下网页和正在用的那个框，网页才够大；键盘收起来就都回来。 */
+    private var typing = false
+    private fun arrange() { fun see(v: View, on: Boolean) { v.visibility = if (on) View.VISIBLE else View.GONE }; val top = address.isFocused
+        see(tabRow, !typing); see(state, !typing); see(buttonRow, !typing); see(addressRow, !typing || top); see(fieldRow, !typing || !top); fieldRow.setPadding(0, if (typing) dp(8) else 0, 0, 0) }
 
     private fun header() { val p = page ?: return; tabs.removeAllViews()
         for (x in Browser.list()) tabs.addView(button((if (x.keep) "● " else "") + x.name + "：" + x.host.ifEmpty { "空白页" }, x === p) { show(x) }, LinearLayout.LayoutParams(-2, dp(48)).apply { rightMargin = dp(8) })

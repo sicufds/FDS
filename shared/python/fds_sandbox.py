@@ -173,7 +173,7 @@ def _install_fds(bridge):
                 return json.loads(out) if table else out
             return go
 
-    for n in ("file", "app", "screen", "web"):
+    for n in ("file", "app", "screen", "web", "browser"):
         setattr(m, n, Noun(n))
     m.undo = lambda *ids: run(do("undo", "", ids, {}))
     m.help = lambda *about: run("fds help " + " ".join(quote(str(a)) for a in about))

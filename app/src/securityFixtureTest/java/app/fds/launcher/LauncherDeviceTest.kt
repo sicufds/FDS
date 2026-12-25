@@ -157,7 +157,7 @@ class LauncherDeviceTest {
     @Test fun aBrowserThatTakesAndGivesFiles() = app.fds.browse.BrowserCheck.files(ctx, { inst.runOnMainSync(it) }) { note(it) }
     @Test fun aPinnedPageComesBack() { sh("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS"); app.fds.browse.BrowserCheck.pinned(ctx, { inst.runOnMainSync(it) }) { note(it) } }
     @Test fun theUsersFingerPicksFromAList() { sh("wm dismiss-keyguard"); sh("settings put global hide_error_dialogs 1"); app.fds.browse.BrowserCheck.picks(ctx, ui, { inst.runOnMainSync(it) }) { note(it) } }
-    @Test fun theUserReallySeesThePage() { sh("wm dismiss-keyguard"); sh("settings put global hide_error_dialogs 1"); app.fds.browse.BrowserCheck.eyes(ctx, ui, { inst.runOnMainSync(it) }) { note(it) } }
+    @Test fun theUserReallySeesThePage() { sh("settings put secure show_ime_with_hard_keyboard 1"); sh("wm dismiss-keyguard"); sh("settings put global hide_error_dialogs 1"); app.fds.browse.BrowserCheck.eyes(ctx, ui, { inst.runOnMainSync(it) }) { note(it) } }
 
     @Test fun pairsStartsRunsAndStopsWithTheSystemsOwnWirelessDebugging() {
         assumeTrue(BuiltInShell.supported); BuiltInShell.init(ctx); BuiltInShell.forget(); assertEquals(BuiltInShell.State.UNPAIRED, BuiltInShell.state())
