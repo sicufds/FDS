@@ -42,7 +42,7 @@ class BrowserTool private constructor(private val context: Context, private val 
             "read" -> look(p, arguments.num("offset")?.toInt() ?: 0, find = arguments.str("find").trim())
             "shot" -> shot(p, arguments)
             "click" -> { val n = n(arguments); val f = find(n, p); check(p, f, p.tell(f, n).also { same(n, p, it) }, PageRules::click)
-                val at = spot(p, f, n); check(p, f, at, PageRules::click); Thread.sleep(120); p.said = ""; p.tap(at.num("x")!!.toFloat(), at.num("y")!!.toFloat()); after(p, f) }
+                val at = spot(p, f, n); check(p, f, at, PageRules::click); p.drawn(); p.said = ""; p.tap(at.num("x")!!.toFloat(), at.num("y")!!.toFloat()); after(p, f) }
             "type" -> { val n = n(arguments); val f = find(n, p); check(p, f, p.tell(f, n).also { same(n, p, it) }, PageRules::type)
                 val r = p.ask(f, "type", JsonPrimitive(n % Frames.STEP), JsonPrimitive(arguments.str("text")), JsonPrimitive(arguments.yes("append")))
                 if (r.yes("gone")) no("[$n] 不在页面里了，重新用 browser.read 看"); if (r.yes("secret")) refuse("密码和验证码只能由用户自己填"); if (r.yes("none")) no("没有这个选项")
@@ -75,7 +75,7 @@ class BrowserTool private constructor(private val context: Context, private val 
         val n = n(a); val w = find(n, p); check(p, w, p.tell(w, n).also { same(n, p, it) }, PageRules::upload)
         val at = spot(p, w, n); check(p, w, at, PageRules::upload)
         p.said = ""; p.give = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", f)
-        try { Thread.sleep(120); p.tap(at.num("x")!!.toFloat(), at.num("y")!!.toFloat()); val end = System.currentTimeMillis() + 5_000; while (p.give != null && System.currentTimeMillis() < end) Thread.sleep(50)
+        try { p.drawn(); p.tap(at.num("x")!!.toFloat(), at.num("y")!!.toFloat()); val end = System.currentTimeMillis() + 5_000; while (p.give != null && System.currentTimeMillis() < end) Thread.sleep(50)
             if (p.give != null) no("点了 [$n]，网页没有来要文件。换一个「选文件」或「上传」的编号") } finally { p.give = null }
         return JsonObject(after(p, w) + mapOf("given" to JsonPrimitive(f.name), "hint" to JsonPrimitive("文件已经交给网页。有的网站马上开始传，有的还要再点提交；看页面上写了什么，不要只凭这一步说传好了")))
     }

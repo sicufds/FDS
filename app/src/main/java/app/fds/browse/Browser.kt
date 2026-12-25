@@ -263,6 +263,9 @@ object Browser {
                 if (o?.str("ready") == "complete" && kotlin.math.abs(n - last) <= 3) { if (++calm >= 2) return } else calm = 0
                 last = n; Thread.sleep(200) } }
         internal fun load(u: String) { val before = starts; onMain { web.loadUrl(u) }; val end = SystemClock.uptimeMillis() + 8_000; while (starts == before && said.isEmpty() && SystemClock.uptimeMillis() < end) Thread.sleep(50); settle(12_000) }
+        /** 等画面跟上网页现在的样子。刚滚动完就点，手指会落在旧位置上，等于没点。 */
+        internal fun drawn() { val l = CountDownLatch(1); onMain { web.postVisualStateCallback(0, object : WebView.VisualStateCallback() { override fun onComplete(id: Long) { web.postOnAnimation { web.postOnAnimation { l.countDown() } } } }) }
+            l.await(2, TimeUnit.SECONDS); Thread.sleep(60) }
         /** 像手指点了一下。 */
         internal fun tap(x: Float, y: Float) { val t = SystemClock.uptimeMillis()
             fun send(act: Int, at: Long) = onMain { MotionEvent.obtain(t, at, act, x, y, 0).let { it.source = android.view.InputDevice.SOURCE_TOUCHSCREEN; web.dispatchTouchEvent(it); it.recycle() } }
