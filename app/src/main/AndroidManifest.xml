@@ -294,7 +294,6 @@
             </intent-filter>
         </activity>
         <receiver android:name=".SchedReceiver" android:exported="false" />
-        <receiver android:name=".FocusReceiver" android:exported="false" />
         <receiver android:name=".ReminderReceiver" android:exported="false" />
         <receiver android:name=".SchedBootReceiver" android:exported="true">
             <intent-filter>

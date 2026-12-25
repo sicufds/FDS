@@ -179,6 +179,6 @@ object Principals {
             listOf("screen.", "device.", "app.", "notifications.", "social.", "shizuku.", "root.", "shell.",
                 "bridge.", "agent.", "fds.", "ai_app.", "media.", "phone.", "sms.", "alarm.", "timer.",
                 "calendar.", "contacts.", "settings.", "map.", "maps.", "mail.", "email.", "browser.",
-                "share.", "game.", "stage.", "intent.", "permission.").any { id.startsWith(it) }
+                "share.", "game.", "intent.", "permission.").any { id.startsWith(it) }
     }
 }

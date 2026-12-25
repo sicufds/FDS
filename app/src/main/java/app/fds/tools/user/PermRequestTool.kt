@@ -23,7 +23,6 @@ object PermSwitches {
     val ALL = listOf(
         Sw("files", "文件管理", listOf("fs.", "doc.", "image."), true, ""),
         Sw("web", "联网查资料", listOf("web."), false, "用户已关闭联网，停止联网操作，不要请求重开"),
-        Sw("stage", "桌面特效", listOf("stage."), true, ""),
         Sw("shizuku", "Shizuku 高级权限", listOf("shizuku."), false, "要先启动 FDS 自带的服务（或装好 Shizuku 并授权），请到 「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限 里开"),
         Sw("root", "Root", listOf("root."), false, "要手机已 Root，请到 「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限 里开")
     )
@@ -39,7 +38,6 @@ object PermSwitches {
     fun isOn(p: android.content.SharedPreferences, id: String): Boolean = when (id) {
         "files" -> (p.getString("files_mode", "off") ?: "off") != "off"
         "web" -> p.getBoolean("allow_web", true)
-        "stage" -> p.getBoolean("allow_stage", false)
         "shizuku" -> p.getBoolean("allow_shizuku", false)
         "root" -> p.getBoolean("root_ok", false)
         else -> false
@@ -50,7 +48,6 @@ object PermSwitches {
         when (id) {
             "files" -> e.putString("files_mode", "folders")
             // allow_web belongs to user settings only.
-            "stage" -> e.putBoolean("allow_stage", true)
         }
         e.apply()
     }
@@ -66,7 +63,7 @@ class PermRequestTool(private val context: Context, private val asker: (String, 
         version = 1,
         name = "请求开启功能",
         description = "需要的功能开关没开时用它，弹窗请用户一键开启，不要让用户自己去设置里找。" +
-            "switches 可申请 files（文件管理）、stage（桌面特效）。web 默认开启，用户关闭后禁止申请。shizuku、root 只能手动设置。" +
+            "switches 可申请 files（文件管理）。web 默认开启，用户关闭后禁止申请。shizuku、root 只能手动设置。" +
             "reason 用一句大白话说为什么需要。开启开关不代表角色已获操作授权。写代码、GitHub、Excel/PDF 不是开关，用 tools_more 打开 code 组即可。",
         inputSchema = buildJsonObject {
             put("type", "object")

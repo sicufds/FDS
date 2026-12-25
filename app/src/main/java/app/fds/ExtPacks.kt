@@ -125,6 +125,6 @@ fun ExtPacksPanel() {
             }
         }
         if (msg.isNotEmpty() && busy.isEmpty()) Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        Text("网页预览、JavaScript 和 Lua 已经内置，不用安装。安卓应用在「无电脑构建应用」里做。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("网页预览、JavaScript 和 Lua 已经内置，不用安装。安卓应用在「GitHub」的「无电脑构建应用」里做。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

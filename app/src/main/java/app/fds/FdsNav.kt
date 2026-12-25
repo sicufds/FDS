@@ -44,7 +44,7 @@ object FdsNav {
         "caps" to "FDS 能做什么",
         "relay" to "外部 AI 连接",
         "team" to "AI 团队",
-        "wf" to "工作流",
+        "wf" to "定时任务和工作流",
         "webtools" to "我的工具",
         "gh" to "GitHub",
         "env" to "编程环境与开发模式",
@@ -58,7 +58,7 @@ object FdsNav {
     )
 
     /** 在「我的」页里由 SettingsPage 自己打开的面板。 */
-    val SUB = setOf("wallet", "undo", "selfcheck", "caps")
+    val SUB = setOf("wallet", "undo", "selfcheck", "caps", "wf")
 
     fun open(c: Context, page: String) {
         val i = Intent(c, MainActivity::class.java)

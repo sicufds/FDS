@@ -1,14 +1,11 @@
 package app.fds
 
-import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -76,12 +73,6 @@ class FloatingBallService : Service(), AssistantHost {
                 else if (isRunning) skin?.onState(AssistantState.WORKING, null)
             }
         }
-        val filter = IntentFilter(ACTION_CARE)
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(careReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(careReceiver, filter)
-        }
     }
 
     // ---- App reactions: once a minute, ask AppWatcher whether Lumi should say something. Off by default. ----
@@ -108,7 +99,7 @@ class FloatingBallService : Service(), AssistantHost {
      * 说一句话：开了「AI 说话」就让模型现编（后台线程），失败或没开就用固定台词 [fixed]。
      * 任务运行中不打断。[scene] 为空时不调用模型。
      */
-    private fun speak(scene: String, fixed: String, emotion: AssistantEmotion, durationMs: Long, limited: Boolean, onShown: ((String) -> Unit)? = null) {
+    private fun speak(scene: String, fixed: String, emotion: AssistantEmotion, durationMs: Long, limited: Boolean) {
         val app = application as FdsApp
         if (scene.isNotEmpty() && Talk.enabled(this)) {
             Thread {
@@ -118,14 +109,12 @@ class FloatingBallService : Service(), AssistantHost {
                         val text = said?.text ?: fixed
                         showBubble(text, durationMs)
                         skin?.onEmotion(said?.emotion ?: emotion)
-                        onShown?.invoke(text)
                     }
                 }
             }.start()
         } else if (!isRunning) {
             showBubble(fixed, durationMs)
             skin?.onEmotion(emotion)
-            onShown?.invoke(fixed)
         }
     }
 
@@ -163,157 +152,6 @@ class FloatingBallService : Service(), AssistantHost {
         }, delayMs)
     }
 
-    // ---- Care reminders: Lumi occasionally speaks up by herself. Off by default; the user switches it on. ----
-
-    private val careReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            fireCare()
-        }
-    }
-
-    private fun careIntent(): PendingIntent = PendingIntent.getBroadcast(
-        this, 7, Intent(ACTION_CARE).setPackage(packageName),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    )
-
-    /** Sets (or cancels) the next reminder at a random time. [force] = pick a new random time even if one is pending. */
-    private fun scheduleCare(force: Boolean) {
-        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val prefs = getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-        // 1.8.9 起：主动来找你交给「她的生活」（不开悬浮球也行），这里的旧闹钟不再用
-        try { am.cancel(careIntent()) } catch (e: Exception) { }
-        if (true) return
-        if (!prefs.getBoolean("care", false)) {
-            am.cancel(careIntent())
-            prefs.edit().remove("care_next").apply()
-            return
-        }
-        val now = System.currentTimeMillis()
-        var next = prefs.getLong("care_next", 0L)
-        if (force || next <= now) {
-            val range = when (prefs.getInt("care_mode", 1)) {
-                0 -> 20..50
-                2 -> 90..180
-                else -> 45..120
-            }
-            val minutes = range.first + Random.nextInt(range.last - range.first + 1)
-            next = now + minutes * 60_000L
-            prefs.edit().putLong("care_next", next).apply()
-        }
-        try {
-            // Inexact on purpose: needs no special permission, and the system may shift it a little to save battery.
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, careIntent())
-        } catch (e: Exception) {
-            // ignore: the next app start schedules again
-        }
-    }
-
-    private fun careLine(): String {
-        val core = (application as FdsApp).core
-        val call = core.persona.callUser.trim().let { if (it.isEmpty() || it == "你") "" else "$it，" }
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val options: List<String> = when (hour) {
-            in 0..4 -> listOf(
-                "${call}已经这么晚了，还不睡吗？再熬下去明天会很难受的哦。",
-                "${call}都${hour}点了，快去休息吧，身体更重要。"
-            )
-            in 5..8 -> listOf(
-                "${call}早上好～今天也要好好吃早饭哦。",
-                "${call}早安。先喝点水，再慢慢开始今天吧。"
-            )
-            in 9..10 -> listOf(
-                "${call}坐了有一会儿了吧？起来活动一下，喝口水吧。",
-                "${call}别一直盯着屏幕啦，看看远处，让眼睛歇一歇。"
-            )
-            in 11..12 -> listOf(
-                "快到饭点了，${call}想好吃什么了吗？",
-                "${call}中午记得好好吃饭，别随便对付过去哦。"
-            )
-            in 13..14 -> listOf(
-                "${call}饭后歇一会儿再忙吧，不要马上又投入进去啦。",
-                "${call}有点困了吗？闭眼休息几分钟也好。"
-            )
-            in 15..16 -> listOf(
-                "下午茶时间到～${call}要不要来一杯喝的，再配点小点心？",
-                "${call}忙了一下午了，吃点甜的休息一下吧。"
-            )
-            in 17..19 -> listOf(
-                "傍晚了，${call}晚饭打算吃什么呢？别太随便哦。",
-                "${call}天快黑了，今天有好好吃饭吗？"
-            )
-            in 20..22 -> listOf(
-                "${call}今天辛苦了。差不多可以放松一下了，早点休息。",
-                "${call}晚上好。如果还有事没做完，也可以留到明天呀。"
-            )
-            else -> listOf(
-                "已经很晚了，${call}该准备休息了哦。",
-                "${call}夜深了，放下手机去休息吧，明天再继续。"
-            )
-        }
-        return options[Random.nextInt(options.size)]
-    }
-
-    private fun fireCare() {
-        val prefs = getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("care", false)) return
-        if (!isRunning && !Talk.quiet(this)) {
-            val cal = Calendar.getInstance()
-            val hour = cal.get(Calendar.HOUR_OF_DAY)
-            val todayKey = cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
-            if (hour in 19..22 && Fortune.today(this) == null && prefs.getInt("fortune_nudge_day", 0) != todayKey) {
-                // 晚上还没抽签：提醒一次（和“关心提醒”同一个开关，一天最多一次）
-                prefs.edit().putInt("fortune_nudge_day", todayKey).apply()
-                speak("", Lines.fortuneNudge(), AssistantEmotion.HAPPY, 15_000, false) { notifyCare(it) }
-            } else if (Random.nextInt(100) < 30) {
-                // 随机小事件：发呆、哼歌、伸懒腰……不需要模型
-                val ev = Talk.IDLE_EVENTS[Random.nextInt(Talk.IDLE_EVENTS.size)]
-                speak("", ev.first, ev.second, 12_000, false) { notifyCare(it) }
-            } else {
-                val emotion = when (hour) {
-                    in 0..4, 23 -> AssistantEmotion.SLEEPY
-                    in 5..8, in 15..16 -> AssistantEmotion.HAPPY
-                    else -> AssistantEmotion.CURIOUS
-                }
-                val part = when (hour) {
-                    in 0..4 -> "深夜"
-                    in 5..8 -> "早晨"
-                    in 9..11 -> "上午"
-                    in 12..13 -> "中午"
-                    in 14..17 -> "下午"
-                    in 18..22 -> "晚上"
-                    else -> "深夜"
-                }
-                speak(
-                    "到了随机关心的时间（$part），你想自然地关心用户一句：吃饭、喝水、休息、护眼、早点睡之类，选合适的，别说教。",
-                    careLine(), emotion, 15_000, true
-                ) { notifyCare(it) }
-            }
-        }
-        scheduleCare(true)
-    }
-
-    private fun notifyCare(line: String) {
-        try {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(
-                NotificationChannel(CARE_CHANNEL, "关心提醒", NotificationManager.IMPORTANCE_LOW)
-            )
-            val tap = PendingIntent.getActivity(
-                this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
-            )
-            val n = Notification.Builder(this, CARE_CHANNEL)
-                .setContentTitle((application as FdsApp).core.persona.name.ifBlank { "FDS" })
-                .setContentText(line)
-                .setSmallIcon(android.R.drawable.ic_menu_info_details)
-                .setContentIntent(tap)
-                .setAutoCancel(true)
-                .build()
-            nm.notify(CARE_NOTIFICATION_ID, n)
-        } catch (e: Exception) {
-            // the bubble above is enough
-        }
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startAsForeground()
         if (!Settings.canDrawOverlays(this)) {
@@ -339,7 +177,6 @@ class FloatingBallService : Service(), AssistantHost {
             if (line.isNotEmpty()) speak("", line, emo, 15_000, false)
             return START_STICKY
         }
-        scheduleCare(intent?.action == ACTION_CARE_UPDATE)
         ui.removeCallbacks(appTick)
         ui.postDelayed(appTick, 60_000)
         levelUp(Bond.checkIn(this), 5_000)
@@ -350,11 +187,6 @@ class FloatingBallService : Service(), AssistantHost {
         alive = false
         AssistantSignals.waiting = null
         AssistantSignals.progress = null
-        try {
-            unregisterReceiver(careReceiver)
-        } catch (e: Exception) {
-            // not registered
-        }
         stopVoice()
         ui.removeCallbacksAndMessages(null)
         try {
@@ -940,12 +772,6 @@ class FloatingBallService : Service(), AssistantHost {
     companion object {
         private const val CHANNEL = "fds_ball"
         private const val NOTIFICATION_ID = 1001
-        private const val CARE_CHANNEL = "fds_care"
-        private const val CARE_NOTIFICATION_ID = 1002
-        private const val ACTION_CARE = "app.fds.CARE"
-
-        /** Send this action to the service after the care settings change. */
-        const val ACTION_CARE_UPDATE = "app.fds.CARE_UPDATE"
 
         /** 让悬浮球说一句话（extras：line、emotion）。 */
         const val ACTION_SAY = "app.fds.SAY"

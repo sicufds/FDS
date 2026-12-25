@@ -56,7 +56,7 @@ object Workflows {
             w.steps.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n") +
             "\n\n【进度与汇总】每开始一步调用 workflow（action=step, index=步骤编号, status=doing），做完调用 workflow（action=step, index, status=done 或 failed, note=一句话结果）。" +
             "全部做完后调用 workflow（action=finish, summary=给用户的汇总，不超过 300 字，直接写结果和要点）。" +
-            "汇总会自动变成一条通知发给用户，并显示在“工具”页的工作流卡片里，所以不需要再找工具“发送通知”。"
+            "汇总会自动变成一条通知发给用户，并显示在「定时任务」页里，所以不需要再找工具“发送通知”。"
 
     /** 定时用的短文本（定时任务文本最长 200 字）。 */
     fun schedText(w: Workflow): String = SCHED_TAG + w.name + "：" + w.steps.joinToString("；")

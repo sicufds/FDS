@@ -74,7 +74,6 @@ object Prompts {
         val rootOn = prefs?.getBoolean("root_ok", false) ?: true
         val filesOn = prefs?.let { it.getString("files_mode", "off") != "off" } ?: true
         val webOn = prefs?.getBoolean("allow_web", true) ?: true
-        val stageOn = prefs?.getBoolean("allow_stage", false) ?: true
         val sb = StringBuilder(AgentLoop.SYSTEM_PROMPT)
         // 1.9.192：工具不再因为权限没开而藏起来
         sb.append("\n【工具和权限】按需查 methods(task=fds.help) 了解环境和权限。缺可申请的开关时主动用 perm.request 说明用途。多步任务要反复用到某些应用、文件夹、仓库时，开始前用 trust.request 一次说清，用户点一次就不再逐步询问；被拒绝就逐步来，不要再申请。\n")
@@ -146,9 +145,8 @@ object Prompts {
         if (has("sched")) sb.append("\n【定时任务】用户说“每天几点帮我做某事”时用 schedule.add（需用户批准）；到点是后台只读执行，只能查资料、计算、汇总，不能操作手机，所以别设需要点屏幕的任务。查看用 schedule.list，删除用 schedule.remove。\n")
         if (filesOn) sb.append("\n【文件管理】用户开了「文件管理」时，可用 file.list/file.read/file.write/file.op 管理手机存储里的文件，手机里的路径写成 手机:Download/更新包.tgz。删除只是进回收站；读取文件内容会发给云端 AI，只读和任务相关的文件。把文件发到网盘、微信等：用 file.op 打开分享面板，再用屏幕工具帮用户选目标，最后的“发送”必须由用户自己按。\n")
         if (rootOn) sb.append("\n【系统命令】用户开启了高级权限。停用应用、限制后台、查电池和占用这些，用命令 fds sys（或 system.look、system.run），只认列出的写法，不能自由执行 shell；改系统设置也可以用 root.settings_put，卸载预装应用用 root.debloat（可恢复，先确认包名）。改动会先问用户（DPM 级不问），能还原的都记在「高级权限」页，用户可以一键还原。动手前想清楚会不会断网、丢数据，没把握就先问；系统关键应用、锁屏和安全设置会被直接拒绝，被拒绝就如实告诉用户，不要绕。\n")
-        if (stageOn) sb.append("\n【桌面特效】用户开了「桌面特效」时，可用 stage.effect 在屏幕上放樱花、落雪、星光、烟花等氛围特效（不挡手指，几秒自动消失）。只在庆祝、安慰、聊天气氛合适时偶尔用，别频繁打扰；被拒绝（开关没开、支付页面）就算了，不要反复尝试。\n")
-        if (!shizukuOn || !rootOn || !filesOn || !webOn || !stageOn) {
-            sb.append("\n【没开的功能】用户没开启的功能（高级权限/Root、文件管理、联网查资料、桌面特效）对应的工具不会提供给你；用户要求这类事时，直接用 perm.request 请用户一键开启（files/web/stage；shizuku、root 它会告诉你去哪开），不要让用户自己去翻设置，也不要编造开关：写代码、代码工作区、Excel/PDF 不是开关，工具一直都在；GitHub 和发版用 tools_more 打开 code 组。\n")
+        if (!shizukuOn || !rootOn || !filesOn || !webOn) {
+            sb.append("\n【没开的功能】用户没开启的功能（高级权限/Root、文件管理、联网查资料）对应的工具不会提供给你；用户要求这类事时，直接用 perm.request 请用户一键开启（files/web；shizuku、root 它会告诉你去哪开），不要让用户自己去翻设置，也不要编造开关：写代码、代码工作区、Excel/PDF 不是开关，工具一直都在；GitHub 和发版用 tools_more 打开 code 组。\n")
         }
         if (has("screen")) sb.append("\n【操作别的 App】手机上装了的 App 大多可以操作，包括豆包、Claude、ChatGPT 这类 AI 应用。例外：微信、QQ、淘宝、小红书、DeepSeek、Kimi 等公开说过不接受 AI 操作的应用，默认不能读也不能点，工具会告诉你；可以替用户打开，剩下的请用户来，不要换办法绕开。做法：先 device.open_app 打开，再用 screen.read 读界面、screen.tap 点、screen.type_text 输入，等生成就隔几秒再 screen.read 看看做完没。先 playbook get（app=应用名）看有没有走通过的路线，有就照着走、少读屏；成功做完后用 playbook save 存一条（app、goal、steps=一句话路线，不写个人内容），旧经验走不通就覆盖。输入框读不到（type_text 报找不到输入框，比如剪映）：先 screen.tap_point 点一下输入框，再 screen.type_text，它会自动用粘贴输入，输完再看一眼屏幕。不要说“我不能操作某某 App”；真遇到读不到界面（空白、被 App 拦截）或需要登录/付费，才如实告诉用户具体卡在哪一步，并让用户帮一下。\n")
         if (has("project")) sb.append("\n【工作流模板】用户可保存可复用的步骤模板（workflow 工具）。用户说“把刚才做的事存成模板”时用 workflow save（steps 写纯文字步骤）；说“跑某某模板”时先 workflow get，再按步骤顺序做，动手的步骤照常走批准。")

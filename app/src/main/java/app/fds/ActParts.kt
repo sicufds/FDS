@@ -54,7 +54,7 @@ internal fun ChatOnlyNotice(tick: Int) {
 
 /** 写任务的卡片，下面四个常用开头。 */
 @Composable
-internal fun ActInput(goal: String, ready: Boolean, onGoal: (String) -> Unit, attach: Attachments, onBench: () -> Unit, onModel: () -> Unit, onRun: () -> Unit) {
+internal fun ActInput(goal: String, ready: Boolean, onGoal: (String) -> Unit, attach: Attachments, onModel: () -> Unit, onRun: () -> Unit) {
     val s = LocalSkin.current; var menu by remember { mutableStateOf(false) }
     SkinCard { Column(Modifier.padding(start = 16.dp, end = 14.dp, top = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // 写长了字号降一档，免得一屏只看得到几行
@@ -62,7 +62,6 @@ internal fun ActInput(goal: String, ready: Boolean, onGoal: (String) -> Unit, at
         AttachChips(attach)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box { Box(Modifier.size(44.dp).clip(CircleShape).background(Color(s.bg)).clickable(role = Role.Button) { menu = true }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.plus, s.ink, 22, "添加附件") }; AttachMenu(attach, menu) { menu = false } }
-            Text("专注台", Modifier.clip(RoundedCornerShape(22.dp)).background(Color(s.bg)).clickable(role = Role.Button, onClick = onBench).heightIn(min = 44.dp).wrapContentHeight().padding(horizontal = 16.dp), style = Type.small, maxLines = 1)
             Spacer(Modifier.weight(1f))
             if (!ready) Text("先配置 AI", Modifier.clip(RoundedCornerShape(24.dp)).background(Color(s.tone.send)).clickable(role = Role.Button, onClick = onModel).heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 18.dp),
                 style = Type.bodyStrong, color = Color.White, maxLines = 1)

@@ -9,8 +9,6 @@ object ToolGroups {
     class Group(val id: String, val title: String, val exact: Set<String>, val prefixes: List<String>, val keywords: List<String>)
 
     private val BUILTIN: List<Group> = listOf(
-        Group("companion", "记账", emptySet(), listOf("ledger."),
-            listOf("记账", "记一笔", "花了", "工资", "午饭", "晚饭", "打车", "支出", "收入", "账")),
         Group("draw", "画示意图", emptySet(), listOf("diagram."),
             listOf("画", "流程图", "示意", "结构图", "关系图", "思维导图", "思路")),
         // 1.9.52：不破不立——读写改搜、跑代码、工作区进出（code.* ws.* inbox.*）是 Agent 的核心兵器，永远在手边，不再藏在组里。
@@ -35,9 +33,9 @@ object ToolGroups {
             listOf("下载", "安装", "应用商店", "apk", "商店", "ai 工具")),
         // 1.9.1：不常用的手机小功能和社交工具也按需打开，每步少发几十个工具说明
         Group("phone", "手机设置与小功能（闹钟、音量亮度、电话短信、日程地图、高级权限）", setOf("share.text"),
-            listOf("settings.", "display.", "alarm.", "timer.", "flashlight.", "phone.", "sms.", "calendar.", "maps.", "contacts.", "stage.", "shizuku.", "root."),
+            listOf("settings.", "display.", "alarm.", "timer.", "flashlight.", "phone.", "sms.", "calendar.", "maps.", "contacts.", "shizuku.", "root."),
             listOf("闹钟", "叫我", "提醒", "倒计时", "计时", "手电", "音量", "静音", "亮度", "勿扰", "字体", "旋转", "息屏", "黑白", "电话", "打给", "拨号", "短信",
-                "日程", "日历", "会议", "约会", "地图", "导航", "路线", "附近", "怎么去", "联系人", "特效", "烟花",
+                "日程", "日历", "会议", "约会", "地图", "导航", "路线", "附近", "怎么去", "联系人",
                 "分享", "shizuku", "root", "系统", "卸载", "预装", "wifi", "蓝牙", "飞行", "移动数据", "强制停止", "设置")),
         Group("social", "QQ 消息、发动态、看 B 站视频", emptySet(), listOf("social.", "video."),
             listOf("qq", "消息", "回复", "回他", "回她", "动态", "发帖", "空间", "朋友", "群", "b站", "bilibili", "视频", "bv", "b23", "微博", "小红书", "抖音", "账号", "心情"))

@@ -19,7 +19,6 @@ object Tiers {
         val full = tier == FULL || tier == ALL
         e.putBoolean("full_control", tier == ALL)
         e.putBoolean("allow_web", on)
-        e.putBoolean("allow_stage", full)
         val cur = p.getString("files_mode", "off") ?: "off"
         e.putString("files_mode", if (full) (if (cur == "all") "all" else "folders") else "off")
         e.apply()
@@ -29,12 +28,11 @@ object Tiers {
         val phoneAll = phone.all { p.getBoolean(it, false) }
         val phoneNone = phone.none { p.getBoolean(it, false) }
         val web = p.getBoolean("allow_web", true)
-        val stage = p.getBoolean("allow_stage", false)
         val files = p.getString("files_mode", "off") ?: "off"
         return when {
-            phoneNone && !web && !stage && files == "off" -> CHAT
-            phoneAll && web && !stage && files == "off" -> DAILY
-            phoneAll && web && stage && files != "off" -> if (p.getBoolean("full_control", false)) ALL else FULL
+            phoneNone && !web && files == "off" -> CHAT
+            phoneAll && web && files == "off" -> DAILY
+            phoneAll && web && files != "off" -> if (p.getBoolean("full_control", false)) ALL else FULL
             else -> CUSTOM
         }
     }

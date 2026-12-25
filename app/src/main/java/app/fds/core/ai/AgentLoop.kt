@@ -33,8 +33,7 @@ class ScreenLock {
 
     companion object {
         fun isScreenTool(id: String): Boolean =
-            id.startsWith("screen.") || id == "device.open_app" ||
-                id.startsWith("game.") || id.startsWith("stage.")
+            id.startsWith("screen.") || id == "device.open_app" || id.startsWith("game.")
     }
 }
 

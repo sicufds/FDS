@@ -532,36 +532,3 @@ class OpenAppInfoTool(context: Context) : Tool {
         return buildJsonObject { put("launch_requested", true); put("verified", false) }
     }
 }
-
-/** stage.effect: 在桌面最上层放一层不挡手指的氛围特效。需要用户在「工具」页打开「桌面特效」。 */
-class StageEffectTool(private val context: Context) : Tool {
-    override val descriptor = quickDescriptor(
-        "stage.effect", "桌面特效",
-        "在屏幕上放氛围特效（不挡手指，几秒后自动消失）。effect 可选 sakura（樱花）、snow（落雪）、stars（星光）、fireworks（烟花）、glow（氛围光）；seconds 2 到 20；text 可选，一句不超过 24 字的横幅。",
-        schemaOf(
-            buildJsonObject {
-                put("effect", strProp(20))
-                put("seconds", intProp())
-                put("text", strProp(24))
-            },
-            listOf("effect")
-        )
-    )
-
-    override fun describeAction(arguments: JsonObject): String = "桌面特效：" + (strOf(arguments, "effect") ?: "")
-
-    override fun execute(arguments: JsonObject): JsonObject {
-        val prefs = context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("allow_stage", false)) {
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户没有打开「桌面特效」开关")
-        }
-        val err = app.fds.stage.Stage.show(
-            context,
-            strOf(arguments, "effect") ?: "",
-            intOfArg(arguments, "seconds") ?: 8,
-            strOf(arguments, "text")
-        )
-        if (err != null) throw ToolException(ErrorCodes.EXECUTION_FAILED, err)
-        return buildJsonObject { put("shown", true) }
-    }
-}

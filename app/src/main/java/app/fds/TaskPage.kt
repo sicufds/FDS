@@ -124,9 +124,9 @@ internal fun TaskPage(
     }
 }
 
-/** 定时任务：列表、删除、添加。 */
+/** 定时任务：列表、删除、添加。[withFlows] 为 false 时不列工作流自己的定时，它们在工作流那里改。 */
 @Composable
-internal fun SchedCard() {
+internal fun SchedCard(withFlows: Boolean = true) {
     val context = LocalContext.current; val confirm = rememberConfirm()
     var schedTick by remember { mutableStateOf(0) }
     var schedText by remember { mutableStateOf("") }
@@ -134,7 +134,7 @@ internal fun SchedCard() {
     var note by remember { mutableStateOf("") }
     FdsCard {
         TitleHint("到点自动做一件事", "到点 FDS 在后台做一件只读的小事（查资料、汇总、计算），结果用通知告诉你。“让 AI 做事”在后台只读，不能操作手机；“回放动作”会真的操作手机，只在手机亮着且已解锁时执行，锁屏时留一条通知，解锁后点一下再回放。时间是大约，系统省电时可能晚几分钟；把 FDS 设为“后台不限制”更准。这可能会额外消耗 token。")
-        val tasks = remember(schedTick) { Sched.load(context) }
+        val tasks = remember(schedTick) { val flows = if (withFlows) emptySet() else app.fds.Workflows.load(context).map { it.schedId }.toSet(); Sched.load(context).filter { it.id !in flows } }
         if (tasks.isEmpty()) Text("（还没有定时任务）", style = MaterialTheme.typography.bodySmall)
         for (t in tasks) {
             Row(verticalAlignment = Alignment.CenterVertically) {

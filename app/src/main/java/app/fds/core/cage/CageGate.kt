@@ -223,7 +223,7 @@ internal object CageGate {
     /** 只会发往用户在设置里配置的识图、生图服务。 */
     private val FIXED_SERVICE = setOf("vision.look", "vision.detect", "image.gen")
     /** 会读出用户安排的本机工具；对外部智能体不直接开放。 */
-    private val LOCAL_INFO = setOf("schedule.list", "notes.read", "task.steps", "focus.status", "fds.task_result")
+    private val LOCAL_INFO = setOf("schedule.list", "notes.read", "task.steps", "fds.task_result")
 
     fun acceptsTemp(record: CageRecord, add: Lists): Boolean {
         if (record.suspended || !record.valid || !add.valid || add.empty) return false

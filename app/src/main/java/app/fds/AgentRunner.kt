@@ -1497,7 +1497,6 @@ class AgentRunner(
         if (!prefs.getBoolean("root_ok", false)) hidePrefix("root.")
         hidePrefix("debug.")
         hide.add("image.view")   // 只对外部 AI 有用，手机里的 AI 用 vision.look
-        if (!prefs.getBoolean("allow_stage", false)) { hidePrefix("stage.") }
         if (try { AiAccounts.all(prefs).isEmpty() } catch (e: Throwable) { true }) { hide.add("social.me"); hide.add("social.post") }
         if (!(try { ChatInbox.hasAccount(prefs) } catch (e: Throwable) { false })) { hide.add("social.inbox"); hide.add("social.reply") }
         if (!(try { app.fds.tools.ext.ExtModels.usable(core.appContext, core.keyVault) } catch (e: Throwable) { false })) {

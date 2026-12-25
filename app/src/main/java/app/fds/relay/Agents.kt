@@ -18,7 +18,7 @@ internal fun grantAdd(c: Context, agent: String, tool: String) = AgentGrants.add
 internal object Remember {
     /** 每次都问：删除、系统级改动、联系他人。 */
     val ONCE = setOf(
-        "code.rm", "fs.delete", "inbox.clear", "spec.delete", "schedule.remove", "ledger.undo",
+        "code.rm", "fs.delete", "inbox.clear", "spec.delete", "schedule.remove",
         "root.shell", "system.run", "display.own", "root.settings_put", "root.debloat", "root.restore_app",
         "shizuku.force_stop", "shizuku.set_radio", "sms.compose", "phone.dial",
         // 标记「这是 AI 的账号」会改变社交防护的判断，属于调整权限
@@ -46,11 +46,10 @@ internal object Remember {
         "screen.scroll", "screen.swipe", "screen.tap", "screen.tap_keys", "screen.tap_point", "screen.touch", "screen.type_text", "screen.watch",
         "screen.wait", "screen.wait_for", "screen.wait_text", "settings.set_brightness", "settings.set_dnd",
         "settings.set_volume", "share.text", "shizuku.list_packages", "social.inbox", "social.me",
-        "social.open", "social.post", "social.reply", "spec.list", "spec.read", "spec.save", "stage.effect", "system.look",
+        "social.open", "social.post", "social.reply", "spec.list", "spec.read", "spec.save", "system.look",
         "store.search", "task.later", "task.steps", "timer.set", "trust.request", "ui.preview", "undo", "user.ask", "user.help", "video.understand",
         "vision.detect", "vision.look", "web.ask_ai", "web.ask_result", "web.download", "web.fetch", "web.search",
-        "webtool.create", "workflow", "workspace.request", "ws.export", "ws.import", "ws.zip",
-        "focus.start", "focus.status", "focus.stop", "ledger.add", "ledger.query"
+        "webtool.create", "workflow", "workspace.request", "ws.export", "ws.import", "ws.zip"
     )
 
     /** 记住时用的名字；null = 每次都问。 */

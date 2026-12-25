@@ -30,6 +30,7 @@ fun GitHubCard(startOpen: Boolean = false) {
     var open by remember { mutableStateOf(startOpen) }
     var input by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
+    var starter by remember { mutableStateOf(false) }
     FdsCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
@@ -77,5 +78,15 @@ fun GitHubCard(startOpen: Boolean = false) {
             if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
             Text("用法：在「行动」页说“把 用户名/仓库名 拉下来，把按钮改成蓝色，推上去等构建，失败就修，成功把 APK 给我”。", style = MaterialTheme.typography.bodySmall)
         }
+        SkinLine()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("无电脑构建应用", style = MaterialTheme.typography.titleSmall)
+                Text("还没有项目？带你注册、新建仓库，由 GitHub 云端编译", style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = { starter = true }) { Text("开始") }
+        }
     }
+    // 引导里也能保存令牌，回来时这里跟着变
+    if (starter) StarterCard(openNow = true) { starter = false; has = vault.hasKey(GitHub.SLOT) }
 }

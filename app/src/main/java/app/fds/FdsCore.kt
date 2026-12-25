@@ -8,7 +8,6 @@ import app.fds.core.execution.RequestCoordinator
 import app.fds.core.policy.PolicyEngine
 import app.fds.core.tool.ToolRegistry
 import app.fds.tools.debug.EchoTool
-import app.fds.tools.device.StageEffectTool
 import app.fds.tools.device.ClipboardReadTool
 import app.fds.tools.device.ClipboardWriteTool
 import app.fds.tools.device.AddCalendarEventTool

@@ -28,7 +28,7 @@ object Talk {
     /** 和「AI 主动与您互动」总开关合一：开着就现编台词，失败退回固定台词。 */
     fun enabled(context: Context): Boolean {
         val p = context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-        return p.getBoolean("app_react", false) || p.getBoolean("care", false)
+        return p.getBoolean("app_react", false)
     }
 
     /** 安静时段：这段时间里露米不主动说话。 */
@@ -147,19 +147,4 @@ object Talk {
         return if (facts.isEmpty()) "用户今天第一次来找你，打个招呼。"
         else "用户今天第一次来找你，打个招呼。你可以自然地提起下面关于用户的记忆之一（也可以不提）：" + facts.joinToString("；")
     }
-
-    /** 随机小事件：不需要模型，用现有表情演一小段。 */
-    val IDLE_EVENTS: List<Pair<String, AssistantEmotion>> = listOf(
-        "……（发呆中）诶？你在看我吗？" to AssistantEmotion.CURIOUS,
-        "哼哼～♪ 我在哼歌，你别笑。" to AssistantEmotion.HAPPY,
-        "呼啊……伸个懒腰。你也动一动肩膀吧。" to AssistantEmotion.SLEEPY,
-        "该喝水啦，顺手来几口吧。" to AssistantEmotion.HAPPY,
-        "刚才好像有点走神……你还在吗？" to AssistantEmotion.CONFUSED,
-        "偷偷告诉你，今天我心情不错。" to AssistantEmotion.SHY,
-        "我在整理小本本……你今天的事，我都帮你记着。" to AssistantEmotion.HAPPY,
-        "窗外的天气怎么样？有空的话，去看一眼吧。" to AssistantEmotion.CURIOUS,
-        "坐久了吧？站起来转转脖子，我数三下。" to AssistantEmotion.TSUNDERE,
-        "……（把脸埋进袖子里打了个哈欠）" to AssistantEmotion.SLEEPY,
-        "刚才有一瞬间想到一个有趣的问题，等你有空我再问你。" to AssistantEmotion.CURIOUS
-    )
 }

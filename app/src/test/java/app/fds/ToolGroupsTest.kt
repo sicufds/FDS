@@ -8,7 +8,6 @@ import org.junit.Test
 
 class ToolGroupsTest {
     @Test fun toolsMapToGroups() {
-        assertEquals("companion", ToolGroups.groupOf("ledger.add")?.id)
         assertEquals("project", ToolGroups.groupOf("project")?.id)
         assertEquals("project", ToolGroups.groupOf("ai_app.ask")?.id)
         assertEquals("store", ToolGroups.groupOf("web.download")?.id)
@@ -42,7 +41,6 @@ class ToolGroupsTest {
     }
 
     @Test fun keywordsPickGroups() {
-        assertTrue("companion" in ToolGroups.forText("午饭 28"))
         assertTrue("sched" in ToolGroups.forText("每天早上帮我查天气"))
         assertTrue(ToolGroups.forText("你好").isEmpty())
     }

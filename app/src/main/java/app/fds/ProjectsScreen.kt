@@ -106,7 +106,7 @@ private fun PhaseStrip(p: Projects.Project) {
  * 长期项目有简报、下一步、决定记录、进展、设定、状态和存档。[onAsk] 把一句话交给主 AI。
  */
 @Composable
-fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
+fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     var projects by remember { mutableStateOf(Projects.list(context)) }
     var openId by remember { mutableStateOf<String?>(null) }
@@ -137,14 +137,16 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit)
     fun refresh() { projects = Projects.list(context); tick++ }
     val open = projects.firstOrNull { it.id == openId }
     val fmt = remember { SimpleDateFormat("M-d HH:mm", Locale.CHINA) }
+    androidx.activity.compose.BackHandler(open != null) { openId = null; showSpec = false; showState = false }
 
     Column(
         modifier = Modifier.systemBarsPadding().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (open == null) PageHeader("项目", "几步就做完的小事，和做几个月的大事", "proud")
+        // 项目列表是「任务记录」的一栏；点开一个项目才是单独的一页
+        if (open == null) { SkinHead("任务记录", onBack); tabs() }
         else PageHeader("《" + open.title + "》", Projects.kind(open.kind).label + " · " + open.steps.count { it.status == "done" } + "/" + open.steps.size + " 步", "working")
-        TextButton(onClick = { if (open != null) { openId = null; showSpec = false; showState = false } else onBack() }) { Text("‹ 返回") }
+        if (open != null) TextButton(onClick = { openId = null; showSpec = false; showState = false }) { Text("‹ 返回") }
         if (!canAsk) Text("提示：要先在「模型」里配好 AI，并且 AI 现在不忙，需要 AI 的按钮才能点。", style = MaterialTheme.typography.bodySmall)
 
         if (open == null) {

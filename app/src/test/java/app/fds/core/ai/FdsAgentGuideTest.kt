@@ -22,6 +22,6 @@ class FdsAgentGuideTest {
         assertEquals(full["permissions"], perm["permissions"])
         val switches = perm.getValue("permissions").jsonObject.getValue("switches").jsonArray
         val ask = switches.map { it.jsonObject }.filter { it.getValue("requestable").jsonPrimitive.boolean }
-        assertEquals(setOf("files", "stage"), ask.map { it.getValue("id").jsonPrimitive.content }.toSet())
+        assertEquals(setOf("files"), ask.map { it.getValue("id").jsonPrimitive.content }.toSet())
     }
 }

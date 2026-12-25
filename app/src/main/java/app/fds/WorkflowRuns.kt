@@ -261,7 +261,7 @@ object WorkflowRuns {
                 .build()
             nm.notify(4100, n)
         } catch (e: Exception) {
-            // 没有通知权限时，汇总仍然显示在“工具”页的工作流卡片里
+            // 没有通知权限时，汇总仍然显示在「定时任务」页里
         }
     }
 }

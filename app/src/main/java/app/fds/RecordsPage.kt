@@ -87,10 +87,10 @@ internal fun RecentTaskSection(activityLog: ActivityLog, running: Boolean, limit
     }
 }
 
-/** 记录页：今天的概况、四个入口，再按时间列出任务、改动和拦截。 */
+/** 记录页：今天的概况、三个入口，再按时间列出任务、改动和拦截。 */
 @Composable
 fun RecordsPage(activityLog: ActivityLog, running: Boolean, onOpenLog: () -> Unit, onOpenTerminal: () -> Unit, onOpenJournal: () -> Unit,
-                onOpenProjects: () -> Unit = {}, onOpenInbox: () -> Unit = {}, onOpenTask: (String, String) -> Unit) {
+                onOpenInbox: () -> Unit = {}, onOpenTask: (String, String) -> Unit) {
     val c = LocalContext.current; val s = LocalSkin.current
     var tick by remember { mutableStateOf(0) }
     var tab by remember { mutableStateOf<RecordFeed.Kind?>(null) }
@@ -111,10 +111,9 @@ fun RecordsPage(activityLog: ActivityLog, running: Boolean, onOpenLog: () -> Uni
             GlyphIcon(Glyph.next, s.muted, 18) } } },
         { m -> NumTile("改动", n(RecordFeed.Kind.FILE), m, label = "只看文件改动") { tab = RecordFeed.Kind.FILE } },
         { m -> NumTile("拦截", n(RecordFeed.Kind.BLOCKED), m, label = "只看已拦截") { tab = RecordFeed.Kind.BLOCKED } })
-    val projects = remember { try { Projects.list(c).size } catch (e: Throwable) { 0 } }
     val inbox = remember { try { app.fds.tools.files.Inbox.count(c) } catch (e: Throwable) { 0 } }
     IconTiles(listOf(Triple(Glyph.term, "实时终端", onOpenTerminal), Triple(Glyph.calendar, "任务日记", onOpenJournal),
-        Triple(Glyph.folder, if (projects > 0) "项目 $projects" else "项目", onOpenProjects), Triple(Glyph.tray, if (inbox > 0) "收集箱 $inbox" else "收集箱", onOpenInbox)))
+        Triple(Glyph.tray, if (inbox > 0) "收集箱 $inbox" else "收集箱", onOpenInbox)))
     SkinTabs(listOf(null to "全部", RecordFeed.Kind.FILE to "文件改动", RecordFeed.Kind.BLOCKED to "已拦截"), tab) { tab = it }
     if (msg.isNotEmpty()) Text(msg, style = Type.body, color = Color(s.primary))
     // 「文件改动」用完整的撤回面板：备份上限、撤回上个任务、逐条撤回都在里面
@@ -131,7 +130,7 @@ fun RecordsPage(activityLog: ActivityLog, running: Boolean, onOpenLog: () -> Uni
             }
         } } } }
     }
-    if (tab == null) Row(Modifier.height(IntrinsicSize.Min)) { PlainTile("全部任务记录", Modifier.weight(1f), onOpenLog) }
+    if (tab == null) Row(Modifier.height(IntrinsicSize.Min)) { PlainTile("任务记录和项目", Modifier.weight(1f), onOpenLog) }
 }
 
 /** 最近任务的一行：图标是主要用到的工具，右边是结果和时间。 */

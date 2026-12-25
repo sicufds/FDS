@@ -131,6 +131,7 @@ fun SelfCheckPanel() {
     val c = LocalContext.current
     var items by remember { mutableStateOf(SelfCheck.run(c)) }
     var wallet by remember { mutableStateOf(false) }
+    var bench by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("一键自检", style = MaterialTheme.typography.titleMedium)
         val bad = items.count { !it.ok }
@@ -151,7 +152,16 @@ fun SelfCheckPanel() {
             }
         }
         Button(onClick = { items = SelfCheck.run(c) }) { Text("重新检查") }
+        SkinLine()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("AI 能力测试", style = MaterialTheme.typography.bodyMedium)
+                Text(remember(bench) { Bench.lastLine(c) }, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = { bench = true }) { Text("去测试") }
+        }
     }
+    PopPanel(visible = bench, onDismiss = { bench = false }) { BenchPanel() }
     PopPanel(visible = wallet, onDismiss = { wallet = false; items = SelfCheck.run(c) }) { KeyWalletPanel() }
 }
 

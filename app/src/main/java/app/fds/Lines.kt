@@ -2,7 +2,7 @@ package app.fds
 
 /**
  * 露米的固定台词：不走模型、不花 token。连不上网、没填 Key、任务超时这类提示用她的口吻说，
- * 每类有几句轮着来；问候和“该抽签了”也在这里。原始的失败原因会跟在后面括号里，方便排查。
+ * 每类有几句轮着来；问候也在这里。原始的失败原因会跟在后面括号里，方便排查。
  */
 object Lines {
     private val NO_KEY = listOf(
@@ -24,10 +24,6 @@ object Lines {
     private val TIMEOUT = listOf(
         "这个任务花的时间太长了，我先停下来，免得一直占着手机。可以把任务拆小一点再交给我。"
     )
-    private val FORTUNE = listOf(
-        "今天还没抽签哦，要不要来看看今天的运势？",
-        "晚上好～今日一签还在等你，抽完就休息吧。"
-    )
     private val SOON = listOf(
         "早安。今天也一起慢慢来吧。",
         "新的一天开始了，先喝口水吧。"
@@ -37,7 +33,6 @@ object Lines {
 
     fun noKey() = pick(NO_KEY)
     fun noLocal() = pick(NO_LOCAL)
-    fun fortuneNudge() = pick(FORTUNE)
 
     /** 是不是“出了状况”类的提示，用来让露米换成担心的表情。 */
     fun isTrouble(answer: String): Boolean =

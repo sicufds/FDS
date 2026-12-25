@@ -54,14 +54,14 @@ internal object ToolEffects {
     init {
         // A 基础
         put("calc.eval compute.python code.js code.lua code.run methods spec.list spec.read task.steps user.ask notes.write notes.read " +
-            "screen.wait diagram.draw stage.effect device.get_info focus.start focus.status focus.stop schedule.list schedule.remove debug.echo debug.needs_approval", Cls.A)
+            "screen.wait diagram.draw device.get_info schedule.list schedule.remove debug.echo debug.needs_approval", Cls.A)
         put("ui.preview", Cls.A, Cls.D1, holds = setOf(Holds.FILE))
         put("perm.request workspace.request trust.request", Cls.REQUEST)
         // D1 自己的工作区和 FDS 内部数据
         put("code.read code.grep code.ls code.symbol code.check code.exec ws.zip", Cls.D1, holds = setOf(Holds.FILE))
         put("code.write code.edit code.rm spec.save spec.delete webtool.create", Cls.D1)
-        put("memory.save memory.forget ledger.add ledger.undo", Cls.D1)
-        put("memory.recall ledger.query", Cls.D1, holds = setOf(Holds.PERSONAL))
+        put("memory.save memory.forget", Cls.D1)
+        put("memory.recall", Cls.D1, holds = setOf(Holds.PERSONAL))
         // 用户分享进来的、和「我的文件」：不是智能体自己的工作区
         put("inbox.list inbox.read files.read", Cls.D2, holds = setOf(Holds.FILE))
         put("inbox.clear files.write", Cls.D2)

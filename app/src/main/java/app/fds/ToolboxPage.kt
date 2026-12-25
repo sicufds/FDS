@@ -104,7 +104,6 @@ internal fun ToolboxPage(
     val allFilesOk = remember(refreshTick) { app.fds.tools.files.FsGuard.hasAllFilesPermission() }
     var filesMode by remember { mutableStateOf(prefs.getString("files_mode", "off") ?: "off") }
     var allowWeb by remember { mutableStateOf(prefs.getBoolean("allow_web", true)) }
-    var allowStage by remember { mutableStateOf(prefs.getBoolean("allow_stage", false)) }
     var allowRead by remember { mutableStateOf(prefs.getBoolean("allow_read", false)) }
     var allowType by remember { mutableStateOf(prefs.getBoolean("allow_type", false)) }
     var allowTouch by remember { mutableStateOf(prefs.getBoolean("allow_touch", false)) }
@@ -118,7 +117,7 @@ internal fun ToolboxPage(
     var showCustom by remember { mutableStateOf(false) }
     var confirmAll by remember { mutableStateOf(false) }
     // 这页改了哪个开关，主界面（工作台上的提示、新手引导）跟着更新
-    androidx.compose.runtime.LaunchedEffect(allowRead, allowType, allowTouch, allowOcr, allowSettings, allowClipboard, allowNotif, allowWeb, allowStage, filesMode) { onPermsChanged() }
+    androidx.compose.runtime.LaunchedEffect(allowRead, allowType, allowTouch, allowOcr, allowSettings, allowClipboard, allowNotif, allowWeb, filesMode) { onPermsChanged() }
     fun applyTier(id: String) {
         Tiers.apply(prefs, id)
         tierTick++
@@ -130,7 +129,6 @@ internal fun ToolboxPage(
         allowClipboard = prefs.getBoolean("allow_clipboard", false)
         allowNotif = prefs.getBoolean("allow_notif", false)
         allowWeb = prefs.getBoolean("allow_web", true)
-        allowStage = prefs.getBoolean("allow_stage", false)
         filesMode = prefs.getString("files_mode", "off") ?: "off"
         if ((id == Tiers.FULL || id == Tiers.ALL) && !app.fds.tools.files.FsGuard.hasAllFilesPermission()) {
             try {
@@ -142,7 +140,6 @@ internal fun ToolboxPage(
     }
     androidx.activity.compose.BackHandler { onBack() }
     SkinHead("AI 权限", onBack)
-    WorkflowRunHost()
     PrincipalsSection()
     var toolSel by remember { mutableStateOf("") }
     run {
@@ -162,7 +159,7 @@ internal fun ToolboxPage(
             title = { Text("开启「完全控制」？") },
             text = {
                 Text(
-                    "会放开：看屏幕、点击、打字、调系统设置、剪贴板、通知、文件管理、联网、桌面特效，仅返回和滚动可跳过动作确认。\n\n" +
+                    "会放开：看屏幕、点击、打字、调系统设置、剪贴板、通知、文件管理、联网，仅返回和滚动可跳过动作确认。\n\n" +
                         "不会变：AI 不替你输入密码；付款、发送由你按；银行和支付页拦截；删除文件进回收站；系统核心文件和输入法等受保护；" +
                         "含“删除/支付”等字样的动作、root 命令、卸载应用仍然会先问你。\n\n" +
                         "Root 和 Shizuku 仍在高级权限页单独开。随时可以在这里改回别的档。"
@@ -177,7 +174,6 @@ internal fun ToolboxPage(
     PopPanel(visible = toolSel.isNotEmpty(), onDismiss = { toolSel = "" }) {
         when (toolSel) {
             "own" -> OwnAccountsPanel()
-            "wf" -> WorkflowCard(onRun = { t -> toolSel = ""; onRun(t) })
             "apps" -> AppAccessCard(prefs)
             "icons" -> IconLabelCard()
             "recipes" -> RecipesPanel()
@@ -270,31 +266,6 @@ internal fun ToolboxPage(
         SwitchRow("允许 AI 读取公开网页文字（查天气、新闻、资料）。只读公开网页、不带任何登录信息、不能访问局域网；每次读取的网址都会写进日志；读到的文字会发给你选的云端 AI。", allowWeb) {
             allowWeb = it
             prefs.edit().putBoolean("allow_web", it).apply()
-        }
-    }
-    FdsCard {
-        Text("桌面特效", style = MaterialTheme.typography.titleMedium)
-        SwitchRow("允许 AI 在桌面放特效、摆棋盘（樱花、落雪、星光、烟花；特效不挡手指，右上角有 ✕ 可随时收起，最长 20 秒；支付、银行、系统设置页不显示）", allowStage) {
-            allowStage = it
-            prefs.edit().putBoolean("allow_stage", it).apply()
-            if (it && !overlayGranted) {
-                context.startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + context.packageName)
-                    )
-                )
-            }
-        }
-        if (allowStage) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = {
-                    app.fds.stage.Stage.show(context, "sakura", 8, "试一试")
-                }) { Text("试看：樱花") }
-                TextButton(onClick = {
-                    app.fds.stage.Stage.show(context, "fireworks", 8, "试一试")
-                }) { Text("试看：烟花") }
-            }
         }
     }
     FdsCard {

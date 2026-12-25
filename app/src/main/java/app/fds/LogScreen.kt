@@ -43,12 +43,19 @@ internal fun shareTxt(c: Context, name: String, text: String): Boolean = try {
 } catch (e: Exception) { false }
 
 /**
- * 日志页：按任务分开，最新的在上。每个任务先看小结和可疑的地方；
+ * 任务记录：按任务分开，最新的在上；长期项目是它的另一栏。每个任务先看小结和可疑的地方；
  * 点开看过程；「导出 txt」带上完整过程，发给别人排查用。
  */
 @Composable
-fun LogScreen(log: ActivityLog, initialTask: Pair<String, String>? = null, onBack: () -> Unit) {
+fun LogScreen(log: ActivityLog, initialTask: Pair<String, String>? = null, canAsk: Boolean = false, onAsk: (String) -> Unit = {}, onBack: () -> Unit) {
     val context = LocalContext.current
+    // 长期项目也在这一页：左边是做过的任务，右边是项目
+    var projects by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val tabs: @Composable () -> Unit = {
+        val n = remember { try { Projects.list(context).size } catch (e: Exception) { 0 } }
+        SkinTabs(listOf(false to "任务", true to if (n > 0) "项目 $n" else "项目"), projects) { projects = it }
+    }
+    if (projects) { ProjectsScreen(canAsk, onAsk, tabs, onBack); return }
     var text by remember { mutableStateOf(log.readAll()) }
     var kind by remember { mutableStateOf(0) }
     var focus by remember(initialTask) { mutableStateOf(initialTask) }
@@ -70,6 +77,7 @@ fun LogScreen(log: ActivityLog, initialTask: Pair<String, String>? = null, onBac
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         SkinHead(if (focus == null) "任务记录" else "任务详情", onBack)
+        if (focus == null) tabs()
         Text("记录仅保存在本机", style = Type.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(onClick = { text = log.readAll(); msg = ""; open = -1; askDel = null }) { Text("刷新") }

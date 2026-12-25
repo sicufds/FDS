@@ -293,7 +293,7 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
     }
 }
 
-/** 工具页最上面：最近一次工作流的进度和汇总（没有记录就什么都不显示）。 */
+/** 行动页和「定时任务」页：最近一次工作流的进度和汇总（没有记录就什么都不显示）。 */
 @Composable
 internal fun WorkflowRunHost() {
     val context = LocalContext.current

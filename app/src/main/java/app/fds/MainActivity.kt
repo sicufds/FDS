@@ -256,7 +256,7 @@ fun HomeScreen(
     if (app.fds.WorkflowRuns.pendingOpen.value) {
         WorkflowResultDialog(
             onDismiss = { app.fds.WorkflowRuns.pendingOpen.value = false },
-            onOpenTools = { tab = 4; app.fds.WorkflowRuns.pendingOpen.value = false }
+            onOpenTools = { tab = 3; FdsNav.sub.value = "wf"; app.fds.WorkflowRuns.pendingOpen.value = false }
         )
     }
     var tierTick by remember { mutableStateOf(0) }
@@ -266,7 +266,6 @@ fun HomeScreen(
     var filesMode by remember { mutableStateOf(prefs.getString("files_mode", "off") ?: "off") }
     var filesDirs by remember { mutableStateOf(prefs.getStringSet("files_dirs", setOf("Download")) ?: setOf("Download")) }
     var allowWeb by remember { mutableStateOf(prefs.getBoolean("allow_web", true)) }
-    var allowStage by remember { mutableStateOf(prefs.getBoolean("allow_stage", false)) }
     var aiSource by remember { mutableStateOf(prefs.getString("ai_source", "cloud") ?: "cloud") }
     var modelName by remember {
         val p = Providers.byId(providerId)
@@ -287,8 +286,6 @@ fun HomeScreen(
                 context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         )
     }
-    var careOn by remember { mutableStateOf(prefs.getBoolean("care", false)) }
-    var careMode by remember { mutableStateOf(prefs.getInt("care_mode", 1)) }
     var allowOcr by remember { mutableStateOf(prefs.getBoolean("allow_ocr", false)) }
     var showAdvanced by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
@@ -312,7 +309,6 @@ fun HomeScreen(
         allowClipboard = prefs.getBoolean("allow_clipboard", false)
         allowNotif = prefs.getBoolean("allow_notif", false)
         allowWeb = prefs.getBoolean("allow_web", true)
-        allowStage = prefs.getBoolean("allow_stage", false)
         filesMode = prefs.getString("files_mode", "off") ?: "off"
         if (id.isNotEmpty() && (id == Tiers.FULL || id == Tiers.ALL) && !app.fds.tools.files.FsGuard.hasAllFilesPermission()) {
             try {
@@ -340,8 +336,6 @@ fun HomeScreen(
     var showAbout by remember { mutableStateOf(false) }
     var showBench by remember { mutableStateOf(false) }
     var showUndo by remember { mutableStateOf(false) }
-    var showRitual by remember { mutableStateOf(false) }
-    var showProjects by remember { mutableStateOf(false) }
     var showFiles by remember { mutableStateOf(false) }
     var showJournal by remember { mutableStateOf(false) }
     var showOnboarding by remember { mutableStateOf(!prefs.getBoolean("onboarded", false)) }
@@ -395,7 +389,7 @@ fun HomeScreen(
             "chat" -> tab = 6
             "records" -> tab = 8
             "term" -> { from = 8; tab = 7 }
-            "me", "wallet", "undo", "selfcheck", "caps" -> tab = 3
+            "me", "wallet", "undo", "selfcheck", "caps", "wf" -> tab = 3
             "toolbox" -> { from = 3; tab = 4 }
             "bench" -> { tab = 3; showBench = true }
             "model" -> { tab = 3; showModel = true }
@@ -404,7 +398,7 @@ fun HomeScreen(
             "webtools" -> { tab = 3; showWebTools = true }
             "shizuku" -> { tab = 3; showShizuku = true }
             "log" -> { tab = 3; openLog() }
-            "team", "relay", "wf", "env", "gh", "demo" -> { tab = 3; conn = w }
+            "team", "relay", "env", "gh", "demo" -> { tab = 3; conn = w }
         }
     }
 
@@ -415,15 +409,6 @@ fun HomeScreen(
     val personalLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { personalTick++ }
-
-    /** Tells the floating assistant the care-reminder settings changed (it picks a new random time). */
-    fun careChanged() {
-        if (ballOn && overlayGranted) {
-            context.startForegroundService(
-                Intent(context, FloatingBallService::class.java).setAction(FloatingBallService.ACTION_CARE_UPDATE)
-            )
-        }
-    }
 
     fun restartBall() {
         if (ballOn && overlayGranted) {
@@ -509,12 +494,12 @@ fun HomeScreen(
     fun up() { when {
         tab == 6 && groupOpen != null -> groupOpen = null
         tab == 6 && chatOpen -> chatOpen = false
-        tab in listOf(1, 4, 7) -> tab = from
+        tab in listOf(1, 4, 7, 11) -> tab = from
         tab == 9 -> tab = 3
         else -> tab = 0
     } }
     // 系统返回键：先关二级页面，再从其它标签回首页，最后才退出 App
-    val anySub = showAccount || showAbout || showJournal || showFiles || showProjects || showRitual ||
+    val anySub = showAccount || showAbout || showJournal || showFiles ||
         showMemory || showShizuku || showWebTools || showModel || showPersona || showLog || terminalOpen.value
     androidx.activity.compose.BackHandler(enabled = anySub || tab != 0) {
         when {
@@ -523,8 +508,6 @@ fun HomeScreen(
             showAbout -> showAbout = false
             showJournal -> showJournal = false
             showFiles -> showFiles = false
-            showProjects -> showProjects = false
-            showRitual -> showRitual = false
             showMemory -> showMemory = false
             showShizuku -> showShizuku = false
             showWebTools -> showWebTools = false
@@ -570,30 +553,6 @@ fun HomeScreen(
         )
         return
     }
-    if (showProjects) {
-        ProjectsScreen(
-            canAsk = modelReady && !aiRunning,
-            onAsk = { text ->
-                showProjects = false
-                tab = 0
-                runAi(text)
-            },
-            onBack = { showProjects = false }
-        )
-        return
-    }
-    if (showRitual) {
-        RitualScreen(
-            canAsk = modelReady && !aiRunning,
-            onAsk = { text ->
-                showRitual = false
-                tab = 0
-                runAi(text)
-            },
-            onBack = { showRitual = false }
-        )
-        return
-    }
     if (showMemory) {
         MemoryScreen(core.memory) { showMemory = false }
         return
@@ -634,7 +593,7 @@ fun HomeScreen(
         return
     }
     if (showLog) {
-        LogScreen(activityLog, logFocus) { showLog = false; logFocus = null }
+        LogScreen(activityLog, logFocus, modelReady && !aiRunning, { t -> showLog = false; logFocus = null; tab = 0; runAi(t) }) { showLog = false; logFocus = null }
         return
     }
 
@@ -691,7 +650,7 @@ fun HomeScreen(
                 if (aiRunning && tab in listOf(0, 5)) StopBar { runner.cancel() }
                 Row(Modifier.fillMaxWidth().height(64.dp)) {
                     for ((label, idx) in listOf("行动" to 0, "对话" to 6, "记录" to 8, "我的" to 3)) {
-                        val on = tab == idx || (idx == 0 && tab !in listOf(1, 2, 3, 4, 6, 7, 8, 9)) || (idx == 8 && tab in listOf(1, 7)) || (idx == 3 && tab in listOf(2, 4, 9))
+                        val on = tab == idx || (idx == 0 && tab !in listOf(1, 2, 3, 4, 6, 7, 8, 9) && !(tab == 11 && from == 9)) || (idx == 8 && tab in listOf(1, 7)) || (idx == 3 && (tab in listOf(2, 4, 9) || tab == 11 && from == 9))
                         val tint = Color(LocalSkin.current.let { if (on) it.primary else it.muted })
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides tint) {
                             Column(Modifier.weight(1f).fillMaxHeight().selectable(on, role = androidx.compose.ui.semantics.Role.Tab) { tab = idx },
@@ -733,7 +692,7 @@ fun HomeScreen(
                 navSpace = inner.calculateBottomPadding(), onBack = { chatOpen = false })
             else if (shownTab == 11) FocusBenchPage(aiRunning, lastTask, aiAnswer,
                 onRun = { t, p -> if (p.isNotEmpty()) runner.relayTo = p; runAi(t) },
-                onStop = { runner.cancel() }, onBack = { tab = 0 })
+                onStop = { runner.cancel() }, onBack = { up() })
             else TerminalScreen(running = { runner.running }, embedded = true) { up() }
         } else Column(
             modifier = Modifier
@@ -769,7 +728,7 @@ fun HomeScreen(
                     if (!aiRunning) {
                         ActGreeting(activityLog, refreshTick)
                         ChatOnlyNotice(refreshTick)
-                        ActInput(goal, modelReady, { goal = it }, actFiles, { tab = 11 }, { showModel = true }) { if (runAi(actFiles.with(goal))) { goal = ""; actFiles.files = emptyList(); prefs.edit().remove("act_draft").apply() } }
+                        ActInput(goal, modelReady, { goal = it }, actFiles, { showModel = true }) { if (runAi(actFiles.with(goal))) { goal = ""; actFiles.files = emptyList(); prefs.edit().remove("act_draft").apply() } }
                     }
                     val unfinished = remember(refreshTick, aiRunning, shownTab) { if (aiRunning || runner.running) null else app.fds.Checkpoint.load(prefs) }
                     unfinished?.let { u ->
@@ -888,7 +847,7 @@ fun HomeScreen(
                     }
                     if (aiRunning) {
                         ActRunning(lastTask, remember { core.registry.descriptors().associate { it.id to it.name } },
-                            if (lastTask.contains("【专注台】")) ({ tab = 11 }) else null, { tab = 5 }, { visit(7) })
+                            if (lastTask.contains("【专注台】")) ({ visit(11) }) else null, { tab = 5 }, { visit(7) })
                     } else if (lastTask.isNotEmpty()) Box(Modifier.onGloballyPositioned { answerY = it.positionInParent().y.toInt() }) { FdsCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("最近一次任务", Modifier.weight(1f), style = Type.bodyStrong)
@@ -916,7 +875,7 @@ fun HomeScreen(
                     if (!aiRunning) UpgradeHintCard(Principals.localId(Characters.activeId(prefs)), block = false)
 
                     // 进行中的长期项目：工作台上直接“接着做”，不用先钻进项目页
-                    val activeProject = remember(refreshTick, aiRunning, showProjects) {
+                    val activeProject = remember(refreshTick, aiRunning, showLog) {
                         try { Projects.active(Projects.list(context)) } catch (e: Exception) { null }
                     }
                     if (activeProject != null && !aiRunning) FdsCard {
@@ -944,7 +903,6 @@ fun HomeScreen(
                         onOpenLog = { openLog() },
                         onOpenTerminal = { visit(7) },
                         onOpenJournal = { showJournal = true },
-                        onOpenProjects = { showProjects = true },
                         onOpenInbox = { visit(1) },
                         onOpenTask = { start, title -> openLog(start, title) })
                 }
@@ -976,11 +934,12 @@ fun HomeScreen(
                         allMode = tab == 9, place = settingsSub, onBack = { tab = 3 },
                         memoryCount = { runner.memoryCount() },
                         onOpen = { w -> when (w) { "allsettings" -> { settingsSub.value = ""; tab = 9 }; "bench" -> showBench = true; "companion" -> tab = 2; "toolbox" -> visit(4); "shizuku" -> showShizuku = true;
-                            "webtools" -> showWebTools = true; "team", "relay", "wf", "env", "gh", "starter", "dev" -> conn = w;
+                            "webtools" -> showWebTools = true; "team", "relay", "env", "gh", "dev" -> conn = w; "focus" -> visit(11);
                             "demo" -> conn = "demo"
                             "memory" -> showMemory = true; "account" -> showAccount = true; "onboarding" -> showOnboarding = true;
                             "about" -> showAbout = true; "notes" -> showAllNotes = true; "model" -> showModel = true; "log" -> openLog() } },
                         onClearMemory = { runner.clearAllMemory(); lastTask = ""; aiAnswer = "" },
+                        onRun = { t -> tab = 0; runAi(t) },
                         onCompanion = { companionOn = it }, onBall = { setBall(it) },
                         onVoice = { on -> if (on) micLauncher.launch(Manifest.permission.RECORD_AUDIO) else { voiceOn = false; prefs.edit().putBoolean("voice", false).apply() } })
                 }
@@ -988,7 +947,7 @@ fun HomeScreen(
             // 点哪行，就在屏幕中间弹出那一项；点外面收起（哪一页都能弹）
             PopPanel(visible = showBench, onDismiss = { showBench = false }) { BenchPanel() }
             PopPanel(visible = showUndo, onDismiss = { showUndo = false }) { UndoPanel() }
-            PopPanel(visible = conn in listOf("team", "gh", "relay", "own", "wf", "env", "dev", "demo"), onDismiss = { conn = "" }) {
+            PopPanel(visible = conn in listOf("team", "gh", "relay", "own", "env", "dev", "demo"), onDismiss = { conn = "" }) {
                 when (conn) {
                     "demo" -> DemoPanel(onRunAi = {
                         try { DemoTry.prepare(context); conn = ""; tab = 0; runAi(DemoTry.TASK) } catch (e: Throwable) {
@@ -1000,10 +959,8 @@ fun HomeScreen(
                     "own" -> OwnAccountsPanel()
                     "env" -> { DevModeRow(); ExtPacksPanel(); BridgeDiagnosticsCard() }
                     "dev" -> DevModeRow()
-                    "wf" -> WorkflowCard(onRun = { t -> conn = ""; tab = 0; runAi(t) })
                 }
             }
-            if (conn == "starter") StarterCard(openNow = true) { conn = "" }
             Spacer(Modifier.height(16.dp))
         }
     }
