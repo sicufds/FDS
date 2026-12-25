@@ -1,6 +1,6 @@
 (function(){
-if(window.__fdsp&&window.__fdsp.v===1)return;
-const P={v:1,els:[],moved:0};
+if(window.__fdsp&&window.__fdsp.v===2){window.__fdsp.hook();return}
+const P={v:2,els:[],moved:0};
 try{new MutationObserver(()=>{P.moved++}).observe(document,{childList:true,subtree:true,characterData:true,attributes:true})}catch(e){}
 const one=s=>String(s||'').replace(/\s+/g,' ').trim();
 const up=e=>(e.tagName||'').toUpperCase();
@@ -80,5 +80,19 @@ P.active=()=>{let e=document.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.a
 P.scroll=d=>{const c=document.scrollingElement||document.documentElement;const f=e=>e&&e.scrollHeight>e.clientHeight+40&&/(auto|scroll)/.test(getComputedStyle(e).overflowY);
 let t=c.scrollHeight>innerHeight+40?c:null;if(!t){let e=document.elementFromPoint(innerWidth/2,innerHeight/2);while(e&&!f(e))e=e.parentElement;t=e||c}
 const a=t.scrollTop;t.scrollBy({top:d*(t===c?innerHeight:t.clientHeight)*0.85,behavior:'instant'});return JSON.stringify({moved:Math.abs(t.scrollTop-a)>2,end:t.scrollTop+(t===c?innerHeight:t.clientHeight)>=t.scrollHeight-4})};
-Object.defineProperty(window,'__fdsp',{value:P,configurable:true});
+// 下拉、日期、颜色：系统会弹自己的小窗，在这块看不见的屏幕上点不到。不让它弹，改由 FDS 给用户一个能点的
+const own=e=>e&&e.closest?e.closest('select,input[type=date],input[type=time],input[type=datetime-local],input[type=month],input[type=week],input[type=color]'):null;
+const hooked=new WeakSet();
+P.hook=(d=document)=>{if(!hooked.has(d)){hooked.add(d);for(const k of['mousedown','click'])d.addEventListener(k,e=>{if(own(e.composedPath?e.composedPath()[0]:e.target))e.preventDefault()},true)}
+for(const f of d.querySelectorAll('iframe')){let c=null;try{c=f.contentDocument}catch(x){}if(c)P.hook(c)}};
+P.pick=(x,y)=>{const v=window.visualViewport,s=(v?v.scale:1)*devicePixelRatio;let cx=x/s+(v?v.offsetLeft:0),cy=y/s+(v?v.offsetTop:0),e=document.elementFromPoint(cx,cy);
+for(let i=0;e&&i<20;i++){if(e.shadowRoot){const q=e.shadowRoot.elementFromPoint(cx,cy);if(!q||q===e)break;e=q}else if(up(e)==='IFRAME'){let d=null;try{d=e.contentDocument}catch(x){}if(!d)break;const r=e.getBoundingClientRect();cx-=r.left+e.clientLeft;cy-=r.top+e.clientTop;e=d.elementFromPoint(cx,cy)}else break}
+e=own(e);if(!e||e.disabled||e.readOnly)return JSON.stringify({none:true});P.sel=e;
+if(up(e)==='SELECT')return JSON.stringify({label:label(e).slice(0,60),many:e.multiple,list:[...e.options].slice(0,500).map(o=>({t:one(o.text).slice(0,120)||'（空）',on:o.selected,off:o.disabled||!!(o.parentElement&&o.parentElement.disabled)}))});
+return JSON.stringify({label:label(e).slice(0,60),when:e.type,now:e.value})};
+P.put=v=>{const e=P.sel;P.sel=null;if(!e||!e.isConnected)return JSON.stringify({gone:true});
+if(up(e)==='SELECT')[...e.options].forEach((o,i)=>{o.selected=v.includes(i)});
+else Object.getOwnPropertyDescriptor(e.ownerDocument.defaultView.HTMLInputElement.prototype,'value').set.call(e,v);
+e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:true,now:one(e.value)})};
+Object.defineProperty(window,'__fdsp',{value:P,configurable:true});P.hook();
 })()

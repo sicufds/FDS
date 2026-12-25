@@ -33,7 +33,14 @@ class PageRulesTest {
     }
     @Test fun lookingCountsAsUsingTheAccount() {
         for (id in listOf("open", "read", "shot", "click", "type", "go")) ToolEffects.of("browser.$id") { "" }!!.let { assertEquals(setOf(Cls.E1, Cls.E2), it.classes); assertTrue(it.userAccount) }
+        assertEquals(setOf(Cls.E1, Cls.E2, Cls.D2), ToolEffects.of("browser.upload") { "" }!!.classes); assertEquals(setOf(Cls.E1, Cls.D2), ToolEffects.of("browser.download") { "" }!!.classes)
+        for (id in listOf("browser.upload", "browser.download")) assertTrue(id, id in app.fds.relay.Remember.ONCE)
         assertEquals(setOf(Cls.A), ToolEffects.of("browser.close") { "" }!!.classes)
+    }
+    @Test fun filesGoOnlyWhereTheyMay() {
+        val f = Item("选文件", "Upload"); assertNull(PageRules.upload("github.com", f)); assertNull(PageRules.upload("github.com", b("上传附件"))); assertNotNull(PageRules.upload("x.com", f)); assertNotNull(PageRules.upload("mail.google.com", f)); assertNotNull(PageRules.upload("shop.example.com", b("立即支付")))
+        assertEquals("a_b_c.pdf", PageFiles.clean("a/b\\c.pdf")); assertEquals("_etc_passwd", PageFiles.clean("../etc/passwd").trimStart('_', '.').let { "_$it" }); assertFalse(PageFiles.clean("..hidden").startsWith(".")); assertEquals("download.bin", PageFiles.clean("  "))
+        PageFiles.clean("长".repeat(300) + ".tar.gz").let { assertEquals(100, it.length); assertTrue(it.endsWith(".gz")) }
     }
     @Test fun addressesGetTheirMissingPart() {
         assertEquals("https://github.com/a", BrowserTool.address("github.com/a")); assertEquals("http://a.com", BrowserTool.address(" http://a.com ")); assertEquals("https://a.com:8443/x", BrowserTool.address("a.com:8443/x")); assertEquals("javascript:alert(1)", BrowserTool.address("javascript:alert(1)"))

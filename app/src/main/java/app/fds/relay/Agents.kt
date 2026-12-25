@@ -23,6 +23,8 @@ internal object Remember {
         "shizuku.force_stop", "shizuku.set_radio", "sms.compose", "phone.dial",
         // 标记「这是 AI 的账号」会改变社交防护的判断，属于调整权限
         "social.mark",
+        // 用登录过的账号把手机里的文件交给网站，或者把网站的文件存进手机
+        "browser.upload", "browser.download",
         "debug.echo", "debug.needs_approval"
     )
     /** 按网站记：只对这一个网站长期允许；上传文件单独算。 */

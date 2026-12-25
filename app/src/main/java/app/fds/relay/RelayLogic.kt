@@ -135,7 +135,7 @@ object RelayLogic {
     /** 这些工具每次都问（创始人定的：跑代码、读文档、改图、问别的 AI、root、删文件、下载）。 */
     val ALWAYS_ASK = setOf(
         "code.run", "code.exec", "code.phone", "doc.read", "image.edit", "ai_app.ask",
-        "root.shell", "root.debloat", "fs.delete", "web.download", "store.search", "inbox.clear"
+        "root.shell", "root.debloat", "fs.delete", "web.download", "browser.upload", "browser.download", "store.search", "inbox.clear"
     )
 
     /** 只给手机里的 AI 用的工具：外部 AI 调用一定被拒，就不列给它看。 */

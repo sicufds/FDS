@@ -80,6 +80,8 @@ internal object ToolEffects {
         put("web.download", Cls.E1, Cls.D2, net = GET, holds = setOf(Holds.WEB))
         // 内置浏览器：用的是用户在里面登录的账号，看也算；关掉自己的页面不算
         put("browser.open browser.read browser.shot browser.click browser.type browser.go", Cls.E2, Cls.E1, net = SEND, holds = setOf(Holds.WEB), userAccount = true)
+        put("browser.upload", Cls.E2, Cls.E1, Cls.D2, net = SEND, holds = setOf(Holds.WEB), userAccount = true)
+        put("browser.download", Cls.E1, Cls.D2, net = GET, holds = setOf(Holds.WEB), userAccount = true)
         put("browser.close", Cls.A)
         put("web.ask_ai", Cls.E2, net = SEND, holds = setOf(Holds.WEB), userAccount = true)
         put("web.ask_result", Cls.E1, net = GET, holds = setOf(Holds.WEB), userAccount = true)

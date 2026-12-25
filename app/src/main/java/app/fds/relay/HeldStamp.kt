@@ -15,7 +15,7 @@ internal object HeldStamp {
         fun s(k: String) = (a[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
         if (id == "gh.push" || id == "dev.ship") return GitHub.changesStamp(c, s("repo"))
         val seen = listOf("path", "from", "to").map(::s).filter { it.isNotEmpty() }.map { p ->
-            val f = try { if (id.startsWith("fs.") || id.startsWith("ws.") || id == "web.download") FsGuard.resolve(c, p) else CW.resolve(c, p) } catch (_: Exception) { null }
+            val f = try { if (id.startsWith("fs.") || id.startsWith("ws.") || id == "web.download" || id == "browser.upload") FsGuard.resolve(c, p) else CW.resolve(c, p) } catch (_: Exception) { null }
             if (f == null) return null else file(f)
         }
         return seen.joinToString("|")

@@ -65,6 +65,8 @@ class FdsApp : Application() {
         try { getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit().putBoolean("companion_on", false).apply() } catch (e: Throwable) { }
         // 更新时下载的旧安装包装完就没用了，每次启动在后台清掉（以前不会删，更新越多越占地方）
         Thread { StorageUsage.cleanOldApks(this); StorageUsage.purgeRecycle(this); try { UndoLog.cleanOrphans(this); UndoLog.enforceNow(this) } catch (e: Throwable) { } }.start()
+        // 常驻的网页：手机重启、FDS 更新以后回到原来的地方
+        Thread { try { Thread.sleep(6_000); app.fds.browse.Browser.restore(this) } catch (e: Throwable) { } }.start()
         // 读屏服务“出现故障”（系统开关开着、服务却停了）时：先试着自己修，修不了发个通知告诉用户怎么修
         Thread {
             try { Thread.sleep(10_000); app.fds.tools.screen.A11yHealth.checkInBackground(this) } catch (e: Throwable) { }

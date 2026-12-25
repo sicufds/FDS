@@ -46,4 +46,63 @@ internal object BrowserCheck {
             assertEquals("true", use("close").str("closed")); assertTrue(Browser.of(me) == null); assertTrue("还没有打开" in why("read"))
         } finally { Browser.close(me) }
     }
+
+    private fun page(p: Browser.Page, html: String, onMain: (() -> Unit) -> Unit) { onMain { p.web.loadDataWithBaseURL("https://page.example.com/a", html, "text/html", "utf-8", "https://page.example.com/a") }; p.settle(15_000, 800) }
+    private fun wait(what: String, ms: Long = 15_000, ok: () -> Boolean) { val end = System.currentTimeMillis() + ms; while (!ok()) { assertTrue(what, System.currentTimeMillis() < end); Thread.sleep(100) } }
+
+    /** 网页来要文件：准备好的那一个交给它，它真的读得到内容；没准备就取消。网页给文件：先记下来，要了才下，带着后缀存好。 */
+    fun files(c: android.content.Context, onMain: (() -> Unit) -> Unit, note: (String) -> Unit) {
+        val me = "local:web-test"
+        try {
+            val p = Browser.open(c, me, "测试")
+            page(p, """<body style="margin:0"><button style="width:300px;height:100px" onclick="f.click()">上传</button><input type=file id=f style="display:none" onchange="const r=new FileReader();r.onload=()=>document.title=this.files[0].name+'='+r.result;r.readAsText(this.files[0])"><a style="display:block;height:100px;width:300px" href="https://codeload.github.com/sicufds/fds-relay/zip/refs/heads/main">下载</a></body>""", onMain)
+            p.tap(100f, 50f); wait("asked without a file: ${p.said}") { "browser.upload" in p.said }; p.said = ""
+            val f = java.io.File(c.cacheDir, "share").apply { mkdirs() }.let { java.io.File(it, "测试 文件.txt") }.apply { writeText("你好 abc") }
+            p.give = androidx.core.content.FileProvider.getUriForFile(c, c.packageName + ".fileprovider", f); p.tap(100f, 50f)
+            wait("page reads the file: ${p.js("JSON.stringify({t:document.title})")}") { p.js("JSON.stringify({t:document.title})").str("t") == "测试 文件.txt=你好 abc" }; assertNull(p.give)
+            val online = try { java.net.InetAddress.getByName("codeload.github.com"); true } catch (_: Exception) { false }; note("browser: online $online"); assertTrue("no network", online)
+            p.tap(100f, 150f); wait("offers a file: ${p.said}", 30_000) { p.file != null }; val o = p.file!!; note("browser: offered ${o.name} ${o.sized()} from ${o.host}"); assertTrue(o.name, o.name.endsWith(".zip")); assertTrue(p.said, "browser.download" in p.said)
+            val (name, size) = PageFiles.save(c, o, "Mozilla/5.0", p.place); note("browser: saved $name $size"); assertTrue(size > 1000)
+            val got = c.contentResolver.query(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf("_id", "_size"), "_display_name=?", arrayOf(name), null)!!.use { assertTrue(it.moveToFirst()); it.getLong(0) to it.getLong(1) }; assertEquals(size, got.second)
+            val at = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, got.first); assertEquals("PK", c.contentResolver.openInputStream(at)!!.use { s -> ByteArray(2).also { s.read(it) }.decodeToString() }); c.contentResolver.delete(at, null, null)
+            assertTrue("本机或局域网" in runCatching { PageFiles.save(c, PageFiles.Offer("http://127.0.0.1/a.zip", "a.zip", "", 0), "x", p.place) }.exceptionOrNull()!!.message!!)
+            assertTrue("自己的网站不许去时停下" , "不行" in runCatching { PageFiles.save(c, o, "x", p.place) { "不行" } }.exceptionOrNull()!!.message!!)
+        } finally { Browser.close(me) }
+    }
+
+    /** 常驻的页面：FDS 重新启动以后自己回来；有它在时前台服务托着，关掉就都没了。 */
+    fun pinned(c: android.content.Context, onMain: (() -> Unit) -> Unit, note: (String) -> Unit) {
+        fun served() = c.getSystemService(android.app.NotificationManager::class.java).activeNotifications.firstOrNull { it.id == Browser.NOTE }?.let { it.notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0 }
+        try {
+            c.startActivity(android.content.Intent(c, app.fds.MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); Thread.sleep(3_000)
+            val p = Browser.open(c, Browser.USER, "我"); page(p, "<title>一</title>你好", onMain); wait("plain note", 5_000) { served() == false }
+            onMain { Browser.keep(p, true) }; wait("kept by a service") { served() == true }
+            // 像进程没了一样：页面都丢掉，记录还在
+            Browser.lose(); assertNull(Browser.of(Browser.USER)); Browser.restore(c); val q = Browser.of(Browser.USER); note("browser: came back ${q?.place} keep=${q?.keep}"); assertNotNull(q); assertNotSame(p, q); assertTrue(q!!.keep); assertEquals("page.example.com", q.host); wait("kept again") { served() == true }
+            onMain { Browser.keep(q, false) }; wait("plain again") { served() == false }; Browser.lose(); Browser.restore(c); assertNull(Browser.of(Browser.USER))
+        } finally { Browser.closeAll() }
+        wait("nothing left") { served() == null }
+    }
+
+    /** 用户的手点网页里的下拉：FDS 给一个能点的清单，选了就写回网页。藏在同一网站的框里也一样，而且不能把 FDS 弄崩。 */
+    fun picks(c: android.content.Context, ui: android.app.UiAutomation, onMain: (() -> Unit) -> Unit, note: (String) -> Unit) {
+        val p = Browser.open(c, Browser.USER, "我")
+        page(p, """<body style="margin:0"><select style="position:absolute;left:0;top:0;width:900px;height:300px" onchange="document.title='选'+this.value"><option value=a>甲</option><option value=b>乙乙乙</option></select>
+<iframe style="position:absolute;left:0;top:400px;width:900px;height:300px;border:0" srcdoc="<body style='margin:0'><select style='width:900px;height:300px' onchange='parent.document.title=`框`+this.value'><option>x</option><option>yyy</option></select>"></iframe></body>""", onMain)
+        // 不经过 FDS 的清单，直接点一下：系统自己的小窗弹不出来也不能崩
+        for (y in listOf(150f, 550f)) { p.tap(450f, y); Thread.sleep(700) }; assertFalse(p.dead)
+        c.startActivity(android.content.Intent(c, BrowserActivity::class.java).putExtra("page", Browser.USER).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        fun nodes(): Sequence<android.view.accessibility.AccessibilityNodeInfo> = sequence { val q = ArrayDeque(ui.windows.mapNotNull { it.root }); while (q.isNotEmpty()) { val n = q.removeFirst(); yield(n); for (i in 0 until n.childCount) n.getChild(i)?.let(q::add) } }
+        fun find(t: String) = nodes().firstOrNull { it.text?.toString() == t || it.contentDescription?.toString() == t }?.let { android.graphics.Rect().also(it::getBoundsInScreen) }
+        fun touch(x: Float, y: Float) { val t = android.os.SystemClock.uptimeMillis(); for ((a, d) in listOf(0 to 0L, 1 to 60L)) { val e = MotionEvent.obtain(t, t + d, a, x, y, 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }; assertTrue(ui.injectInputEvent(e, true)); e.recycle(); Thread.sleep(60) } }
+        ui.serviceInfo = ui.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS }
+        try {
+            var box: android.graphics.Rect? = null; wait("browser shown: ${nodes().mapNotNull { it.text }.take(20).toList()}", 25_000) { box = find("网页画面"); (box?.height() ?: 0) > 100 }; Thread.sleep(1_000); val b = box!!; note("browser: screen $b")
+            fun title() = p.js("JSON.stringify({t:document.title})").str("t")
+            for ((y, name, want) in listOf(Triple(150, "乙乙乙", "选b"), Triple(550, "yyy", "框yyy"))) {
+                touch(b.left + b.width() * 450f / Browser.W, b.top + b.height() * y.toFloat() / Browser.H)
+                var r: android.graphics.Rect? = null; wait("list with $name", 10_000) { r = find(name); r != null }; Thread.sleep(500); find(name)!!.let { touch(it.exactCenterX(), it.exactCenterY()) }; wait("page got $want, has ${title()}", 10_000) { title() == want } }
+            assertFalse(p.dead)
+        } finally { Browser.closeAll(); onMain { } }
+    }
 }

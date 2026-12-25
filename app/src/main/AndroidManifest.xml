@@ -215,6 +215,14 @@
                 android:value="Small floating button that lets the user start and stop their own plugin while using another app" />
         </service>
         <service
+            android:name=".browse.BrowserService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a web page open that the user pinned in the built-in browser; the user can close it from the notification" />
+        </service>
+        <service
             android:name=".plugin.LiveScreenService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />

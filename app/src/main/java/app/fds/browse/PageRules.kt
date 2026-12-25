@@ -52,7 +52,8 @@ internal object PageRules {
     fun click(host: String, i: Item): String? {
         if (i.off) return "它现在不能点（灰色）"
         if (i.secret) return "密码和验证码只能由用户自己填"
-        if (i.kind == "选文件") return "这里要选手机里的文件，请用户自己来"
+        if (i.kind == "选文件") return "这里要选手机里的文件，用 browser.upload 写上编号和文件"
+        if (i.kind == "下拉") return "下拉用 browser.type 写选项的名字，不用点开"
         // 链接只是换个页面；到了那边再按那边的规矩判断
         val goes = i.kind == "链接" && i.to.isNotEmpty() && !i.to.startsWith("javascript", true)
         if (!goes && PAY.containsMatchIn(i.label)) return "涉及付款或购买，请用户自己来"
@@ -64,6 +65,9 @@ internal object PageRules {
         val w = l.split(Regex("[^a-z]+")).filter { it.isNotEmpty() }.toSet()
         return if (i.submit && !Regex("搜|search|查").containsMatchIn(l) || SEND_ZH.any { it in l } || SEND_EN.any { it in w }) VIEW_ONLY else null
     }
+
+    /** 把手机里的文件交给这个网站行不行。有的网站选好就开始传，所以按「发出去」算。 */
+    fun upload(host: String, i: Item): String? = if (social(host)) VIEW_ONLY else if (i.kind == "选文件") { if (i.off) "它现在不能用（灰色）" else null } else click(host, i)
 
     /** 往这里填字行不行。 */
     fun type(host: String, i: Item): String? = when {

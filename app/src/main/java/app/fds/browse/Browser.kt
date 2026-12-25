@@ -46,13 +46,14 @@ import java.util.concurrent.TimeUnit
 /**
  * 内置电脑版浏览器：每个智能体一个页面，放在 FDS 自己的一块看不见的屏幕上（宽 1280，和电脑一样；比电脑高，一屏能看更多），不占用户的屏幕，也不挡他的手。
  * 登录由用户自己做，登录状态存在手机里，下次还在。用户随时能打开看、伸手接着做、关掉。
+ * 用户点了「常驻」的页面不会被收起来，手机重启后自己回到原来的地方，见 [BrowserService]。
  * 能不能进这个网站、能不能按这个按钮：先由权限管理判断，再过 [PageRules]。
  */
 object Browser {
     const val W = 1280; const val H = 1600
     private const val MOST = 3
     private const val IDLE = 30 * 60_000L
-    private const val CHANNEL = "fds_browser"; private const val NOTE = 4310
+    private const val CHANNEL = "fds_browser"; internal const val NOTE = 4310
     /** 用户自己打开的那一页。 */
     const val USER = "user"
 
@@ -77,9 +78,28 @@ object Browser {
     /** 收起来，记住停在哪。 */
     private fun put(p: Page) { if (p.place.isNotEmpty()) left[p.subject] = p.place; pages.remove(p.subject); main.post { p.destroy() } }
     fun lastOf(subject: String): String? = left.remove(subject)
-    fun close(subject: String) { left.remove(subject); pages.remove(subject)?.let { p -> main.post { p.destroy() } }; if (::ctx.isInitialized) note() }
-    fun closeAll() { left.clear(); pages.keys.toList().forEach(::close) }
-    private val tick: Runnable = Runnable { val now = System.currentTimeMillis(); pages.values.filter { !it.watched && !it.keep && now - it.used > IDLE }.forEach(::put); note(); if (pages.isNotEmpty()) main.postDelayed(tick, 60_000) }
+    fun close(subject: String) { save(subject, null); left.remove(subject); pages.remove(subject)?.let { p -> main.post { p.destroy() } }; if (::ctx.isInitialized) note() }
+    fun closeAll() { if (::ctx.isInitialized) store().edit().clear().apply(); left.clear(); pages.keys.toList().forEach(::close) }
+
+    // ---- 常驻 ----
+
+    private fun store() = ctx.getSharedPreferences("fds_browser_keep", Context.MODE_PRIVATE)
+    private fun save(subject: String, p: Page?) { if (!::ctx.isInitialized) return
+        if (p == null) store().edit().remove(subject).apply() else if (p.place.isNotEmpty()) store().edit().putString(subject, p.name + "\n" + p.place).apply() }
+    fun keep(p: Page, on: Boolean) { p.keep = on; save(p.subject, p.takeIf { on }); note() }
+    /** FDS 启动时：把常驻的页面打开，回到原来的地方。付款、账号这类网站不自己打开。 */
+    fun restore(c: Context) { ctx = c.applicationContext; val all = store().all
+        for ((subject, v) in all) { val (name, url) = (v as? String)?.split('\n', limit = 2)?.takeIf { it.size == 2 } ?: continue; val h = CageHost.of(url)
+            if (pages[subject] != null || h.isEmpty() || PageRules.site(h) != null || PageRules.inside(h)) continue
+            if (subject != USER && app.fds.OnBehalf.name(ctx, subject) == null) { save(subject, null); continue }
+            try { open(ctx, subject, name).also { it.keep = true; note(); it.load(url) } } catch (_: Exception) { left[subject] = url } } }
+    /** 测试用：像进程没了一样，页面都丢掉，常驻的记录留着。 */
+    internal fun lose() { left.clear(); for (p in pages.values.toList()) { pages.remove(p.subject, p); onMain { p.destroy() } } }
+    /** 常驻的页面崩溃了就重新打开。 */
+    private fun revive() { val l = pages.values.filter { it.keep && it.dead && !it.watched }; if (l.isEmpty()) return
+        Thread { for (p in l) try { val u = p.place; pages.remove(p.subject, p); main.post { p.destroy() }; open(ctx, p.subject, p.name).also { it.keep = true; if (u.isNotEmpty()) it.load(u) } } catch (_: Exception) { } }.start() }
+
+    private val tick: Runnable = Runnable { revive(); val now = System.currentTimeMillis(); pages.values.filter { !it.watched && !it.keep && now - it.used > IDLE }.forEach(::put); note(); if (pages.isNotEmpty()) main.postDelayed(tick, 60_000) }
 
     internal fun <T> onMain(block: () -> T): T {
         if (Looper.myLooper() == Looper.getMainLooper()) return block()
@@ -88,12 +108,17 @@ object Browser {
     }
 
     internal fun note() { try {
-        val nm = ctx.getSystemService(NotificationManager::class.java); val l = list(); if (l.isEmpty()) { nm.cancel(NOTE); return }
+        val nm = ctx.getSystemService(NotificationManager::class.java); val n = notice(); if (n == null) { BrowserService.stop(); nm.cancel(NOTE); return }
+        // 有常驻的页面：用前台服务托着，不然切到后台一会儿系统就把它关了
+        if (list().any { it.keep }) { if (BrowserService.show(ctx, n)) return } else BrowserService.stop()
+        nm.notify(NOTE, n)
+    } catch (_: Exception) { } }
+    internal fun notice(): Notification? { val nm = ctx.getSystemService(NotificationManager::class.java); val l = list(); if (l.isEmpty()) return null
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "内置浏览器", NotificationManager.IMPORTANCE_LOW))
         fun go(code: Int, close: Boolean) = PendingIntent.getActivity(ctx, code, Intent(ctx, BrowserActivity::class.java).putExtra("close", close).putExtra("page", l[0].subject).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        nm.notify(NOTE, Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).setOnlyAlertOnce(true).setContentTitle("内置浏览器开着 ${l.size} 个网页")
-            .setContentText(l.joinToString("；") { it.name + "：" + it.host.ifEmpty { "空白页" } }).setContentIntent(go(11, false)).addAction(Notification.Action.Builder(null, "全部关掉", go(12, true)).build()).build())
-    } catch (_: Exception) { } }
+        return Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).setOnlyAlertOnce(true).setContentTitle("内置浏览器开着 ${l.size} 个网页")
+            .setContentText(l.joinToString("；") { it.name + "：" + it.host.ifEmpty { "空白页" } }).setContentIntent(go(11, false)).addAction(Notification.Action.Builder(null, "全部关掉", go(12, true)).build()).build()
+    }
 
     /** 一个页面。除了写明的，都要在主线程调用。 */
     @SuppressLint("SetJavaScriptEnabled")
@@ -111,7 +136,7 @@ object Browser {
         /** 最后一个真正的网址。空白页、网页自己拼出来的页面，都算在它原来的网站头上。 */
         @Volatile var place = ""; private set
         val host: String get() = CageHost.of(place)
-        private fun at(u: String) { url = u; if (u.startsWith("http")) place = u }
+        private fun at(u: String) { url = u; if (u.startsWith("http")) { place = u; if (keep) save(subject, this) } }
         /** 用户自己在用时，网页问「确定吗」就给他看。 */
         @Volatile internal var asker: ((String, (Boolean) -> Unit) -> Unit)? = null
         /** 这个智能体不能去的网站，每次动手前更新。空 = 用户自己在用，不限制。 */
@@ -119,6 +144,13 @@ object Browser {
         /** 上一次被拦下的跳转、网页弹过的话，说一次就清掉。 */
         @Volatile internal var said = ""
         @Volatile private var starts = 0
+        /** 网页要给的一个文件，还没有下载。智能体做下一步之前不换：用户同意的是哪个，下的就是哪个。 */
+        @Volatile internal var file: PageFiles.Offer? = null
+        /** 用户自己在用时：网页给文件、要文件，都直接问他。 */
+        @Volatile internal var taker: ((PageFiles.Offer) -> Unit)? = null
+        @Volatile internal var picker: ((Intent, (Array<android.net.Uri>?) -> Unit) -> Boolean)? = null
+        /** 智能体准备交给网页的文件，网页来要时给它，只给一次。 */
+        @Volatile internal var give: android.net.Uri? = null
 
         private val sink = ImageReader.newInstance(W, H, PixelFormat.RGBA_8888, 2).apply { setOnImageAvailableListener({ r -> try { r.acquireLatestImage()?.close() } catch (_: Exception) { } }, back) }
         private val display: VirtualDisplay = c.getSystemService(DisplayManager::class.java).createVirtualDisplay("fds-browser", W, H, 160, sink.surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION)
@@ -136,7 +168,7 @@ object Browser {
             web.webViewClient = object : WebViewClient() {
                 override fun onPageStarted(v: WebView, u: String, icon: Bitmap?) { starts++; at(u) }
                 override fun doUpdateVisitedHistory(v: WebView, u: String, reload: Boolean) { at(u); title = v.title.orEmpty() }
-                override fun onPageFinished(v: WebView, u: String) { at(v.url ?: u); title = v.title.orEmpty(); CookieManager.getInstance().flush(); note() }
+                override fun onPageFinished(v: WebView, u: String) { at(v.url ?: u); title = v.title.orEmpty(); CookieManager.getInstance().flush(); note(); if (u.startsWith("http")) hook() }
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean { val u = r.url
                     if (u.scheme != "https" && u.scheme != "http") { said = "网页想打开别的应用，没有让它打开"; return true }
                     if (!r.isForMainFrame) return false
@@ -145,7 +177,16 @@ object Browser {
                     if (PageRules.inside(r.url.host.orEmpty()) && (r.url.scheme == "http" || r.url.scheme == "https")) WebResourceResponse("text/plain", "utf-8", 403, "No", emptyMap(), "".byteInputStream()) else null
                 override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean { dead = true; return true }
             }
+            web.setDownloadListener { u, _, how, mime, size -> val o = PageFiles.offer(u, how, mime, size); val t = taker
+                if (o == null) { said = "网页给的文件是它自己在页面里拼出来的，存不下来"; if (yours) t?.invoke(PageFiles.NONE) }
+                else if (yours && t != null) t(o) else if (file == null) { file = o; said = "网页要下载「${o.name}」${o.sized()}，还没有下。要的话用 browser.download，会先问用户" } }
             web.webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(v: WebView, r: android.webkit.ValueCallback<Array<android.net.Uri>>, p: FileChooserParams): Boolean {
+                    val mine = give; val ask = picker; give = null
+                    if (mine != null) r.onReceiveValue(arrayOf(mine))
+                    else if (yours && ask != null) { val i = p.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.mode == FileChooserParams.MODE_OPEN_MULTIPLE); if (!ask(i) { r.onReceiveValue(it) }) r.onReceiveValue(null) }
+                    else { said = "网页在要一个文件，已经取消。用 browser.upload 写上编号和手机里的文件"; r.onReceiveValue(null) }
+                    return true }
                 override fun onReceivedTitle(v: WebView, t: String?) { title = t.orEmpty() }
                 override fun onPermissionRequest(r: PermissionRequest) = r.deny()
                 override fun onJsAlert(v: WebView, u: String, m: String, r: JsResult): Boolean { if (yours) asker?.invoke(m.take(500)) { } else said = "网页弹出：" + m.take(200); r.confirm(); return true }
@@ -165,6 +206,7 @@ object Browser {
 
         /** 把画面接到用户正看着的地方；空 = 收回来。 */
         fun showOn(s: Surface?) { if (!dead) try { display.surface = s ?: sink.surface } catch (_: Exception) { } }
+        internal fun hook() { if (!dead) web.evaluateJavascript(script) { } }
         /** 用户的手。坐标已经换算成页面这块屏幕上的。 */
         fun touch(e: MotionEvent) { if (!dead) web.dispatchTouchEvent(e) }
 

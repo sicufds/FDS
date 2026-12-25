@@ -31,7 +31,7 @@ class TrustGate {
         val READS_OUTSIDE = setOf("web.fetch", "web.search", "web.call", "web.ask_ai", "web.ask_result", "browser.open", "browser.read", "browser.click", "browser.go", "browser.shot", "screen.read", "screen.read_image", "screen.capture", "image.view",
             "screen.elements", "notifications.read", "clipboard.read", "inbox.read", "doc.read", "file.inspect", "video.understand")
         /** 往外发东西（你的数据会离开手机或交到别人手里） */
-        val SENDS_OUT = setOf("share.text", "fs.share", "sms.compose", "phone.dial", "clipboard.write", "ai_app.ask", "vision.look", "image.edit")
+        val SENDS_OUT = setOf("browser.upload", "share.text", "fs.share", "sms.compose", "phone.dial", "clipboard.write", "ai_app.ask", "vision.look", "image.edit")
         /** 不可逆或系统级 */
         val DANGEROUS = setOf("fs.delete", "root.shell", "system.run", "root.debloat", "root.settings_put", "shizuku.force_stop", "shizuku.set_radio", "code.rm", "inbox.clear")
         /** 1.9.95：「钱/密码」只看真正会动手的操作（点屏幕、输入、往外发、打开网址），

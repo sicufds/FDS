@@ -19,7 +19,7 @@ import kotlinx.serialization.json.*
 class BrowserTool private constructor(private val context: Context, private val act: String, name: String, description: String, properties: JsonObject, required: List<String>, private val say: (JsonObject) -> String) : Tool {
     override val descriptor = ToolDescriptor("browser.$act", 1, name, description,
         buildJsonObject { put("type", "object"); put("properties", properties); if (required.isNotEmpty()) put("required", JsonArray(required.map(::JsonPrimitive))); put("additionalProperties", false) },
-        if (act in setOf("click", "type")) RiskLevel.MEDIUM else RiskLevel.LOW, setOf(Capability.LAUNCH_APPS), ApprovalMode.NEVER, 40_000, readOnly = act in setOf("read", "shot"))
+        if (act in FILES) RiskLevel.HIGH else if (act in setOf("click", "type")) RiskLevel.MEDIUM else RiskLevel.LOW, setOf(Capability.LAUNCH_APPS), if (act in FILES) ApprovalMode.ALWAYS else ApprovalMode.NEVER, if (act == "download") 3_600_000 else 40_000, readOnly = act in setOf("read", "shot"))
 
     override fun describeAction(arguments: JsonObject) = say(arguments)
 
@@ -34,9 +34,10 @@ class BrowserTool private constructor(private val context: Context, private val 
             if (host.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "网址不对，例如 https://example.com")
             (PageRules.site(host) ?: rule(host))?.let { throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, it) }
             try { app.fds.tools.device.WebHop.check(java.net.URL(url)) } catch (e: java.net.MalformedURLException) { throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "网址不对") }
-            val p = page(who, true)!!; p.banned = rule; p.said = ""; p.load(url); return look(p, 0)
+            val p = page(who, true)!!; p.banned = rule; p.said = ""; p.file = null; p.load(url); return look(p, 0)
         }
         val p = page(who, false) ?: no("还没有打开网页，先用 browser.open"); p.banned = rule; p.used = System.currentTimeMillis(); here(p)
+        if (act !in setOf("read", "shot", "download")) p.file = null
         return when (act) {
             "read" -> look(p, arguments.num("offset")?.toInt() ?: 0)
             "shot" -> shot(p, arguments)
@@ -50,6 +51,8 @@ class BrowserTool private constructor(private val context: Context, private val 
                 r.str("wrong").takeIf { it.isNotEmpty() }?.let { no("[$n] 是$it，不能填字") }
                 p.settle(1_500, 100); buildJsonObject { put("typed", r.yes("ok")); put("now", r.str("now")); if (!r.yes("ok")) put("note", "网页没有照着填进去，用 browser.read 看一下现在是什么") } }
             "go" -> go(p, arguments.str("action"))
+            "upload" -> upload(p, arguments)
+            "download" -> download(p)
             else -> no("没有这个动作")
         }
     }
@@ -65,6 +68,21 @@ class BrowserTool private constructor(private val context: Context, private val 
             else -> throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "action 只能是 down、up、back、forward、reload、enter、escape")
         }
         return after(p)
+    }
+    /** 点网页上「选文件」的地方，网页来要文件时把这一个交给它。 */
+    private fun upload(p: Browser.Page, a: JsonObject): JsonObject {
+        val f = app.fds.tools.files.FsGuard.resolveRead(context, a.str("path")); if (!f.isFile) no("手机里没有这个文件，或者它是文件夹")
+        val n = n(a); val o = p.js("__fdsp.tell($n)"); same(n, p, o); PageRules.upload(p.host, o.item())?.let(::refuse)
+        val at = p.js("__fdsp.at($n)"); same(n, p, at); if (at.yes("gone") || !at.yes("inside")) no("[$n] 不在页面里了，重新用 browser.read 看"); PageRules.upload(p.host, at.item())?.let(::refuse)
+        p.said = ""; p.give = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", f)
+        try { Thread.sleep(120); p.tap(at.num("x")!!.toFloat(), at.num("y")!!.toFloat()); val end = System.currentTimeMillis() + 5_000; while (p.give != null && System.currentTimeMillis() < end) Thread.sleep(50)
+            if (p.give != null) no("点了 [$n]，网页没有来要文件。换一个「选文件」或「上传」的编号") } finally { p.give = null }
+        return JsonObject(after(p) + mapOf("given" to JsonPrimitive(f.name), "hint" to JsonPrimitive("文件已经交给网页。有的网站马上开始传，有的还要再点提交；看页面上写了什么，不要只凭这一步说传好了")))
+    }
+    private fun download(p: Browser.Page): JsonObject {
+        val o = p.file ?: no("网页现在没有要给的文件。先点它的下载按钮，看到「网页要下载」再用这个"); val agent = Browser.onMain { p.web.settings.userAgentString }
+        val (name, size) = PageFiles.save(context, o, agent, p.place) { h -> p.stop(h) }; p.file = null
+        return buildJsonObject { put("saved", true); put("filename", name); put("size", PageFiles.human(size)); put("path", "/sdcard/Download/FDS/$name"); if (name.endsWith(".apk", true)) put("note", "这是安装包，请用户自己打开安装，不要替他点") }
     }
     private fun after(p: Browser.Page): JsonObject { p.settle(8_000, 400); return look(p, 0) }
 
@@ -105,6 +123,8 @@ class BrowserTool private constructor(private val context: Context, private val 
     private fun refuse(why: String): Nothing = throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, why)
 
     companion object {
+        /** 文件进出手机：每次都问用户。 */
+        private val FILES = setOf("upload", "download")
         /** 上次读到的编号各是什么。 */
         private val names = java.util.concurrent.ConcurrentHashMap<String, Map<Int, String>>()
         internal fun address(s: String) = s.trim().let { if (it.isEmpty() || Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(it) && !Regex("^[^/]+:\\d+(/|$)").containsMatchIn(it)) it else "https://$it" }
@@ -129,6 +149,10 @@ class BrowserTool private constructor(private val context: Context, private val 
                     mapOf("down" to "网页往下翻", "up" to "网页往上翻", "back" to "网页后退", "forward" to "网页前进", "reload" to "重新载入网页", "enter" to "在网页里按回车", "escape" to "关掉网页里的弹层")[a.str("action")].orEmpty() + where() },
                 BrowserTool(c, "shot", "截网页的图", "把内置浏览器现在这一屏截下来，存进工作区（files/screenshots/…）。文字读不出来、要看布局或图时用；手机里的 AI 再用 vision.look 看。",
                     buildJsonObject { put("max_side", int("回传图片的最长边像素，256-1600，默认 1024")) }, emptyList()) { "截下内置浏览器现在的页面" + where() },
+                BrowserTool(c, "upload", "把文件交给网页", "在内置浏览器里上传手机里的一个文件：n 写网页上「选文件」或「上传」的编号，path 写手机里的文件。每次都问用户。工作区里的文件先导出到手机。",
+                    buildJsonObject { put("n", int("编号，来自 browser.read")); put("path", str("手机里的文件，例如 /sdcard/Download/a.pdf")) }, listOf("n", "path")) { "把手机里的「" + it.str("path").take(300) + "」交给网页" + where() + "，网页可能马上就传走" },
+                BrowserTool(c, "download", "下载网页给的文件", "点了网页的下载、结果里写着「网页要下载」之后，用它存进手机的「下载/FDS」。带着用户在内置浏览器里的登录去下，每次都问用户。",
+                    JsonObject(emptyMap()), emptyList()) { val o = who()?.let(Browser::of)?.file; if (o == null) "下载网页给的文件" + where() else "从 ${o.host} 下载「${o.name}」${o.sized()}，存到「下载/FDS」" },
                 BrowserTool(c, "close", "关掉浏览器页面", "做完了就关掉内置浏览器里你的页面。登录会留着。", JsonObject(emptyMap()), emptyList()) { "关掉它在内置浏览器里的页面" }
             )
         }

@@ -316,6 +316,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             "browser click" -> { val n = number(a.text(0)); { page(call("browser.click", o("n" to n))) } }
             "browser type" -> { val n = number(a.text(0)); val more = "append" in a.opts; { val r = call("browser.type", o("n" to n, "text" to a.text(1), "append" to if (more) true else null)); if (r.str("typed") != "true") throw Stop(r.str("note").ifEmpty { "没有填进去。" }); "已经填好，现在是「${r.str("now")}」。要提交再点按钮，或者 fds browser go enter。" } }
             "browser go" -> { val d = a.text(0).lowercase(); { val r = call("browser.go", o("action" to d)); if (r["moved"] != null) (if (r.str("moved") == "true") "翻了一屏。" else "没有动，已经到头。") + "看画面用 fds browser shot，看文字用 fds browser read。" else page(r) } }
+            "browser upload" -> { val n = number(a.text(0)); val f = p(1); { at(f) { page(call("browser.upload", o("n" to n, "path" to real(f)))) } } }
+            "browser download" -> ({ val r = call("browser.download", o()); "已存到 ${r.str("path")}（${r.str("size")}）。" + r.str("note") })
             "browser shot" -> ({ "已截图：" + call("browser.shot", o()).str("path") })
             "browser close" -> ({ call("browser.close", o()); "页面关掉了，登录还在。" })
             "screen tap" -> { val (xy, t0) = target(a, true); val quick = "quick" in a.opts; if (quick && !xy) throw CommandError("--quick 只能和坐标一起用，例如 fds screen tap 500,800 --quick。")
@@ -415,6 +417,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("browser", "click", "<编号>", "点网页里的一个东西，返回点完以后的页面。", 1, 1, "fds browser click 12", setOf("tap")),
             Verb("browser", "type", "<编号> <文字>", "在输入框里填字，或在下拉里选一项。不会自动提交。", 2, 2, "fds browser type 3 \"要搜的字\"", setOf("fill", "input"), mapOf("append" to "接在原来的后面")),
             Verb("browser", "go", "<down|up|back|forward|reload|enter|escape>", "翻一屏、后退、前进、重新载入、按回车、关掉弹层。", 1, 1, "fds browser go down"),
+            Verb("browser", "upload", "<编号> <文件>", "点网页上「选文件」的地方，把手机里的一个文件交给它。每次都问用户。", 2, 2, "fds browser upload 7 /sdcard/Download/a.pdf", setOf("attach")),
+            Verb("browser", "download", "", "网页说要下载时，把文件存进「下载/FDS」。每次都问用户。", 0, 0, "fds browser download", setOf("save")),
             Verb("browser", "shot", "", "截下现在这一屏，存进工作区。", 0, 0, "fds browser shot", setOf("capture", "screenshot")),
             Verb("browser", "close", "", "关掉你的页面，登录会留着。", 0, 0, "fds browser close"),
             Verb("web", "get", "<网址>", "读一个公开网页或接口的文字，不带登录信息。", 1, 1, "fds web get https://example.com", setOf("fetch", "read", "open", "curl"), mapOf("offset" to "从第几个字开始读"), reads = true),
