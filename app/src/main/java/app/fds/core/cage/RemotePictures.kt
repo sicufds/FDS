@@ -73,7 +73,7 @@ internal object RemotePictures {
     /** 参数里指到的图片，是从哪台手机来的。只返回可能带有通知或个人信息的。 */
     fun named(c: Context, args: JsonObject): PictureLedger.Origin? {
         val l = ledger(c); val found = LinkedHashSet<File>(); files(c, args, found)
-        return found.firstNotNullOfOrNull { f -> try { l.find(f) } catch (_: Exception) { lostOne } ?: lostOne.takeIf { l.lost && "/$FOLDER" in f.path } }?.takeIf { it.private }
+        return found.firstNotNullOfOrNull { f -> (try { l.find(f) } catch (_: Exception) { lostOne } ?: lostOne.takeIf { l.lost && "/$FOLDER" in f.path })?.takeIf { it.private } }
     }
     private val lostOne = PictureLedger.Origin("", 0, "", "另一台手机", 0, RemoteMarks.ALL, 0)
 
