@@ -80,11 +80,11 @@ class BrowserTool private constructor(private val context: Context, private val 
         return JsonObject(after(p, w) + mapOf("given" to JsonPrimitive(f.name), "hint" to JsonPrimitive("文件已经交给网页。有的网站马上开始传，有的还要再点提交；看页面上写了什么，不要只凭这一步说传好了")))
     }
     private fun download(p: Browser.Page): JsonObject {
-        val o = p.file ?: no("网页现在没有要给的文件。先点它的下载按钮，看到「网页要下载」再用这个"); val agent = Browser.onMain { p.web.settings.userAgentString }
+        if (p.file == null) p.made(true); val o = p.file ?: no("网页现在没有要给的文件。先点它的下载按钮，看到「网页要下载」再用这个"); val agent = Browser.onMain { p.web.settings.userAgentString }
         val (name, size) = p.save(o, agent) { h -> p.stop(h) }; p.file = null
         return buildJsonObject { put("saved", true); put("filename", name); put("size", PageFiles.human(size)); put("path", "/sdcard/Download/FDS/$name"); if (name.endsWith(".apk", true)) put("note", "这是安装包，请用户自己打开安装，不要替他点") }
     }
-    private fun after(p: Browser.Page, f: Frames.Frame? = null): JsonObject { p.settle(8_000, 400, f); p.made(true); return look(p, 0, changes = true) }
+    private fun after(p: Browser.Page, f: Frames.Frame? = null): JsonObject { p.settle(8_000, 400, f); return look(p, 0, changes = true) }
 
     // ---- 编号在哪一层：网页自己，还是嵌着的框 ----
 
@@ -108,7 +108,7 @@ class BrowserTool private constructor(private val context: Context, private val 
     }
     /** changes = 页面没换时只说变化；find = 只要含这个词的几行。 */
     private fun look(p: Browser.Page, from: Int, changes: Boolean = false, find: String = ""): JsonObject {
-        here(p); val r = p.js("__fdsp.look()"); here(p); r.str("error").takeIf { it.isNotEmpty() }?.let { no("这个页面读不出来") }
+        here(p); p.made(true) /* 网页做文件可能比点击慢，每次读都问一下 */; val r = p.js("__fdsp.look()"); here(p); r.str("error").takeIf { it.isNotEmpty() }?.let { no("这个页面读不出来") }
         val seen = inside(p, r, null, 0); val text = seen.lines.joinToString("\n")
         names[p.subject] = seen.names; val said = seen.added?.takeIf { changes }
         return buildJsonObject { put("url", p.url.take(500)); put("title", r.str("title").take(120))

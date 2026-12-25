@@ -97,7 +97,7 @@ internal object BrowserCheck {
             // 真的网站
             if (try { java.net.InetAddress.getByName("example.com"); true } catch (_: Exception) { false }) assertTrue(t, "〔嵌着的 example.com〕" in t && "example.com 到这里" in t) else note("browser: offline, real box not checked") }
             // 网页自己拼出来的文件
-            note("browser: export -> " + use("click", "n" to number(t, "导出")).str("notice")); wait("offers: ${p.said}", 10_000) { p.file != null }; val o = p.file!!; note("browser: made ${o.name} ${o.sized()} ${o.host}"); assertEquals("销量 表.csv", o.name); assertEquals(2_000_000L, o.size); assertTrue(o.made)
+            note("browser: export -> " + use("click", "n" to number(t, "导出")).str("notice")); wait("offers: ${p.said} ${p.js("__fdsp.want()")}", 15_000) { p.file != null || use("read").str("text").isEmpty() }; val o = p.file!!; note("browser: made ${o.name} ${o.sized()} ${o.host}"); assertEquals("销量 表.csv", o.name); assertEquals(2_000_000L, o.size); assertTrue(o.made)
             val s = System.nanoTime(); val (name, size) = p.save(o, ""); note("browser: made file saved as $name $size in ${(System.nanoTime() - s) / 1_000_000} ms"); assertEquals(2_000_000L, size)
             val id = c.contentResolver.query(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf("_id"), "_display_name=?", arrayOf(name), null)!!.use { assertTrue(it.moveToFirst()); it.getLong(0) }; val u = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, id)
             val got = c.contentResolver.openInputStream(u)!!.use { it.readBytes() }; c.contentResolver.delete(u, null, null); assertEquals(2_000_000, got.size); assertTrue("content", got.indices.all { (got[it].toInt() and 255) == it % 251 })
