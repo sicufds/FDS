@@ -208,14 +208,14 @@ object Browser {
         private fun offer(o: PageFiles.Offer?) { val t = taker
             if (o == null) { said = "网页给了一个文件，但是拿不出来，存不下来。看看它有没有别的下载方式"; if (yours) t?.invoke(PageFiles.NONE) }
             else if (yours && t != null) t(o) else if (file == null) { file = o; said = "网页要下载「${o.name}」${o.sized()}，还没有下。要的话用 browser.download，会先问用户" } }
-        private var lastMade = ""; private var madeAt = 0L
         /** 网页自己拼出来的文件：先让网页留住它，名字和大小记下来。 */
         private fun grab(u: String, mime: String, turn: Int) { if (dead) return
-            // 有的手机上同一次点击会来两遍
-            if (turn == 0) { val now = SystemClock.uptimeMillis(); if (u == lastMade && now - madeAt < 2_000) return; lastMade = u; madeAt = now }
             web.evaluateJavascript("(function(){try{return ${if (turn == 0) "__fdsp.grab(${JsonPrimitive(u)})" else "__fdsp.grabbed()"}}catch(e){return null}})()") { v ->
                 val r = try { Json.parseToJsonElement((Json.parseToJsonElement(v) as JsonPrimitive).content) as JsonObject } catch (_: Exception) { null }
-                if (r?.yes("wait") == true && turn < 20) main.postDelayed({ grab(u, mime, turn + 1) }, 150) else offer(if (r == null || r.num("size") == null) null else PageFiles.made(r.str("name"), mime.ifEmpty { r.str("type") }, r.num("size")!!.toLong(), place)) } }
+                if (r?.yes("wait") == true && turn < 20) main.postDelayed({ grab(u, mime, turn + 1) }, 150) else if (r?.yes("again") == true) Unit /* 同一次点击已经说过了 */ else offer(if (r == null || r.num("size") == null) null else PageFiles.made(r.str("name"), mime.ifEmpty { r.str("type") }, r.num("size")!!.toLong(), place)) } }
+        /** 网页刚做好一个文件要给人，系统却没有说：在这里接住。wait = 等名字和大小记下来再走。在后台线程调用。 */
+        internal fun made(wait: Boolean) { if (!js("__fdsp.want()").yes("want")) return; main.post { grab("", "", 0) }
+            val end = SystemClock.uptimeMillis() + 3_000; while (wait && file == null && said.isEmpty() && SystemClock.uptimeMillis() < end) Thread.sleep(30) }
         /** 存下网页给的文件，返回名字和大小。在后台线程调用。 */
         internal fun save(o: PageFiles.Offer, agent: String, from: String = place, stop: (String) -> String? = { null }): Pair<String, Long> = if (!o.made) PageFiles.save(c, o, agent, from, stop)
             else PageFiles.keep(c, o) { k, size -> val end = SystemClock.uptimeMillis() + 20_000; var v: String? = null

@@ -84,7 +84,7 @@ class BrowserTool private constructor(private val context: Context, private val 
         val (name, size) = p.save(o, agent) { h -> p.stop(h) }; p.file = null
         return buildJsonObject { put("saved", true); put("filename", name); put("size", PageFiles.human(size)); put("path", "/sdcard/Download/FDS/$name"); if (name.endsWith(".apk", true)) put("note", "这是安装包，请用户自己打开安装，不要替他点") }
     }
-    private fun after(p: Browser.Page, f: Frames.Frame? = null): JsonObject { p.settle(8_000, 400, f); return look(p, 0, changes = true) }
+    private fun after(p: Browser.Page, f: Frames.Frame? = null): JsonObject { p.settle(8_000, 400, f); p.made(true); return look(p, 0, changes = true) }
 
     // ---- 编号在哪一层：网页自己，还是嵌着的框 ----
 

@@ -134,7 +134,7 @@ const hooked=new WeakSet();
 // 网页自己拼出来的文件（blob:、data:）：网址出了这一页就没用，所以在这里留住内容和名字，用户同意了再一块一块交出去
 const blobs=new Map();let named=null,made=null,part=null;
 const keepFiles=w=>{try{const U=w.URL,mk=U.createObjectURL,rm=U.revokeObjectURL,A=w.HTMLAnchorElement.prototype,ck=A.click,ev=w.EventTarget.prototype.dispatchEvent;
-const name=a=>{try{if(a.hasAttribute('download')&&/^(blob|data):/.test(a.href))named={u:a.href,n:a.getAttribute('download')}}catch(x){}};
+const name=a=>{try{if(a.hasAttribute('download')&&/^(blob|data):/.test(a.href))named={u:a.href,n:a.getAttribute('download'),new:true}}catch(x){}};
 U.createObjectURL=function(b){const u=mk.apply(this,arguments);if(b&&typeof b.slice==='function'&&typeof b.size==='number')blobs.set(u,b);return u};
 // 很多网页点完马上作废这个地址，手机上那样就下不了：晚半分钟再作废
 U.revokeObjectURL=function(u){const b=blobs.get(u);if(!b)return rm.apply(this,arguments);setTimeout(()=>{blobs.delete(u);rm.call(U,u)},30000)};
@@ -142,7 +142,10 @@ A.click=function(){name(this);return ck.apply(this,arguments)};A.dispatchEvent=f
 w.document.addEventListener('click',e=>{const a=e.target&&e.target.closest&&e.target.closest('a[download]');if(a)name(a)},true)}catch(x){}};
 const about=()=>JSON.stringify(!made?{none:true}:made.b?{name:made.n,type:made.b.type||'',size:made.b.size}:made);
 const inline=u=>{const m=/^data:([^,]*),/i.exec(u);if(!m)return null;try{const raw=u.slice(m[0].length),b64=/;base64$/i.test(m[1]);const t=b64?atob(plain(raw)):null;return new Blob([b64?Uint8Array.from(t,c=>c.charCodeAt(0)):plain(raw)],{type:m[1].replace(/;base64$/i,'')})}catch(x){return null}};
-P.grab=u=>{const n=named&&named.u===u?named.n:'',b=blobs.get(u)||inline(u);part=null;
+// 系统不一定会说有下载，所以点了带 download 的链接就自己记着，等 FDS 来问
+P.want=()=>JSON.stringify({want:!!(named&&named.new)});
+let took='',when=0;
+P.grab=u=>{u=u||(named?named.u:'');if(named&&named.u===u)named.new=false;if(u===took&&Date.now()-when<3000)return JSON.stringify({again:true});took=u;when=Date.now();const n=named&&named.u===u?named.n:'',b=blobs.get(u)||inline(u);part=null;
 if(b){made={b,n};return about()}const me=made={wait:true};fetch(u).then(r=>r.blob()).then(b=>{if(made===me)made={b,n}}).catch(()=>{if(made===me)made=null});return about()};
 P.grabbed=about;
 P.piece=(k,size)=>{if(!made||!made.b)return JSON.stringify({gone:true});if(!part||part.k!==k){const me=part={k,v:null};const f=new FileReader();f.onload=()=>{me.v=String(f.result).split(',')[1]||''};f.onerror=()=>{me.bad=true};f.readAsDataURL(made.b.slice(k*size,(k+1)*size))}

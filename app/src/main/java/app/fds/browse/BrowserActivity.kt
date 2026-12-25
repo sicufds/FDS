@@ -118,7 +118,7 @@ class BrowserActivity : Activity() {
     /** 网页里选中的是密码框：下面的框也只显示圆点，键盘也不记。框里还有字时不变回来，免得露出来。 */
     private var secret = false; private val aiming = java.util.concurrent.atomic.AtomicBoolean()
     private fun aim() { val p = page ?: return; if (p.dead || !aiming.compareAndSet(false, true)) return
-        try { work.execute { val on = try { p.deep("active").second.yes("secret") } catch (_: Exception) { secret } finally { aiming.set(false) }
+        try { work.execute { val on = try { if (p.yours) p.made(false); p.deep("active").second.yes("secret") } catch (_: Exception) { secret } finally { aiming.set(false) }
             runOnUiThread { if (!isFinishing && page === p && on != secret && (on || field.text.isEmpty())) { secret = on; val text = android.text.InputType.TYPE_CLASS_TEXT
                 field.inputType = if (on) text or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else text; field.typeface = android.graphics.Typeface.DEFAULT; field.setSelection(field.text.length)
                 field.hint = if (on) "在这里填密码，只交给这个网页" else "点网页里的框，再在这里打字" } } } } catch (_: java.util.concurrent.RejectedExecutionException) { aiming.set(false) } }

@@ -101,6 +101,9 @@ internal object BrowserCheck {
             val s = System.nanoTime(); val (name, size) = p.save(o, ""); note("browser: made file saved as $name $size in ${(System.nanoTime() - s) / 1_000_000} ms"); assertEquals(2_000_000L, size)
             val id = c.contentResolver.query(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf("_id"), "_display_name=?", arrayOf(name), null)!!.use { assertTrue(it.moveToFirst()); it.getLong(0) }; val u = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, id)
             val got = c.contentResolver.openInputStream(u)!!.use { it.readBytes() }; c.contentResolver.delete(u, null, null); assertEquals(2_000_000, got.size); assertTrue("content", got.indices.all { (got[it].toInt() and 255) == it % 251 })
+            // 真的 https 网页上，系统自己会不会说有下载：只记下来，两种都行
+            if (p.frames.on) { onMain { p.web.loadUrl("https://example.com/") }; p.settle(15_000, 1_500); p.file = null; p.said = ""
+                p.js("(function(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['你好']));a.download='a.txt';a.click();return '{}'})()"); val told = runCatching { wait("", 4_000) { p.file != null } }.isSuccess; p.made(true); note("browser: ${p.host} told by the system $told, file ${p.file?.name} ${p.file?.size}"); assertEquals(6L, p.file?.size) }
             page(p, "换了", onMain); assertTrue("重新点" in runCatching { p.save(o, "") }.exceptionOrNull()!!.message!!)
         } finally { Browser.close(me) }
     }
