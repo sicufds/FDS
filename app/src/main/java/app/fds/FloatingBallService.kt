@@ -171,12 +171,6 @@ class FloatingBallService : Service(), AssistantHost {
                 return START_NOT_STICKY
             }
         }
-        if (intent?.action == ACTION_SAY) {
-            val line = intent.getStringExtra("line").orEmpty()
-            val emo = try { AssistantEmotion.valueOf(intent.getStringExtra("emotion").orEmpty()) } catch (e: Exception) { AssistantEmotion.HAPPY }
-            if (line.isNotEmpty()) speak("", line, emo, 15_000, false)
-            return START_STICKY
-        }
         ui.removeCallbacks(appTick)
         ui.postDelayed(appTick, 60_000)
         levelUp(Bond.checkIn(this), 5_000)
@@ -772,9 +766,6 @@ class FloatingBallService : Service(), AssistantHost {
     companion object {
         private const val CHANNEL = "fds_ball"
         private const val NOTIFICATION_ID = 1001
-
-        /** 让悬浮球说一句话（extras：line、emotion）。 */
-        const val ACTION_SAY = "app.fds.SAY"
 
         /** 悬浮球现在开着没（「她来找你」开着时顺便让桌宠冒泡）。 */
         @Volatile var alive = false

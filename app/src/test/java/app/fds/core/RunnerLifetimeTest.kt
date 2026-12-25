@@ -38,7 +38,9 @@ class RunnerLifetimeTest {
         val drained = CountDownLatch(1)
         val release = CountDownLatch(1)
         val life = RunnerLifetime { drained.countDown() }
-        val child = life.launch { release.await(10,TimeUnit.SECONDS) }
+        val started = CountDownLatch(1)
+        val child = life.launch { started.countDown(); release.await(10,TimeUnit.SECONDS) }
+        assertTrue(started.await(5,TimeUnit.SECONDS)) // 没真正开始就喊停的，本来就会直接结束
         life.exit()
         life.stop()
         try { assertEquals(1L,drained.count) } finally { release.countDown() }

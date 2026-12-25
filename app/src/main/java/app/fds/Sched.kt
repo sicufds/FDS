@@ -187,7 +187,6 @@ class SchedBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             try { Sched.rescheduleAll(context) } catch (e: Exception) { }
-            try { Reminders.rearmAll(context) } catch (e: Exception) { }
             try { app.fds.Later.rearm(context) } catch (e: Exception) { }
             // 更新或开机后：之前开着 AI 连接，就自动连回去，不用再点“刷新状态”
             try { app.fds.relay.pair.PairingHost.sync(context) } catch (e: Exception) { }

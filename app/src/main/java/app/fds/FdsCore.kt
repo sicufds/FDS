@@ -62,9 +62,6 @@ class FdsCore(context: Context) {
     )
     val asker = OverlayAsker(context) { persona.name }
 
-    /** 0.53：把已经开启的健康小提醒重新安排上（重启、更新后闹钟会丢）。 */
-    private val remindersRearmed: Boolean = run { Reminders.rearmAll(context); true }
-
     /** 未设置时由读取端默认开启。迁移只写标记，保留用户保存的关闭状态。 */
     private val webDefaultMigrated: Boolean = run {
         val p = context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
