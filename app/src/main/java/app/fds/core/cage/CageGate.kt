@@ -314,7 +314,7 @@ internal object CageGate {
     fun both(own: Decision, asker: Decision, why: String): Decision = when {
         own.verdict == Verdict.DENY -> own
         asker.verdict == Verdict.DENY -> own.copy(verdict = Verdict.DENY, reason = why + asker.reason, asks = emptySet(), grants = emptySet(), rememberable = false, note = "")
-        asker.verdict == Verdict.ASK -> own.copy(verdict = Verdict.ASK, asks = own.asks + asker.asks, grants = emptySet(), rememberable = false, note = why)
+        asker.verdict == Verdict.ASK -> own.copy(verdict = Verdict.ASK, asks = own.asks + asker.asks, grants = emptySet(), rememberable = false, note = listOf(own.note, why).filter { it.isNotEmpty() }.joinToString("\n"))
         else -> own
     }
 

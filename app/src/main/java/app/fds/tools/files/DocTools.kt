@@ -241,6 +241,8 @@ class ImageEditTool(private val context: Context) : Tool {
             flat
         } else bmp
         dest.outputStream().use { toSave.compress(compress, q, it) }
+        // 原图来自另一台手机时，新图也要登记；登记不了就不留
+        try { app.fds.core.cage.RemotePictures.follow(context, src, dest) } catch (e: Exception) { dest.delete(); throw ToolException(ErrorCodes.EXECUTION_FAILED, "这张图来自另一台手机，新图没能登记来源，没有保存。") }
         val root = FsGuard.root().canonicalPath
         return buildJsonObject {
             put("path", dest.canonicalPath.removePrefix(root).trimStart('/'))

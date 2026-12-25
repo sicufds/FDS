@@ -111,6 +111,8 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
                 app.fds.launcher.TouchLink.why.takeIf { it.isNotEmpty() }?.let { together = false; rest(); throw No(it) }; JsonNull }
             "apart" -> { together = false; letGo("不再一起操作"); rest(); JsonNull }
             "now" -> JsonPrimitive(moment(System.nanoTime()))
+            // 只是屏幕有多大，不看画面，所以不用任何权限
+            "size" -> LiveScreen.size(out.context ?: throw No("这里不能用")).let { (w, h) -> buildJsonObject { put("width", w); put("height", h) } }
             "glide" -> { val h = finger(o); if (h.slots.size != 1) throw No("glide 只能用一根手指。几根手指一起走用 move 或 path")
                 val l = (o["to"] as? JsonArray).orEmpty(); val times = l.map { p -> ((p as? JsonArray)?.takeIf { it.size == 3 }?.get(2) as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.let { Math.round(it).toInt() } ?: throw No("路线的每个位置写成 [横, 竖, 毫秒]") }
                 if (l.size !in 1..20 || times.first() < 1 || times.zipWithNext().any { (a, b) -> b <= a } || times.last() > 2_000) throw No("路线写 1 到 20 个位置，毫秒从这次调用算起，越往后越大，最长 2000")

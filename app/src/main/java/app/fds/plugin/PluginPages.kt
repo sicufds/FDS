@@ -273,6 +273,7 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
     var fetch by remember(id) { mutableStateOf(false) }
     var level by remember(id) { mutableStateOf(false) }
     var auto by remember(id) { mutableStateOf(false) }
+    var direct by remember(version, id) { mutableStateOf(LiveShare.on(c, id)) }
     val lacking = { PluginPermission.MODEL in p.manifest.permissions && !OptionalPackage.MODEL.ready(c) }
     var turn by remember(id) { mutableStateOf(0) }       // 第几次点运行
     fun go() {
@@ -317,7 +318,11 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
                 val about = p.manifest.summary.ifEmpty { if (edit.text.isBlank()) "还没有写代码，先到「代码」里写。" else if (mine) "" else "在别的应用里用，点「浮窗」；在这里试，点「运行」，结果显示在下面。" }
                 if (about.isNotEmpty()) { Text(about, style = Type.body); Spacer(Modifier.height(14.dp)) }
                 SkinCard { SkinLink("信任级别", "决定哪些步骤要先问你", remember(level, version) { CageAccess.summary(c, p.subject) }, first = true) { level = true }
-                    SkinLink("自动启动", "打开你选的应用时，它自己开始", remember(auto, version) { PluginAuto.get(c, p.id)?.let { "${it.apps.size} 个应用" } ?: "关" }) { auto = true } }
+                    SkinLink("自动启动", "打开你选的应用时，它自己开始", remember(auto, version) { PluginAuto.get(c, p.id)?.let { "${it.apps.size} 个应用" } ?: "关" }) { auto = true }
+                    if (PluginPermission.SCREEN in p.manifest.permissions) SkinSwitch("直接看屏幕", if (direct && !LiveShare.ready()) "高级权限没有在运行，系统还是会问。到「设置 → 工具与扩展 → 高级权限」启动" else "开始看屏幕时，系统不再弹「共享屏幕」", direct) { on ->
+                        if (!on) { LiveShare.put(c, p.id, false); direct = false }
+                        else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "让「${p.manifest.title}」直接看屏幕", "以后它一运行就能开始看，看的是整个屏幕，不能只共享一个应用。FDS 仍然只把你允许的应用交给它，它在看的时候通知栏会一直显示。要用到高级权限。",
+                            { LiveShare.put(c, p.id, true); "" }) { direct = LiveShare.on(c, p.id); note = it } } }
                 if (mine) Output(if (fault != null && fault.line > 0) ({ tab = "code" }) else null, { fetch = true }) { tab = "about" }
             }
             "code" -> {

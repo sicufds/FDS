@@ -74,7 +74,8 @@ const fire=(p,id)=>{p.busy[id]=true;Promise.resolve().then(()=>p.f[id](p.v[id],p
 const panel=async l=>{if(l instanceof Promise)throw new Error('界面'+LOST);const k={};for(const i of Array.isArray(l)?l:[]){if(!i)continue;if(i.id!==undefined)k[i.id]=i.type;for(const j of Array.isArray(i.items)?i.items:[])if(j&&j.id!==undefined)k[j.id]=j.type}
 const v=JSON.parse(await call('panel',JSON.stringify({op:'open',items:l})));if(pan)pan.shut=true;else open++;return pan=new Panel(v,k)};
 const cam={next:()=>ask('next').then(o=>new Picture(o)),stop:()=>ask('close')};
-const api={fds,panel,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
+const screen={size:()=>ask('size')};
+const api={fds,panel,screen,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
 tap:(x,y)=>{if(x&&typeof x==='object'){y=x.y;x=x.x}return call('fds','screen tap '+Math.round(x)+','+Math.round(y)+' --quick')},
 swipe:(...a)=>{const p=[];while(p.length<4&&a.length){const v=a.shift();if(v&&typeof v==='object')p.push(v.x,v.y);else p.push(v)}const n=p.map(v=>Math.round(v));return call('fds','screen swipe '+n[0]+','+n[1]+' '+n[2]+','+n[3]+' --quick'+(a[0]===undefined?'':' --ms '+Math.round(a[0])))},
 hold,touch,

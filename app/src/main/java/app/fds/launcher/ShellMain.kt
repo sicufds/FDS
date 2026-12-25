@@ -76,7 +76,7 @@ internal object ShellMain {
             if (limit == ShellWire.TOUCH) { touch(s.port, key); met(); continue }
             if (limit <= ShellWire.OPEN) { screen(limit, i, o); o.flush(); met(); continue }
             val command = String(ShellWire.get(i, 65_536))
-            val (code, out) = ShellGuard.refuse(command)?.let { 126 to it.toByteArray() } ?: exec(command, limit.toLong())
+            val (code, out) = ShellGuard.refuse(command, true)?.let { 126 to it.toByteArray() } ?: exec(command, limit.toLong())
             o.writeInt(code); ShellWire.put(o, out); o.flush(); met()
         }
     }

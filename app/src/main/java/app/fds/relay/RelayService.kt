@@ -13,6 +13,7 @@ import app.fds.core.cage.CageGate.Verdict
 import app.fds.core.cage.NotificationDelivery
 import app.fds.core.cage.NotificationFrame
 import app.fds.core.cage.Recipient
+import app.fds.core.cage.RemoteMarks
 import app.fds.core.cage.ToolEffects
 import app.fds.RemoteCaller
 import app.fds.tools.screen.ScreenPrivacy
@@ -115,7 +116,7 @@ class RelayService : Service() {
         return try {
             val (ok, out) = RemoteCaller.run(name) { handle(tool, args, lease, name, Principals.deviceId(link)) { image = it } }
             val text = if (tool == "fds_tools" || RelayLogic.command(tool, args) != null) RelayLogic.clip(out, 20000) else RelayLogic.deliver(out)
-            app.fds.relay.link.LinkHost.Done(ok, text, image?.first, image?.second, if (lease.notificationSensitive) setOf("NOTIFICATION") else emptySet())
+            app.fds.relay.link.LinkHost.Done(ok, text, image?.first, image?.second, lease.marks.map { it.name }.toSet())
         } finally { watch.interrupt(); lease.revoke() }
     }
 
@@ -289,7 +290,8 @@ class RelayService : Service() {
         val held = HeldApprovals.requests
         if (raw.toolId == "approval.result") {
             val id = (raw.args["id"] as? JsonPrimitive)?.contentOrNull?.trim()?.toIntOrNull() ?: return false to "approval.result 要写请求编号 id"
-            return held.result(principal, id, 40_000)
+            // 那一步是另一次做的，里面有什么这里不知道
+            return held.result(principal, id, 40_000).also { lease.marks += RemoteMarks.ALL }
         }
         val prefs = getSharedPreferences("fds_prefs", MODE_PRIVATE)
         DevTask.retired(raw.toolId, raw.args)?.let { return false to it }
@@ -369,6 +371,7 @@ class RelayService : Service() {
                     log("完成：$summary")
                     val filtered = delivery.filter(mapped.toolId, mapped.args, res.data, deliveryBefore)
                     if (delivery.sensitive) lease.noteNotification()
+                    if (filtered === res.data) lease.marks += NotificationDelivery.marks(mapped.toolId, mapped.args, res.data, true)
                     // 只记在手机本地，方便排查不同机型的误拦；不返回给外部 AI
                     if (filtered !== res.data && mapped.toolId.startsWith("screen."))
                         log("画面可能含通知，未交给 AI：" + NotificationFrame.why.take(300))
@@ -378,6 +381,7 @@ class RelayService : Service() {
                 }
                 is ToolResult.Failure -> {
                     log("没成功：$summary（" + res.code + "）")
+                    lease.marks += NotificationDelivery.marks(mapped.toolId, mapped.args, null, false)
                     val hint = if (res.code == ErrorCodes.CAPABILITY_UNAVAILABLE)
                         "。请让用户在 FDS 里打开对应的开关（如系统设置、剪贴板、通知、截图识字、Shizuku），或确认无障碍服务开着。" else ""
                     false to ("没成功（" + res.code + "）：" + res.message + hint)

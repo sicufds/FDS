@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import android.util.AtomicFile
+import app.fds.core.cage.Cage
 import app.fds.AgentGrants
 import app.fds.BuildConfig
 import app.fds.CageAccess
@@ -70,7 +71,7 @@ internal object Devices {
         val app = c.applicationContext; val reg = hosts(app) ?: return null
         val h = made ?: try { LinkKeys.create(LinkKeys.EXECUTOR); LinkHost(reg, { id -> StepLedger(Steps(File(dir(app), "steps-$id.json"))) }, object : LinkHost.Runner {
             override fun run(link: String, name: String, tool: String, args: JsonObject, stopped: () -> Boolean) = runner?.invoke(link, name, tool, args, stopped) ?: LinkHost.Done(false, "那台手机上的 FDS 连接服务没有运行，打开它的 FDS 再试。")
-            override fun generation(link: String) = CageAccess.generation(Principals.deviceId(link))
+            override fun generation(link: String) = Principals.deviceId(link).let { CageAccess.generation(it) to CageAccess.snapshot(app, it, provider = Cage.PAIRED) }
         }, { DeviceTrustKey.deviceId() }, { name(app) }, model, BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT,
             { pairing, ok -> LinkTls(false, LinkKeys.EXECUTOR, if (pairing) LinkTls.PAIRING else LinkTls.DAILY, ok) }, { LinkKeys.pin(LinkKeys.EXECUTOR)!! }, random, System::currentTimeMillis) { id -> cleared(app, id) }.also { made = it } } catch (_: Exception) { return null }
         return object : RelayV3Link {
@@ -141,7 +142,7 @@ internal object Devices {
                     why = when (response?.code) { 401 -> "那台手机不认识这台，可能已经撤销了配对"; 404 -> if (pair) "配对码不对，或已经过期" else "中转站还不支持"; 503 -> "那台手机不在线。在它上面打开 FDS，确认「允许其他手机控制这台」开着"; 429 -> "太频繁或正忙，过一分钟再试"; else -> "连不上中转站，看看网络" }
                     open.countDown(); gone(why!!) }
             })
-            if (!open.await(20, TimeUnit.SECONDS)) { ws.cancel(); throw LinkClient.Offline("连不上中转站，看看网络") }
+            if (!try { open.await(20, TimeUnit.SECONDS) } catch (e: InterruptedException) { ws.cancel(); throw e }) { ws.cancel(); throw LinkClient.Offline("连不上中转站，看看网络") }
             why?.let { throw LinkClient.Offline(it) }
             return object : LinkClient.Wire { override fun send(b: ByteArray) { if (!ws.send(okio.ByteString.of(*b))) throw LinkTls.Closed("连接断开") }; override fun close() { ws.close(1000, null) } }
         }

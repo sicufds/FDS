@@ -120,6 +120,28 @@ class LiveScreenDeviceTest {
         assertNull(LiveDesk.now)
     }
 
+    /** 屏幕多大不用权限就能问，转屏跟着变；开了「直接看屏幕」，系统不弹窗也能一直看，系统的开关马上还原，没开的插件不沾光。 */
+    @Test fun theSizeIsFreeAndAllowedPluginsStartWithoutTheSystemWindow() {
+        val turn = LiveShare.turn; val can = LiveShare.can; val asked = java.util.Collections.synchronizedList(ArrayList<Boolean>()); fun op() = sh("appops get " + ctx.packageName + " PROJECT_MEDIA").trim()
+        try {
+            val none = plugin(); level(none, CageRecord(Level.Z)); val (w, h) = LiveScreen.size(ctx); val ask = "const { width, height } = await screen.size()\nprint(width + 'x' + height)"
+            assertEquals("插件运行完成", start(none, ask)()); assertEquals(listOf("${w}x$h"), lines())
+            sh("cmd window user-rotation lock 1"); until("turned: ${LiveScreen.size(ctx)}") { LiveScreen.size(ctx).let { it.first > it.second } }; Thread.sleep(500); assertEquals("插件运行完成", start(none, ask)()); assertEquals(listOf("${h}x$w"), lines())
+            sh("cmd window user-rotation lock 0"); until("turned back") { LiveScreen.size(ctx) == w to h }; Thread.sleep(800); dial()
+
+            sh("appops set " + ctx.packageName + " PROJECT_MEDIA default"); LiveShare.can = { true }; LiveShare.turn = { c, on -> asked.add(on); sh("appops set " + c.packageName + " PROJECT_MEDIA " + if (on) "allow" else "default"); true }
+            paint(Color.RED); val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T)); LiveShare.put(ctx, p.id, true); assertTrue(LiveShare.on(ctx, p.id))
+            // 系统的开关还原以后，画面不能断
+            val end = start(p, "const cam = await watch()\nconst t = Date.now()\nlet n = 0\nwhile (Date.now() - t < 6000) { await cam.next(); n++ }\nprint('frames ' + n)")
+            until("switched back: $asked ${op()}", 20_000) { asked.toList() == listOf(true, false) }; assertFalse(op(), "allow" in op()); for (c in listOf(Color.BLUE, Color.RED, Color.GREEN)) { Thread.sleep(1_000); paint(c) }
+            assertEquals("${lines()}", "插件运行完成", end()); android.util.Log.i("FdsLive", "NOTICE direct: ${lines()}"); assertTrue("${lines()}", lines().last().substringAfter("frames ").toInt() >= 4)
+            // 没开的插件：系统照样弹窗，等着用户
+            val q = plugin(PluginPermission.SCREEN); level(q, CageRecord(Level.T)); assertFalse(LiveShare.on(ctx, q.id)); asked.clear(); val wait = start(q, "await watch()\nprint('started')")
+            until("the system asks", 20_000) { LiveScreen.ask != null && ui.windows.isNotEmpty() && ui.rootInActiveWindow?.packageName?.toString() == "com.android.systemui" }; assertTrue("$asked", true !in asked); assertTrue(lines().isEmpty()); app.runner.cancel(); wait(); sh("input keyevent 4")
+            Plugins.remove(ctx, p.id); assertFalse(LiveShare.on(ctx, p.id))
+        } finally { LiveShare.turn = turn; LiveShare.can = can; sh("cmd window user-rotation free"); sh("appops set " + ctx.packageName + " PROJECT_MEDIA allow") }
+    }
+
     /** 快速滑动：起点、终点、时长都准，滑完就返回，不等着看画面。 */
     @Test fun aQuickSwipeIsExactAndDoesNotWait() {
         val seen = java.util.Collections.synchronizedList(ArrayList<Triple<Int, Float, Float>>()); val at = IntArray(2)

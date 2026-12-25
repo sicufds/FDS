@@ -30,6 +30,10 @@ class SystemCommandTest {
         for (s in listOf("am force-stop app.fds.android", "pm clear app.fds.android.securitytest", "settings put secure enabled_accessibility_services x", "dpm remove-active-admin a/b", "cmd device_policy x", "/system/bin/su -c id", "reboot", "locksettings clear",
             "dpm set-device-owner evil.app/.R", "dpm set-device-owner app.fds.android/app.fds.OwnerReceiver; id")) assertNotNull(s, ShellGuard.refuse(s))
         for (s in listOf("dpm set-device-owner app.fds.android/app.fds.OwnerReceiver", "am force-stop a.b", "svc wifi enable", "dumpsys account", "pm list users")) assertNull(s, ShellGuard.refuse(s))
+        // 「直接看屏幕」那一条：普通命令的路上照样拒绝，只有服务那一端认；多一个字也不认
+        for (on in listOf("allow", "default")) { val s = "appops set app.fds.android PROJECT_MEDIA $on"; assertNotNull(ShellGuard.refuse(s)); assertNull(ShellGuard.refuse(s, true)) }
+        for (s in listOf("appops set app.fds.android SYSTEM_ALERT_WINDOW allow", "appops set app.fds.android PROJECT_MEDIA allow; id", "appops set app.fds.evil.x PROJECT_MEDIA allow", "am force-stop app.fds.android")) assertNotNull(s, ShellGuard.refuse(s, true))
+        assertTrue(runCatching { SystemCommand.parse("appops set app.fds.android PROJECT_MEDIA allow") }.isFailure)
     }
 
     @Test fun theCommandGoesToTheRightTool() {

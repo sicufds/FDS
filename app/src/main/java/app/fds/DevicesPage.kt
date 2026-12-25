@@ -81,20 +81,21 @@ internal fun DevicesContent() {
         }
         return
     }
-    if (o != null && o.phase == LinkHost.Phase.DONE) { note = "已配对「${o.who}」。默认每一步都会问你，点它可以改权限。"; offer = null; said = "" }
+    if (o != null && o.phase == LinkHost.Phase.DONE) { note = "已和「${o.who}」核对，等它第一次连上就能用。默认每一步都会问你，点它可以改权限。"; offer = null; said = "" }
     if (o != null && o.phase == LinkHost.Phase.FAILED) { note = o.problem; offer = null; said = "" }
     if (j != null) LaunchedEffect(j) {
-        if (j.phase == LinkClient.Phase.DONE) { said = "已配对「${j.who}」。让这台的智能体干活时说「在${j.who}上……」就行。"
+        if (j.phase == LinkClient.Phase.DONE) { val who = j.who; said = "已核对，正在第一次连接「$who」…"
             // 先连一次，两边的配对才算真正生效
             val id = Devices.targets(c).lastOrNull { it.name == j.who }?.id
-            if (id != null) Thread { try { Devices.client(c).check(id) } catch (_: Exception) { } finally { Devices.restLater() } }.start() }
+            if (id != null) Thread { val why = try { Devices.client(c).check(id) } catch (e: Exception) { e.message ?: "没有连上" } finally { Devices.restLater() }
+                said = if (why.isEmpty()) "已连接「$who」。让这台的智能体干活时说「在${who}上……」就行。" else "已核对「$who」，但第一次还没连上：$why。下次用它时会再连。" }.start() }
         else { said = j.problem; Thread { Devices.discard(c) }.start() }
         join = null }
 
     val targets = remember(tick) { Devices.targets(c) }; val controllers = remember(tick) { Devices.controllers(c) }
     SkinSection("这台能控制的手机", "让这台手机上的智能体，去另一台手机上干活。能不能做由那台手机判断，需要确认时也在那台上弹窗。") {
         SkinCard {
-            targets.forEachIndexed { n, r -> SkinItem(r.name, if (Devices.isConnected(r.id)) "已连上" else if (r.state.name == "COMMITTING") "等首次连接" else "", "移除", n == 0) {
+            targets.forEachIndexed { n, r -> SkinItem(r.name, if (Devices.isConnected(r.id)) "已连上" else if (r.state.name == "COMMITTING") "已核对，等首次连接" else "", "移除", n == 0) {
                 confirm.ask("移除「${r.name}」？", "这台手机不能再控制它。那台手机上的记录要在它自己的「我的设备」里撤销。") { Thread { Devices.remove(c, r.id) }.start() } } }
             if (targets.isNotEmpty()) SkinLine()
             if (!typing) SkinText("添加一台来控制") { typing = true; said = ""; code = "" }
@@ -117,7 +118,7 @@ internal fun DevicesContent() {
         SkinCard {
             SkinSwitch("允许其他手机控制这台", if (on) PairingHost.state else "关着时谁也连不进来", on, true) { v -> on = v; note = ""; Thread { Devices.allow(c, v) }.start() }
             if (on) {
-                controllers.forEach { r -> SkinItem(r.name, if (Devices.current?.connected(r.id) == true) "已连上" else if (r.state.name == "COMMITTING") "等首次连接" else CageAccess.summary(c, Principals.deviceId(r.id)), "权限") { open = Principals.Principal(Principals.deviceId(r.id), r.name, true) } }
+                controllers.forEach { r -> SkinItem(r.name, if (Devices.current?.connected(r.id) == true) "已连上" else if (r.state.name == "COMMITTING") "已核对，等首次连接" else CageAccess.summary(c, Principals.deviceId(r.id)), "权限") { open = Principals.Principal(Principals.deviceId(r.id), r.name, true) } }
                 SkinLine(); SkinText("显示配对码") { note = ""; said = ""; val x = try { Devices.current?.offer() } catch (_: Exception) { null }; if (x == null) note = if (PairingHost.state != "已连上") "还没连上中转站，等一下再点" else "点得太快，过一分钟再试" else offer = x }
             }
         }

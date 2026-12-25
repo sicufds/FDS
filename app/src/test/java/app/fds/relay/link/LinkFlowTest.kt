@@ -32,15 +32,17 @@ class LinkFlowTest {
     private inner class World {
         val pinA = random(32); val pinB = random(32); val a = Mem(); val b = Mem(); val runs = AtomicInteger(); val forgot = ArrayList<String>()
         @Volatile var act: (String, JsonObject, () -> Boolean) -> LinkHost.Done = { t, x, _ -> LinkHost.Done(true, "$t $x") }
-        @Volatile var generation = 0L
+        @Volatile var generation: Any = 0L
+        /** 写步骤记录时插进来，用来卡在两步之间。 */
+        @Volatile var saving: (StepLedger.Book) -> Unit = {}
         lateinit var host: LinkHost
         private var tags = emptyList<String>(); private var slot = ""; private val wires = java.util.concurrent.ConcurrentHashMap<String, Pair<(ByteArray) -> Unit, (String) -> Unit>>()
         private val relay = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it).apply { isDaemon = true } }
         @Volatile var up = false; @Volatile var lag = 0L
         fun boot() {
-            host = LinkHost(b.registry, b::ledger, object : LinkHost.Runner {
+            host = LinkHost(b.registry, { id -> StepLedger(object : StepLedger.Store { override fun load() = b.books[id] ?: StepLedger.Book(); override fun save(book: StepLedger.Book) { b.books[id] = book; saving(book) } }) }, object : LinkHost.Runner {
                 override fun run(link: String, name: String, tool: String, args: JsonObject, stopped: () -> Boolean): LinkHost.Done { runs.incrementAndGet(); return act(tool, args, stopped) }
-                override fun generation(link: String) = generation
+                override fun generation(link: String): Any = generation
             }, { "d".repeat(32) }, { "备用机" }, "M", "1.9", 31, { _, ok -> Plain(pinB, ok) }, { pinB }, random, System::currentTimeMillis) { forgot.add(it) }
             net()
         }
@@ -100,6 +102,64 @@ class LinkFlowTest {
         val u = w.call(id, limit = 300); assertEquals("UNKNOWN", u.state); free.countDown()
     }
 
+    @Test fun stoppingBetweenTheRecordAndTheWorkIsNeverCalledNotDone() {
+        // 记录已写成「开始做了」、工具还没真正开始的那一下停下：不能说「没有执行」
+        val w = World().apply { boot() }; val id = w.pair(); w.call(id)
+        val written = CountDownLatch(1); val go = CountDownLatch(1); val started = AtomicInteger()
+        w.saving = { b -> if (b.steps.last().state == StepLedger.State.RUNNING) { written.countDown(); go.await(5, TimeUnit.SECONDS) } }
+        w.act = { _, _, s -> started.incrementAndGet(); val end = System.currentTimeMillis() + 3_000; while (!s() && System.currentTimeMillis() < end) try { Thread.sleep(10) } catch (_: InterruptedException) { }; LinkHost.Done(true, "动过了") }
+        var got: LinkClient.Answer? = null; val t = Thread { got = w.call(id) { written.count == 0L } }.apply { start() }
+        assertTrue(written.await(5, TimeUnit.SECONDS)); Thread.sleep(500); go.countDown(); t.join(12_000)
+        assertEquals(1, started.get()); assertEquals("CANCELLED", got!!.state); assertTrue("做了一部分", got!!.partial); assertFalse(got!!.text, "没有执行" in got!!.text); assertTrue(got!!.unsure)
+        assertTrue("记录里也要写明", w.b.books[id]!!.steps.last().partial)
+    }
+
+    @Test fun stoppingAfterTheWorkReportsWhatReallyHappened() {
+        // 工具已经做完、结果还没写进记录时停下
+        val w = World().apply { boot() }; val id = w.pair(); w.call(id)
+        val written = CountDownLatch(1); val go = CountDownLatch(1)
+        w.saving = { b -> if (b.steps.last().state == StepLedger.State.SUCCEEDED) { written.countDown(); go.await(5, TimeUnit.SECONDS) } }
+        w.act = { _, _, _ -> LinkHost.Done(true, "转好了") }
+        var got: LinkClient.Answer? = null; val t = Thread { got = w.call(id) { written.count == 0L } }.apply { start() }
+        assertTrue(written.await(5, TimeUnit.SECONDS)); Thread.sleep(500); go.countDown(); t.join(12_000)
+        assertEquals("SUCCEEDED", got!!.state); assertEquals("转好了", got!!.text); assertFalse(got!!.partial)
+    }
+
+    @Test fun stoppingAQueuedStepNeverRunsIt() {
+        val w = World().apply { boot() }; val id = w.pair(); w.call(id); val before = w.runs.get()
+        val busy = CountDownLatch(1); val go = CountDownLatch(1); w.act = { _, _, _ -> busy.countDown(); go.await(8, TimeUnit.SECONDS); LinkHost.Done(true, "") }
+        val first = Thread { w.call(id) }.apply { start() }; assertTrue(busy.await(5, TimeUnit.SECONDS))
+        val r = w.call(id, limit = 300); assertEquals("CANCELLED", r.state); assertFalse(r.partial); assertTrue(r.text, "没有执行" in r.text)
+        go.countDown(); first.join(8_000); Thread.sleep(200); assertEquals(before + 1, w.runs.get())
+    }
+
+    @Test fun anInterruptedWaitStillTellsTheOtherPhone() {
+        val w = World().apply { boot() }; val id = w.pair(); w.call(id)
+        val inside = CountDownLatch(1); w.act = { _, _, s -> inside.countDown(); while (!s()) try { Thread.sleep(20) } catch (_: InterruptedException) { }; LinkHost.Done(false, "") }
+        var got: LinkClient.Answer? = null; var flag = false; val t = Thread { got = w.call(id); flag = Thread.currentThread().isInterrupted }.apply { start() }
+        assertTrue(inside.await(5, TimeUnit.SECONDS)); Thread.sleep(300); t.interrupt(); t.join(10_000)
+        assertEquals("CANCELLED", got!!.state); assertTrue(got!!.partial); assertTrue("中断要还给调用方", flag)
+        // 断线期间被中断：说不清就说不清，不能冒出异常
+        val again = CountDownLatch(1); w.act = { _, _, _ -> again.countDown(); try { Thread.sleep(20_000) } catch (_: InterruptedException) { }; LinkHost.Done(true, "") }
+        val u = Thread { got = w.call(id) }.apply { start() }; assertTrue(again.await(5, TimeUnit.SECONDS)); w.cut(); Thread.sleep(200); u.interrupt(); u.join(15_000)
+        assertEquals(LinkClient.LOST, got!!.state); assertTrue(got!!.unsure)
+        // 还没发出去就被中断：没有步骤号，对方什么也没收到
+        w.net(); val n = w.a.count[id]; val runs = w.runs.get()
+        val v = Thread { Thread.currentThread().interrupt(); got = w.call(id) }.apply { start() }; v.join(10_000)
+        assertEquals("CANCELLED", got!!.state); assertEquals(0L, got!!.seq); assertEquals(n, w.a.count[id]); assertEquals(runs, w.runs.get())
+    }
+
+    @Test fun marksArriveAndSilenceIsNotTakenAsClean() {
+        val w = World().apply { boot() }; val id = w.pair()
+        w.act = { _, _, _ -> LinkHost.Done(true, "干净") }; w.call(id).let { assertEquals(emptyList<String>(), it.holds); assertEquals(1L, it.seq) }
+        w.act = { _, _, _ -> LinkHost.Done(true, "", holds = setOf("NOTIFICATION", "SCREEN")) }; assertEquals(setOf("NOTIFICATION", "SCREEN"), w.call(id).holds!!.toSet())
+        w.act = { _, _, _ -> LinkHost.Done(true, "", holds = null) }; assertNull(w.call(id).holds)
+        w.act = { _, _, _ -> throw IllegalStateException("x") }; w.call(id).let { assertEquals("FAILED", it.state); assertNull("出错时说不清带了什么", it.holds) }
+        // 停下来的步骤也带着原来的标记
+        val inside = CountDownLatch(1); w.act = { _, _, s -> inside.countDown(); while (!s()) try { Thread.sleep(20) } catch (_: InterruptedException) { }; LinkHost.Done(false, "验证码", holds = setOf("NOTIFICATION")) }
+        w.call(id) { inside.count == 0L }.let { assertTrue(it.partial); assertEquals(listOf("NOTIFICATION"), it.holds) }
+    }
+
     @Test fun revokedDevicesGetNothingAndLateResultsStay() {
         val w = World().apply { boot() }; val id = w.pair(); w.call(id)
         val inside = CountDownLatch(1); w.act = { _, _, s -> inside.countDown(); while (!s()) try { Thread.sleep(20) } catch (_: InterruptedException) { }; LinkHost.Done(true, "秘密") }
@@ -112,7 +172,7 @@ class LinkFlowTest {
         val w = World().apply { boot() }; val id = w.pair(); w.call(id)
         val inside = CountDownLatch(1); val go = CountDownLatch(1); w.act = { _, _, _ -> inside.countDown(); go.await(10, TimeUnit.SECONDS); LinkHost.Done(true, "内容") }
         var got: LinkClient.Answer? = null; val t = Thread { got = w.call(id) }.apply { start() }
-        assertTrue(inside.await(5, TimeUnit.SECONDS)); w.cut(); go.countDown(); Thread.sleep(300); w.generation = 1; w.net(); t.join(10_000)
+        assertTrue(inside.await(5, TimeUnit.SECONDS)); w.cut(); go.countDown(); Thread.sleep(300); w.generation = 0L to "临时权限到期"; w.net(); t.join(10_000)
         assertEquals("SUCCEEDED", got!!.state); assertTrue(got!!.text, "已过期" in got!!.text)
     }
 

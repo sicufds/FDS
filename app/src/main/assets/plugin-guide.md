@@ -195,13 +195,22 @@ while (true) {
 
 watch 会弹出系统的「共享屏幕」窗口，选「共享一个应用」最稳妥：别的应用和通知都不会被拍进去。
 
+不想每次都点，可以关掉两个弹窗：
+- 系统的窗口：在插件的「使用」页打开「直接看屏幕」。要先启动高级权限。
+- FDS 的窗口：在「使用」页点「信任级别」，选 G 级，再把要看的应用加进名单。
+
 cam.next() 等到画面有变化就给你最新的一帧。画面一秒没动，会把同一帧再给一次，这时 f.still 是 true。
 
 画面只在内存里，不会存成文件。切到 FDS、系统设置、银行类应用，或者拉下通知栏时，插件会等着，切回来接着给。
 
 ## 15. 在画面里找东西
 
-坐标都是屏幕上的位置，左上角是 0, 0。
+坐标都是屏幕上的位置，左上角是 0, 0。屏幕有多大用 screen.size() 问，不用先开始看屏幕，也不用任何权限；转屏以后再问一次，宽和高会对调：
+
+```
+const { width, height } = await screen.size()
+print(width + " x " + height)
+```
 
 某一点是什么颜色：
 
@@ -547,6 +556,7 @@ await fds.tool("clipboard.write", { text: "你好" })
 - await input("问题")：弹窗问一句。后面加 ["选项1", "选项2"] 就变成点选。
 - await sleep(秒)：等一会儿。
 - quote(文字)：给命令里的名字加好引号。
+- await screen.size()：屏幕的宽和高，得到 { width, height }。不用权限。
 - await watch()：开始看屏幕。可以写 watch({ scale: 1 })，数字是画面缩小几倍，1 最清楚，也最慢。
 - await cam.next()：最新的一帧；await cam.stop()：不看了。
 - 画面和图片都能用：color、find、match、cut、changed、pixels、save、drop，前面都要写 await。

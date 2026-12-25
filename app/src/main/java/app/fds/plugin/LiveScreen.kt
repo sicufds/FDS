@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * 连续的屏幕画面，走系统的录屏通道：画面有变化就送来一帧，只在内存里留最新的一帧，不写文件。
- * 每次开始都由系统弹窗问用户，用户可以只共享一个应用。这里只负责拿到画面，能不能交给插件由 [LiveDesk] 判断。
+ * 每次开始都由系统弹窗问用户，用户可以只共享一个应用；用户给某个插件开了「直接看屏幕」就不再弹。这里只负责拿到画面，能不能交给插件由 [LiveDesk] 判断。
  */
 internal class LiveScreen private constructor(private val c: Context, private val projection: MediaProjection, private val scale: Float) {
     private val thread = HandlerThread("fds-live").apply { start() }
@@ -125,9 +125,9 @@ internal class LiveScreen private constructor(private val c: Context, private va
 
         fun size(c: Context): Pair<Int, Int> = c.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds.let { it.width() to it.height() }
 
-        /** 弹出系统的同意窗口，等用户回答。只能在后台线程调用；说明可以直接给用户看。 */
-        fun open(c: Context, title: String, scale: Float, stopped: () -> Boolean): LiveScreen {
-            now?.close()
+        /** 弹出系统的同意窗口，等用户回答。direct：用户开过「直接看屏幕」，这一次不弹；没弄成就照常弹。只能在后台线程调用；说明可以直接给用户看。 */
+        fun open(c: Context, title: String, scale: Float, direct: Boolean = false, stopped: () -> Boolean): LiveScreen {
+            now?.close(); if (direct) LiveShare.lift(c) else LiveShare.back(c)
             val a = Ask(title, scale); ask = a
             // 系统的同意窗口只能由用户本人点，这期间谁也不能代点
             return SelfGuard.during {
@@ -140,7 +140,7 @@ internal class LiveScreen private constructor(private val c: Context, private va
                     }
                     got
                 } catch (e: java.util.concurrent.ExecutionException) { throw IllegalStateException(e.cause?.message ?: "没有开始看屏幕")
-                } finally { ask = null; a.answer.cancel(false) }
+                } finally { ask = null; a.answer.cancel(false); LiveShare.back(c) }
             }
         }
 
@@ -158,6 +158,25 @@ internal class LiveScreen private constructor(private val c: Context, private va
             } catch (e: Exception) { a.answer.completeExceptionally(e); c.stopService(Intent(c, LiveScreenService::class.java)) }
         }
     }
+}
+
+/**
+ * 「直接看屏幕」：用户在插件页里给这个插件打开，它开始看屏幕时系统就不再弹「共享屏幕」。插件和智能体都改不了。
+ * 系统的开关是给整个 FDS 的，所以只在开始的那一下打开，马上还原，别的插件照样要问。FDS 自己的权限判断不受影响。
+ */
+internal object LiveShare {
+    private const val KEY = "plugin_share"; private const val OPEN = "plugin_share_open"
+    private fun prefs(c: Context) = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
+    fun on(c: Context, id: String) = id in prefs(c).getStringSet(KEY, null).orEmpty()
+    @Synchronized fun put(c: Context, id: String, on: Boolean) { val s = prefs(c).getStringSet(KEY, null).orEmpty(); prefs(c).edit().putStringSet(KEY, if (on) s + id else s - id).commit() }
+    fun ready() = can()
+
+    /** 测试里换成别的办法。 */
+    @Volatile internal var can: () -> Boolean = { app.fds.tools.shizuku.ShizukuShell.ready() }
+    @Volatile internal var turn: (Context, Boolean) -> Boolean = { c, on -> app.fds.tools.shizuku.ShizukuShell.share(c.packageName, on) }
+    /** 先记下来再打开：中途 FDS 被结束，下一次也知道要还原。 */
+    internal fun lift(c: Context): Boolean { prefs(c).edit().putBoolean(OPEN, true).commit(); return turn(c, true) }
+    internal fun back(c: Context) { if (prefs(c).getBoolean(OPEN, false) && turn(c, false)) prefs(c).edit().remove(OPEN).commit() }
 }
 
 /** 只用来弹出系统的「共享屏幕」窗口，自己没有内容。 */

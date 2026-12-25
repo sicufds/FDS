@@ -20,11 +20,13 @@ internal class LinkHost(
     private val forget: (String) -> Unit
 ) {
     interface Net { fun text(type: String, build: JsonObjectBuilder.() -> Unit); fun bytes(b: ByteArray) }
-    class Done(val ok: Boolean, val text: String, val image: String? = null, val mime: String? = null, val holds: Set<String> = emptySet())
+    /** holds：结果里可能带有什么，空 = 确定没有，null = 说不清。 */
+    class Done(val ok: Boolean, val text: String, val image: String? = null, val mime: String? = null, val holds: Set<String>? = emptySet())
     interface Runner {
-        /** 在自己的线程里做，做完调用 done。stopped 变为 true 后应尽快返回。权限代次用来判断结果还能不能补交。 */
+        /** 在自己的线程里做，做完调用 done。stopped 变为 true 后应尽快返回。 */
         fun run(link: String, name: String, tool: String, args: JsonObject, stopped: () -> Boolean): Done
-        fun generation(link: String): Long
+        /** 这个配对此刻的全部权限。和做完时不一样，结果就不再补交；临时权限到期也算。 */
+        fun generation(link: String): Any
     }
 
     /** 通道、配对、发送都只在这一条线程上，不会互相等锁；撤销和发送也因此有先后。 */
@@ -72,8 +74,11 @@ internal class LinkHost(
 
     // ---- 步骤 ----
 
-    private class Job(val seq: Long) { @Volatile var stop = false; @Volatile var over = false; var thread: Thread? = null }
-    private class Kept(val at: Long, val generation: Long, val message: LinkWire.Message)
+    /** 一步在本机走到哪了。「没有执行」只能由 QUEUED 得出，不从线程在不在推断。 */
+    private enum class At { QUEUED, RUNNING, STOPPING, ENDED }
+    /** at 和 thread 只在持有这个对象的锁时读写，两者总是一起变。 */
+    private class Job(val seq: Long) { @Volatile var stop = false; @Volatile var over = false; var at = At.QUEUED; var thread: Thread? = null }
+    private class Kept(val at: Long, val generation: Any, val message: LinkWire.Message)
     /** 每个配对一条线程，一步一步做；结果正文只放内存。 */
     private inner class Desk(val id: String) {
         val book = ledger(id); val jobs = java.util.concurrent.ConcurrentHashMap<Long, Job>(); private val kept = LinkedHashMap<Long, Kept>()
@@ -90,7 +95,9 @@ internal class LinkHost(
     private fun outcome(seq: Long, state: String, text: String, d: Done? = null, partial: Boolean = false) = LinkWire.message("result") {
         put("seq", seq); put("state", state); put("text", text.take(200_000)); if (partial) put("partial", true)
         if (d != null) { if (d.ok && d.image != null && d.mime != null && d.image.length <= 900_000) { put("image", d.image); put("mime", d.mime) }
-            if (d.holds.isNotEmpty()) put("holds", buildJsonArray { d.holds.take(32).forEach { add(it) } }) } }
+        }
+        // 空清单 = 确定没有。说不清时不写，对方会按什么都可能有处理
+        (if (d == null) emptySet() else d.holds)?.let { h -> put("holds", buildJsonArray { h.take(32).forEach { add(it) } }) } }
 
     private fun message(p: Peer, m: LinkWire.Message) {
         if (!p.hello) { if (m.type != "hello") return p.channel.close("没有先打招呼"); if (m.long("proto") != 1L) return p.channel.close("两台手机的 FDS 版本不能互通，请都更新到最新"); p.hello = true; return }
@@ -125,26 +132,36 @@ internal class LinkHost(
     private fun start(d: Desk, seq: Long, tool: String, args: JsonObject) {
         val j = Job(seq); d.jobs[seq] = j
         d.work.execute {
-            if (j.stop || registry.active(d.id) == null) return@execute finish(d, j, StepLedger.State.CANCELLED, Done(false, "已取消，没有执行。"), false)
-            // 先写下「开始做了」再动手；写不进去就不做
-            if (!d.book.move(seq, StepLedger.State.RUNNING)) return@execute finish(d, j, StepLedger.State.CANCELLED, Done(false, "步骤记录写不进去，没有执行。"), false)
+            // 先写下「开始做了」再动手；写不进去就不做。停止要么在这之前到，要么看得到正在执行的线程
+            val no = synchronized(j) { when {
+                j.at != At.QUEUED -> return@execute
+                registry.active(d.id) == null -> "已取消，没有执行。"
+                !d.book.move(seq, StepLedger.State.RUNNING) -> "步骤记录写不进去，没有执行。"
+                else -> { j.at = At.RUNNING; j.thread = Thread.currentThread(); null }
+            }.also { if (it != null) j.at = At.ENDED } }
+            if (no != null) return@execute finish(d, j, StepLedger.State.CANCELLED, Done(false, no), false)
             tell(d.id, LinkWire.message("progress") { put("seq", seq); put("state", "RUNNING") })
-            j.thread = Thread.currentThread()
-            val r = try { runner.run(d.id, title(d.id), tool, args) { j.stop || registry.active(d.id) == null } } catch (e: Exception) { Done(false, "执行出错：" + (e.message ?: e.javaClass.simpleName).take(120)) }
-            finally { j.thread = null; Thread.interrupted() }
-            finish(d, j, if (j.stop) StepLedger.State.CANCELLED else if (r.ok) StepLedger.State.SUCCEEDED else StepLedger.State.FAILED, if (j.stop) Done(false, "已停止，之前的动作可能已经生效。\n" + r.text.take(2000)) else r, j.stop)
+            val r = try { runner.run(d.id, title(d.id), tool, args) { j.stop || registry.active(d.id) == null } } catch (e: Exception) { Done(false, "执行出错：" + (e.message ?: e.javaClass.simpleName).take(120), holds = null) }
+            // 从这里起停止不再生效，照实报做完的结果
+            val halted = synchronized(j) { (j.at == At.STOPPING).also { j.at = At.ENDED; j.thread = null; Thread.interrupted() } }
+            finish(d, j, if (halted) StepLedger.State.CANCELLED else if (r.ok) StepLedger.State.SUCCEEDED else StepLedger.State.FAILED, if (halted) Done(false, "已停止，之前的动作可能已经生效。\n" + r.text.take(2000), holds = r.holds) else r, halted)
         }
     }
     private fun finish(d: Desk, j: Job, state: StepLedger.State, r: Done, partial: Boolean) {
         synchronized(j) { if (j.over) return; j.over = true }
-        d.jobs.remove(j.seq); d.book.move(j.seq, state, partial)
-        val m = outcome(j.seq, state.name, r.text, r, partial); d.keep(j.seq, m); tell(d.id, m)
+        d.book.move(j.seq, state, partial)
+        val m = outcome(j.seq, state.name, r.text, r, partial); d.keep(j.seq, m); d.jobs.remove(j.seq); tell(d.id, m)
     }
     private fun stop(d: Desk, seq: Long) {
         val j = d.jobs[seq] ?: return report(d, seq)
-        j.stop = true; val t = j.thread
-        if (t == null) return finish(d, j, StepLedger.State.CANCELLED, Done(false, "已取消，没有执行。"), false)
-        t.interrupt()
+        val was = synchronized(j) { j.at.also { when (it) {
+            At.QUEUED -> { j.stop = true; j.at = At.ENDED }
+            At.RUNNING -> { j.stop = true; j.at = At.STOPPING; j.thread?.interrupt() }
+            At.STOPPING, At.ENDED -> {}
+        } } }
+        if (was == At.QUEUED) return finish(d, j, StepLedger.State.CANCELLED, Done(false, "已取消，没有执行。"), false)
+        // 已经在停，或刚好做完：结果马上会报过去
+        if (was != At.RUNNING) return report(d, seq)
         line.schedule({ finish(d, j, StepLedger.State.UNKNOWN, Done(false, UNKNOWN), true) }, STOP_MS, TimeUnit.MILLISECONDS)
     }
     private fun stopAll(d: Desk) = d.jobs.keys.sortedDescending().forEach { stop(d, it) }

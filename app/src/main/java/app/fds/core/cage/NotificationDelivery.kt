@@ -21,8 +21,26 @@ internal object NotificationDelivery {
     fun effects(id: String, args: JsonObject, to: Recipient, data: JsonObject? = null): Set<Policy.Effect> {
         val effect = ToolEffects.of(id) { (args[it] as? JsonPrimitive)?.contentOrNull.orEmpty() }
             ?: return emptySet()
-        return ToolEffects.delivery(id, effect, to, data == null || NotificationFrame.visible(data))
+        val more = carried(id, args)
+        return ToolEffects.delivery(id, if (more.isEmpty()) effect else effect.copy(holds = effect.holds + more), to, data == null || when {
+            id == "remote.run" -> Holds.NOTIFICATION in RemoteMarks.read(data)
+            else -> NotificationFrame.visible(data)
+        })
     }
+
+    /** 会把一张图的内容交给智能体的工具。图来自另一台手机时，当时的标记跟着它走。 */
+    private val looks = setOf("image.view", "vision.look", "vision.detect", "doc.read", "file.inspect")
+    private fun carried(id: String, args: JsonObject): Set<Holds> =
+        if (id !in looks) emptySet() else app.fds.TaskOutputs.ctx?.let { RemotePictures.named(it, args) }?.holds?.intersect(RemoteMarks.PRIVATE).orEmpty()
+
+    private val people = setOf("contacts.find", "calendar.query", "clipboard.read")
+    /** 只有个人信息、没有通知。两样都有时按通知处理，更严。 */
+    private fun personal(id: String, args: JsonObject, data: JsonObject?): Boolean = id in people ||
+        (if (id == "remote.run") data?.let { RemoteMarks.read(it) }.orEmpty() else carried(id, args)).let { Holds.PERSONAL in it && Holds.NOTIFICATION !in it }
+
+    /** 被控端：这一步交出去的结果里可能有什么。 */
+    fun marks(id: String, args: JsonObject, data: JsonObject?, ok: Boolean): Set<Holds> =
+        RemoteMarks.of(id, ToolEffects.of(id) { (args[it] as? JsonPrimitive)?.contentOrNull.orEmpty() }, data == null || NotificationFrame.visible(data), ok) + if (ok) carried(id, args) else emptySet()
 
     // Until a sink can prove its own recipient, it cannot consume notification-derived arguments.
     private val localReads = setOf("calc.eval", "methods", "screen.read", "screen.read_image",
@@ -107,10 +125,10 @@ internal object NotificationDelivery {
             delivered.incrementAndGet()
         }
         fun before(id: String, args: JsonObject): Policy.Snapshot? =
-            if (id !in setOf("contacts.find", "calendar.query", "clipboard.read") && effects(id, args, to).isEmpty()) null else snapshot(address)
+            if (!personal(id, args, null) && effects(id, args, to).isEmpty()) null else snapshot(address)
 
         fun filter(id: String, args: JsonObject, data: JsonObject, before: Policy.Snapshot?): JsonObject {
-            if (id in setOf("contacts.find", "calendar.query", "clipboard.read")) {
+            if (personal(id, args, data)) {
                 recordDelivery()
                 if (to != Recipient.ON_DEVICE) {
                     val now = snapshot(address)

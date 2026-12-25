@@ -421,7 +421,7 @@ class RequestCoordinator(
             is PolicyDecision.RequireApproval -> {
                 if (external.get() != null) return finish(call, authorizationDenied(call.requestId))
                 synchronized(lock) { pendingCalls[call.requestId] = PendingCall(origin, call, epoch, inputGeneration, authorization, screenAllowed, cageDecision) }
-                finish(call, ToolResult.PendingApproval(call.requestId, tool.describeAction(call.arguments),
+                finish(call, ToolResult.PendingApproval(call.requestId, tool.describeAction(call.arguments) + cageDecision?.note.orEmpty().let { if (it.isEmpty()) "" else "\n" + it },
                     if (cageDecision?.verdict == Verdict.ASK) cageDecision.grants else emptySet(), cageDecision?.verdict == Verdict.ASK))
             }
             PolicyDecision.Allow -> run(origin, call, tool, epoch, inputGeneration, authorization, screenAllowed, approved = false, expected = cageDecision)

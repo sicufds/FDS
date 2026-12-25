@@ -47,7 +47,8 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
             override fun open(scale: Float): LiveScreen { refuse("screen.watch", JsonObject(emptyMap()))?.let { throw IllegalStateException(it) }
                 loop.pluginVerdict("screen.watch").let { if (it.verdict == app.fds.core.cage.CageGate.Verdict.DENY) throw IllegalStateException(it.reason) }
                 // 短边 540 左右：看得清，也算得快
-                return LiveScreen.open(c, plugin.manifest.title, if (scale > 0) scale else LiveScreen.size(c).let { (w, h) -> maxOf(1, minOf(w, h) / 540).toFloat() }, over) }
+                val direct = LiveShare.on(c, plugin.id); if (direct && !LiveShare.ready()) PluginConsole.line("（高级权限没有在运行，这次还是要你在系统窗口里点一下）")
+                return LiveScreen.open(c, plugin.manifest.title, if (scale > 0) scale else LiveScreen.size(c).let { (w, h) -> maxOf(1, minOf(w, h) / 540).toFloat() }, direct && LiveShare.ready(), over) }
             override fun verdict(tool: String) = loop.pluginVerdict(tool)
             override fun step(tool: String, args: JsonObject): Pair<Boolean, String> { pause(); return refuse(tool, args)?.let { false to it } ?: mine { loop.pluginStep(tool, args) } }
             override fun give(name: String, data: ByteArray) { engine?.give(name, data) }

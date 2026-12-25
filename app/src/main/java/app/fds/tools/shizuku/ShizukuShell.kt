@@ -101,6 +101,12 @@ object ShizukuShell {
         } catch (_: Exception) { null }
     }
 
+    /** 见 [app.fds.launcher.ShellGuard.SHARE]。返回做成了没有。 */
+    internal fun share(pkg: String, on: Boolean): Boolean = try {
+        val command = "appops set $pkg PROJECT_MEDIA " + if (on) "allow" else "default"; check(app.fds.launcher.ShellGuard.SHARE.matches(command))
+        (if (BuiltInShell.ready()) BuiltInShell.run(command, 5_000) else if (shizukuReady()) runShizuku(command) else if (rootEnabled) runRoot(command) else -1 to "").first == 0
+    } catch (_: Exception) { false }
+
     private fun runAdmitted(command: String): Pair<Int, String> {
         app.fds.launcher.ShellGuard.refuse(command)?.let { return 126 to it }
         // 先用自带的。它断开时不能换一条路再做一遍：刚才那一步可能已经执行了

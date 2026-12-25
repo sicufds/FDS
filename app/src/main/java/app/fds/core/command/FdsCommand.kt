@@ -100,7 +100,11 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             if (readOnly) throw CommandError("fds on 会改动手机，这个工具只能看。请改用 fds 工具执行同一条命令。")
             val rest = tail.drop(1); val text = if (rest.size == 1 && rest[0].quoted) rest[0].text else rest.joinToString(" ") { if (it.quoted || it.text.any { c -> c.isWhitespace() || c in "\"'&|;<>\\$`" }) "'" + it.text.replace("'", "'\\''") + "'" else it.text }
             val command = text + (line.body?.let { b -> var end = "EOF"; while (b.lines().any { it == end }) end += "_"; " <<'$end'\n$b$end" } ?: "")
-            return Job("fds on ${tail[0].text} ${text.take(60)}") { plain(call("remote.run", o("device" to tail[0].text, "command" to command))) }
+            return Job("fds on ${tail[0].text} ${text.take(60)}") {
+                val r = call("remote.run", o("device" to tail[0].text, "command" to command))
+                // 没做完、不确定的不算成功，后面用 && 接着的命令不能继续
+                if (r.str("state") in setOf("", "SUCCEEDED")) plain(r) else throw Stop(r.str("text").ifEmpty { r.str("note") })
+            }
         }
         if (n == "on" && tail.isEmpty()) return Job("fds on") { plain(call("remote.list", o())) }
         if (n == "sys" && tail.isEmpty()) return Job("fds sys") { verb.full() }

@@ -4,6 +4,10 @@ import android.content.Context
 import app.fds.CageRuntime
 import app.fds.FdsApp
 import app.fds.RemoteCaller
+import app.fds.core.cage.Holds
+import app.fds.core.cage.PictureLedger
+import app.fds.core.cage.RemoteMarks
+import app.fds.core.cage.RemotePictures
 import app.fds.core.tool.ApprovalMode
 import app.fds.core.tool.ErrorCodes
 import app.fds.core.tool.RiskLevel
@@ -56,13 +60,25 @@ class RemoteRunTool(private val context: Context) : Tool {
         val app = context.applicationContext as FdsApp
         val r = try { Devices.client(context).call(row.id, "fds", buildJsonObject { put("command", command) }, 280_000) { !app.runner.running || app.runner.stopping } }
             catch (e: LinkClient.Offline) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "「${row.name}」：" + e.message) } finally { Devices.restLater() }
-        val saved = if (r.ok && r.image != null) save(row.name, r.image, r.mime) else null
-        val text = r.text + (saved?.let { "\n图片存在这台手机的工作区：$it" } ?: "")
-        if (!r.ok) throw ToolException(ErrorCodes.EXECUTION_FAILED, "「${row.name}」：" + text)
-        return buildJsonObject { put("text", text); put("device", row.name); if (saved != null) put("image", saved) }
+        val marks = RemoteMarks.read(r.holds); val hidden = marks.any { it in RemoteMarks.PRIVATE }
+        val saved = if (r.ok && r.image != null) try { save(row, r, marks) } catch (_: Exception) { "" } else null
+        val text = r.text + when (saved) { null -> ""; "" -> "\n有一张图片，但没能登记来源，没有保存。"; else -> "\n图片存在这台手机的工作区：$saved" }
+        // 明确没做成、原因里也没有隐私的，照普通失败报。没做完、说不清的要带上状态；带隐私的要先经过交付检查，不能走报错这条路
+        if (!r.ok && !r.unsure && !hidden) throw ToolException(ErrorCodes.EXECUTION_FAILED, "「${row.name}」：" + text)
+        return buildJsonObject { put("text", if (r.ok) text else "「${row.name}」：$text"); put("device", row.name); put("state", r.state); if (r.partial) put("partial", true)
+            put("holds", buildJsonArray { marks.forEach { add(it.name) } }); if (!saved.isNullOrEmpty()) put("image", saved) }
     }
-    private fun save(device: String, b: ByteArray, mime: String?): String {
-        val rel = "files/devices/" + device.map { if (it.isLetterOrDigit() || it in "-_") it else '_' }.joinToString("") + "/" + java.text.SimpleDateFormat("MMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + if (mime == "image/png") ".png" else ".jpg"
-        val f = File(app.fds.Workspaces.root(context), rel); f.parentFile!!.mkdirs(); f.writeBytes(b); return rel
+    /** 文件名带设备编号和步骤号，同名的设备、同一秒的几张都不会互相覆盖。先登记来源，再放进工作区。 */
+    private fun save(row: LinkRegistry.Row, r: LinkClient.Answer, marks: Set<Holds>): String {
+        val b = r.image!!; val now = System.currentTimeMillis()
+        val rel = name(row.name, row.id, r.seq, now, r.mime); val f = File(app.fds.Workspaces.root(context), rel)
+        RemotePictures.ledger(context).add(PictureLedger.Origin(PictureLedger.digest(b), b.size.toLong(), row.id, row.name, r.seq, marks, now))
+        f.parentFile!!.mkdirs(); val part = File(f.path + ".part")
+        try { check(!f.exists()) { "已经有同名文件" }; part.writeBytes(b); check(part.renameTo(f)) { "没有存进去" } } finally { part.delete() }
+        return rel
+    }
+    companion object {
+        internal fun name(device: String, id: String, seq: Long, at: Long, mime: String?) = RemotePictures.FOLDER + device.map { if (it.isLetterOrDigit() || it in "-_") it else '_' }.joinToString("").take(40).ifEmpty { "_" } + "/" +
+            java.text.SimpleDateFormat("MMdd-HHmmss", java.util.Locale.US).format(java.util.Date(at)) + "-" + id.filter { it.isLetterOrDigit() }.take(6) + "-" + seq + if (mime == "image/png") ".png" else ".jpg"
     }
 }

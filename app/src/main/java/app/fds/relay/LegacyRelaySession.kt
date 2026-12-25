@@ -10,6 +10,8 @@ internal class LegacyRelaySession {
     fun noteNotification() { notificationSensitive = true }
     /** 只能由用户在手机上选择。再次读到通知内容会重新标记。 */
     fun releaseNotification() { notificationSensitive = false }
+    /** 这次连接里交出去的结果可能带有什么。另一台手机要靠它决定还能不能往外送。 */
+    val marks: MutableSet<app.fds.core.cage.Holds> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val queue = Executors.newSingleThreadExecutor { r ->
         Thread(r, "fds-relay").apply { isDaemon = true }
     }

@@ -143,6 +143,7 @@ internal object CageRuntime {
             infrastructure = infra, granted = granted(subject, holder, snap.effectiveLevel),
             remembered = remembered(c, subject, d.id, a), account = account(c, subject, e, a, snap.e4), shared = CageAccess.commonBans(c).orEmpty(), declined = CageAccess.declined(c)
         )).copy(apps = targets.known[Kind.APP].orEmpty(), level = snap.effectiveLevel, generation = generation)
+            .let { RemotePictures.careful(c, e, raw, it) }
             .takeIf { generation == CageAccess.generation(subject) } ?: CageGate.Decision(CageGate.Verdict.DENY, "权限已变化")
     } catch (_: Exception) { CageGate.Decision(CageGate.Verdict.DENY, "权限判断出错，为了安全先不执行。") }
 
