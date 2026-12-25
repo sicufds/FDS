@@ -53,7 +53,7 @@ class BrowserActivity : Activity() {
     private fun round(color: Int, edge: Int = 0) = android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = dp(14).toFloat(); if (edge != 0) setStroke(maxOf(1, dp(1)), edge) }
     private fun button(t: String, main: Boolean = false, go: () -> Unit) = label(t, 14f, if (main) k.onPrimary else k.ink).apply { gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(14), 0, dp(14), 0); isClickable = true
         background = if (main) round(k.primary) else round(k.card, k.outline); setOnClickListener { go() } }
-    private fun input(h: String, action: Int) = EditText(this).apply { hint = h; textSize = 15f; setTextColor(k.ink); setHintTextColor(k.muted); background = round(k.card, k.outline); setPadding(dp(14), 0, dp(14), 0); minHeight = dp(48); isSingleLine = true; imeOptions = action or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING; if (android.os.Build.VERSION.SDK_INT >= 34) setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES) }
+    private fun input(h: String, action: Int, v: EditText = EditText(this)) = v.apply { hint = h; textSize = 15f; setTextColor(k.ink); setHintTextColor(k.muted); background = round(k.card, k.outline); setPadding(dp(14), 0, dp(14), 0); minHeight = dp(48); isSingleLine = true; imeOptions = action or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING; if (android.os.Build.VERSION.SDK_INT >= 34) setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES) }
 
     internal fun layout(): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setBackgroundColor(k.bg); setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -65,7 +65,7 @@ class BrowserActivity : Activity() {
         addressRow = LinearLayout(this@BrowserActivity).apply { setPadding(0, dp(8), 0, dp(8)); addView(address, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("前往", true) { go() }, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(8) }) }; addView(addressRow)
         screen = Screen(this@BrowserActivity); addView(android.widget.FrameLayout(this@BrowserActivity).apply { addView(screen, android.widget.FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)) }, LinearLayout.LayoutParams(-1, 0, 1f))
         state = label("", 13f, k.muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)) }; addView(state)
-        field = input("点网页里的框，再在这里打字", EditorInfo.IME_ACTION_DONE).apply { setOnEditorActionListener { _, _, _ -> fill(false); true } }
+        field = input("点网页里的框，再在这里打字", EditorInfo.IME_ACTION_DONE, Typing(this@BrowserActivity)).apply { setOnEditorActionListener { _, _, _ -> fill(false); true } }
         fieldRow = LinearLayout(this@BrowserActivity).apply { addView(field, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("填进去", true) { fill(false) }, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(8) }) }; addView(fieldRow)
         buttonRow = LinearLayout(this@BrowserActivity).apply { setPadding(0, dp(8), 0, 0)
             fun add(v: View) = addView(v, LinearLayout.LayoutParams(0, dp(48), 1f).apply { if (childCount > 0) leftMargin = dp(6) }).also { v.setPadding(0, 0, 0, 0) }
@@ -122,19 +122,34 @@ class BrowserActivity : Activity() {
             else -> say("这个框暂时只能让智能体填") }
     }
     private fun hide() = getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
-    /** 把字填进网页里正选中的框。密码也从这里填，只交给网页，不留下来。 */
-    private fun fill(enter: Boolean) { val t = field.text.toString(); if (t.isEmpty() && !enter) return
-        mine { p -> work.execute { val r = try { if (t.isEmpty()) null else p.deep("fill", JsonPrimitive(t)).second } catch (_: Exception) { null }
-            if (enter && (t.isEmpty() || r?.yes("ok") == true)) p.key(KeyEvent.KEYCODE_ENTER)
-            runOnUiThread { if (t.isEmpty() || r?.yes("ok") == true) field.setText("") else say("先点一下网页里要填的地方") } } } }
+    /** 下面的框里是从网页哪个框拿来的字（空 = 不是拿来的），和拿来时的样子。没动过就跟着网页走，动过就等用户点「填进去」。 */
+    private var from = ""; private var base = ""
+    private fun put(id: String, t: String) { from = id; base = t; if (field.text.toString() != t) { field.setText(t); field.setSelection(field.text.length) } }
+    /** 把字交给网页里正选中的框：从那个框拿来改的就整个换掉，删光了也算；密码也是整个换掉，不留下来。 */
+    private fun fill(enter: Boolean) { val t = field.text.toString(); val id = from; val send = if (id.isEmpty()) t.isNotEmpty() else t != base; if (!send && !enter) return
+        mine { p -> work.execute { val r = try { if (send) p.deep("fill", JsonPrimitive(t), JsonPrimitive(id)).second else null } catch (_: Exception) { null }; val ok = !send || r?.yes("ok") == true
+            if (enter && ok) p.key(KeyEvent.KEYCODE_ENTER)
+            runOnUiThread { if (!ok) say("先点一下网页里要填的地方") else if (id.isEmpty()) put("", "") else if (from == id) base = t; if (ok) field.postDelayed(::aim, 300) } } } }
+    /** 下面的框已经空了还按删除：删网页里光标前面的一个字。密码、带格式的长文章这样删。 */
+    private fun erase() { if (from.isEmpty()) mine { p -> work.execute { try { p.key(KeyEvent.KEYCODE_DEL) } catch (_: Exception) { } } } }
+    private inner class Typing(c: Context) : EditText(c) {
+        override fun onKeyDown(code: Int, e: KeyEvent): Boolean { if (code == KeyEvent.KEYCODE_DEL && text.isEmpty()) { erase(); return true }; return super.onKeyDown(code, e) }
+        // 有的输入法不按键，直接说「删掉前面一个字」
+        override fun onCreateInputConnection(o: EditorInfo): android.view.inputmethod.InputConnection? = super.onCreateInputConnection(o)?.let { object : android.view.inputmethod.InputConnectionWrapper(it, true) {
+            override fun deleteSurroundingText(n: Int, after: Int): Boolean { if (n > 0 && text.isEmpty()) { erase(); return true }; return super.deleteSurroundingText(n, after) }
+            override fun deleteSurroundingTextInCodePoints(n: Int, after: Int): Boolean { if (n > 0 && text.isEmpty()) { erase(); return true }; return super.deleteSurroundingTextInCodePoints(n, after) } } }
+    }
 
-    /** 网页里选中的是密码框：下面的框也只显示圆点，键盘也不记。框里还有字时不变回来，免得露出来。 */
+    /** 看网页里选中的是哪个框：把里面的字拿下来给用户改。是密码框就只显示圆点，键盘也不记；下面还有字时不变回来，免得露出来。 */
     private var secret = false; private val aiming = java.util.concurrent.atomic.AtomicBoolean()
     private fun aim() { val p = page ?: return; if (p.dead || !aiming.compareAndSet(false, true)) return
-        try { work.execute { val on = try { if (p.yours) p.made(false); p.deep("active").second.yes("secret") } catch (_: Exception) { secret } finally { aiming.set(false) }
-            runOnUiThread { if (!isFinishing && page === p && on != secret && (on || field.text.isEmpty())) { secret = on; val text = android.text.InputType.TYPE_CLASS_TEXT
-                field.inputType = if (on) text or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else text; field.typeface = android.graphics.Typeface.DEFAULT; field.setSelection(field.text.length)
-                field.hint = if (on) "在这里填密码，只交给这个网页" else "点网页里的框，再在这里打字" } } } } catch (_: java.util.concurrent.RejectedExecutionException) { aiming.set(false) } }
+        try { work.execute { val r = try { if (p.yours) p.made(false); p.deep("box").second } catch (_: Exception) { null } finally { aiming.set(false) }
+            runOnUiThread { if (r != null && !isFinishing && page === p) aimed(r) } } } catch (_: java.util.concurrent.RejectedExecutionException) { aiming.set(false) } }
+    private fun aimed(r: kotlinx.serialization.json.JsonObject) { val on = r.yes("secret"); val id = r.str("id"); val now = field.text.toString()
+        if (now == base) { if (on || id.isEmpty()) put("", "") else if (id != from || r.str("text") != base) put(id, r.str("text")) } else if (id != from) from = ""
+        if (on != secret && (on || field.text.isEmpty() || from.isNotEmpty())) { secret = on; val text = android.text.InputType.TYPE_CLASS_TEXT
+            field.inputType = if (on) text or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else text; field.typeface = android.graphics.Typeface.DEFAULT; field.setSelection(field.text.length)
+            field.hint = if (on) "在这里填密码，只交给这个网页" else "点网页里的框，再在这里打字" } }
 
     private val watch = object : Runnable { override fun run() { val p = page; if (p != null && Browser.of(p.subject) !== p) { say("这个页面已经关了"); Browser.list().firstOrNull()?.let(::show) ?: run { finish(); return } }; header(); aim(); Browser.main.postDelayed(this, 1_000) } }
     override fun onStart() { super.onStart(); Browser.lookers.add(this); page?.let { take(it); screen.start() }; Browser.main.post(watch) }

@@ -123,8 +123,17 @@ const now='value'in e?e.value:e.innerText;return JSON.stringify({ok:text===''?!o
 const aim=()=>{let e=document.activeElement;for(let i=0;e&&i<20;i++){if(e.shadowRoot&&e.shadowRoot.activeElement){e=e.shadowRoot.activeElement;continue}
 if(up(e)==='IFRAME'){let d=null;try{d=e.contentDocument}catch(x){}if(!d)return{frame:box(e)};e=d.activeElement;continue}break}return{e}};
 P.active=()=>{const{e,frame}=aim();if(frame)return JSON.stringify({frame});if(!e||up(e)==='BODY')return JSON.stringify({none:true});return JSON.stringify(what(e))};
-// 用户在下面的框里打的字，填到光标那里
-P.fill=t=>{const{e,frame}=aim();if(frame)return JSON.stringify({frame});if(!e||!('value'in e||e.isContentEditable))return JSON.stringify({none:true});return JSON.stringify({ok:e.ownerDocument.execCommand('insertText',false,t)})};
+// 用户点中的框：里面现在有什么，好拿到下面来改。密码只说是密码，不把内容带出来
+const marks=new WeakMap();const mark=e=>{if(!marks.has(e))marks.set(e,'b'+Math.random().toString(36).slice(2,12));return marks.get(e)};
+const plain1=e=>'value'in e&&kind(e)==='输入框'&&!e.readOnly&&!e.disabled;
+P.box=()=>{const{e,frame}=aim();if(frame)return JSON.stringify({frame});if(!e||up(e)==='BODY')return JSON.stringify({none:true});if(!plain1(e))return JSON.stringify(e.isContentEditable?{rich:true}:{none:true});
+if(secret(e))return JSON.stringify({id:mark(e),secret:true});return JSON.stringify(e.value.length>5000?{rich:true}:{id:mark(e),text:e.value})};
+// 用户在下面的框里打的字。id 对得上（字是从这个框拿下去改的）或者是密码：整个换掉；不然插到光标那里
+P.fill=(t,id)=>{const{e,frame}=aim();if(frame)return JSON.stringify({frame});if(!e||!('value'in e||e.isContentEditable))return JSON.stringify({none:true});const d=e.ownerDocument;
+if(!plain1(e)||!(secret(e)||id&&mark(e)===id))return JSON.stringify({ok:d.execCommand('insertText',false,t)});
+if(e.value!==t){try{e.select()}catch(x){}if(t)d.execCommand('insertText',false,t);else d.execCommand('delete');
+if(e.value!==t&&(!e.value||!t)){const p=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value');p&&p.set?p.set.call(e,t):e.value=t;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}}
+return JSON.stringify({ok:true})};
 P.scroll=d=>{const c=document.scrollingElement||document.documentElement;const f=e=>e&&e.scrollHeight>e.clientHeight+40&&/(auto|scroll)/.test(getComputedStyle(e).overflowY);
 let t=c.scrollHeight>innerHeight+40?c:null;if(!t){let e=document.elementFromPoint(innerWidth/2,innerHeight/2);while(e&&!f(e))e=e.parentElement;t=e||c}
 const a=t.scrollTop;t.scrollBy({top:d*(t===c?innerHeight:t.clientHeight)*0.85,behavior:'instant'});return JSON.stringify({moved:Math.abs(t.scrollTop-a)>2,end:t.scrollTop+(t===c?innerHeight:t.clientHeight)>=t.scrollHeight-4})};

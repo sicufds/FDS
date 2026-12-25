@@ -172,6 +172,17 @@ internal object BrowserCheck {
             wait("the buttons make room for the keyboard", 15_000) { all().none { it.text?.toString() == "前往" } }; Thread.sleep(800)
             val keys = ui.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { android.graphics.Rect().also(it::getBoundsInScreen) }; val up = typed()!!; note("browser: field $low -> $up, keyboard $keys, page ${box()}")
             assertTrue("moved up", up.bottom < low.bottom - 50); assertTrue("above the keyboard", keys == null || up.bottom <= keys.top + 2 || keys.top == 0); assertTrue("page still there", box()!!.height() > 60)
+            // 网页框里原有的字拿到下面来，能删能改；删光了也算；密码不拿下来，按删除键删
+            fun edit() = all().firstOrNull { it.hintText?.toString()?.let { h -> "再在这里打字" in h || "填密码" in h } == true }
+            fun shown() = edit()?.let { if (it.isShowingHintText) "" else it.text?.toString().orEmpty() }
+            fun inPage(id: String) = p.js("JSON.stringify({v:document.getElementById('$id').value})").str("v")
+            fun write(t: String) { assertTrue(edit()!!.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t) })); Thread.sleep(300); assertTrue(all().first { it.text?.toString() == "填进去" }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) }
+            fun press(k: Int) { val t = android.os.SystemClock.uptimeMillis(); for (a in 0..1) assertTrue(ui.injectInputEvent(android.view.KeyEvent(t, t, a, k, 0, 0, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, android.view.InputDevice.SOURCE_KEYBOARD), true)) }
+            onMain { p.web.evaluateJavascript("document.getElementById('t').value='1112'") { } }; wait("brought down: ${shown()}", 8_000) { shown() == "1112" }
+            press(android.view.KeyEvent.KEYCODE_DEL); wait("one less: ${shown()}", 5_000) { shown() == "111" }; assertEquals("1112", inPage("t")); assertTrue(all().first { it.text?.toString() == "填进去" }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)); wait("changed: ${inPage("t")}", 5_000) { inPage("t") == "111" }
+            write("改了"); wait("replaced: ${inPage("t")}", 5_000) { inPage("t") == "改了" }; write(""); wait("emptied: ${inPage("t")}", 5_000) { inPage("t") == "" }
+            onMain { p.web.evaluateJavascript("document.getElementById('p').value='abc';document.getElementById('p').focus()") { } }; wait("password again", 8_000) { hint("填密码") }; assertEquals("", shown())
+            press(android.view.KeyEvent.KEYCODE_DEL); wait("password shorter: ${inPage("p").length}", 5_000) { inPage("p") == "ab" }; write("xyz"); wait("password replaced", 5_000) { inPage("p") == "xyz" }; wait("not kept", 5_000) { shown() == "" }; note("browser: editing ok")
             assertTrue(Browser.looking); c.startActivity(android.content.Intent(c, app.fds.MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); wait("not looking", 10_000) { !Browser.looking }
         } finally { Browser.closeAll(); onMain { } }
     }
