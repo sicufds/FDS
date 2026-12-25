@@ -64,7 +64,7 @@ object Browser {
     /** 收起来的页面：下次用时从这里重新打开。 */
     private val left = ConcurrentHashMap<String, String>()
     private lateinit var ctx: Context
-    private lateinit var script: String
+    private lateinit var script: String; private lateinit var stub: String
 
     fun list(): List<Page> = pages.values.sortedByDescending { it.used }
     fun of(subject: String): Page? = pages[subject]
@@ -72,10 +72,11 @@ object Browser {
     fun urlOf(subject: String): String = pages[subject]?.place ?: left[subject].orEmpty()
 
     @Synchronized fun open(c: Context, subject: String, name: String): Page {
-        ctx = c.applicationContext; if (!::script.isInitialized) script = ctx.assets.open("page-read.js").use { it.readBytes().decodeToString() }
+        ctx = c.applicationContext; if (!::script.isInitialized) { fun read(n: String) = ctx.assets.open(n).use { it.readBytes().decodeToString() }
+            script = read("page-read.js"); stub = read("page-frame.js").replace("/*PAGE*/", script) }
         pages[subject]?.let { if (!it.dead) return it.also { p -> p.used = System.currentTimeMillis() }; close(subject) }
         while (pages.size >= MOST) { val old = pages.values.filter { !it.watched && !it.keep }.minByOrNull { it.used } ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "已经开着 $MOST 个页面，都在用。请用户关掉一个"); put(old) }
-        val p = onMain { Page(ctx, subject, name, script) }; pages[subject] = p; note(); main.removeCallbacks(tick); main.postDelayed(tick, 60_000); return p
+        val p = onMain { Page(ctx, subject, name, script, stub) }; pages[subject] = p; note(); main.removeCallbacks(tick); main.postDelayed(tick, 60_000); return p
     }
     /** 收起来，记住停在哪。 */
     private fun put(p: Page) { if (p.place.isNotEmpty()) left[p.subject] = p.place; pages.remove(p.subject); main.post { p.destroy() } }
@@ -124,7 +125,7 @@ object Browser {
 
     /** 一个页面。除了写明的，都要在主线程调用。 */
     @SuppressLint("SetJavaScriptEnabled")
-    class Page internal constructor(private val c: Context, val subject: String, val name: String, private val script: String) {
+    class Page internal constructor(private val c: Context, val subject: String, val name: String, private val script: String, stub: String) {
         @Volatile var used = System.currentTimeMillis()
         /** 用户正打开着看。 */
         @Volatile var watched = false
@@ -158,6 +159,8 @@ object Browser {
         private val display: VirtualDisplay = c.getSystemService(DisplayManager::class.java).createVirtualDisplay("fds-browser", W, H, 160, sink.surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION)
         private val room = Presentation(c, display.display, android.R.style.Theme_Material_Light_NoActionBar)
         internal val web: WebView
+        /** 嵌在网页里、属于别的网站的框。 */
+        internal val frames: Frames
 
         init {
             web = WebView(room.context)
@@ -167,8 +170,9 @@ object Browser {
                 val v = Regex("Chrome/([\\d.]+)").find(userAgentString)?.groupValues?.get(1) ?: "130.0.0.0"
                 userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$v Safari/537.36" }
             CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) }
+            frames = Frames(web).also { it.start(stub) }
             web.webViewClient = object : WebViewClient() {
-                override fun onPageStarted(v: WebView, u: String, icon: Bitmap?) { starts++; at(u) }
+                override fun onPageStarted(v: WebView, u: String, icon: Bitmap?) { starts++; frames.clear(); at(u) }
                 override fun doUpdateVisitedHistory(v: WebView, u: String, reload: Boolean) { at(u); title = v.title.orEmpty() }
                 override fun onPageFinished(v: WebView, u: String) { at(v.url ?: u); title = v.title.orEmpty(); CookieManager.getInstance().flush(); note(); if (u.startsWith("http")) hook() }
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean { val u = r.url
@@ -179,9 +183,7 @@ object Browser {
                     if (PageRules.inside(r.url.host.orEmpty()) && (r.url.scheme == "http" || r.url.scheme == "https")) WebResourceResponse("text/plain", "utf-8", 403, "No", emptyMap(), "".byteInputStream()) else null
                 override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean { dead = true; return true }
             }
-            web.setDownloadListener { u, _, how, mime, size -> val o = PageFiles.offer(u, how, mime, size); val t = taker
-                if (o == null) { said = "网页给的文件是它自己在页面里拼出来的，存不下来"; if (yours) t?.invoke(PageFiles.NONE) }
-                else if (yours && t != null) t(o) else if (file == null) { file = o; said = "网页要下载「${o.name}」${o.sized()}，还没有下。要的话用 browser.download，会先问用户" } }
+            web.setDownloadListener { u, _, how, mime, size -> val o = PageFiles.offer(u, how, mime, size); if (o != null) offer(o) else if (u.startsWith("blob:") || u.startsWith("data:")) grab(u, mime.orEmpty(), 0) else offer(null) }
             web.webChromeClient = object : WebChromeClient() {
                 override fun onShowFileChooser(v: WebView, r: android.webkit.ValueCallback<Array<android.net.Uri>>, p: FileChooserParams): Boolean {
                     val mine = give; val ask = picker; give = null
@@ -200,6 +202,20 @@ object Browser {
             room.window!!.apply { setFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE); setBackgroundDrawable(android.graphics.drawable.ColorDrawable(-1)) }
             room.setContentView(web, android.view.ViewGroup.LayoutParams(-1, -1)); room.show(); web.viewTreeObserver.addOnDrawListener { fresh = true }
         }
+        private fun offer(o: PageFiles.Offer?) { val t = taker
+            if (o == null) { said = "网页给了一个文件，但是拿不出来，存不下来。看看它有没有别的下载方式"; if (yours) t?.invoke(PageFiles.NONE) }
+            else if (yours && t != null) t(o) else if (file == null) { file = o; said = "网页要下载「${o.name}」${o.sized()}，还没有下。要的话用 browser.download，会先问用户" } }
+        /** 网页自己拼出来的文件：先让网页留住它，名字和大小记下来。 */
+        private fun grab(u: String, mime: String, turn: Int) { if (dead) return
+            web.evaluateJavascript("(function(){try{return ${if (turn == 0) "__fdsp.grab(${JsonPrimitive(u)})" else "__fdsp.grabbed()"}}catch(e){return null}})()") { v ->
+                val r = try { Json.parseToJsonElement((Json.parseToJsonElement(v) as JsonPrimitive).content) as JsonObject } catch (_: Exception) { null }
+                if (r?.yes("wait") == true && turn < 20) main.postDelayed({ grab(u, mime, turn + 1) }, 150) else offer(if (r == null || r.num("size") == null) null else PageFiles.made(r.str("name"), mime.ifEmpty { r.str("type") }, r.num("size")!!.toLong(), place)) } }
+        /** 存下网页给的文件，返回名字和大小。在后台线程调用。 */
+        internal fun save(o: PageFiles.Offer, agent: String, from: String = place, stop: (String) -> String? = { null }): Pair<String, Long> = if (!o.made) PageFiles.save(c, o, agent, from, stop)
+            else PageFiles.keep(c, o) { k, size -> val end = SystemClock.uptimeMillis() + 20_000; var v: String? = null
+                while (v == null) { val r = js("__fdsp.piece($k,$size)"); if (r.yes("gone") || SystemClock.uptimeMillis() > end) throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页已经换了，这个文件没有了。回到那一页重新点一次下载"); if (r.yes("wait")) Thread.sleep(15) else v = r.str("v") }
+                android.util.Base64.decode(v, android.util.Base64.DEFAULT) }
+
         /** 这个网站进不进得去。用户自己动手时只拦本机和局域网。 */
         internal fun stop(h: String): String? = if (PageRules.inside(h)) "不能访问本机或局域网地址" else if (yours || subject == USER) null else PageRules.site(CageHost.normal(h)) ?: banned(CageHost.normal(h))
 
@@ -228,10 +244,16 @@ object Browser {
             val s = try { (Json.parseToJsonElement(out ?: "null") as? JsonPrimitive)?.contentOrNull } catch (_: Exception) { null }
             return try { Json.parseToJsonElement(s!!) as JsonObject } catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, if (at != starts) "页面刚刚换了，重新读一次" else "这个页面读不出来") }
         }
+        /** 问这一层：frame 空 = 网页自己，不空 = 嵌着的框。 */
+        internal fun ask(frame: Frames.Frame?, what: String, vararg a: kotlinx.serialization.json.JsonElement): JsonObject = if (frame != null) frames.call(frame, what, *a) else js("__fdsp.$what(${a.joinToString(",")})")
+        /** 光标、手指停在嵌着的框上时，一层层往里问，直到问到真正的那个东西。返回它在哪一层。 */
+        internal fun deep(what: String, vararg a: kotlinx.serialization.json.JsonElement): Pair<Frames.Frame?, JsonObject> { var at: Frames.Frame? = null; var r = ask(null, what, *a)
+            repeat(4) { val f = r["frame"] as? JsonObject ?: return at to r; at = frames.wait(f, at, System.currentTimeMillis() + 800) ?: return at to JsonObject(mapOf("none" to JsonPrimitive(true), "closed" to JsonPrimitive(true)))
+                r = if ("x" in r) ask(at, what, r["x"]!!, r["y"]!!) else ask(at, what, *a) }; return at to r }
         /** 等页面载入、内容不再大变。最多等 most 毫秒。 */
-        internal fun settle(most: Long, first: Long = 250) { val end = SystemClock.uptimeMillis() + most; Thread.sleep(first); var last = -1; var calm = 0
+        internal fun settle(most: Long, first: Long = 250, frame: Frames.Frame? = null) { val end = SystemClock.uptimeMillis() + most; Thread.sleep(first); var last = -1; var calm = 0
             while (SystemClock.uptimeMillis() < end) { if (dead) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这个页面崩溃了，重新打开试试")
-                val o = try { js("__fdsp.state()") } catch (_: ToolException) { null }; val n = o?.num("moved")?.toInt() ?: -2
+                val o = try { js("__fdsp.state()") } catch (_: ToolException) { null }; val n = (o?.num("moved")?.toInt() ?: -2) + (if (frame == null) 0 else try { frames.call(frame, "state").num("moved")?.toInt() ?: 0 } catch (_: ToolException) { return settle(maxOf(500, end - SystemClock.uptimeMillis()), 300) })
                 if (o?.str("ready") == "complete" && kotlin.math.abs(n - last) <= 3) { if (++calm >= 2) return } else calm = 0
                 last = n; Thread.sleep(200) } }
         internal fun load(u: String) { val before = starts; onMain { web.loadUrl(u) }; val end = SystemClock.uptimeMillis() + 8_000; while (starts == before && said.isEmpty() && SystemClock.uptimeMillis() < end) Thread.sleep(50); settle(12_000) }

@@ -74,6 +74,36 @@ internal object BrowserCheck {
         } finally { Browser.close(me) }
     }
 
+    /** 嵌着别的网站的框：智能体读得到、点得到、填得进，密码照样不填；用户点了再打字也填得进。网页自己拼出来的文件，地址马上作废了也存得完整。 */
+    fun boxes(c: android.content.Context, onMain: (() -> Unit) -> Unit, note: (String) -> Unit) {
+        val me = "local:web-test"; val tools = BrowserTool.all(c).associateBy { it.descriptor.id.removePrefix("browser.") }
+        fun use(id: String, vararg p: Pair<String, Any>) = CageRuntime.calledBy(me, Any()) { tools.getValue(id).execute(buildJsonObject { p.forEach { (k, v) -> if (v is Int) put(k, v) else put(k, v.toString()) } }) }
+        fun number(text: String, word: String) = Regex("\\[(\\d+)] [^\\n\\[]*$word").find(text)?.groupValues?.get(1)?.toInt() ?: throw AssertionError("no $word in $text")
+        try {
+            val p = Browser.open(c, me, "测试"); note("browser: frames on ${p.frames.on}, webview ${android.webkit.WebView.getCurrentWebViewPackage()?.versionName}"); assertTrue(p.frames.on)
+            // data: 开头的框和外面不是一家，外面的代码读不进去
+            val box = android.net.Uri.encode("<meta charset=utf-8><body style='margin:0'><input style='width:300px;height:60px' placeholder=账号><input type=password placeholder=密码><button style='height:60px' onclick=\"this.textContent='点过'\">登录</button><select><option>甲<option>乙</select><div style='height:900px'></div><button onclick=\"this.textContent='到底'\">最下面</button></body>")
+            page(p, """<body style="margin:0"><h1>外面</h1><div style="height:2500px"></div><iframe style="width:900px;height:400px;margin-left:50px;border:5px solid" src="data:text/html,$box"></iframe><p>后面</p>
+<button id=e onclick="const d=new Uint8Array(2000000);for(let i=0;i<d.length;i++)d[i]=i%251;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([d]));a.download='销量 表.csv';a.click();URL.revokeObjectURL(a.href)">导出</button><iframe src="https://example.com/" style="width:600px;height:300px"></iframe></body>""", onMain)
+            var t = use("read").str("text"); note("browser: boxes " + t.replace('\n', '|').take(700)); assertTrue(t, t.indexOf("外面") < t.indexOf("账号") && t.indexOf("账号") < t.indexOf("后面"))
+            assertEquals("true", use("type", "n" to number(t, "账号"), "text" to "小明 abc").str("typed")); assertTrue("自己填" in runCatching { use("type", "n" to number(t, "密码"), "text" to "x") }.exceptionOrNull()!!.message!!)
+            assertEquals("true", use("type", "n" to number(t, "下拉"), "text" to "乙").str("typed"))
+            for ((w, then) in listOf("登录" to "点过", "最下面" to "到底")) { val r = use("click", "n" to number(t, "「$w")); note("browser: $w -> ${r.str("text").take(200)}"); assertEquals("true", r.str("changed_only")); assertTrue(r.str("text"), then in r.str("text")) }
+            t = use("read").str("text"); assertTrue(t, "小明 abc" in t && "现在是「乙」" in t && "点过" in t)
+            // 用户的手点一下账号框，再从下面的框里打字
+            val f = p.frames.byNumber(number(t, "账号"))!!; val at = p.ask(f, "at", JsonPrimitive(1)); val out = p.ask(null, "through", JsonPrimitive(f.id), at["cx"]!!, at["cy"]!!); p.tap(out.str("x").toFloat(), out.str("y").toFloat())
+            wait("cursor in the box") { p.deep("active").second.str("label") == "账号" }; assertEquals("true", p.deep("fill", JsonPrimitive("好")).second.str("ok")); assertTrue("好" in p.ask(f, "tell", JsonPrimitive(1)).str("value"))
+            // 真的网站
+            if (try { java.net.InetAddress.getByName("example.com"); true } catch (_: Exception) { false }) assertTrue(t, "〔嵌着的 example.com〕" in t && "example.com 到这里" in t) else note("browser: offline, real box not checked")
+            // 网页自己拼出来的文件
+            use("click", "n" to number(t, "导出")); wait("offers: ${p.said}", 10_000) { p.file != null }; val o = p.file!!; note("browser: made ${o.name} ${o.sized()} ${o.host}"); assertEquals("销量 表.csv", o.name); assertEquals(2_000_000L, o.size); assertTrue(o.made)
+            val s = System.nanoTime(); val (name, size) = p.save(o, ""); note("browser: made file saved as $name $size in ${(System.nanoTime() - s) / 1_000_000} ms"); assertEquals(2_000_000L, size)
+            val id = c.contentResolver.query(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf("_id"), "_display_name=?", arrayOf(name), null)!!.use { assertTrue(it.moveToFirst()); it.getLong(0) }; val u = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, id)
+            val got = c.contentResolver.openInputStream(u)!!.use { it.readBytes() }; c.contentResolver.delete(u, null, null); assertEquals(2_000_000, got.size); assertTrue("content", got.indices.all { (got[it].toInt() and 255) == it % 251 })
+            page(p, "换了", onMain); assertTrue("重新点" in runCatching { p.save(o, "") }.exceptionOrNull()!!.message!!)
+        } finally { Browser.close(me) }
+    }
+
     /** 常驻的页面：FDS 重新启动以后自己回来；有它在时前台服务托着，关掉就都没了。 */
     fun pinned(c: android.content.Context, onMain: (() -> Unit) -> Unit, note: (String) -> Unit) {
         fun served() = c.getSystemService(android.app.NotificationManager::class.java).activeNotifications.firstOrNull { it.id == Browser.NOTE }?.let { it.notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0 }

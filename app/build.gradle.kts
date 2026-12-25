@@ -81,8 +81,8 @@ android {
         // 最低版本暂定 Android 10（API 29），Phase 0 兼容性测试后再最终确定
         minSdk = 30
         targetSdk = 35
-        versionCode = 583
-        versionName = "1.9.318"
+        versionCode = 584
+        versionName = "1.9.319"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Phones are 64-bit ARM; leaving out the other CPU types keeps the text-recognition library from bloating the APK.
         ndk {
@@ -171,6 +171,8 @@ dependencies {
     implementation("androidx.javascriptengine:javascriptengine:1.1.1")
     // On-device Chinese text recognition (used to read screens that give no text to accessibility, e.g. games).
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    // 内置浏览器：和嵌在网页里、属于别的网站的框说话
+    implementation("androidx.webkit:webkit:1.12.1")
     // Runs a GGUF model the user imports, on the phone (chat only).
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

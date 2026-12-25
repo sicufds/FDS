@@ -89,12 +89,12 @@ class BrowserActivity : Activity() {
     @Deprecated("Deprecated in Java") override fun onActivityResult(r: Int, code: Int, d: android.content.Intent?) { val f = chosen ?: return; chosen = null
         val many = d?.clipData?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty(); val l = many.ifEmpty { listOfNotNull(d?.data) }
         f(if (code == RESULT_OK && l.isNotEmpty()) l.toTypedArray() else null) }
-    private fun offered(o: PageFiles.Offer) { val p = page ?: return; if (o === PageFiles.NONE) return say("这个文件是网页自己拼出来的，存不下来"); val agent = p.web.settings.userAgentString; val from = p.place; val c = applicationContext
-        asked("下载「${o.name}」${o.sized()}，存到手机的「下载/FDS」？") { yes -> if (yes) { say("开始下载"); Thread { val t = try { PageFiles.save(c, o, agent, from).let { "已存到「下载/FDS/${it.first}」（${PageFiles.human(it.second)}）" } } catch (e: Exception) { e.message ?: "没有下载成" }
+    private fun offered(o: PageFiles.Offer) { val p = page ?: return; if (o === PageFiles.NONE) return say("这个文件拿不出来，存不下来"); val agent = p.web.settings.userAgentString; val from = p.place; val c = applicationContext
+        asked("下载「${o.name}」${o.sized()}，存到手机的「下载/FDS」？") { yes -> if (yes) { say("开始下载"); Thread { val t = try { p.save(o, agent, from).let { "已存到「下载/FDS/${it.first}」（${PageFiles.human(it.second)}）" } } catch (e: Exception) { e.message ?: "没有下载成" }
             Browser.main.post { android.widget.Toast.makeText(c, t, android.widget.Toast.LENGTH_LONG).show() } }.start() } } }
     /** 手点到了下拉或日期：给一个能点的，选好再写回网页。 */
-    private fun pick(x: Float, y: Float) { val p = page ?: return; work.execute { val r = try { p.js("__fdsp.pick($x,$y)") } catch (_: Exception) { return@execute }; if (r.yes("none")) return@execute
-        runOnUiThread { if (!isFinishing && page === p) choices(r) { v -> work.execute { try { p.js("__fdsp.put($v)") } catch (_: Exception) { } } } } } }
+    private fun pick(x: Float, y: Float) { val p = page ?: return; work.execute { val (at, r) = try { p.deep("pick", JsonPrimitive(x), JsonPrimitive(y)) } catch (_: Exception) { return@execute }; if (r.yes("none")) return@execute
+        runOnUiThread { if (!isFinishing && page === p) choices(r) { v -> work.execute { try { p.ask(at, "put", kotlinx.serialization.json.Json.parseToJsonElement(v)) } catch (_: Exception) { } } } } } }
     private fun choices(r: kotlinx.serialization.json.JsonObject, put: (String) -> Unit) {
         val title = r.str("label").ifEmpty { "请选择" }; val b = android.app.AlertDialog.Builder(this).setTitle(title).setNegativeButton("取消", null); val l = (r["list"] as? kotlinx.serialization.json.JsonArray)?.map { it as kotlinx.serialization.json.JsonObject }
         if (l != null) { val names = l.map { it.str("t") + if (it.yes("off")) "（不能选）" else "" }.toTypedArray(); val on = l.map { it.yes("on") }.toBooleanArray()
@@ -111,14 +111,14 @@ class BrowserActivity : Activity() {
     private fun hide() = getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
     /** 把字填进网页里正选中的框。密码也从这里填，只交给网页，不留下来。 */
     private fun fill(enter: Boolean) { val t = field.text.toString(); if (t.isEmpty() && !enter) return
-        mine { p -> work.execute { val r = try { if (t.isEmpty()) null else p.js("(function(){let e=document.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;while(e&&e.tagName==='IFRAME'&&e.contentDocument)e=e.contentDocument.activeElement;if(!e||!('value'in e||e.isContentEditable))return JSON.stringify({none:true});return JSON.stringify({ok:e.ownerDocument.execCommand('insertText',false,${JsonPrimitive(t)})})})()") } catch (_: Exception) { null }
+        mine { p -> work.execute { val r = try { if (t.isEmpty()) null else p.deep("fill", JsonPrimitive(t)).second } catch (_: Exception) { null }
             if (enter && (t.isEmpty() || r?.yes("ok") == true)) p.key(KeyEvent.KEYCODE_ENTER)
             runOnUiThread { if (t.isEmpty() || r?.yes("ok") == true) field.setText("") else say("先点一下网页里要填的地方") } } } }
 
     /** 网页里选中的是密码框：下面的框也只显示圆点，键盘也不记。框里还有字时不变回来，免得露出来。 */
     private var secret = false; private val aiming = java.util.concurrent.atomic.AtomicBoolean()
     private fun aim() { val p = page ?: return; if (p.dead || !aiming.compareAndSet(false, true)) return
-        try { work.execute { val on = try { p.js("(function(){let e=document.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;while(e&&e.tagName==='IFRAME'&&e.contentDocument)e=e.contentDocument.activeElement;return JSON.stringify({secret:!!e&&e.tagName==='INPUT'&&e.type==='password'})})()").yes("secret") } catch (_: Exception) { secret } finally { aiming.set(false) }
+        try { work.execute { val on = try { p.deep("active").second.yes("secret") } catch (_: Exception) { secret } finally { aiming.set(false) }
             runOnUiThread { if (!isFinishing && page === p && on != secret && (on || field.text.isEmpty())) { secret = on; val text = android.text.InputType.TYPE_CLASS_TEXT
                 field.inputType = if (on) text or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else text; field.typeface = android.graphics.Typeface.DEFAULT; field.setSelection(field.text.length)
                 field.hint = if (on) "在这里填密码，只交给这个网页" else "点网页里的框，再在这里打字" } } } } catch (_: java.util.concurrent.RejectedExecutionException) { aiming.set(false) } }

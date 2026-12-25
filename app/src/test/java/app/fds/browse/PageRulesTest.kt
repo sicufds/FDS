@@ -50,6 +50,16 @@ class PageRulesTest {
         val t = PageText.changes(listOf("登录成功", "[22] 按钮「退出」"), List(9) { "旧$it" }); assertTrue(t, "新出现：\n登录成功\n[22] 按钮「退出」" in t && "不见了：\n旧0" in t && "一共 9 行" in t && "旧7" !in t)
         PageText.changes(List(500) { "一行很长的字".repeat(5) }, emptyList()).let { assertTrue(it.length < 4_200); assertTrue("还有" in it) }
     }
+    @Test fun aBoxFromAnotherSite() {
+        assertNotNull(PageRules.frame("js.stripe.com")); assertNotNull(PageRules.frame("newassets.hcaptcha.com")); assertNotNull(PageRules.frame("www.google.com", "https://www.google.com/recaptcha/api2/anchor")); assertNull(PageRules.frame("www.google.com", "https://www.google.com/maps/embed")); assertNull(PageRules.frame("xui.ptlogin2.qq.com"))
+        assertTrue(PageRules.ad(listOf("x.safeframe.googlesyndication.com"))); assertFalse(PageRules.ad(listOf("example.com")))
+        val m = Seen.MARK; val box = Seen(listOf("〔嵌着的 b.com〕", "[10001] 按钮「好」", "〔b.com 到这里〕"), mapOf(10001 to "按钮「好」"), listOf("[10001] 按钮「好」"), listOf("[10001] 按钮「行」"))
+        val page = Seen(listOf("前", m + "f1", m + "f2", "后"), mapOf(1 to "链接「a」"), listOf("后"), emptyList())
+        page.with(mapOf("f1" to box)).let { assertEquals("前\n〔嵌着的 b.com〕\n[10001] 按钮「好」\n〔b.com 到这里〕\n后", it.lines.joinToString("\n")); assertEquals(setOf(1, 10001), it.names.keys); assertEquals(listOf("后", "[10001] 按钮「好」"), it.added); assertEquals(listOf("[10001] 按钮「行」"), it.gone) }
+        // 刚出现的框，整块都是新的；换得太多就整页重看
+        assertEquals(box.lines, Seen(listOf(m + "f1"), emptyMap(), listOf(m + "f1"), emptyList()).with(mapOf("f1" to box)).added); assertNull(Seen(listOf(m + "f1"), emptyMap(), null, null).with(mapOf("f1" to box)).added)
+    }
+    @Test fun aFileThePageMadeItself() { val o = PageFiles.made("../a:b.csv", "text/csv;charset=utf-8", 7, "https://x.example.com/p"); assertTrue(o.made); assertEquals("x.example.com".takeIf { o.host.isNotEmpty() }.orEmpty(), o.host); assertTrue(o.name, o.name.endsWith(".csv") && '/' !in o.name && ':' !in o.name) }
     @Test fun lookingForOneThing() {
         val page = (1..50).joinToString("\n") { "行$it" } + "\n[3] 按钮「登录」\n尾\nLOGIN 登录 帮助"
         assertEquals("「登录」有 2 处：\n行50\n[3] 按钮「登录」\n尾\nLOGIN 登录 帮助", PageText.find(page, "登录")); assertEquals("「行10」有 1 处：\n行9\n行10\n行11", PageText.find(page, "行10"))

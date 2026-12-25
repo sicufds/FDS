@@ -40,6 +40,13 @@ internal object PageRules {
         if (p.size != 4 || p.any { it == null }) return false
         val (a, b) = p[0]!! to p[1]!!; return a == 0 || a == 10 || a == 127 || a == 169 && b == 254 || a == 172 && b in 16..31 || a == 192 && b == 168 || a == 100 && b in 64..127 || a >= 224 }
 
+    /** 「证明你是真人」的框：智能体不碰。 */
+    private val HUMAN = setOf("recaptcha.net", "hcaptcha.com", "challenges.cloudflare.com", "arkoselabs.com", "funcaptcha.com", "geetest.com", "captcha.qq.com", "captcha.gtimg.com", "captcha-delivery.com")
+    private val ADS = setOf("doubleclick.net", "googlesyndication.com", "googletagmanager.com", "google-analytics.com", "adnxs.com", "taboola.com", "outbrain.com", "criteo.com", "criteo.net", "amazon-adsystem.com", "pos.baidu.com", "cpro.baidu.com", "tanx.com", "adsrvr.org", "rubiconproject.com", "pubmatic.com")
+    fun ad(hosts: Collection<String>) = hosts.any { ADS.hold(it) }
+    /** 嵌在网页里的这一块看不看。 */
+    fun frame(host: String, url: String = ""): String? = if (HUMAN.hold(host) || CageTarget.within(Kind.SITE, host, "google.com") && "/recaptcha/" in url) "这是「证明你是真人」的检查，只能由用户自己做" else site(host)
+
     /** 页面里的一个东西。 */
     class Item(val kind: String, val label: String, val value: String = "", val secret: Boolean = false, val search: Boolean = false, val submit: Boolean = false, val to: String = "", val off: Boolean = false, val on: Boolean? = null)
 

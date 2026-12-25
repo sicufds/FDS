@@ -153,6 +153,7 @@ class LauncherDeviceTest {
     }
 
     @Test fun aBrowserOnAScreenNobodySees() = app.fds.browse.BrowserCheck.run(ctx, { inst.runOnMainSync(it) }) { note(it) }
+    @Test fun aBoxFromAnotherSiteInsideThePage() = app.fds.browse.BrowserCheck.boxes(ctx, { inst.runOnMainSync(it) }) { note(it) }
     @Test fun aBrowserThatTakesAndGivesFiles() = app.fds.browse.BrowserCheck.files(ctx, { inst.runOnMainSync(it) }) { note(it) }
     @Test fun aPinnedPageComesBack() { sh("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS"); app.fds.browse.BrowserCheck.pinned(ctx, { inst.runOnMainSync(it) }) { note(it) } }
     @Test fun theUsersFingerPicksFromAList() { sh("wm dismiss-keyguard"); sh("settings put global hide_error_dialogs 1"); app.fds.browse.BrowserCheck.picks(ctx, ui, { inst.runOnMainSync(it) }) { note(it) } }

@@ -1,6 +1,6 @@
 (function(){
-if(window.__fdsp&&window.__fdsp.v===3){window.__fdsp.hook();return}
-const P={v:3,els:[],ids:new WeakMap(),moved:0};
+if(window.__fdsp&&window.__fdsp.v===4){window.__fdsp.hook();return}
+const P={v:4,els:[],ids:new WeakMap(),moved:0};
 try{new MutationObserver(()=>{P.moved++}).observe(document,{childList:true,subtree:true,characterData:true,attributes:true})}catch(e){}
 const one=s=>String(s||'').replace(/\s+/g,' ').trim();
 const up=e=>(e.tagName||'').toUpperCase();
@@ -46,14 +46,18 @@ for(const[k,v]of x.searchParams){if(JUNK.test(k))continue;if(q.length>=3||v.leng
 let p=plain(x.pathname);if(p.length>90){p=p.slice(0,90);cut=true}
 const own=x.origin===location.origin;if(own&&x.pathname===location.pathname&&!q.length)return plain(x.hash).slice(0,40);
 return(own?'':x.host.replace(/^www\./,''))+(p==='/'&&!own&&!q.length?'':p)+(q.length?'?'+q.join('&'):'')+(cut?'…':'')};
-P.look=()=>{const out=[];let line='',left=30000,frames=0;
+// 嵌着别的网站的框：这边读不进去，给它一个名字，让 FDS 去问框里的那一份
+const names=new WeakMap(),boxes=new Map();let round=0;
+const box=e=>{let id=names.get(e);if(!id){id='f'+Math.random().toString(36).slice(2,12);names.set(e,id);boxes.set(id,e)}
+const r=++round;try{e.contentWindow.postMessage({__fdsf:id,r},'*')}catch(x){}return{id,r}};
+P.look=(base=0)=>{const out=[],frames=[];let line='',left=30000;
 const br=()=>{const t=line.trim();if(t&&t!=='##')out.push({s:t});line=''};
 const walk=n=>{if(--left<0)return;
 if(n.nodeType===3){const t=one(n.data);if(t)line+=(line&&!line.endsWith(' ')?' ':'')+t;return}
 if(n.nodeType!==1&&n.nodeType!==11)return;
 if(n.nodeType===1){const t=up(n);if(SKIP[t]||t==='SVG'||t==='CANVAS')return;if(!shown(n))return;
 if(t==='BR'){br();return}
-if(t==='IFRAME'){let d=null;try{d=n.contentDocument}catch(e){}if(d&&d.body)walk(d.body);else{const r=n.getBoundingClientRect();if(r.width>60&&r.height>30)frames++}return}
+if(t==='IFRAME'){let d=null;try{d=n.contentDocument}catch(e){}if(d&&d.body)walk(d.body);else{const r=n.getBoundingClientRect();if(r.width>60&&r.height>30){const f=box(n);frames.push(f);br();out.push({s:'\u0001'+f.id})}}return}
 const k=kind(n);let r=null;
 if(k){r=n.getBoundingClientRect();if(r.width>=1&&r.height>=1||n.type==='checkbox'||n.type==='radio'){
 const o=what(n);const full=k==='输入框'||k==='下拉'?o.label:label(n);const deep=full.length>80||(k!=='输入框'&&k!=='下拉'&&n.querySelector&&n.querySelector('a[href],button,input,textarea,[role=button]'));
@@ -73,29 +77,37 @@ if(x.text&&x.text!==p.text){const letters=t=>t.replace(/[\d\s.:,万亿kKmM]/g,''
 list.push(x)}
 // 编号跟着东西走：页面没换，同一个东西一直是同一个号
 P.els.forEach((e,i)=>{if(e&&!e.isConnected){P.ids.delete(e);P.els[i]=null}});
-const names={};for(const x of list)if(x.e){let n=P.ids.get(x.e);if(!n){n=P.els.push(x.e);P.ids.set(x.e,n)}x.n=n;const to=x.o.kind==='链接'?where(x.o.kind==='链接'&&x.e.href?x.e.href:''):'';
-x.line=x.o.kind+(x.text?'「'+x.text+'」':'（没有文字）')+(x.also?' '+x.also:'')+x.more+(to?' → '+to:'');names[n]=x.line.slice(0,80)}
+for(const[i,e]of boxes)if(!e.isConnected)boxes.delete(i);
+const found={};for(const x of list)if(x.e){let n=P.ids.get(x.e);if(!n){n=P.els.push(x.e);P.ids.set(x.e,n)}x.n=n;const to=x.o.kind==='链接'?where(x.o.kind==='链接'&&x.e.href?x.e.href:''):'';
+x.line=x.o.kind+(x.text?'「'+x.text+'」':'（没有文字）')+(x.also?' '+x.also:'')+x.more+(to?' → '+to:'');found[base+n]=x.line.slice(0,80)}
 // 一串短链接、短按钮（菜单）写成一行
 const lines=[];for(let i=0;i<list.length;){const x=list[i];const short=y=>y&&y.e&&(y.o.kind==='链接'||y.o.kind==='按钮')&&y.o.kind===x.o.kind&&y.text&&y.text.length<=14&&!y.also&&!y.more&&!y.deep;
-if(x.e&&short(x)){let j=i;while(short(list[j]))j++;if(j-i>=4){for(let a=i;a<j;a+=12)lines.push(x.o.kind+'：'+list.slice(a,Math.min(j,a+12)).map(y=>'['+y.n+'] '+y.text).join('　'));i=j;continue}}
-lines.push(x.e?'['+x.n+'] '+x.line:x.s);i++}
-if(frames)lines.push('（还有 '+frames+' 块嵌在别的网站里的内容，读不出来，可以截图看）');
+if(x.e&&short(x)){let j=i;while(short(list[j]))j++;if(j-i>=4){for(let a=i;a<j;a+=12)lines.push(x.o.kind+'：'+list.slice(a,Math.min(j,a+12)).map(y=>'['+(base+y.n)+'] '+y.text).join('　'));i=j;continue}}
+lines.push(x.e?'['+(base+x.n)+'] '+x.line:x.s);i++}
 // 和上次读的比：页面没换、变得不多，就能只说变化
 const at=location.origin+location.pathname+location.search;const was=P.last&&P.last.at===at?P.last.lines:null;let diff=null;
 if(was){const count=new Map();for(const l of was)count.set(l,(count.get(l)||0)+1);const added=[];for(const l of lines){const c=count.get(l)||0;if(c)count.set(l,c-1);else added.push(l)}
 const gone=[];for(const[l,c]of count)for(let i=0;i<c;i++)gone.push(l);if(added.length+gone.length<=Math.max(12,lines.length*0.6))diff={added,gone}}
 P.last={at,lines};
-return JSON.stringify({title:document.title||'',url:location.href,text:lines.join('\n'),names,count:Object.keys(names).length,diff,cut:left<0,busy:document.readyState!=='complete'})};
+return JSON.stringify({title:document.title||'',url:location.href,text:lines.join('\n'),names:found,frames,diff,cut:left<0,busy:document.readyState!=='complete'})};
 P.tell=i=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});return JSON.stringify(what(e))};
 P.state=()=>JSON.stringify({ready:document.readyState,moved:P.moved,url:location.href});
 P.at=i=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});
 e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const o=what(e);
-let x=0,y=0,f=e.ownerDocument.defaultView;const all=[...e.getClientRects()].filter(r=>r.width>0&&r.height>0);const r=all[0]||e.getBoundingClientRect();
+const f=e.ownerDocument.defaultView;const all=[...e.getClientRects()].filter(r=>r.width>0&&r.height>0);const r=all[0]||e.getBoundingClientRect();
 const cx=r.left+r.width/2,cy=r.top+r.height/2;const hit=(e.getRootNode().elementFromPoint||document.elementFromPoint).call(e.getRootNode().elementFromPoint?e.getRootNode():document,cx,cy);
 if(hit&&hit!==e&&!e.contains(hit)&&!hit.contains(e)&&!(e.labels&&[...e.labels].some(l=>l.contains(hit))))o.under=label(hit).slice(0,40)||up(hit).toLowerCase();
-x=cx;y=cy;while(f!==window&&f.frameElement){const q=f.frameElement.getBoundingClientRect();x+=q.left+f.frameElement.clientLeft;y+=q.top+f.frameElement.clientTop;f=f.parent}
-const v=window.visualViewport;const s=v?v.scale:1;o.x=(x-(v?v.offsetLeft:0))*s*devicePixelRatio;o.y=(y-(v?v.offsetTop:0))*s*devicePixelRatio;
-o.inside=x>=0&&y>=0&&x<innerWidth&&y<innerHeight;return JSON.stringify(o)};
+return JSON.stringify(point(o,cx,cy,f))};
+// 某一层里的位置，换算成整页上的位置。cx、cy 留给外面那一层接着算
+const point=(o,x,y,f)=>{while(f!==window&&f.frameElement){const q=f.frameElement.getBoundingClientRect();x+=q.left+f.frameElement.clientLeft;y+=q.top+f.frameElement.clientTop;f=f.parent}
+const v=window.visualViewport;const s=v?v.scale:1;o.x=(x-(v?v.offsetLeft:0))*s*devicePixelRatio;o.y=(y-(v?v.offsetTop:0))*s*devicePixelRatio;o.cx=x;o.cy=y;
+o.inside=x>=0&&y>=0&&x<innerWidth&&y<innerHeight;return o};
+// 框里的一点在这一层的哪里。框比屏幕高时，把那一点挪到看得见的地方
+P.through=(id,cx,cy)=>{const e=boxes.get(id);if(!e||!e.isConnected)return JSON.stringify({gone:true});const w=e.ownerDocument.defaultView,g=getComputedStyle(e);
+const spot=()=>{const r=e.getBoundingClientRect();return[r.left+e.clientLeft+parseFloat(g.paddingLeft)+cx,r.top+e.clientTop+parseFloat(g.paddingTop)+cy]};
+e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});let[x,y]=spot();
+if(x<0||y<0||x>=w.innerWidth||y>=w.innerHeight){w.scrollBy({left:x<0||x>=w.innerWidth?x-w.innerWidth/2:0,top:y<0||y>=w.innerHeight?y-w.innerHeight/2:0,behavior:'instant'});[x,y]=spot()}
+const o={};const hit=e.getRootNode().elementFromPoint(x,y);if(hit&&hit!==e)o.under=label(hit).slice(0,40)||up(hit).toLowerCase();return JSON.stringify(point(o,x,y,w))};
 P.type=(i,text,more)=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});const o=what(e);
 if(o.secret)return JSON.stringify({secret:true});
 if(o.kind==='下拉'){const c=[...e.options].find(x=>one(x.text)===one(text))||[...e.options].find(x=>one(x.text).includes(one(text)));if(!c)return JSON.stringify({none:true});e.value=c.value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:true,now:one(c.text)})}
@@ -107,17 +119,38 @@ const want='value'in e?(more?e.value+text:text):null;
 let ok=false;try{ok=text===''?d.execCommand('delete'):d.execCommand('insertText',false,text)}catch(x){}
 if(want!==null&&e.value!==want&&!(e.value&&ok)){const p=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value');p&&p.set?p.set.call(e,want):e.value=want;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}
 const now='value'in e?e.value:e.innerText;return JSON.stringify({ok:text===''?!one(now):one(now).includes(one(text)),now:one(now).slice(0,120)})};
-P.active=()=>{let e=document.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e||e===document.body)return JSON.stringify({none:true});return JSON.stringify(what(e))};
+// 光标在哪：一层层往里找；停在别的网站的框上就说是哪个框
+const aim=()=>{let e=document.activeElement;for(let i=0;e&&i<20;i++){if(e.shadowRoot&&e.shadowRoot.activeElement){e=e.shadowRoot.activeElement;continue}
+if(up(e)==='IFRAME'){let d=null;try{d=e.contentDocument}catch(x){}if(!d)return{frame:box(e)};e=d.activeElement;continue}break}return{e}};
+P.active=()=>{const{e,frame}=aim();if(frame)return JSON.stringify({frame});if(!e||up(e)==='BODY')return JSON.stringify({none:true});return JSON.stringify(what(e))};
+// 用户在下面的框里打的字，填到光标那里
+P.fill=t=>{const{e,frame}=aim();if(frame)return JSON.stringify({frame});if(!e||!('value'in e||e.isContentEditable))return JSON.stringify({none:true});return JSON.stringify({ok:e.ownerDocument.execCommand('insertText',false,t)})};
 P.scroll=d=>{const c=document.scrollingElement||document.documentElement;const f=e=>e&&e.scrollHeight>e.clientHeight+40&&/(auto|scroll)/.test(getComputedStyle(e).overflowY);
 let t=c.scrollHeight>innerHeight+40?c:null;if(!t){let e=document.elementFromPoint(innerWidth/2,innerHeight/2);while(e&&!f(e))e=e.parentElement;t=e||c}
 const a=t.scrollTop;t.scrollBy({top:d*(t===c?innerHeight:t.clientHeight)*0.85,behavior:'instant'});return JSON.stringify({moved:Math.abs(t.scrollTop-a)>2,end:t.scrollTop+(t===c?innerHeight:t.clientHeight)>=t.scrollHeight-4})};
 // 下拉、日期、颜色：系统会弹自己的小窗，在这块看不见的屏幕上点不到。不让它弹，改由 FDS 给用户一个能点的
 const own=e=>e&&e.closest?e.closest('select,input[type=date],input[type=time],input[type=datetime-local],input[type=month],input[type=week],input[type=color]'):null;
 const hooked=new WeakSet();
-P.hook=(d=document)=>{if(!hooked.has(d)){hooked.add(d);for(const k of['mousedown','click'])d.addEventListener(k,e=>{if(own(e.composedPath?e.composedPath()[0]:e.target))e.preventDefault()},true)}
+// 网页自己拼出来的文件（blob:、data:）：网址出了这一页就没用，所以在这里留住内容和名字，用户同意了再一块一块交出去
+const blobs=new Map();let late=[],named=null,made=null,part=null;
+const keepFiles=w=>{try{const U=w.URL,mk=U.createObjectURL,rm=U.revokeObjectURL,A=w.HTMLAnchorElement.prototype,ck=A.click,ev=w.EventTarget.prototype.dispatchEvent;
+const name=a=>{try{if(a.hasAttribute('download')&&/^(blob|data):/.test(a.href))named={u:a.href,n:a.getAttribute('download')}}catch(x){}};
+U.createObjectURL=function(b){const u=mk.apply(this,arguments);if(b&&typeof b.slice==='function'&&typeof b.size==='number')blobs.set(u,b);return u};
+// 很多网页点完马上作废这个地址：多留半分钟
+U.revokeObjectURL=function(u){const b=blobs.get(u);if(b){blobs.delete(u);const x={u,b};late.push(x);if(late.length>4)late.shift();setTimeout(()=>{late=late.filter(y=>y!==x)},30000)}return rm.apply(this,arguments)};
+A.click=function(){name(this);return ck.apply(this,arguments)};A.dispatchEvent=function(){name(this);return ev.apply(this,arguments)};
+w.document.addEventListener('click',e=>{const a=e.target&&e.target.closest&&e.target.closest('a[download]');if(a)name(a)},true)}catch(x){}};
+const about=()=>JSON.stringify(!made?{none:true}:made.b?{name:made.n,type:made.b.type||'',size:made.b.size}:made);
+const inline=u=>{const m=/^data:([^,]*),/i.exec(u);if(!m)return null;try{const raw=u.slice(m[0].length),b64=/;base64$/i.test(m[1]);const t=b64?atob(plain(raw)):null;return new Blob([b64?Uint8Array.from(t,c=>c.charCodeAt(0)):plain(raw)],{type:m[1].replace(/;base64$/i,'')})}catch(x){return null}};
+P.grab=u=>{const l=late.find(x=>x.u===u),n=named&&named.u===u?named.n:'',b=blobs.get(u)||(l&&l.b)||inline(u);part=null;
+if(b){made={b,n};return about()}const me=made={wait:true};fetch(u).then(r=>r.blob()).then(b=>{if(made===me)made={b,n}}).catch(()=>{if(made===me)made=null});return about()};
+P.grabbed=about;
+P.piece=(k,size)=>{if(!made||!made.b)return JSON.stringify({gone:true});if(!part||part.k!==k){const me=part={k,v:null};const f=new FileReader();f.onload=()=>{me.v=String(f.result).split(',')[1]||''};f.onerror=()=>{me.bad=true};f.readAsDataURL(made.b.slice(k*size,(k+1)*size))}
+return JSON.stringify(part.bad?{gone:true}:part.v===null?{wait:true}:{v:part.v})};
+P.hook=(d=document)=>{if(!hooked.has(d)){hooked.add(d);if(d.defaultView)keepFiles(d.defaultView);for(const k of['mousedown','click'])d.addEventListener(k,e=>{if(own(e.composedPath?e.composedPath()[0]:e.target))e.preventDefault()},true)}
 for(const f of d.querySelectorAll('iframe')){let c=null;try{c=f.contentDocument}catch(x){}if(c)P.hook(c)}};
 P.pick=(x,y)=>{const v=window.visualViewport,s=(v?v.scale:1)*devicePixelRatio;let cx=x/s+(v?v.offsetLeft:0),cy=y/s+(v?v.offsetTop:0),e=document.elementFromPoint(cx,cy);
-for(let i=0;e&&i<20;i++){if(e.shadowRoot){const q=e.shadowRoot.elementFromPoint(cx,cy);if(!q||q===e)break;e=q}else if(up(e)==='IFRAME'){let d=null;try{d=e.contentDocument}catch(x){}if(!d)break;const r=e.getBoundingClientRect();cx-=r.left+e.clientLeft;cy-=r.top+e.clientTop;e=d.elementFromPoint(cx,cy)}else break}
+for(let i=0;e&&i<20;i++){if(e.shadowRoot){const q=e.shadowRoot.elementFromPoint(cx,cy);if(!q||q===e)break;e=q}else if(up(e)==='IFRAME'){let d=null;try{d=e.contentDocument}catch(x){}const r=e.getBoundingClientRect();cx-=r.left+e.clientLeft;cy-=r.top+e.clientTop;if(!d)return JSON.stringify({frame:box(e),x:cx*devicePixelRatio,y:cy*devicePixelRatio});e=d.elementFromPoint(cx,cy)}else break}
 e=own(e);if(!e||e.disabled||e.readOnly)return JSON.stringify({none:true});P.sel=e;
 if(up(e)==='SELECT')return JSON.stringify({label:label(e).slice(0,60),many:e.multiple,list:[...e.options].slice(0,500).map(o=>({t:one(o.text).slice(0,120)||'（空）',on:o.selected,off:o.disabled||!!(o.parentElement&&o.parentElement.disabled)}))});
 return JSON.stringify({label:label(e).slice(0,60),when:e.type,now:e.value})};
