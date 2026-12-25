@@ -62,7 +62,7 @@ class LauncherService : Service() {
     private fun over(problem: String) {
         finder?.cancel(); finder = null; free(); BuiltInShell.problem = problem; val ok = problem.isEmpty() && BuiltInShell.ready()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        if (problem != "已取消") nm.notify(NOTE + 1, base(if (ok) "高级权限已启动" else "没有启动", if (ok) "现在可以关掉无线调试。手机重启后要再启动一次" else problem).setTimeoutAfter(60_000).setAutoCancel(true).build())
+        if (problem != "已取消") nm.notify(NOTE + 1, base(if (ok) "高级权限已启动" else "没有启动", if (ok) (if (BuiltInShell.usbDebugging(this)) "现在可以关掉无线调试，「USB 调试」留着别关。手机重启后要再启动一次" else "先别关无线调试：到开发者选项打开「USB 调试」（不用插线）以后再关，不然服务会跟着停") else problem).setTimeoutAfter(60_000).setAutoCancel(true).build())
         stopSelf()
     }
     private fun free() { gate?.let { confirmationGate.release(it) }; gate = null }

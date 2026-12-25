@@ -42,7 +42,12 @@ object BuiltInShell {
 
     fun state(): State = when { !supported -> State.UNSUPPORTED; ready() -> State.READY; saved?.paired == true -> State.OFF; else -> State.UNPAIRED }
     /** 连接断了要马上知道，不能等到执行命令才发现。对面不会主动说话，读得到东西就是断了。 */
-    fun ready(): Boolean { val l = live ?: return false; if (!lock.tryAcquire()) return true
+    fun ready(): Boolean { val l = live ?: return false
+        // 界面线程上不能碰网络，读一下就会闪退：先按现在知道的回答，另开线程去查，断了的话下一次就知道
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { if (!checking) { checking = true; Thread({ try { check(l) } finally { checking = false } }, "fds-launcher-check").start() }; return live === l }
+        return check(l) }
+    @Volatile private var checking = false
+    private fun check(l: Live): Boolean { if (!lock.tryAcquire()) return true
         return try { l.s.soTimeout = 1; try { l.i.read(); drop(l); false } catch (_: java.net.SocketTimeoutException) { true } catch (_: java.io.IOException) { drop(l); false } } finally { lock.release() } }
 
     /** 配对。阻塞，在后台线程用；失败时抛出，message 可以直接给用户看。 */
@@ -129,10 +134,13 @@ object BuiltInShell {
     internal fun closeScreen(id: Int) { screen(ShellWire.CLOSE, id) }
     internal fun run2(command: String) = run(command, 5_000)
     private fun drop(l: Live) { if (live === l) live = null; try { l.s.close() } catch (_: Exception) { } }
+    /** 「USB 调试」开着（不用插线）：关掉无线调试时，系统的调试服务还在，FDS 的服务就不会跟着被结束。 */
+    fun usbDebugging(c: Context): Boolean = Settings.Global.getInt(c.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
     /** 真的问一声，不只看连接在不在。 */
     fun ping(): Boolean = try { run("id -u", 3_000).let { it.first == 0 && it.second.trim() in setOf("0", "2000") } } catch (_: Exception) { false }
 
-    fun stop() { val l = live ?: return; lock.acquire(); try { l.o.writeInt(ShellWire.STOP); l.o.flush() } catch (_: Exception) { } finally { drop(l); lock.release() } }
+    fun stop() { if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) Thread { halt() }.apply { start(); join(1_500) } else halt() }
+    private fun halt() { val l = live ?: return; lock.acquire(); try { l.o.writeInt(ShellWire.STOP); l.o.flush() } catch (_: Exception) { } finally { drop(l); lock.release() } }
     /** 停掉服务并删除本机的钥匙。系统「已配对的设备」里那一条要用户自己删。 */
     @Synchronized fun forget() { stop(); try { door?.close() } catch (_: Exception) { }; door = null; KeyVault(app).clear(SLOT); saved = null; problem = "" }
 }

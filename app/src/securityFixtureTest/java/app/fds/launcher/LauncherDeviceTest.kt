@@ -194,6 +194,8 @@ class LauncherDeviceTest {
         val stop = app.fds.OwnerDevice.blockers(); note("owner blockers: $stop")
         if (stop.isEmpty()) { note("owner: " + app.fds.OwnerDevice.enable(ctx)); assertTrue(app.fds.OwnerDevice.active(ctx)); note("owner exit: " + app.fds.OwnerDevice.exit(ctx)); assertFalse(app.fds.OwnerDevice.active(ctx)); assertFalse(ctx.packageName in sh("dpm list-owners")) }
 
+        // 界面上每秒都会问一次，不能碰网络
+        inst.runOnMainSync { repeat(3) { assertTrue(BuiltInShell.ready()); assertEquals(BuiltInShell.State.READY, BuiltInShell.state()) } }; Thread.sleep(300); assertTrue(BuiltInShell.ready())
         ownScreen(); twoHands()
 
         // 关掉无线调试以后还在不在：各家不一样，只记下来
