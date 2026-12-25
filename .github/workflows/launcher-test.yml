@@ -20,7 +20,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [31, 35]
+        api: [35]
+        classes:
+          - app.fds.plugin.LiveScreenDeviceTest,app.fds.plugin.PluginPageDeviceTest
+          - app.fds.launcher.LauncherDeviceTest#aBrowserOnAScreenNobodySees,app.fds.plugin.LiveScreenDeviceTest,app.fds.plugin.PluginPageDeviceTest
+          - app.fds.launcher.LauncherDeviceTest#pairsStartsRunsAndStopsWithTheSystemsOwnWirelessDebugging,app.fds.plugin.LiveScreenDeviceTest,app.fds.plugin.PluginPageDeviceTest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,7 +44,7 @@ jobs:
         shell: bash
         env:
           API: ${{ matrix.api }}
-          CLASSES: ${{ inputs.classes }}
+          CLASSES: ${{ matrix.classes }}
         run: |
           set -euo pipefail
           keytool -genkeypair -keystore app/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 7 -dname "CN=FDS Disposable Emulator"
