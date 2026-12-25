@@ -79,7 +79,7 @@ object Browser {
     private fun put(p: Page) { if (p.place.isNotEmpty()) left[p.subject] = p.place; pages.remove(p.subject); main.post { p.destroy() } }
     fun lastOf(subject: String): String? = left.remove(subject)
     fun close(subject: String) { save(subject, null); left.remove(subject); pages.remove(subject)?.let { p -> main.post { p.destroy() } }; if (::ctx.isInitialized) note() }
-    fun closeAll() { if (::ctx.isInitialized) store().edit().clear().apply(); left.clear(); pages.keys.toList().forEach(::close) }
+    fun closeAll() { if (::ctx.isInitialized) store().edit().clear().apply(); left.clear(); pages.keys.toList().forEach(::close); if (::ctx.isInitialized) note() }
 
     // ---- 常驻 ----
 
