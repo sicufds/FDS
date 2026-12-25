@@ -124,7 +124,7 @@ class BrowserTool private constructor(private val context: Context, private val 
         for (x in (r["frames"] as? JsonArray).orEmpty().take(8)) { val o = x as JsonObject; val id = o.str("id")
             val f = p.frames.wait(o, parent, end); if (f == null) { out[id] = only("（这里嵌着一块别的网站的内容，读不出来，可以截图看）"); continue }; if (PageRules.ad(f.hosts)) continue
             val why = f.hosts.firstNotNullOfOrNull { PageRules.frame(it, f.url) ?: p.stop(it) }; if (why != null) { out[id] = only("（这里嵌着 ${f.host} 的一块：$why）"); continue }
-            val s = try { val v = p.ask(f, "look", JsonPrimitive(p.frames.base(id))); if (deep < 2) inside(p, v, f, deep + 1) else Seen.of(v).with(emptyMap()) } catch (_: ToolException) { only("（这里嵌着 ${f.host} 的一块，还没载入好）") }
+            val s = try { val v = p.ask(f, "look", JsonPrimitive(p.frames.base(id))); if (v.str("error").isNotEmpty()) only("（这里嵌着 ${f.host} 的一块，读不出来，可以截图看）") else if (deep < 2) inside(p, v, f, deep + 1) else Seen.of(v).with(emptyMap()) } catch (_: ToolException) { only("（这里嵌着 ${f.host} 的一块，还没载入好）") }
             if (s.lines.isNotEmpty()) out[id] = Seen(listOf("〔嵌着的 ${f.host}〕") + s.lines + "〔${f.host} 到这里〕", s.names, s.added, s.gone) }
         return Seen.of(r).with(out) }
     private fun only(t: String) = Seen(listOf(t), emptyMap(), emptyList(), emptyList())

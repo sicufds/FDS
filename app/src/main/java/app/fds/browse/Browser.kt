@@ -176,6 +176,8 @@ object Browser {
                 override fun doUpdateVisitedHistory(v: WebView, u: String, reload: Boolean) { at(u); title = v.title.orEmpty() }
                 override fun onPageFinished(v: WebView, u: String) { at(v.url ?: u); title = v.title.orEmpty(); CookieManager.getInstance().flush(); note(); if (u.startsWith("http")) hook() }
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean { val u = r.url
+                    // 嵌在网页里的预览（例如 PDF）常是网页自己拼出来的，不是要打开别的应用
+                    if (!r.isForMainFrame && u.scheme in setOf("about", "data", "blob")) return false
                     if (u.scheme != "https" && u.scheme != "http") { said = "网页想打开别的应用，没有让它打开"; return true }
                     if (!r.isForMainFrame) return false
                     val no = stop(u.host.orEmpty()) ?: return false; said = "没有去 ${u.host}：$no"; return true }
