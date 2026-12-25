@@ -3,6 +3,11 @@ name: Launcher Test
 # 只跑内置高级权限的设备测试：和模拟器里系统自己的无线调试配对、启动。
 on:
   workflow_dispatch:
+    inputs:
+      classes:
+        description: Which device tests to run (class or class#method, separated by commas)
+        type: string
+        default: app.fds.launcher.LauncherDeviceTest
 
 permissions:
   contents: read
@@ -35,6 +40,7 @@ jobs:
         shell: bash
         env:
           API: ${{ matrix.api }}
+          CLASSES: ${{ inputs.classes }}
         run: |
           set -euo pipefail
           keytool -genkeypair -keystore app/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 7 -dname "CN=FDS Disposable Emulator"
@@ -53,7 +59,7 @@ jobs:
           adb -s emulator-5554 shell settings put global hide_error_dialogs 1
           adb -s emulator-5554 logcat -b main,system,crash -v time > out/device.log &
           code=0
-          gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.fds.launcher.LauncherDeviceTest || code=$?
+          gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$CLASSES" || code=$?
           sleep 2
           grep -h 'NOTICE ' out/device.log | sed 's/.*NOTICE /::notice::/' | cut -c1-220 || true
           python3 - <<'PY'
