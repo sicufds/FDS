@@ -104,10 +104,19 @@ fun main() {
         println("PASS $mode $result")
     }
 
-    for(bad in listOf("localhost","12315.cn.evil","fake12315.cn","127.0.0.1","a..12315.cn","a@12315.cn"))
-        check(!GatewayBrowser.valid(bad))
-    check(GatewayBrowser.valid("login.12315.cn"))
+    for(ip in listOf("127.0.0.1","169.254.169.254","10.1.1.1","::1","fc00::1","fe80::1","2001:db8::1","2002::1"))
+        check(!GatewayBrowser.publicIp(InetAddress.getByName(ip)))
     run {
+        val secret="test-key".toByteArray()
+        val dns=DatagramSocket(0,home)
+        dns.soTimeout=15000
+        kotlin.concurrent.thread(isDaemon=true){
+            repeat(2){
+                val p=DatagramPacket(ByteArray(4096),4096)
+                dns.receive(p)
+                dns.send(p)
+            }
+        }
         val alive=AtomicBoolean(true)
         val ready=ArrayBlockingQueue<Int>(1)
         val transport=GatewayRelay()
@@ -136,11 +145,17 @@ fun main() {
             runCatching {
                 GatewayCheck({alive.get()},true) {}.browserExit(
                     GatewayCheck.deviceContext(manager("server"),false){it.contentEquals(cp)},
-                    {transport.waitForClient(it);ready.put(it)}){host,s ->
-                    check(host=="www.12315.cn")
-                    count.incrementAndGet()
-                    s.connect(InetSocketAddress(home,origin.localPort))
-                }
+                    {transport.waitForClient(it);ready.put(it)},object:GatewayBrowser.Egress {
+                        override fun tcp(s:Socket,remote:InetSocketAddress){
+                            check(remote.port in 8001..8004)
+                            count.incrementAndGet()
+                            s.connect(InetSocketAddress(home,origin.localPort))
+                        }
+                        override fun udp(s:DatagramSocket,remote:InetSocketAddress){
+                            check(remote.port==53 || remote.port==443)
+                            s.connect(InetSocketAddress(home,dns.localPort))
+                        }
+                    })
             }.onFailure { if(alive.get()) it.printStackTrace() }
         }
         ready.poll(5,TimeUnit.SECONDS)!!
@@ -182,21 +197,43 @@ fun main() {
             runCatching {
                 GatewayCheck({alive.get()},true) {}.browserClient(dest,
                     GatewayCheck.deviceContext(manager("client"),true){it.contentEquals(sp)},
-                    proxy,{allow.get()},{started.countDown()})
+                    proxy,secret,{started.countDown()})
             }.onFailure { if(alive.get()) it.printStackTrace() }
         }
         check(started.await(6,TimeUnit.SECONDS))
-        fun rejected(destName:String){
-            Socket(home,proxy.localPort).use {
-                it.soTimeout=4000
-                it.getOutputStream().write("CONNECT $destName HTTP/1.1\r\n\r\n".toByteArray())
-                check(try{it.getInputStream().read()==-1}catch(_:SocketException){true})
+        fun auth(s:Socket,key:ByteArray=secret){
+            s.soTimeout=5000
+            val out=s.getOutputStream()
+            val input=DataInputStream(s.getInputStream())
+            out.write(byteArrayOf(5,1,2))
+            check(input.readUnsignedShort()==1282)
+            out.write(byteArrayOf(1,3,102,100,115,key.size.toByte())+key)
+            check(input.readUnsignedShort()==256)
+        }
+        fun start(s:Socket,cmd:Int,dst:InetSocketAddress){
+            s.getOutputStream().write(byteArrayOf(5,cmd.toByte(),0)+GatewayBrowser.encode(dst))
+            val response=ByteArray(10)
+            DataInputStream(s.getInputStream()).readFully(response)
+            check(response[0].toInt()==5 && response[1].toInt()==0)
+        }
+        Socket(home,proxy.localPort).use { check(runCatching{auth(it,byteArrayOf(1))}.exceptionOrNull() is EOFException) }
+        Socket(home,proxy.localPort).use {
+            auth(it)
+            check(runCatching{start(it,1,InetSocketAddress(home,80))}.exceptionOrNull() is EOFException)
+        }
+        Socket(home,proxy.localPort).use {
+            auth(it); start(it,5,InetSocketAddress("0.0.0.0",0))
+            for(dst in listOf(InetSocketAddress("223.5.5.5",53),InetSocketAddress("2606:4700:4700::1111",443))){
+                val a=GatewayBrowser.encode(dst)
+                val data=ByteArray(1200){ it.toByte() }
+                val packet=byteArrayOf(4,176.toByte(),(3+a.size).toByte())+a+data
+                it.getOutputStream().write(packet)
+                val back=ByteArray(packet.size)
+                DataInputStream(it.getInputStream()).readFully(back)
+                check(packet.contentEquals(back))
             }
         }
-        rejected("www.12315.cn:443")
-        allow.set(true)
-        rejected("www.12315.cn:80")
-        rejected("www.12315.cn.evil:443")
+        dns.close()
         check(count.get()==0)
         val ok=AtomicInteger()
         val jobs=(1..4).map { i ->
@@ -204,9 +241,8 @@ fun main() {
                 Socket(home,proxy.localPort).use {
                     it.soTimeout=12000
                     val input=DataInputStream(it.getInputStream())
-                    it.getOutputStream().write("CONNECT www.12315.cn:443 HTTP/1.1\r\n\r\n".toByteArray())
-                    val header="HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray()
-                    check(ByteArray(header.size).also(input::readFully).contentEquals(header))
+                    auth(it)
+                    start(it,1,InetSocketAddress(if(i%2==0) "2606:4700:4700::1111" else "1.1.1.1",8000+i))
                     val bytes=ByteArray(32768){(it+i).toByte()}
                     it.getOutputStream().write(bytes)
                     check(ByteArray(bytes.size).also(input::readFully).contentEquals(bytes))
@@ -219,6 +255,6 @@ fun main() {
         client.join(4000);server.join(4000)
         remote.close();transport.close();proxy.close();origin.close()
         check(!client.isAlive && !server.isAlive && tools.get()==0 && count.get()==4 && ok.get()==4)
-        println("PASS browser relay: UID, port, domain, 4 concurrent streams, revoke")
+        println("PASS VPN relay: auth, private IP, UDP 53/443, IPv4/IPv6, 4 TCP streams, revoke")
     }
 }

@@ -47,7 +47,7 @@ internal class GatewayCheck(
         }
     }
 
-    private val PURPOSE=if(browserMode) "fds-gateway-browser-1" else "fds-gateway-p0"
+    private val PURPOSE=if(browserMode) "fds-gateway-ip-2" else "fds-gateway-p0"
     private val resources = CopyOnWriteArrayList<Closeable>()
     private val stopped = AtomicBoolean()
     private val used = AtomicBoolean()
@@ -57,7 +57,7 @@ internal class GatewayCheck(
         timer.scheduleAtFixedRate({
             if (!runCatching(live).getOrDefault(false)) close()
         }, 200, 200, TimeUnit.MILLISECONDS)
-        timer.schedule({ close() }, 300, TimeUnit.SECONDS)
+        if (!browserMode) timer.schedule({ close() }, 300, TimeUnit.SECONDS)
     }
     override fun close() {
         if (stopped.compareAndSet(false,true)) {
@@ -90,18 +90,19 @@ internal class GatewayCheck(
         timer.schedule({ close() },30,TimeUnit.SECONDS)
         guard()
     }
-    fun browserExit(ctx:SSLContext,ready:(Int)->Unit,dial:(String,Socket)->Unit)=use {
+    fun browserExit(ctx:SSLContext,ready:(Int)->Unit,dial:GatewayBrowser.Egress)=use {
         check(browserMode && used.compareAndSet(false,true))
         guard()
         val listener=keep(ServerSocket(0,1,InetAddress.getLoopbackAddress()))
+        listener.soTimeout=300000
         ready(listener.localPort)
         val raw=keep(listener.accept())
         listener.close()
         val peer=secure(raw,ctx,false)
-        stage("12315 浏览器出口已连接")
+        stage("公网 VPN 出口已连接")
         keep(GatewayBrowser(peer,live)).exit(dial)
     }
-    fun browserClient(endpoint:InetSocketAddress,ctx:SSLContext,proxy:ServerSocket,allow:(Socket)->Boolean,ready:()->Unit)=use {
+    fun browserClient(endpoint:InetSocketAddress,ctx:SSLContext,proxy:ServerSocket,secret:ByteArray,ready:()->Unit)=use {
         check(browserMode && used.compareAndSet(false,true))
         guard()
         val raw=keep(Socket())
@@ -109,7 +110,7 @@ internal class GatewayCheck(
         val peer=secure(raw,ctx,true)
         guard()
         ready()
-        keep(GatewayBrowser(peer,live)).browser(proxy,allow)
+        keep(GatewayBrowser(peer,live)).browser(proxy,secret)
     }
 
     fun serve(address: InetSocketAddress, ctx: SSLContext, ready: (Int) -> Unit,

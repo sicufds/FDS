@@ -33,6 +33,7 @@ internal class LinkHost(
     private val line = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fds-link").apply { isDaemon = true } }
     @Volatile private var net: Net? = null
     private class Peer(val channel: LinkChannel, var firstDaily: Boolean) {
+        var streamLast=System.nanoTime()
         var stream: ((ByteArray?) -> Unit)? = null
          @Volatile var link = ""; @Volatile var hello = false }
     private val peers = java.util.concurrent.ConcurrentHashMap<String, Peer>()
@@ -65,6 +66,7 @@ internal class LinkHost(
                 }
                 if (p.stream != null) return
             }
+            if (p.stream != null) p.streamLast = System.nanoTime()
             p.stream?.invoke(f.body) ?: p.channel.receive(f.body)
         }
         LinkFrame.OPEN -> open(f.sid, f.body.singleOrNull())
@@ -86,7 +88,8 @@ internal class LinkHost(
         // 迟迟不完成握手、长时间没有动静都断开；控制端要用时会重新连
         val watch = arrayOfNulls<java.util.concurrent.ScheduledFuture<*>>(1); val began = System.nanoTime()
         watch[0] = line.scheduleWithFixedDelay({ val t = System.nanoTime(); if (ch.dead) watch[0]?.cancel(false)
-            else if (ch.peer == null && t - began > (if (peer.stream == null) 15e9 else 40e9).toLong() || t - ch.last > IDLE_NS && !busy(peer.link)) ch.close("长时间没有动静") }, 5, 5, TimeUnit.SECONDS)
+            else if (peer.stream != null) { if (t - peer.streamLast > 90_000_000_000L) ch.close("中转通道超时") }
+            else if (ch.peer == null && t - began > 15_000_000_000L || t - ch.last > IDLE_NS && !busy(peer.link)) ch.close("长时间没有动静") }, 5, 5, TimeUnit.SECONDS)
         ch.start()
     }
     private fun JsonObjectBuilder.hello() { put("proto", 1); put("fds", version.take(40)); put("sdk", sdk); put("max_message", LinkWire.MAX); put("max_inflight", StepLedger.MAX_LIVE); put("features", buildJsonArray { add("image") }) }

@@ -37,9 +37,9 @@ class GatewayActivity : Activity() {
             stopCheck()
             stopService(android.content.Intent(this,GatewayVpn::class.java))
         }
-        label("浏览器实验 · 先在国内端允许出口，再在海外端启用 Chrome VPN。仅中转，12315.cn 与子域 HTTPS，5 分钟或 32 MiB。出口端请留在此页。Chrome 其他标签页也受影响。系统撤销或停止 VPN 后恢复原网络。")
-        for (r in rows(true)) button("国内 · 允许浏览器出口 · ${r.name}") { startCheck(r,true,true) }
-        for (r in rows(false)) button("海外 · 启用 Chrome VPN · ${r.name}") {
+        label("通用 VPN · 当前用户下除 FDS 外的应用共用另一台手机的 Wi-Fi 公网出口。支持 TCP、UDP 和 DNS。DNS 默认经出口访问 223.5.5.5 和 119.29.29.29。出口需保持前台，连接持续到停止或断开。")
+        for (r in rows(true)) button("出口端 · 允许公网出口 · ${r.name}") { startCheck(r,true,true) }
+        for (r in rows(false)) button("使用端 · 启用通用 VPN · ${r.name}") {
             val consent=VpnService.prepare(this)
             if(consent!=null) {
                 status.text="批准系统 VPN 后请再次点启用"
@@ -73,7 +73,7 @@ class GatewayActivity : Activity() {
     private fun startCheck(row:LinkRegistry.Row, exit:Boolean, browser:Boolean=false) {
         if(current!=null) return
         val prompt=android.hardware.biometrics.BiometricPrompt.Builder(this)
-            .setTitle(if(browser) (if(exit) "允许 12315 浏览器出口" else "启用 Chrome 专用 VPN") else if(exit) "允许一次 12315 出口检查" else "通过配对手机检查 12315")
+            .setTitle(if(browser) (if(exit) "允许通用公网出口" else "启用通用 VPN") else if(exit) "允许一次 12315 出口检查" else "通过配对手机检查 12315")
             .setSubtitle("配对公钥标识 · ${row.pin.take(12)}")
             .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
@@ -95,7 +95,7 @@ class GatewayActivity : Activity() {
             GatewayVpn.ticket.set(row)
             try {
                 startForegroundService(android.content.Intent(this,GatewayVpn::class.java))
-                status.text="请查询 VPN 状态，已连接后在 Chrome 打开 www.12315.cn"
+                status.text="请查询 VPN 状态，连接后可切换到其他应用"
             } catch(_:Exception){ GatewayVpn.ticket.set(null); status.text="无法启动 VPN" }
             return
         }
@@ -117,7 +117,7 @@ class GatewayActivity : Activity() {
                 fun wifi()=cm.getNetworkCapabilities(net)?.run {
                     hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 } == true
-                fun live()=active.get() && SystemClock.elapsedRealtime()<until && cm.activeNetwork==net &&
+                fun live()=active.get() && (browser || SystemClock.elapsedRealtime()<until) && cm.activeNetwork==net &&
                     (!exit || wifi()) && rows(exit).any { it.id==row.id && it.pin==row.pin }
                 check(live())
                 val alias=if(exit) LinkKeys.EXECUTOR else row.extra.getValue("alias")
@@ -128,7 +128,7 @@ class GatewayActivity : Activity() {
                     running=checkup
                     if(exit) {
                         val props=requireNotNull(cm.getLinkProperties(net))
-                        val local=props.linkAddresses.map { it.address }.first { it is Inet4Address && !it.isLinkLocalAddress }
+                        val local=if(browser) InetAddress.getLoopbackAddress() else props.linkAddresses.map { it.address }.first { it is Inet4Address && !it.isLinkLocalAddress }
                         val listen=if(ip.isEmpty()) InetSocketAddress(InetAddress.getLoopbackAddress(),0)
                             else InetSocketAddress(local,GatewayCheck.PORT)
                         fun dial(host:String,socket:Socket) {
@@ -148,8 +148,29 @@ class GatewayActivity : Activity() {
                         if(browser) {
                             checkup.browserExit(ctx,{
                                 relay.waitForClient(it)
-                                show("浏览器出口等待连接，请保持本页打开")
-                            },::dial)
+                                show("公网出口等待连接，请保持本页打开")
+                            },object:GatewayBrowser.Egress {
+                                private fun checkTarget(dst:InetSocketAddress){
+                                    check(live() && GatewayBrowser.publicIp(dst.address))
+                                    val links=cm.allNetworks.map { requireNotNull(cm.getLinkProperties(it)) }
+                                    check(links.none { lp ->
+                                        lp.linkAddresses.any { it.address==dst.address } ||
+                                        lp.routes.any { !it.isDefaultRoute && it.matches(dst.address) }
+                                    })
+                                }
+                                override fun tcp(s:Socket,remote:InetSocketAddress){
+                                    checkTarget(remote)
+                                    net.bindSocket(s)
+                                    check(live())
+                                    s.connect(remote,10000)
+                                }
+                                override fun udp(s:DatagramSocket,remote:InetSocketAddress){
+                                    checkTarget(remote)
+                                    net.bindSocket(s)
+                                    check(live())
+                                    s.connect(remote)
+                                }
+                            })
                         } else {
                             checkup.serve(listen,ctx,{
                             if(ip.isEmpty()) {
