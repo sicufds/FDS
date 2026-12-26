@@ -160,7 +160,7 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
                         Text("换 ›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
                     }
                 }
-                Text("权限：从 C 级「仅对话」开始，只能聊天。建好后点「权限」调整，它才能做事。", style = MaterialTheme.typography.bodySmall,
+                Text("权限：从 C 级「仅对话」开始，只能聊天和跑隔离代码。建好后点「权限」调整，它才能做事。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
                 Text("它是谁", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp))
                 OutlinedTextField(persona, { persona = it.take(2000); if (AgentTemplates.byId(tpl).let { t -> fill(t) != persona }) tpl = "blank" },

@@ -220,7 +220,7 @@ internal fun ChatPage(
                     // 1.9.190：去掉预设快捷句（和行动页一致：能说的都在输入框里说）；陪伴关着时不用聊天口吻
                     val compOn = remember { OptionalFeatures.isOn(c, "companion") }
                     val chatOnly = level == app.fds.core.cage.CageNetworkPolicy.Level.CHAT
-                    Text(if (chatOnly) "现在是 C 级「仅对话」：可以聊天，不能查资料、动文件或操作手机。\n想让它做事，先调整权限。"
+                    Text(if (chatOnly) "现在是 C 级「仅对话」：可以聊天，也能在隔离环境里跑代码，碰不到你的手机和文件。\n想让它查资料、操作手机，先调整权限。"
                         else if (compOn) "想聊什么都可以。要办的小事也能在这儿说，大任务去「行动」页。"
                         else "直接说要做什么：改手机里的文件、查资料、整理表格、操作手机都行。\n每一步都能看到，改坏了能撤回。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -241,7 +241,7 @@ internal fun ChatPage(
                         if (!proactive) UserBubble(ChatView.userText(t.task))
                         AiBubble(name, if (proactive) "她来找你" else "") {
                             // 1.9.15：最后一条回答上面留着时间线（她边做边汇报的话），点一下收起
-                            val tl = if (i == turns.size - 1 && !running) (try { TaskConsole.thoughts() } catch (e: Throwable) { emptyList() }) else emptyList()
+                            val tl = if (i == turns.size - 1 && !running) (try { TaskConsole.thoughts(t.task) } catch (e: Throwable) { emptyList() }) else emptyList()
                             if (tl.isNotEmpty()) {
                                 var tOpen by remember(t.timeMs) { mutableStateOf(true) }
                                 Text("做了哪些事 · ${tl.size} 步 " + (if (tOpen) "▴" else "›"), style = Type.small,
@@ -252,7 +252,8 @@ internal fun ChatPage(
                             }
                             SelectionContainer { Column { AnswerText(PersonaGuard.fix(t.answer), 14) } }
                             if (i == turns.size - 1 && !running) SeePage(c, roleId)
-                            if (i == turns.size - 1 && !running) TaskChangesCard(prev?.timeMs ?: 0L, t.timeMs + 60_000L)
+                            // 没动过手的回答不会有改动
+                            if (i == turns.size - 1 && !running && t.actions.isNotEmpty()) TaskChangesCard(prev?.timeMs ?: 0L, t.timeMs + 60_000L, Principals.localId(roleId))
                             // 1.9.209：满意的回答存成范例，换了哪家 AI 都照这个风格
                             if (!proactive && t.answer.isNotBlank()) {
                                 val exCtx = androidx.compose.ui.platform.LocalContext.current

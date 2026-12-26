@@ -430,7 +430,7 @@ class AgentRunner(
         paused = false
         approver.reset()
         log.add("—— 新任务：$task")
-        try { UndoLog.markTask(core.appContext) } catch (e: Throwable) { }
+        try { UndoLog.markTask(core.appContext, Principals.localId(pin.roleId)) } catch (e: Throwable) { }
         running = true
         liveBackends.add(run)
         checkNotNull(lifetime).launch {
@@ -676,7 +676,7 @@ class AgentRunner(
             workspaceRoot = { try { app.fds.tools.device.CodeWorkspace.root(core.appContext) } catch (e: Throwable) { null } },
             programHost = app.fds.core.kernel.fs.FsProgram(core.appContext, h),   // 1.9.143：绑定本次运行自己的句柄，不读全局当前任务
             // 1.9.104：闲聊只发短提示词（人设 + 陪伴 + 底线），不发整套办事规则
-            systemPrompt = if (fastChat) Prompts.chatLite(core.memory, core.persona, prefs) + Prompts.CHAT_ONLY_NOTE else Prompts.build(core.memory, core.persona, prefs, episodes = core.episodes, groups =
+            systemPrompt = if (fastChat) Prompts.chatLite(core.memory, core.persona, prefs) + Prompts.CHAT_ONLY_NOTE + (if (ChatBox.ready) Prompts.CHAT_BOX_NOTE else "") else Prompts.build(core.memory, core.persona, prefs, episodes = core.episodes, groups =
                 groupsFor(task) + (if (app.fds.tools.dev.DevMode.on(prefs) && !false) setOf("code") else emptySet())),
             // “不用屏幕”的出门：主人在用手机或手机熄屏，连碰屏幕的工具都不给
             hiddenTools = unusedTools() + setOf("fds.task", "fds.task_result") + (if (false /* 1.9.192：聊天快车道不再藏工具，用正则判断「是不是闲聊」常判错，判错了 AI 就说「没有工具」 */) emptySet<String>() else emptySet()) +
@@ -689,7 +689,8 @@ class AgentRunner(
             isPaused = { paused },
             lastTalk = if (Bench.isBench(task)) null else try { conversation.lastTime() } catch (e: Throwable) { null },
             agenda = { if (Bench.isBench(task) || chatOnly) emptyList() else TimeSense.agenda(core.appContext) },
-            rolePin = taskRole
+            rolePin = taskRole,
+            chatBox = if (chatOnly && ChatBox.ready) ChatBox.Runner { code, stopped -> ChatBox.run(core.appContext, code, stopped) } else null
         )
         if (chatOnly) core.spawn.launcher = null else setupHelpers { mk() }
         supplements.clear()
@@ -697,7 +698,7 @@ class AgentRunner(
         approver.reset()
         log.add("—— 新任务：" + task)
         // 断点恢复不重新起算：「撤回这次任务」要连中断前的改动一起撤
-        if (!Bench.isBench(task) && !task.startsWith(Checkpoint.RESUME_TAG)) try { UndoLog.markTask(core.appContext) } catch (e: Throwable) { }
+        if (!Bench.isBench(task) && !task.startsWith(Checkpoint.RESUME_TAG)) try { UndoLog.markTask(core.appContext, (taskRole ?: Principals.pinCurrent())?.let { Principals.localId(it.roleId) }.orEmpty()) } catch (e: Throwable) { }
         running = true
         checkNotNull(lifetime).launch {
             // 体检：每一项都从零开始，不带聊天记录和往事，也不记进去，成绩才可比
@@ -723,7 +724,7 @@ class AgentRunner(
             val chatMode = chatOnly || (plainTask && recipe == null && fastChat)
             if (chatMode) {
                 val companion = prefs.getBoolean("companion_on", false)
-                log.add("聊天快车道：这是聊天，不当任务办，只带几个只读小工具")
+                log.add("仅对话：不当任务办，只能聊天和在隔离环境里跑 Python")
                 runTask = baseTask + (if (companion) Prompts.CHAT_NOTE else Prompts.CHAT_NOTE_PLAIN)
             }
             // 你自己已经写好了步骤：不再开方案和议会，直接照着做

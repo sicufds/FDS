@@ -49,6 +49,8 @@ object TaskConsole {
     }
 
     fun thoughts(): List<String> = synchronized(lock) { thoughts.toList() }
+    /** 只有正好是这个任务的才给。这里只记最近一个任务，换到别的智能体的聊天时，不能把上一个做的事显示在它下面。 */
+    fun thoughts(task: String): List<String> = synchronized(lock) { if (goal.isNotEmpty() && goal == task.trim().take(300)) thoughts.toList() else emptyList() }
 
     fun begin(task: String) {
         synchronized(lock) {

@@ -107,7 +107,9 @@ class AgentLoop(
     /** 1.9.132：程序即行动·文件地基（预演 → 变更清单 → 批准 → 执行 → 可撤回）。 */
     private val programHost: app.fds.core.kernel.fs.ProgramHost? = null,
     /** Role is captured before execution, never inferred from a model's request. */
-    private val rolePin: app.fds.Principals.LocalPin? = app.fds.Principals.pinCurrent()
+    private val rolePin: app.fds.Principals.LocalPin? = app.fds.Principals.pinCurrent(),
+    /** 仅对话时唯一能用的：隔离环境里的 Python。没有就只能聊天。 */
+    private val chatBox: app.fds.ChatBox.Runner? = null
 ) {
     private val notificationGuard by lazy { app.fds.core.cage.NotificationDelivery.local(rolePin, backend) }
     internal val notificationSensitive: Boolean get() = notificationGuard.sensitive
@@ -174,7 +176,11 @@ class AgentLoop(
         return if (notificationSensitive) "" else answer
     }
 
-    fun run(goal: String, history: List<JsonElement> = emptyList(), recipe: List<Pair<String, JsonObject>>? = null, focus: String? = null): String {
+    fun run(goal: String, history: List<JsonElement> = emptyList(), recipe: List<Pair<String, JsonObject>>? = null, focus: String? = null): String =
+        // 这一趟里做的事都记在这个智能体头上
+        app.fds.Doer.run(rolePin?.let { app.fds.Principals.localId(it.roleId) }) { runHere(goal, history, recipe, focus) }
+
+    private fun runHere(goal: String, history: List<JsonElement>, recipe: List<Pair<String, JsonObject>>?, focus: String?): String {
         actions.clear()
         recorded.clear()
         seenPaths.clear(); lastFailSig = ""; sameFailCount = 0; toolFails.clear(); shownManuals.clear()
@@ -196,14 +202,7 @@ class AgentLoop(
         // recipe replay, skills, v3 file preview, scripts, or the tool loop.
         if (rolePin?.chatOnly == true) {
             messages.add(message("user", goal + "\n（当前角色仅对话，不可操作设备。）"))
-            return try {
-                val reply = notificationGuard.sending { backend.complete(JsonArray(messages), JsonArray(emptyList())) }
-                if (stopped()) "任务已停止或角色权限已变化，请重新开始。"
-                else if ((reply["tool_calls"] as? JsonArray)?.isNotEmpty() == true)
-                    "当前角色仅对话，未执行任何工具。"
-                else (reply["content"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-                    ?: "（AI 没有返回内容）"
-            } catch (e: Exception) {
+            return try { chat(messages) } catch (e: Exception) {
                 if (stopped()) "已停止" else "连接 AI 失败：" + explainFailure(e)
             }
         }
@@ -460,6 +459,40 @@ class AgentLoop(
                         return done + (if (resultText.contains("没能备份")) "\n\n⚠ 这次跑代码前没能备份，改动撤回不了。" else "")
                     }
                 }
+            }
+        }
+    }
+
+    /** 仅对话：只聊天，外加隔离环境里的 Python。别的工具一概不认，也不进 [execute]。 */
+    private fun chat(messages: MutableList<JsonElement>): String {
+        val tools = JsonArray(if (chatBox == null) emptyList() else listOf(app.fds.ChatBox.TOOL)); val made = LinkedHashMap<String, String>(); var runs = 0
+        while (true) {
+            val reply = notificationGuard.sending { backend.complete(JsonArray(messages), tools) }; asked++
+            if (stopped()) return "任务已停止或角色权限已变化，请重新开始。"
+            val text = (reply["content"] as? JsonPrimitive)?.contentOrNull.orEmpty(); val calls = reply["tool_calls"] as? JsonArray
+            if (calls.isNullOrEmpty()) return text.ifBlank { "（AI 没有返回内容）" } + app.fds.ChatBox.mark(made.values)
+            if (chatBox == null) return "当前角色仅对话，未执行任何工具。"
+            if (runs >= app.fds.ChatBox.RUNS) return text.ifBlank { "代码改了 $runs 次还没有跑成，先停在这里。" } + app.fds.ChatBox.mark(made.values)
+            if (text.isNotBlank()) { if (actions.size < 40) actions.add(THOUGHT + text.trim().replace(Regex("\\s+"), " ").take(200)); try { app.fds.TaskConsole.addThought(text) } catch (x: Throwable) { } }
+            messages.add(buildJsonObject { put("role", "assistant"); put("content", text); put("tool_calls", calls) })
+            for (c in calls) {
+                val f = (c as? JsonObject)?.get("function") as? JsonObject; val name = (f?.get("name") as? JsonPrimitive)?.contentOrNull.orEmpty()
+                val code = try { ((Json.parseToJsonElement((f?.get("arguments") as? JsonPrimitive)?.contentOrNull.orEmpty()) as? JsonObject)?.get("code") as? JsonPrimitive)?.contentOrNull } catch (e: Exception) { null }
+                val out = when {
+                    stopped() -> return "任务已停止或角色权限已变化，请重新开始。"
+                    name != app.fds.ChatBox.NAME -> "没有执行：现在是「仅对话」，只能用 " + app.fds.ChatBox.NAME + "。"
+                    code == null -> "没有执行：参数不完整，要写成 {\"code\":\"完整的代码\"}。"
+                    runs >= app.fds.ChatBox.RUNS -> "没有执行：这次回答里跑的次数已经用完，直接回答用户。"
+                    else -> { runs++
+                        term("call", "隔离环境里的 Python（全文）：\n" + code.take(6000)); onEvent("在隔离环境里运行 Python")
+                        val r = chatBox.run(code) { stopped() }
+                        term(if (r.ok) "ok" else "err", r.text.take(2000)); val line = "在隔离环境里运行 Python → " + if (r.ok) "成功" else "出错"
+                        onEvent(line); try { onStep(line) } catch (e: Exception) { }; if (actions.size < 40) actions.add(line)
+                        // 改了再跑，同名的用新的
+                        for (x in r.files) { val n = x.substringAfter('/'); made.remove(n); made[n] = x }
+                        r.text }
+                }
+                messages.add(buildJsonObject { put("role", "tool"); put("tool_call_id", ((c as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull ?: UUID.randomUUID().toString()); put("content", out) })
             }
         }
     }

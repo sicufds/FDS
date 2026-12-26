@@ -248,6 +248,8 @@ object Md {
 /** AI 回复：排好版，太长先收起，点“展开全文”看完整的。 */
 @Composable
 fun AnswerText(text: String, collapsedLines: Int = 8) {
+    val made = remember(text) { ChatBox.split(text) }
+    if (made.second.isNotEmpty()) { androidx.compose.foundation.layout.Column { AnswerText(made.first, collapsedLines); ChatFiles(made.second) }; return }
     // 回复里的 ```widget 代码块画成可交互的小部件（隔离、断网），其余照常排版
     val parts = remember(text) { WidgetBlocks.split(text) }
     if (parts.size > 1 || parts.firstOrNull()?.first == true) {

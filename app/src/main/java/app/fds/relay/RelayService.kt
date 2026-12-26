@@ -15,6 +15,7 @@ import app.fds.core.cage.NotificationFrame
 import app.fds.core.cage.Recipient
 import app.fds.core.cage.RemoteMarks
 import app.fds.core.cage.ToolEffects
+import app.fds.Doer
 import app.fds.RemoteCaller
 import app.fds.tools.screen.ScreenPrivacy
 import app.fds.tools.screen.FdsAccessibilityService
@@ -362,11 +363,11 @@ class RelayService : Service() {
                         val left = (100_000 - (android.os.SystemClock.elapsedRealtime() - entered)).coerceAtLeast(20_000)
                         fun step(tool: String, a: JsonObject): Pair<Boolean, String> { val r = handle(tool, a, lease, agent, principal, picture)
                             return if (lease.notificationSensitive) false to "读到了通知或个人信息，不能交给代码处理。直接用 fds 命令看。" else r }
-                        return try { true to FdsScript.run(this, job, left, object : FdsScript.Host {
+                        return try { true to Doer.run(principal) { FdsScript.run(this, job, left, object : FdsScript.Host {
                             override fun command(text: String) = step(SCRIPT, buildJsonObject { put("command", text) })
                             override fun tool(id: String, args: JsonObject) = step("fds_call", buildJsonObject { put("tool", id); put("args", args) })
                             override fun stopped() = !active()
-                        }).toString() } catch (e: ToolException) { false to e.message.orEmpty() }
+                        }) }.toString() } catch (e: ToolException) { false to e.message.orEmpty() }
                     }
                     log("完成：$summary")
                     val filtered = delivery.filter(mapped.toolId, mapped.args, res.data, deliveryBefore)

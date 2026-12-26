@@ -7,4 +7,5 @@
     <files-path name="projects" path="projects/" />
     <files-path name="userfiles" path="userfiles/" />
     <files-path name="models" path="models/" />
+    <files-path name="chatbox" path="chatbox/" />
 </paths>

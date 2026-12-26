@@ -593,7 +593,7 @@ class RequestCoordinator(
         }
         try { onRun?.invoke(call.toolId) } catch (e: Throwable) { }
         try { onDetail?.invoke(call.toolId, tool.describeAction(call.arguments)) } catch (e: Throwable) { }
-        val veto = try { guard?.invoke(call.toolId, call.arguments) } catch (e: Throwable) { "执行前的准备（备份）出错了，为了能撤回这次先不执行" }
+        val veto = try { app.fds.Doer.run(subjectOf(authorization)?.id) { guard?.invoke(call.toolId, call.arguments) } } catch (e: Throwable) { "执行前的准备（备份）出错了，为了能撤回这次先不执行" }
         if (veto != null) {
             try { afterRun?.invoke(call.toolId, false) } catch (e: Throwable) { }
             return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.TARGET_NOT_ALLOWED, veto))
@@ -638,7 +638,7 @@ class RequestCoordinator(
                         if (expected == null || last == null || !authorized(authorization) || cancelEpoch != epoch || !expected.stillCovers(last))
                             throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, CHANGED)
                         // 直接执行的按最新判断限定；用户同意过的只限当时看到的应用
-                        return gate.run(owner, tool, if (expected.verdict == Verdict.DIRECT) last.apps else expected.apps, block)
+                        return app.fds.Doer.run(owner.id) { gate.run(owner, tool, if (expected.verdict == Verdict.DIRECT) last.apps else expected.apps, block) }
                     }
                     val roleReadScope = (authorization as? RoleAdmission)?.appScope()?.let { check ->
                         { pkg: String -> cancelEpoch == epoch && check(pkg) }

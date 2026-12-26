@@ -17,7 +17,8 @@ class UndoStore private constructor(private val root: File, private val runId: S
     internal fun forPython(run: String) = UndoStore(root, run)
     data class Change(val path: String, val hash: String?, val size: Long, var post: String? = null)   // hash = null 表示任务前不存在（新建）
     data class Task(val id: String, val time: Long, val title: String, val changes: MutableList<Change>, var undone: Boolean = false,
-        /** 1.9.203：外部 AI（中转/MCP）改的，不算在手机里智能体头上 */ val remote: Boolean = false)
+        /** 1.9.203：外部 AI（中转/MCP）改的，不算在手机里智能体头上 */ val remote: Boolean = false,
+        /** 谁改的，见 [Doer]。旧记录没有。 */ val by: String? = null)
 
     // filesDir 的上级允许有系统别名。固定首次解析的根，不能跟随其后被替换的目录。
     private val anchor = root.canonicalFile
@@ -45,13 +46,13 @@ class UndoStore private constructor(private val root: File, private val runId: S
             Task(o.getString("id"), o.getLong("time"), o.optString("title"),
                 (0 until ch.length()).map { j -> ch.getJSONObject(j).let { c ->
                     Change(c.getString("path"), if (c.isNull("hash")) null else c.getString("hash"), c.optLong("size"), if (c.has("post")) c.getString("post") else null) } }.toMutableList(),
-                o.optBoolean("undone"), o.optBoolean("remote"))
+                o.optBoolean("undone"), o.optBoolean("remote"), if (o.has("by")) o.getString("by") else null)
         }.toMutableList()
     }
 
     private fun write(list: List<Task>) {
         val arr = JSONArray()
-        for (t in list) arr.put(JSONObject().put("id", t.id).put("time", t.time).put("title", t.title).put("undone", t.undone).put("remote", t.remote)
+        for (t in list) arr.put(JSONObject().put("id", t.id).put("time", t.time).put("title", t.title).put("undone", t.undone).put("remote", t.remote).put("by", t.by)
             .put("changes", JSONArray().also { a -> for (c in t.changes) a.put(JSONObject().put("path", c.path).put("hash", c.hash ?: JSONObject.NULL).put("size", c.size).put("post", c.post)) }))
         val target = index
         val tmp = File.createTempFile("tasks-", ".tmp", anchor)
@@ -123,7 +124,7 @@ class UndoStore private constructor(private val root: File, private val runId: S
         val previous = list.firstOrNull { it.id == taskId }
         val task = if (previous == null || previous.undone) {
             if (previous != null) list.remove(previous)
-            Task(taskId, now, title, mutableListOf(), remote = RemoteCaller.active).also { list.add(it) }
+            Task(taskId, now, title, mutableListOf(), remote = RemoteCaller.active, by = Doer.now).also { list.add(it) }
         } else previous
         val path = f.absolutePath
         val old = task.changes.firstOrNull { it.path == path }
@@ -136,7 +137,7 @@ class UndoStore private constructor(private val root: File, private val runId: S
                 // 下方以重试前的实际文件重新取样；和归档同一次写索引，失败时旧记录仍在。
                 task.changes.remove(old)
                 list.add(Task("unverified-" + java.util.UUID.randomUUID(), task.time,
-                    "待核实 · " + task.title, mutableListOf(old), remote = task.remote))
+                    "待核实 · " + task.title, mutableListOf(old), remote = task.remote, by = task.by))
             } else {
                 if (post == pending) return 0L
                 check(post == null || post == stamp(f)) { "文件在上次运行后被改过，先核对再跑" }

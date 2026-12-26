@@ -14,8 +14,9 @@ import java.io.File
 
 /** 这次对话里 AI 改了哪些文件。纯逻辑，方便测试。 */
 object TaskChanges {
-    fun inWindow(tasks: List<UndoStore.Task>, fromMs: Long, toMs: Long): List<UndoStore.Task> =
-        tasks.filter { !it.undone && !it.remote && it.time in fromMs..toMs && it.changes.isNotEmpty() }
+    /** by：正在看的这个智能体。别的智能体、插件和外部 AI 改的都不算它的。 */
+    fun inWindow(tasks: List<UndoStore.Task>, fromMs: Long, toMs: Long, by: String): List<UndoStore.Task> =
+        tasks.filter { !it.undone && !it.remote && it.by == by && it.time in fromMs..toMs && it.changes.isNotEmpty() }
     fun summary(ts: List<UndoStore.Task>): String {
         val files = ts.flatMap { it.changes }.map { it.path }.distinct()
         val bytes = ts.flatMap { it.changes }.sumOf { it.size }
@@ -25,11 +26,11 @@ object TaskChanges {
 
 /** 1.9.190：任务做完在回答下面带一张小卡：改了哪些文件、备份多大，能直接撤回。 */
 @Composable
-fun TaskChangesCard(fromMs: Long, toMs: Long) {
+fun TaskChangesCard(fromMs: Long, toMs: Long, by: String) {
     val ctx = LocalContext.current
     var key by remember { mutableStateOf(0) }
-    val ts = remember(fromMs, toMs, key) { try {
-        TaskChanges.inWindow(app.fds.tools.device.PythonUndo.store(ctx).tasks(), fromMs, toMs) } catch (e: Throwable) { emptyList() } }
+    val ts = remember(fromMs, toMs, by, key) { try {
+        TaskChanges.inWindow(app.fds.tools.device.PythonUndo.store(ctx).tasks(), fromMs, toMs, by) } catch (e: Throwable) { emptyList() } }
     if (ts.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf(false) }

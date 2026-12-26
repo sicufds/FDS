@@ -33,7 +33,7 @@ internal class PythonUndo(
             val epoch = Grants.epoch()
             val taskId = task?.taskId ?: java.util.UUID.randomUUID().toString()
             // 备份在另一个线程做：在这里记下是不是外部 AI 发起的，否则外部改动会算到本机智能体的对话里
-            val remote = app.fds.RemoteCaller.active
+            val remote = app.fds.RemoteCaller.active; val by = app.fds.Doer.now
             val enabled = UndoLog.limitMb(ctx) != 0L
             val root = File(ctx.applicationContext.filesDir, "code_ws")
             val writer = if (enabled) store(ctx).forPython(java.util.UUID.randomUUID().toString()) else null
@@ -41,7 +41,7 @@ internal class PythonUndo(
             return PythonUndo(root, { file ->
                 if (writer != null) {
                     UndoLog.cannotBackup(ctx, file.length())?.let { throw IllegalStateException("不能备份：$it") }
-                    app.fds.RemoteCaller.carry(remote) { writer.beforeChange(taskId, "Python", file) }
+                    app.fds.RemoteCaller.carry(remote) { app.fds.Doer.run(by) { writer.beforeChange(taskId, "Python", file) } }
                 }
                 true
             }, finish = { writer?.finishPython(taskId, it) }, live = ::live)

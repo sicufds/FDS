@@ -121,8 +121,12 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
                 "tool" -> turns.add("<tool_response>\n" + str(m, "content").take(MAX_RESULT) + "\n</tool_response>")
             }
         }
+        // 仅对话：只有一个隔离的 Python，不讲怎么操作手机
+        if (toolNames(tools) == setOf(app.fds.ChatBox.NAME)) sb.append(BOX).append(system)
+        else {
         val commands = AgentLoop.COMMAND_ID in toolNames(tools)
         sb.append("你现在是手机助手的大脑。下面是规则和工具，请严格遵守。\n\n").append(if (commands) INTRO + COMMANDS + app.fds.core.command.FdsCommand.help(verbs = app.fds.core.command.FdsCommand.VERBS.filter { it.noun != "wait" }) + OTHERS else INTRO + PROTOCOL).append("\n\n").append(system).append("\n\n").append(describe(tools))
+        }
         sb.append("\n\n以下是目前的对话与进展（请接着往下做）：\n")
         val tail = turns.takeLast(12)
         if (tail.size < turns.size) sb.append("（更早的内容已省略）\n")
@@ -242,6 +246,11 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
             "工具名写成 screen.read 或 screen_read 都可以。\n" +
             "例子（用户要你打开计算器）：先输出 <tool_call>{\"name\":\"device_list_apps\",\"arguments\":{\"query\":\"计算器\"}}</tool_call>，" +
             "收到结果里的包名后再输出 <tool_call>{\"name\":\"device_open_app\",\"arguments\":{\"package\":\"包名\"}}</tool_call>。"
+        /** 仅对话时的说明。 */
+        const val BOX = "【先读这一段】\n你在手机里的 FDS 客户端上陪用户聊天。需要运行代码时，FDS 会真的替你运行：在回复最后写一个代码块，里面只有一行\n" +
+            "```\n<tool_call>{\"name\":\"run_python\",\"arguments\":{\"code\":\"完整的 Python 代码\"}}</tool_call>\n```\n" +
+            "code 是 JSON 字符串：换行写成 \\n，双引号写成 \\\"。这不是你自己平台的工具，你的工具列表里没有它，照样能用。" +
+            "写完就停下，等 FDS 在 <tool_response> 里把真实结果发回来，不要自己编结果。存在当前文件夹里的图片、gif 和别的文件会直接显示给用户。不需要运行代码时，直接回答。\n\n"
         /** 1.9.295：命令写法。比 JSON 好写，网页也不会吞掉花括号。1.9.306 起手机上的事只教这一种。 */
         const val COMMANDS = "【怎么操作手机：写 fds 命令】手机存储里的文件、打开应用、看屏幕和点屏幕、撤回改动，都在回复最后写一个 fds 代码块：\n" +
             "```fds\nfds app open 计算器\nfds screen read\n```\n" +

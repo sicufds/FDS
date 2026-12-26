@@ -48,7 +48,7 @@ internal fun ChatOnlyNotice(tick: Int) {
     val c = LocalContext.current; var open by remember { mutableStateOf(false) }
     val id = Characters.activeId(remember { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }); val subject = Principals.localId(id)
     val level = remember(tick, open, id) { CageAccess.effective(c, subject) }
-    if (level == Level.CHAT) SkinCard { SkinLink("这个智能体只能聊天", "C 级「仅对话」，交给它的任务会被拒绝", "调整权限", first = true, waiting = true) { open = true } }
+    if (level == Level.CHAT) SkinCard { SkinLink("这个智能体只能聊天", "C 级「仅对话」，不能操作手机和查资料", "调整权限", first = true, waiting = true) { open = true } }
     if (open) PrincipalPage(Principals.Principal(subject, Characters.nameOf(c, id), false)) { open = false }
 }
 

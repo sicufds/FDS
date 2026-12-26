@@ -49,7 +49,8 @@ import java.io.File
 object UndoLog {
     data class Entry(val id: Int, val time: Long, val tool: String, val path: String, val shown: String, val existed: Boolean, var undone: Boolean, val group: Int, val createdHash: String? = null,
         /** 移动：原来在哪。撤回就是移回去，不用另存一份内容，整个文件夹也能撤回。 */ val from: String? = null,
-        /** 覆盖手机文件：旧内容存在哪一条手机备份里（[app.fds.core.kernel.fs.PhoneDirect]）。 */ val phone: String? = null)
+        /** 覆盖手机文件：旧内容存在哪一条手机备份里（[app.fds.core.kernel.fs.PhoneDirect]）。 */ val phone: String? = null,
+        /** 谁改的，见 [Doer]。旧记录没有。 */ val by: String? = null)
 
     private const val MAX_ENTRIES = 60
     private const val MB = 1024L * 1024
@@ -210,7 +211,7 @@ object UndoLog {
         createExclusive(f, bytes) {
             checkPath()
             list.add(Entry(id, System.currentTimeMillis(), "fs.write", f.path,
-                f.relativeTo(FsGuard.root().canonicalFile).path, false, false, id, hash))
+                f.relativeTo(FsGuard.root().canonicalFile).path, false, false, id, hash, by = Doer.now))
             retain(ctx, list, emptySet())
             checkPath()
         }
@@ -230,7 +231,7 @@ object UndoLog {
     internal fun recordMove(ctx: Context, src: File, dst: File, tool: String = "fs.move", move: () -> Unit) = synchronized(lock) {
         fun rel(f: File) = f.absolutePath.removePrefix("/storage/emulated/0/")
         val list = readIndex(ctx); val id = nextId(ctx, list)
-        list.add(Entry(id, System.currentTimeMillis(), tool, dst.absolutePath, rel(src) + " → " + rel(dst), false, false, id, from = src.absolutePath))
+        list.add(Entry(id, System.currentTimeMillis(), tool, dst.absolutePath, rel(src) + " → " + rel(dst), false, false, id, from = src.absolutePath, by = Doer.now))
         retain(ctx, list, emptySet())
         try { move() } catch (e: Throwable) {
             // 已经到了新位置的，记录留着
@@ -244,7 +245,7 @@ object UndoLog {
         val list = readIndex(ctx)
         if (list.any { it.phone == phoneId && !it.undone }) return@synchronized
         val id = nextId(ctx, list)
-        list.add(Entry(id, System.currentTimeMillis(), tool, f.absolutePath, f.absolutePath.removePrefix("/storage/emulated/0/"), true, false, id, phone = phoneId))
+        list.add(Entry(id, System.currentTimeMillis(), tool, f.absolutePath, f.absolutePath.removePrefix("/storage/emulated/0/"), true, false, id, phone = phoneId, by = Doer.now))
         retain(ctx, list, emptySet())
     }
 
@@ -304,7 +305,7 @@ object UndoLog {
                 check(backup.length() == f.length()) { "备份不完整" }
             } catch (e: Exception) { backup.delete(); throw e }
         }
-        list.add(Entry(id, System.currentTimeMillis(), tool, f.absolutePath, shown, existed, false, group ?: id))
+        list.add(Entry(id, System.currentTimeMillis(), tool, f.absolutePath, shown, existed, false, group ?: id, by = Doer.now))
         try { retain(ctx, list, keep) }
         catch (e: Exception) { backup.delete(); throw e }
         return id
@@ -344,7 +345,7 @@ object UndoLog {
                     try { java.nio.file.Files.createLink(out.toPath(), old.toPath()); true } catch (e: Throwable) { false }
                 if (!linked) { src.copyTo(out, overwrite = true); out.setLastModified(src.lastModified()) }
             }
-            list.add(Entry(id, System.currentTimeMillis(), tool, root.absolutePath, "工作区/files 整个文件夹", true, false, group ?: id))
+            list.add(Entry(id, System.currentTimeMillis(), tool, root.absolutePath, "工作区/files 整个文件夹", true, false, group ?: id, by = Doer.now))
             retain(ctx, list, keep)
         } catch (e: Exception) { dest.deleteRecursively(); throw e }
         try { sigFile.writeText(sig) } catch (e: Exception) { }
@@ -374,7 +375,7 @@ object UndoLog {
             Entry(id, o.getLong("time"), o.getString("tool"), o.getString("path"), o.optString("shown", o.getString("path")),
                 o.getBoolean("existed"), o.optBoolean("undone", false), o.optInt("group", id),
                 if (o.has("createdHash")) o.getString("createdHash") else null,
-                if (o.has("from")) o.getString("from") else null, if (o.has("phone")) o.getString("phone") else null)
+                if (o.has("from")) o.getString("from") else null, if (o.has("phone")) o.getString("phone") else null, if (o.has("by")) o.getString("by") else null)
         }.filter { !it.path.contains("/code_ws/repos/") }.toMutableList()
     }
 
@@ -382,7 +383,7 @@ object UndoLog {
         val arr = JSONArray()
         for (e in list) arr.put(JSONObject().put("id", e.id).put("time", e.time).put("tool", e.tool).put("path", e.path)
             .put("shown", e.shown).put("existed", e.existed).put("undone", e.undone).put("group", e.group).put("createdHash", e.createdHash)
-            .put("from", e.from).put("phone", e.phone))
+            .put("from", e.from).put("phone", e.phone).put("by", e.by))
         val tmp = File(dir(ctx), "index.tmp")
         try {
             val data = arr.toString().toByteArray()
@@ -446,15 +447,18 @@ object UndoLog {
 
     private const val KEY_TASK = "undo_task_start"
 
-    /** 新任务开始时记一下时间，给「撤回上个任务的全部改动」用。 */
-    fun markTask(ctx: Context) {
-        ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit().putLong(KEY_TASK, System.currentTimeMillis()).apply()
+    /** 新任务开始时记下时间和是谁在做，给「撤回上个任务的全部改动」用。 */
+    fun markTask(ctx: Context, by: String) {
+        ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit().putLong(KEY_TASK, System.currentTimeMillis()).putString(KEY_TASK + "_by", by).apply()
     }
+    /** 只算这个任务自己改的：同一段时间里插件、别的智能体和外部 AI 也可能在改，不能算进来，更不能一起撤回。 */
+    internal fun ofTask(list: List<Entry>, since: Long, by: String): List<Entry> = list.filter { it.time >= since && !it.undone && it.tool != "undo" && it.by == by }
 
     fun taskEntries(ctx: Context): List<Entry> {
-        val t = ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getLong(KEY_TASK, 0L)
-        if (t <= 0L) return emptyList()
-        return load(ctx).filter { it.time >= t && !it.undone && it.tool != "undo" }
+        val p = ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
+        val t = p.getLong(KEY_TASK, 0L); val by = p.getString(KEY_TASK + "_by", null)
+        if (t <= 0L || by == null) return emptyList()
+        return ofTask(load(ctx), t, by)
     }
 
     /** 把上个任务里的改动从新到旧全部撤回（同一个文件改了多次，最后会回到任务开始前的样子）。 */

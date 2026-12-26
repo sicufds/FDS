@@ -63,7 +63,7 @@ object DemoTry {
     /** 不用 AI 的整理：先拍快照（给撤回用），再按类型移动。返回 文件夹 → 个数。 */
     fun organizeOffline(ctx: Context): Map<String, Int> {
         val root = app.fds.tools.device.CodeWorkspace.resolve(ctx, DIR)
-        UndoLog.markTask(ctx)
+        UndoLog.markTask(ctx, "demo")
         val count = LinkedHashMap<String, Int>()
         for (f in root.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }) {
             val cat = category(f.name)
@@ -71,10 +71,12 @@ object DemoTry {
             // 按文件备份（不拍整个工作区：工作区大了会跳过快照）：源文件记下内容，目标记下「原来没有」
             val src = "$DIR/" + f.name
             val dst = "$DIR/$cat/" + f.name
+            Doer.run("demo") {
             UndoLog.capture(ctx, "code.write", kotlinx.serialization.json.buildJsonObject { put("path", kotlinx.serialization.json.JsonPrimitive(dst)) })
             UndoLog.capture(ctx, "code.rm", kotlinx.serialization.json.buildJsonObject {
                 put("paths", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(src))))
             })
+            }
             if (f.renameTo(File(d, f.name))) count[cat] = (count[cat] ?: 0) + 1
         }
         return count
