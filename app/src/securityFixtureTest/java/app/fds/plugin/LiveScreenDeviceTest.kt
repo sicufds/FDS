@@ -186,7 +186,7 @@ class LiveScreenDeviceTest {
             const cam = await watch({scale: 2})
             let f = await cam.next(), red = await f.find("#ff0000", {near: 12, min: 20000})
             while (!red.length) { f = await cam.next(); red = await f.find("#ff0000", {near: 12, min: 20000}) }
-            const areas = []; for (let i = 0; i < 44; i++) areas.push([20 + i * 6, 60 + i * 9, 116 + i * 6, 116 + i * 9])
+            const areas = []; for (let i = 0; i < 44; i++) { const l = 4 + i % 11 * 20, t = 40 + Math.floor(i / 11) * 120 + i % 11 * 3; areas.push([l, t, l + 96, t + 56]) }
             const dim = (d, k) => Math.min(d[k], d[k + 1], d[k + 2])
             let one = 0, all = 0, bad = 0
             for (let turn = 0; turn < 5; turn++) {
