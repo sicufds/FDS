@@ -37,9 +37,10 @@ class PlanRunner(
      * kind（1.9.125）：not_found = 确定没执行（没找到目标、没看到文字），可以重试；
      * denied = 被拒、被拦、被停，不重试、optional 也不能跳过；
      * refused = 权限申请没有通过，停在这里交回 AI；
+     * wrong = 写法不对，确定没执行：照原样重试没有用，交回 AI 改正；
      * unknown = 结果不确定（超时、只完成一部分），不重试，免得把同一个动作做两遍。
      */
-    class Fail(val step: String, val expected: String, val why: String, val kind: String = "not_found") : Exception(why)
+    class Fail(val step: String, val expected: String, val why: String, val kind: String = "not_found", val far: Boolean = false) : Exception(why)
 
     val vars = LinkedHashMap<String, String>(initVars)
     private var count = 0
@@ -70,9 +71,10 @@ class PlanRunner(
                 put("why", f.why)
                 put("kind", f.kind)
                 put("steps_done", count)
-                put("screen_now", if (f.kind == "denied" || f.kind == "refused") "" else try { screenText().take(1200) } catch (e: Exception) { "" })
+                // 在另一台手机上做的步骤，这台的画面没有关系，给了反而误导
+                put("screen_now", if (f.far || f.kind == "denied" || f.kind == "refused") "" else try { screenText().take(1200) } catch (e: Exception) { "" })
                 put("vars", buildJsonObject { for ((k, v) in vars) put(k, v) })
-                put("next", "先看 screen_now 里现在屏幕上有什么，再只为剩下的步骤写一份新计划（已经做完的不要重做）。")
+                put("next", if (f.far) "这一步是在另一台手机上做的。按 why 改正，再只为剩下的步骤写一份新计划（已经做完的不要重做）。" else "先看 screen_now 里现在屏幕上有什么，再只为剩下的步骤写一份新计划（已经做完的不要重做）。")
             }
         }
     }
@@ -236,7 +238,7 @@ class PlanRunner(
         if (!ok) {
             val code = (o?.get("code") as? JsonPrimitive)?.contentOrNull ?: ""
             val msg = (o?.get("message") as? JsonPrimitive)?.contentOrNull ?: code.ifEmpty { out.take(160) }
-            throw Fail(id, what, msg, kindOf(code, msg))
+            throw Fail(id, what, msg, kindOf(code, msg), tool == "remote.run")
         }
         if (tool == "device.open_app" && (data(out)?.get("instance_requires_verification") as? JsonPrimitive)?.contentOrNull == "true" &&
             (data(out)?.get("instance_verified") as? JsonPrimitive)?.contentOrNull != "true")
@@ -252,7 +254,7 @@ class PlanRunner(
         code in setOf("denied_by_user", "target_not_allowed", "cancelled", "pending_approval", "unknown_tool", "capability_unavailable") -> "denied"
         msg.contains("停止") || msg.contains("硬禁令") -> "denied"
         code == "target_not_found" -> "not_found"
-        code == "invalid_arguments" -> "unknown"
+        code == "invalid_arguments" -> "wrong"
         else -> "unknown"
     }
 

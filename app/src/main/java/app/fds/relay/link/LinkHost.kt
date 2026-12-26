@@ -121,6 +121,8 @@ internal class LinkHost(
         }
     }
     private fun report(d: Desk, seq: Long) {
+        // 还没收尾完：记录可能已经写成做完，结果却还没放好。这时只说还在进行，结果随后就到
+        if (d.jobs.containsKey(seq)) return tell(d.id, LinkWire.message("progress") { put("seq", seq); put("state", StepLedger.State.RUNNING.name) })
         val s = d.book.find(seq)
         tell(d.id, when {
             s == null -> outcome(seq, "EXPIRED", if (d.book.expired(seq)) "这一步的记录已经清理。" else "那台手机没有收到这一步，没有执行。")

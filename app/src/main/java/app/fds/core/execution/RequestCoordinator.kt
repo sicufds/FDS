@@ -397,6 +397,7 @@ class RequestCoordinator(
                 ToolResult.Failure(call.requestId, ErrorCodes.INVALID_ARGUMENTS, errors.joinToString("; "))
             )
         }
+        tool.problem(call.arguments)?.let { return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.INVALID_ARGUMENTS, it)) }
 
         hardDeny(authorization, call, tool)?.let { return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.TARGET_NOT_ALLOWED, it)) }
         val cageDecision = verdict(authorization, call, tool)

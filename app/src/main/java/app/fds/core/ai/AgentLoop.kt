@@ -984,6 +984,14 @@ class AgentLoop(
         ((top?.get("data") as? JsonObject)?.get("kind") as? JsonPrimitive)?.contentOrNull
     } catch (e: Exception) { null }
 
+    /** 给用户看的原因：只说停在哪、为什么。完整结果在终端里。 */
+    private fun stopReason(out: String): String = try {
+        val top = Json.parseToJsonElement(out.substringBefore("\n【")) as JsonObject; val d = top["data"] as? JsonObject
+        fun s(o: JsonObject?, k: String) = (o?.get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val why = s(d, "why").ifEmpty { s(top, "message") }.ifEmpty { s(d, "error") }
+        if (why.isEmpty()) "执行结果：" + out.take(600) else (if (s(d, "failed_step").isEmpty()) "" else "停在第 " + s(d, "failed_step") + " 步。") + "原因：" + why.take(400)
+    } catch (_: Exception) { "执行结果：" + out.take(600) }
+
     private fun stoppedByGuard(out: String): Boolean =
         listOf("denied_by_user", "target_not_allowed", "cancelled", "pending_approval", "硬禁令").any { out.contains(it) }
 
@@ -1166,7 +1174,7 @@ class AgentLoop(
                 stats("停下（被拦或结果不确定）")
                 return "这份方案没有做完，FDS 已停下，没有自动重做（" +
                     (if (stoppedByGuard(out) || pk == "denied") "有动作被安全检查拦下或被你拒绝" else "有的动作做没做成不确定，重做可能做两遍") +
-                    "）。\n执行结果：" + out.take(600) + (if (acc.items.isNotEmpty()) "\n\n【FDS 检查】\n" + acc.summary() else "") +
+                    "）。\n" + stopReason(out) + (if (acc.items.isNotEmpty()) "\n\n【FDS 检查】\n" + acc.summary() else "") +
                     "\n要继续的话，告诉我怎么做。"
             }
             val probs = ArrayList<String>()

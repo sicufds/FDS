@@ -57,6 +57,9 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
         return true to out.toString().trimEnd()
     }
 
+    /** 只看写法，不执行。有一条写错就返回原因，都对返回空。 */
+    fun problem(command: String): String? = try { CommandLine.split(command).forEach(::parse); null } catch (e: CommandError) { e.message ?: "写法不对" }
+
     /** 里面会改动手机的那几条（不含多行内容）。只看写法，不执行；有写错的就一条都不会执行，返回空。 */
     fun changing(command: String): List<String> {
         val lines = try { CommandLine.split(command).onEach(::parse) } catch (_: CommandError) { return emptyList() }
@@ -79,6 +82,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
         var w = line.words
         if (w.first().text == "$" ) w = w.drop(1)
         if (w.firstOrNull()?.text.equals("fds", true)) w = w.drop(1)
+        w = shell(w)
         val shown = w.joinToString(" ") { it.text }.take(80)
         val noun = w.firstOrNull()?.text?.lowercase() ?: return Job("fds") { help(verbs = verbs) }
         if (noun in HELP) return Job("fds help") { help(w.drop(1).map { it.text }, verbs) }
@@ -447,6 +451,25 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             return "FDS 命令。文件用手机上的真实路径（/sdcard/…），名字里有空格要加引号；多条命令用 && 或换行连接，前一条失败后面就不执行。\n" +
                 verbs.joinToString("\n") { it.head + "  — " + it.desc.substringBefore('。') } +
                 "\n点了或打开了什么之后想看结果，在后面接 && fds screen read。\n需要授权时手机会自己弹窗问用户，结果会写在输出里；用户拒绝就停下来问用户，不要换个写法再试。\n详细写法：fds <对象> <动作> --help"
+        }
+
+        /** 照 adb 的习惯写的 input …，换成这里的写法。意思一样，后面照常检查；对不上的原样留着，由后面报错。 */
+        private fun shell(all: List<CommandLine.Word>): List<CommandLine.Word> {
+            var w = all; for (p in listOf("adb", "shell")) if (w.firstOrNull()?.text == p) w = w.drop(1)
+            if (w.firstOrNull()?.text != "input") return all
+            val a = w.drop(2); fun plain(vararg t: String) = t.map { CommandLine.Word(it, false) }
+            fun point(i: Int) = a[i].text + "," + a[i + 1].text
+            val num = a.all { it.text.toIntOrNull() != null }
+            return when (w.getOrNull(1)?.text) {
+                "keyevent", "key" -> when (a.singleOrNull()?.text?.uppercase()?.removePrefix("KEYCODE_")) {
+                    "HOME", "3" -> plain("screen", "home"); "BACK", "4" -> plain("screen", "back"); "APP_SWITCH", "187" -> plain("screen", "recents")
+                    else -> throw CommandError("按键只有这几个：fds screen home（回桌面）、fds screen back（返回）、fds screen recents（最近任务）。")
+                }
+                "tap" -> if (a.size == 2 && num) plain("screen", "tap", point(0)) else all
+                "swipe" -> if (a.size in 4..5 && num) plain("screen", "swipe", point(0), point(2)) + (if (a.size == 5) plain("--ms", a[4].text) else emptyList()) else all
+                "text" -> if (a.isNotEmpty()) plain("screen", "type") + a else all
+                else -> all
+            }
         }
 
         /** 猜它想写什么：写漏了对象（fds ls），或拼错。 */

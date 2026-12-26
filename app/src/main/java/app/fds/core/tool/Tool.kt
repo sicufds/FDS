@@ -9,6 +9,9 @@ interface Tool {
     /** Human-readable sentence shown to the user in the approval sheet. */
     fun describeAction(arguments: JsonObject): String
 
+    /** 参数格式对，但写的内容一看就做不了：返回原因，不问用户、也不执行。没问题返回空。 */
+    fun problem(arguments: JsonObject): String? = null
+
     /** Arguments have already been validated against the schema when this is called. */
     fun execute(arguments: JsonObject): JsonObject
 }
