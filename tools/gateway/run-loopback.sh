@@ -14,6 +14,6 @@ src=java/app/fds/relay/link
 cp="$ANDROID_JAR:$SERIALIZATION_CP"
 kotlinc -cp "$cp" -include-runtime -d checks.jar \
   "$root/app/src/main/$src"/{LinkHost,LinkClient,LinkChannel,LinkCode,LinkPairing,LinkRegistry,LinkTls,LinkWire,StepLedger}.kt \
-  "$root/app/src/debug/$src"/{GatewayCheck,GatewayRelay}.kt \
+  "$root/app/src/debug/$src"/{GatewayCheck,GatewayRelay,GatewayBrowser}.kt \
   "$root/tools/gateway/GatewayLoopback.kt"
 java -cp "checks.jar:$cp" app.fds.relay.link.GatewayLoopbackKt

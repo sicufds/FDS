@@ -103,4 +103,122 @@ fun main() {
         check(dialed.get()==(mode!="wrong-client" && mode!="wrong-server"))
         println("PASS $mode $result")
     }
+
+    for(bad in listOf("localhost","12315.cn.evil","fake12315.cn","127.0.0.1","a..12315.cn","a@12315.cn"))
+        check(!GatewayBrowser.valid(bad))
+    check(GatewayBrowser.valid("login.12315.cn"))
+    run {
+        val alive=AtomicBoolean(true)
+        val ready=ArrayBlockingQueue<Int>(1)
+        val transport=GatewayRelay()
+        val remote=GatewayRelay()
+        val tools=AtomicInteger()
+        val sp=pin("server"); val cp=pin("client")
+        val proxy=ServerSocket(0,12,home)
+        val origin=ServerSocket(0,12,home)
+        val count=AtomicInteger()
+        val go=CountDownLatch(4)
+        val echo=kotlin.concurrent.thread(isDaemon=true){
+            repeat(4){
+                val s=origin.accept()
+                kotlin.concurrent.thread(isDaemon=true){
+                    s.use {
+                        val bytes=ByteArray(32768)
+                        DataInputStream(it.getInputStream()).readFully(bytes)
+                        go.countDown()
+                        check(go.await(8,TimeUnit.SECONDS))
+                        it.getOutputStream().write(bytes)
+                    }
+                }
+            }
+        }
+        val server=kotlin.concurrent.thread(isDaemon=true){
+            runCatching {
+                GatewayCheck({alive.get()},true) {}.browserExit(
+                    GatewayCheck.deviceContext(manager("server"),false){it.contentEquals(cp)},
+                    {transport.waitForClient(it);ready.put(it)}){host,s ->
+                    check(host=="www.12315.cn")
+                    count.incrementAndGet()
+                    s.connect(InetSocketAddress(home,origin.localPort))
+                }
+            }.onFailure { if(alive.get()) it.printStackTrace() }
+        }
+        ready.poll(5,TimeUnit.SECONDS)!!
+        val dest=remote.dial { got,gone ->
+            val rows=LinkRegistry(object:LinkRegistry.Store {
+                override fun load()=emptyList<LinkRegistry.Row>()
+                override fun save(rows:List<LinkRegistry.Row>) {}
+            },System::currentTimeMillis)
+            val host=LinkHost(rows,{error("ledger")},object:LinkHost.Runner {
+                override fun generation(link:String)=Unit
+                override fun run(link:String,name:String,tool:String,args:JsonObject,stopped:()->Boolean):LinkHost.Done {
+                    tools.incrementAndGet(); error("unexpected tool")
+                }
+            },{"id"},{"test"},"test","test",31,{_,_->object:LinkPipe {
+                override val peer:ByteArray?=null
+                override fun pump(cipher:ByteArray,plain:ByteArray):LinkTls.Out {
+                    check(cipher.isEmpty() && plain.isEmpty())
+                    return LinkTls.Out(byteArrayOf(),byteArrayOf())
+                }
+                override fun close() {}
+            }},{error("pin")},{ByteArray(it)},System::currentTimeMillis,{})
+            val sid=LinkCode.encode(ByteArray(16))
+            host.online(object:LinkHost.Net {
+                override fun text(type:String,build:JsonObjectBuilder.()->Unit){}
+                override fun bytes(b:ByteArray) {
+                    val f=LinkFrame.parse(b)!!
+                    if(f.type==LinkFrame.DATA) got(f.body) else gone("closed")
+                }
+            })
+            host.frame(LinkFrame.pack(LinkFrame.OPEN,sid,byteArrayOf(LinkFrame.DAILY)))
+            object:LinkClient.Wire {
+                override fun send(b:ByteArray)=host.frame(LinkFrame.pack(LinkFrame.DATA,sid,b))
+                override fun close()=host.frame(LinkFrame.pack(LinkFrame.CLOSE,sid))
+            }
+        }
+        val started=CountDownLatch(1)
+        val allow=AtomicBoolean(false)
+        val client=kotlin.concurrent.thread(isDaemon=true){
+            runCatching {
+                GatewayCheck({alive.get()},true) {}.browserClient(dest,
+                    GatewayCheck.deviceContext(manager("client"),true){it.contentEquals(sp)},
+                    proxy,{allow.get()},{started.countDown()})
+            }.onFailure { if(alive.get()) it.printStackTrace() }
+        }
+        check(started.await(6,TimeUnit.SECONDS))
+        fun rejected(destName:String){
+            Socket(home,proxy.localPort).use {
+                it.soTimeout=4000
+                it.getOutputStream().write("CONNECT $destName HTTP/1.1\r\n\r\n".toByteArray())
+                check(try{it.getInputStream().read()==-1}catch(_:SocketException){true})
+            }
+        }
+        rejected("www.12315.cn:443")
+        allow.set(true)
+        rejected("www.12315.cn:80")
+        rejected("www.12315.cn.evil:443")
+        check(count.get()==0)
+        val ok=AtomicInteger()
+        val jobs=(1..4).map { i ->
+            kotlin.concurrent.thread(isDaemon=true){
+                Socket(home,proxy.localPort).use {
+                    it.soTimeout=12000
+                    val input=DataInputStream(it.getInputStream())
+                    it.getOutputStream().write("CONNECT www.12315.cn:443 HTTP/1.1\r\n\r\n".toByteArray())
+                    val header="HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray()
+                    check(ByteArray(header.size).also(input::readFully).contentEquals(header))
+                    val bytes=ByteArray(32768){(it+i).toByte()}
+                    it.getOutputStream().write(bytes)
+                    check(ByteArray(bytes.size).also(input::readFully).contentEquals(bytes))
+                    ok.incrementAndGet()
+                }
+            }
+        }
+        jobs.forEach { it.join(15000) }
+        alive.set(false)
+        client.join(4000);server.join(4000)
+        remote.close();transport.close();proxy.close();origin.close()
+        check(!client.isAlive && !server.isAlive && tools.get()==0 && count.get()==4 && ok.get()==4)
+        println("PASS browser relay: UID, port, domain, 4 concurrent streams, revoke")
+    }
 }

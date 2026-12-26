@@ -31,9 +31,23 @@ class GatewayActivity : Activity() {
             filterTouchesWhenObscured=true
             setOnClickListener { action() }
         })
-        label("FDS · 网络出口实验 P0\n仅调试，需已配对且双方地址可达。离开页面即停止。")
+        label("FDS · 网络出口实验\n仅调试，需已配对且双方地址可达。单次检查和国内出口离开页面即停止。")
         status=label("尚未连接")
-        button("立即停止") { stopCheck() }
+        button("停止出口和 VPN") {
+            stopCheck()
+            stopService(android.content.Intent(this,GatewayVpn::class.java))
+        }
+        label("浏览器实验 · 先在国内端允许出口，再在海外端启用 Chrome VPN。仅中转，12315.cn 与子域 HTTPS，5 分钟或 32 MiB。出口端请留在此页。Chrome 其他标签页也受影响。系统撤销或停止 VPN 后恢复原网络。")
+        for (r in rows(true)) button("国内 · 允许浏览器出口 · ${r.name}") { startCheck(r,true,true) }
+        for (r in rows(false)) button("海外 · 启用 Chrome VPN · ${r.name}") {
+            val consent=VpnService.prepare(this)
+            if(consent!=null) {
+                status.text="批准系统 VPN 后请再次点启用"
+                startActivity(consent)
+            } else startCheck(r,false,true)
+        }
+        button("查询 VPN 状态") { status.text=GatewayVpn.state }
+        label("以下为单次 P0 检查")
         label("国内手机 · 允许下列设备一次连接 www.12315.cn:443。留空用中转，填 LAN 用局域网。仅 Wi-Fi，等待 5 分钟，连接最长 30 秒，合计 1 MiB。")
         for (r in rows(true)) button("授权一次 · ${r.name} · ${r.pin.take(8)}") { startCheck(r,true) }
         label("海外手机 · 留空走 FDS 中转，或填出口局域网 IPv4")
@@ -56,10 +70,10 @@ class GatewayActivity : Activity() {
         if(old!=null) thread { old.close() }
         status.text="已停止"
     }
-    private fun startCheck(row:LinkRegistry.Row, exit:Boolean) {
+    private fun startCheck(row:LinkRegistry.Row, exit:Boolean, browser:Boolean=false) {
         if(current!=null) return
         val prompt=android.hardware.biometrics.BiometricPrompt.Builder(this)
-            .setTitle(if(exit) "允许一次 12315 出口检查" else "通过配对手机检查 12315")
+            .setTitle(if(browser) (if(exit) "允许 12315 浏览器出口" else "启用 Chrome 专用 VPN") else if(exit) "允许一次 12315 出口检查" else "通过配对手机检查 12315")
             .setSubtitle("配对公钥标识 · ${row.pin.take(12)}")
             .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
@@ -68,14 +82,23 @@ class GatewayActivity : Activity() {
             object:android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result:android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
                     status.postDelayed({
-                        if(!isFinishing && !isDestroyed && hasWindowFocus()) runCheck(row,exit)
+                        if(!isFinishing && !isDestroyed && hasWindowFocus()) runCheck(row,exit,browser)
                         else status.text="请回到前台重试"
                     },500)
                 }
                 override fun onAuthenticationError(code:Int,msg:CharSequence) { status.text=msg }
             })
     }
-    private fun runCheck(row:LinkRegistry.Row, exit:Boolean) {
+    private fun runCheck(row:LinkRegistry.Row, exit:Boolean, browser:Boolean) {
+        if(browser && !exit) {
+            if(VpnService.prepare(this)!=null) return
+            GatewayVpn.ticket.set(row)
+            try {
+                startForegroundService(android.content.Intent(this,GatewayVpn::class.java))
+                status.text="请查询 VPN 状态，已连接后在 Chrome 打开 www.12315.cn"
+            } catch(_:Exception){ GatewayVpn.ticket.set(null); status.text="无法启动 VPN" }
+            return
+        }
         if(current!=null) return
         val active=AtomicBoolean(true)
         current=active
@@ -100,7 +123,7 @@ class GatewayActivity : Activity() {
                 val alias=if(exit) LinkKeys.EXECUTOR else row.extra.getValue("alias")
                 val ctx=GatewayCheck.deviceContext(LinkKeys.manager(alias),!exit) { LinkCode.encode(it)==row.pin }
                 GatewayRelay().use { relay ->
-                GatewayCheck(::live,::show).use { checkup ->
+                GatewayCheck(::live,browser,::show).use { checkup ->
                     check(active.get())
                     running=checkup
                     if(exit) {
@@ -108,13 +131,8 @@ class GatewayActivity : Activity() {
                         val local=props.linkAddresses.map { it.address }.first { it is Inet4Address && !it.isLinkLocalAddress }
                         val listen=if(ip.isEmpty()) InetSocketAddress(InetAddress.getLoopbackAddress(),0)
                             else InetSocketAddress(local,GatewayCheck.PORT)
-                        checkup.serve(listen,ctx,{
-                            if(ip.isEmpty()) {
-                                relay.waitForClient(it)
-                                show("等待 FDS 中转，请保持设备连接服务在线")
-                            } else show("等待配对设备 · ${local.hostAddress} · 端口 $it")
-                        }) { socket ->
-                            val answers=net.getAllByName(GatewayCheck.HOST).filterIsInstance<Inet4Address>()
+                        fun dial(host:String,socket:Socket) {
+                            val answers=net.getAllByName(host).filterIsInstance<Inet4Address>()
                             val links=cm.allNetworks.map { requireNotNull(cm.getLinkProperties(it)) }
                             check(answers.isNotEmpty() && answers.all { addr ->
                                 GatewayCheck.publicV4(addr) && links.none { lp ->
@@ -127,6 +145,20 @@ class GatewayActivity : Activity() {
                             check(live())
                             socket.connect(InetSocketAddress(answers.first(),443),10000)
                         }
+                        if(browser) {
+                            checkup.browserExit(ctx,{
+                                relay.waitForClient(it)
+                                show("浏览器出口等待连接，请保持本页打开")
+                            },::dial)
+                        } else {
+                            checkup.serve(listen,ctx,{
+                            if(ip.isEmpty()) {
+                                relay.waitForClient(it)
+                                show("等待 FDS 中转，请保持设备连接服务在线")
+                            } else show("等待配对设备 · ${local.hostAddress} · 端口 $it")
+                        }) { socket -> dial(GatewayCheck.HOST,socket) }
+                            }
+                        if(ip.isEmpty() && !browser) relay.awaitDrain()
                         "转发结束，请在请求端查看结果"
                     } else {
                         val endpoint=if(ip.isEmpty()) {

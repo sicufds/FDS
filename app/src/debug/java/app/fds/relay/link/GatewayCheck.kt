@@ -11,12 +11,13 @@ import javax.net.ssl.*
 /** Debug only. One instance per foreground, user-approved check. */
 internal class GatewayCheck(
     private val live: () -> Boolean,
+    private val browserMode:Boolean=false,
     private val stage: (String) -> Unit
 ) : Closeable {
     companion object {
         const val HOST = "www.12315.cn"
         const val PORT = 43125
-        private const val PURPOSE = "fds-gateway-p0"
+        
         fun publicV4(ip: InetAddress): Boolean {
             if (ip !is Inet4Address) return false
             val (a,b,c) = ip.address.map { it.toInt() and 255 }
@@ -46,6 +47,7 @@ internal class GatewayCheck(
         }
     }
 
+    private val PURPOSE=if(browserMode) "fds-gateway-browser-1" else "fds-gateway-p0"
     private val resources = CopyOnWriteArrayList<Closeable>()
     private val stopped = AtomicBoolean()
     private val used = AtomicBoolean()
@@ -88,6 +90,28 @@ internal class GatewayCheck(
         timer.schedule({ close() },30,TimeUnit.SECONDS)
         guard()
     }
+    fun browserExit(ctx:SSLContext,ready:(Int)->Unit,dial:(String,Socket)->Unit)=use {
+        check(browserMode && used.compareAndSet(false,true))
+        guard()
+        val listener=keep(ServerSocket(0,1,InetAddress.getLoopbackAddress()))
+        ready(listener.localPort)
+        val raw=keep(listener.accept())
+        listener.close()
+        val peer=secure(raw,ctx,false)
+        stage("12315 浏览器出口已连接")
+        keep(GatewayBrowser(peer,live)).exit(dial)
+    }
+    fun browserClient(endpoint:InetSocketAddress,ctx:SSLContext,proxy:ServerSocket,allow:(Socket)->Boolean,ready:()->Unit)=use {
+        check(browserMode && used.compareAndSet(false,true))
+        guard()
+        val raw=keep(Socket())
+        raw.connect(endpoint,10000)
+        val peer=secure(raw,ctx,true)
+        guard()
+        ready()
+        keep(GatewayBrowser(peer,live)).browser(proxy,allow)
+    }
+
     fun serve(address: InetSocketAddress, ctx: SSLContext, ready: (Int) -> Unit,
               dial: (Socket) -> Unit) = use {
         check(used.compareAndSet(false,true))

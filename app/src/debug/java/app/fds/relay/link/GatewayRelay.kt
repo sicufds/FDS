@@ -11,6 +11,9 @@ import kotlin.concurrent.thread
 internal class GatewayRelay : Closeable {
     private val marker = "FDS-GATEWAY-P0".toByteArray()
     private val incoming = ArrayBlockingQueue<ByteArray>(64)
+    private val drained=java.util.concurrent.CountDownLatch(1)
+    fun awaitDrain() { drained.await(2,java.util.concurrent.TimeUnit.SECONDS) }
+    @Volatile private var connected:Socket?=null
     private val closed = AtomicBoolean()
     private val claimed = AtomicBoolean()
     private val local = InetAddress.getLoopbackAddress()
@@ -20,20 +23,25 @@ internal class GatewayRelay : Closeable {
     private var registration: ((ByteArray, (ByteArray?) -> Unit) -> ((ByteArray?) -> Unit)?)? = null
     private fun receive(data:ByteArray?) {
         if (closed.get()) return
-        if (data == null || data.isEmpty() || data.size > LinkFrame.MAX || !incoming.offer(data)) close()
+        if(data==null) {
+            if(!incoming.offer(ByteArray(0))) close()
+            return
+        }
+        if (data.isEmpty() || data.size > LinkFrame.MAX || !incoming.offer(data)) close()
     }
     private fun bridge(s:Socket, send:(ByteArray?)->Unit) {
         try {
+            connected=s
             check(!closed.get())
             s.tcpNoDelay=true
             thread(isDaemon=true) {
                 try {
                     while(!closed.get()) {
                         val bytes=incoming.take()
-                        if(bytes.isEmpty()) break
+                        if(bytes.isEmpty()) { s.shutdownOutput(); break }
                         s.getOutputStream().write(bytes)
                     }
-                } catch (_:Exception) { } finally { close() }
+                } catch (_:Exception) { close() }
             }
             val buf=ByteArray(8192)
             while(!closed.get()) {
@@ -44,7 +52,7 @@ internal class GatewayRelay : Closeable {
         } finally {
             s.close()
             close()
-            send(null)
+            try { send(null) } finally { drained.countDown() }
         }
     }
     fun waitForClient(port:Int) {
@@ -67,7 +75,7 @@ internal class GatewayRelay : Closeable {
         val server=ServerSocket(0,1,local)
         listener=server
         val endpoint=InetSocketAddress(local,server.localPort)
-        val w=open(::receive,{ close() })
+        val w=open(::receive,{ receive(null) })
         wire.set(w)
         if(closed.get()) { w.close(); error("已断开") }
         w.send(marker)
@@ -88,6 +96,7 @@ internal class GatewayRelay : Closeable {
             incoming.clear()
             incoming.offer(ByteArray(0))
             runCatching { listener?.close() }
+            runCatching { connected?.close() }
             runCatching { socket.close() }
             runCatching { wire.get()?.close() }
         }
