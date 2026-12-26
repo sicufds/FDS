@@ -32,7 +32,9 @@ internal class LinkHost(
     /** 通道、配对、发送都只在这一条线程上，不会互相等锁；撤销和发送也因此有先后。 */
     private val line = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fds-link").apply { isDaemon = true } }
     @Volatile private var net: Net? = null
-    private class Peer(val channel: LinkChannel) { @Volatile var link = ""; @Volatile var hello = false }
+    private class Peer(val channel: LinkChannel, var firstDaily: Boolean) {
+        var stream: ((ByteArray?) -> Unit)? = null
+         @Volatile var link = ""; @Volatile var hello = false }
     private val peers = java.util.concurrent.ConcurrentHashMap<String, Peer>()
 
     // ---- 中转站 ----
@@ -47,7 +49,24 @@ internal class LinkHost(
     private fun shut(sid: String) { peers.remove(sid)?.channel?.close(); try { net?.bytes(LinkFrame.pack(LinkFrame.CLOSE, sid)) } catch (_: Exception) { } }
     private fun handle(f: LinkFrame.Frame) { when (f.type) {
         LinkFrame.CLOSE -> peers.remove(f.sid)?.channel?.close("对方断开")
-        LinkFrame.DATA -> peers[f.sid]?.channel?.receive(f.body) ?: shut(f.sid)
+        LinkFrame.DATA -> {
+            val p = peers[f.sid] ?: return shut(f.sid)
+            if (p.firstDaily) {
+                p.firstDaily = false
+                val n = net ?: return shut(f.sid)
+                p.stream = debugStream?.invoke(f.body) { bytes ->
+                    if (bytes == null) line.execute { if (peers[f.sid] === p) shut(f.sid) }
+                    else {
+                        line.submit {
+                            check(net === n && peers[f.sid] === p)
+                            n.bytes(LinkFrame.pack(LinkFrame.DATA, f.sid, bytes))
+                        }.get(5, TimeUnit.SECONDS)
+                    }
+                }
+                if (p.stream != null) return
+            }
+            p.stream?.invoke(f.body) ?: p.channel.receive(f.body)
+        }
         LinkFrame.OPEN -> open(f.sid, f.body.singleOrNull())
     } }
     private fun open(sid: String, kind: Byte?) {
@@ -56,18 +75,18 @@ internal class LinkHost(
         if (pairing && (o == null || !o.take()) || !pairing && kind != LinkFrame.DAILY) return shut(sid)
         val p = pipe(pairing) { pin -> if (pairing) o!!.phase == Phase.WAIT else LinkCode.encode(pin).let { k -> registry.all().any { it.pin == k } } }
         val ch = LinkChannel(p, pairing) { b -> net?.bytes(LinkFrame.pack(LinkFrame.DATA, sid, b)) ?: throw LinkTls.Closed("连接断开") }
-        val peer = Peer(ch); peers[sid] = peer
+        val peer = Peer(ch, !pairing); peers[sid] = peer
         if (pairing) o!!.attach(ch) else {
             ch.ready = { pin -> val row = registry.arrive(LinkCode.encode(pin)); if (row == null) ch.close("不认识的设备") else {
                 peer.link = row.id; peers.entries.filter { it.value !== peer && it.value.link == row.id }.forEach { (s, _) -> line.execute { shut(s) } }
                 ch.say("hello") { hello() } } }
             ch.got = { m -> if (peer.link.isEmpty()) ch.close("没有核对身份") else message(peer, m) }
         }
-        val was = ch.gone; ch.gone = { w -> was(w); line.execute { shut(sid) } }
+        val was = ch.gone; ch.gone = { w -> peer.stream?.invoke(null); was(w); line.execute { shut(sid) } }
         // 迟迟不完成握手、长时间没有动静都断开；控制端要用时会重新连
         val watch = arrayOfNulls<java.util.concurrent.ScheduledFuture<*>>(1); val began = System.nanoTime()
         watch[0] = line.scheduleWithFixedDelay({ val t = System.nanoTime(); if (ch.dead) watch[0]?.cancel(false)
-            else if (ch.peer == null && t - began > 15e9.toLong() || t - ch.last > IDLE_NS && !busy(peer.link)) ch.close("长时间没有动静") }, 5, 5, TimeUnit.SECONDS)
+            else if (ch.peer == null && t - began > (if (peer.stream == null) 15e9 else 40e9).toLong() || t - ch.last > IDLE_NS && !busy(peer.link)) ch.close("长时间没有动静") }, 5, 5, TimeUnit.SECONDS)
         ch.start()
     }
     private fun JsonObjectBuilder.hello() { put("proto", 1); put("fds", version.take(40)); put("sdk", sdk); put("max_message", LinkWire.MAX); put("max_inflight", StepLedger.MAX_LIVE); put("features", buildJsonArray { add("image") }) }
@@ -240,6 +259,8 @@ internal class LinkHost(
     @Synchronized fun cancelOffer() { offer?.end("已取消"); offer = null }
 
     companion object {
+        // Null in normal builds. A debug stream owns its session and never dispatches tools.
+        @Volatile internal var debugStream: ((ByteArray, (ByteArray?) -> Unit) -> ((ByteArray?) -> Unit)?)? = null
         private const val IDLE_NS = 300_000_000_000L
         private const val KEEP_MS = 600_000L
         private const val STOP_MS = 5_000L

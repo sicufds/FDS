@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <application>
+        <activity android:name="app.fds.relay.link.GatewayActivity" android:label="FDS Gateway P0"
+            android:exported="true" android:excludeFromRecents="true" android:taskAffinity="app.fds.gateway.debug"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

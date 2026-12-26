@@ -128,6 +128,13 @@ internal object Devices {
     fun restLater() { TIMER.schedule({ try { phone?.rest() } catch (_: Exception) { } }, 185, TimeUnit.SECONDS) }
     private val TIMER = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fds-link-rest").apply { isDaemon = true } }
 
+    internal fun dialPaired(c: Context, row: LinkRegistry.Row, got: (ByteArray) -> Unit, gone: (String) -> Unit): LinkClient.Wire {
+        val active = requireNotNull(targetsOf(c)?.active(row.id))
+        check(active.pin == row.pin)
+        val tag = requireNotNull(KeyVault(c.applicationContext).load("link_${active.id}"))
+        return Dial.dial("/link/" + active.extra.getValue("device"), tag, got, gone)
+    }
+
     private object Dial : LinkClient.Dialer {
         private val http = OkHttpClient.Builder().pingInterval(25, TimeUnit.SECONDS).connectTimeout(10, TimeUnit.SECONDS).build()
         override fun dial(path: String, tag: String?, got: (ByteArray) -> Unit, gone: (String) -> Unit): LinkClient.Wire {
