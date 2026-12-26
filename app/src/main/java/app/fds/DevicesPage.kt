@@ -93,6 +93,13 @@ internal fun DevicesContent() {
         join = null }
 
     val targets = remember(tick) { Devices.targets(c) }; val controllers = remember(tick) { Devices.controllers(c) }
+    SkinSection("网络共享 · VPN", "两台设备配对后，可通过另一台手机的 Wi-Fi 访问互联网。") {
+        SkinCard {
+            SkinText("管理 VPN 和公网出口") {
+                c.startActivity(android.content.Intent(c, app.fds.relay.link.GatewayActivity::class.java))
+            }
+        }
+    }
     SkinSection("这台能控制的手机", "让这台手机上的智能体，去另一台手机上干活。能不能做由那台手机判断，需要确认时也在那台上弹窗。") {
         SkinCard {
             targets.forEachIndexed { n, r -> SkinItem(r.name, if (Devices.isConnected(r.id)) "已连上" else if (r.state.name == "COMMITTING") "已核对，等首次连接" else "", "移除", n == 0) {

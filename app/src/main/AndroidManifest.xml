@@ -62,6 +62,14 @@
         android:icon="@mipmap/ic_launcher"
         android:label="FDS"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <service android:name="app.fds.relay.link.GatewayVpn" android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse" android:exported="false">
+            <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
+            <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false"/>
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User initiated VPN for authorized paired device internet access"/>
+        </service>
+        <activity android:name="app.fds.relay.link.GatewayActivity" android:label="网络共享 VPN"
+            android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <!-- 文字识别用的 ML Kit 自带使用统计。去掉它的发送端，事件没有地方可发，识别不受影响 -->
         <service
             android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"

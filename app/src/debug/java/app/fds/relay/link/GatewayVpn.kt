@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
 class GatewayVpn : VpnService() {
     internal companion object {
         const val STOP="app.fds.gateway.STOP"
-        private const val CHANNEL="fds_gateway_debug"
+        private const val CHANNEL="fds_gateway_vpn"
         val ticket=AtomicReference<LinkRegistry.Row?>()
         @Volatile var state="未连接"
     }
@@ -37,7 +37,7 @@ class GatewayVpn : VpnService() {
         if(i?.action==STOP){ shutdown(); return START_NOT_STICKY }
         val row=ticket.getAndSet(null)
         if(active.get()) return START_NOT_STICKY
-        if(row==null){ stopSelf(); return START_NOT_STICKY }
+        if(row==null || VpnService.prepare(this)!=null){ stopSelf(); return START_NOT_STICKY }
         try {
             notifyState("正在建立设备通道")
             val local=InetAddress.getByName("127.0.0.1")

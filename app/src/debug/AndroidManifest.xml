@@ -1,21 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <application>
-        <service android:name="app.fds.relay.link.GatewayVpn" android:permission="android.permission.BIND_VPN_SERVICE"
-            android:foregroundServiceType="specialUse" android:exported="false">
-            <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
-            <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false"/>
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User initiated debug VPN for authorized paired device internet access"/>
-        </service>
-        <activity android:name="app.fds.relay.link.GatewayActivity" android:label="FDS Gateway"
-            android:exported="true" android:excludeFromRecents="true" android:taskAffinity="app.fds.gateway.debug"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity-alias android:name="app.fds.relay.link.GatewayShortcut"
+            android:targetActivity="app.fds.relay.link.GatewayActivity" android:label="FDS Gateway"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-        </activity>
+        </activity-alias>
     </application>
 </manifest>

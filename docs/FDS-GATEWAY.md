@@ -1,12 +1,12 @@
 # FDS Gateway · 双机网络出口设计与开发交接
 
-## 通用公网 VPN（调试构建，未通过真机验收）
+## 1.9.324 通用公网 VPN（正式包内测试功能，双机验收待完成）
 
 12315 只保留为独立 P0 诊断。VPN 使用 Android VpnService 和 HEV 的 TUN 转换，默认接管当前安卓用户下受系统 VPN 管理的应用，排除 FDS 自身以免中转递归。支持公网 IPv4、IPv6 数字地址和 TCP、UDP 端口，出口网络需有对应协议栈。无网站白名单。DNS 默认经出口访问 223.5.5.5 和 119.29.29.29，应用自带加密 DNS 按普通公网连接转发。不提供局域网访问、ICMP 转发或入站端口映射。系统豁免流量、其他用户和工作资料不保证纳入。
 
 ### 双机验证
 
-1. 双方安装同版普通 debug 构建，建立 ACTIVE 配对并保持 FDS 中转在线。不能用旧的 Chrome 测试版，设备 TLS ALPN 已更新为 fds-gateway-ip-2。
+1. 双方安装 1.9.324 正式包，从「我的设备 → 管理 VPN 和公网出口」进入，建立 ACTIVE 配对并保持 FDS 中转在线。不能用旧的 Chrome 测试版，设备 TLS ALPN 已更新为 fds-gateway-ip-2。
 2. 在提供 Wi-Fi 出口的一端打开 FDS Gateway，点「出口端 · 允许公网出口」，完成本机身份确认，停留在该页面。未接入请求时等待 5 分钟。允许对方借用公网 IP 会产生流量及归属风险，请只授权自己信任的设备。
 3. 在使用端点「使用端 · 启用通用 VPN」。若系统要求批准 VPN，批准后再次点击，完成身份确认，再点「查询 VPN 状态」。原有 VPN 可能被替换。
 4. 用浏览器和独立应用分别检查公网 IP、普通 DNS、UDP、IPv6、并发下载以及空闲恢复。分别测试中转断开、撤销配对和 Wi-Fi 切换。在 VPN 仍生效时断流应阻断。主动停止、服务被系统终止或撤销 VPN 后可能恢复直连。
@@ -14,9 +14,9 @@
 
 ### 开发说明
 
-工具脚本 tools/gateway/run-loopback.sh 用本地模拟站点、中转和 SOCKS 对端，复用真实 TLS、LinkHost、帧读写及转发代码。完整调试 APK、Android Keystore、HEV 原生隧道、真实中转容量、IPv6 路由及双机出口仍需实测。当前 debug 使用本机系统身份验证和 ACTIVE 配对，未完成正式 Core 出口授权，不得直接转成发布版本。
+工具脚本 tools/gateway/run-loopback.sh 用本地模拟站点、中转和 SOCKS 对端，复用真实 TLS、LinkHost、帧读写及转发代码。完整调试 APK、Android Keystore、HEV 原生隧道、真实中转容量、IPv6 路由及双机出口仍需实测。出口需本机系统身份确认、ACTIVE 配对和设备控制开关。出口端通过 Cage 对已配对设备复核联网权限，权限代次变更后关闭通道。无智能体启动入口。
 
-调试依赖 com.zaneschepke:hevtunnel:1.0.1（Maven Central），本轮核对 AAR SHA-256 为 8d0843c73155c0c67ef53e05b1fe0bb3140483763340108f8a599a19eeb34613。HEV 通过回环 SOCKS5、每次启动生成的密码以及命令 5 的 UDP-over-TCP 帧连接。配置存于 noBackupFilesDir，停止时删除。中转通道每 20 秒发心跳，90 秒无活动断开。正式发布前还需核实依赖许可、版本校验和后台保活。
+网络组件依赖 com.zaneschepke:hevtunnel:1.0.1（Maven Central），本轮核对 AAR SHA-256 为 8d0843c73155c0c67ef53e05b1fe0bb3140483763340108f8a599a19eeb34613。HEV 通过回环 SOCKS5、每次启动生成的密码以及命令 5 的 UDP-over-TCP 帧连接。配置存于 noBackupFilesDir，停止时删除。中转通道每 20 秒发心跳，90 秒无活动断开。正式发布前还需核实依赖许可、版本校验和后台保活。
 
 ## P0 调试实现记录
 

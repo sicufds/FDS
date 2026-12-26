@@ -10,12 +10,22 @@ import java.net.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-/** No intent arguments. No remote dispatcher. Foreground-only manual debug check. */
+/** No intent arguments. No remote dispatcher. Local biometric approval only. */
 class GatewayActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var address: EditText
     private var current: AtomicBoolean? = null
     @Volatile private var running: GatewayCheck? = null
+
+    private val protection = Any()
+    override fun onStart() {
+        super.onStart()
+        app.fds.core.kernel.SelfGuard.enter(protection)
+    }
+    override fun onStop() {
+        app.fds.core.kernel.SelfGuard.leave(protection)
+        super.onStop()
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -24,15 +34,22 @@ class GatewayActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(36,60,36,36)
         }
-        setContentView(ScrollView(this).apply { addView(column) })
+        setContentView(ScrollView(this).apply {
+            setOnApplyWindowInsetsListener { v, insets ->
+                val bars=insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                v.setPadding(bars.left,bars.top,bars.right,bars.bottom)
+                insets
+            }
+            addView(column)
+        })
         fun label(s:String) = TextView(this).apply { text=s; textSize=17f; column.addView(this) }
         fun button(s:String, action:()->Unit) = column.addView(Button(this).apply {
             text=s
             filterTouchesWhenObscured=true
             setOnClickListener { action() }
         })
-        label("FDS · 网络出口实验\n仅调试，需已配对且双方地址可达。单次检查和国内出口离开页面即停止。")
-        status=label("尚未连接")
+        label("网络共享 · VPN（测试功能）\n仅允许自己信任的设备。对方上网会使用你的公网 IP 和流量。提供出口期间请保持此页打开。")
+        status=label(GatewayVpn.state)
         button("停止出口和 VPN") {
             stopCheck()
             stopService(android.content.Intent(this,GatewayVpn::class.java))
@@ -47,12 +64,14 @@ class GatewayActivity : Activity() {
             } else startCheck(r,false,true)
         }
         button("查询 VPN 状态") { status.text=GatewayVpn.state }
-        label("以下为单次 P0 检查")
+        if (app.fds.BuildConfig.DEBUG) {
+        label("单次网络诊断")
         label("国内手机 · 允许下列设备一次连接 www.12315.cn:443。留空用中转，填 LAN 用局域网。仅 Wi-Fi，等待 5 分钟，连接最长 30 秒，合计 1 MiB。")
         for (r in rows(true)) button("授权一次 · ${r.name} · ${r.pin.take(8)}") { startCheck(r,true) }
         label("海外手机 · 留空走 FDS 中转，或填出口局域网 IPv4")
         address=EditText(this).apply { hint="留空使用中转"; column.addView(this) }
         for (r in rows(false)) button("检查 · ${r.name} · ${r.pin.take(8)}") { startCheck(r,false) }
+        }
         label("没有设备按钮时，请先在 FDS 多设备页面完成配对和首次连接。")
     }
     private fun rows(exit:Boolean) = (if(exit) Devices.controllers(this) else Devices.targets(this))
@@ -102,7 +121,7 @@ class GatewayActivity : Activity() {
         if(current!=null) return
         val active=AtomicBoolean(true)
         current=active
-        val ip=address.text.toString().trim()
+        val ip=if(browser) "" else address.text.toString().trim()
         val until=SystemClock.elapsedRealtime()+300000L
         status.text="准备中"
         thread {
@@ -117,7 +136,25 @@ class GatewayActivity : Activity() {
                 fun wifi()=cm.getNetworkCapabilities(net)?.run {
                     hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 } == true
-                fun live()=active.get() && (browser || SystemClock.elapsedRealtime()<until) && cm.activeNetwork==net &&
+                val subject=app.fds.Principals.deviceId(row.id)
+                val generation=app.fds.CageAccess.generation(subject)
+                val policy=app.fds.core.cage.CageNetworkPolicy
+                val effects=setOf(app.fds.core.cage.CageNetworkPolicy.Effect.NETWORK)
+                var checkedAt=-1000L
+                val policyLock=Any()
+                fun allowed():Boolean = synchronized(policyLock) {
+                    if(!exit) return@synchronized true
+                    if(!app.fds.relay.pair.PairingHost.devices(this) ||
+                        app.fds.CageAccess.generation(subject)!=generation) return@synchronized false
+                    val now=SystemClock.elapsedRealtime()
+                    if(now-checkedAt<500L) return@synchronized true
+                    val snapshot=app.fds.CageAccess.snapshot(this,subject,provider=app.fds.core.cage.Cage.PAIRED)
+                    val pass=policy.check(snapshot,effects)==app.fds.core.cage.CageNetworkPolicy.Decision.PASS_TO_CORE
+                    if(pass) checkedAt=now
+                    pass
+                }
+                if(exit) show("请检查 Wi-Fi、设备控制开关和该设备的联网权限")
+                fun live()=active.get() && allowed() && (browser || SystemClock.elapsedRealtime()<until) && cm.activeNetwork==net &&
                     (!exit || wifi()) && rows(exit).any { it.id==row.id && it.pin==row.pin }
                 check(live())
                 val alias=if(exit) LinkKeys.EXECUTOR else row.extra.getValue("alias")

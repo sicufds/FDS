@@ -54,6 +54,11 @@ android {
     val fixture = securityEmulator && !signedUpdateProfile
     sourceSets.getByName("debug").java.srcDir(if (fixture) "src/securityFixture/java" else "src/noFixture/java")
     sourceSets.getByName("release").java.srcDir("src/noFixture/java")
+    // Share only the reviewed gateway sources. Never add the full debug source set.
+    val gatewayDir = project.file("src/debug/java/app/fds/relay/link")
+    val gatewayFiles = setOf("GatewayActivity.kt", "GatewayBrowser.kt", "GatewayCheck.kt", "GatewayRelay.kt", "GatewayVpn.kt")
+    require(gatewayDir.walkTopDown().filter { it.isFile }.map { it.relativeTo(gatewayDir).path }.toSet() == gatewayFiles)
+    sourceSets.getByName("release").java.srcDir(gatewayDir)
     sourceSets.getByName("test").java.srcDir("src/admissionTest/java")
     if (fixture) {
         sourceSets.getByName("androidTest").java.srcDir("src/securityFixtureTest/java")
@@ -84,8 +89,8 @@ android {
         // 最低版本暂定 Android 10（API 29），Phase 0 兼容性测试后再最终确定
         minSdk = 30
         targetSdk = 35
-        versionCode = 588
-        versionName = "1.9.323"
+        versionCode = 589
+        versionName = "1.9.324"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Phones are 64-bit ARM; leaving out the other CPU types keeps the text-recognition library from bloating the APK.
         ndk {
@@ -164,7 +169,7 @@ kotlin {
 }
 
 dependencies {
-    add("debugImplementation", "com.zaneschepke:hevtunnel:1.0.1") { isTransitive = false }
+    add("implementation", "com.zaneschepke:hevtunnel:1.0.1") { isTransitive = false }
     implementation(platform("androidx.compose:compose-bom:2025.01.00"))
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.ui:ui")
