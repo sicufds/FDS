@@ -13,6 +13,7 @@ import kotlin.concurrent.thread
 /** No intent arguments. No remote dispatcher. Local biometric approval only. */
 class GatewayActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var relayAllowed:CheckBox
     private lateinit var address: EditText
     private var current: AtomicBoolean? = null
     @Volatile private var running: GatewayCheck? = null
@@ -55,6 +56,18 @@ class GatewayActivity : Activity() {
             stopService(android.content.Intent(this,GatewayVpn::class.java))
         }
         label("通用 VPN · 当前用户下除 FDS 外的应用共用另一台手机的 Wi-Fi 公网出口。支持 TCP、UDP 和 DNS。DNS 默认经出口访问 223.5.5.5 和 119.29.29.29。出口需保持前台，连接持续到停止或断开。")
+        label("优先 P2P 直连 · 两端需更新。配对设备会交换网络地址，并通过 Cloudflare STUN 探测公网地址。直连建立后，中继不转发上网数据。")
+        val prefs=getSharedPreferences("gateway_route",MODE_PRIVATE)
+        relayAllowed=CheckBox(this).apply {
+            text="直连失败时允许中继（两端均同意才启用，消耗服务器流量）"
+            filterTouchesWhenObscured=true
+            isChecked=prefs.getBoolean("fallback",false)
+            setOnCheckedChangeListener { _, enabled ->
+                prefs.edit().putBoolean("fallback",enabled).apply()
+                status.text="下次连接生效"
+            }
+            column.addView(this)
+        }
         for (r in rows(true)) button("出口端 · 允许公网出口 · ${r.name}") { startCheck(r,true,true) }
         for (r in rows(false)) button("使用端 · 启用通用 VPN · ${r.name}") {
             val consent=VpnService.prepare(this)
@@ -63,7 +76,7 @@ class GatewayActivity : Activity() {
                 startActivity(consent)
             } else startCheck(r,false,true)
         }
-        button("查询 VPN 状态") { status.text=GatewayVpn.state }
+        button("查询使用端 VPN 状态") { if(current==null) status.text=GatewayVpn.state }
         if (app.fds.BuildConfig.DEBUG) {
         label("单次网络诊断")
         label("国内手机 · 允许下列设备一次连接 www.12315.cn:443。留空用中转，填 LAN 用局域网。仅 Wi-Fi，等待 5 分钟，连接最长 30 秒，合计 1 MiB。")
@@ -91,9 +104,10 @@ class GatewayActivity : Activity() {
     }
     private fun startCheck(row:LinkRegistry.Row, exit:Boolean, browser:Boolean=false) {
         if(current!=null) return
+        val fallback=relayAllowed.isChecked
         val prompt=android.hardware.biometrics.BiometricPrompt.Builder(this)
             .setTitle(if(browser) (if(exit) "允许通用公网出口" else "启用通用 VPN") else if(exit) "允许一次 12315 出口检查" else "通过配对手机检查 12315")
-            .setSubtitle("配对公钥标识 · ${row.pin.take(12)}")
+            .setSubtitle("${row.pin.take(12)} · "+if(!browser) "诊断" else if(fallback) "直连优先，允许中继" else "仅直连")
             .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
             .build()
@@ -101,17 +115,17 @@ class GatewayActivity : Activity() {
             object:android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result:android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
                     status.postDelayed({
-                        if(!isFinishing && !isDestroyed && hasWindowFocus()) runCheck(row,exit,browser)
+                        if(!isFinishing && !isDestroyed && hasWindowFocus()) runCheck(row,exit,browser,fallback)
                         else status.text="请回到前台重试"
                     },500)
                 }
                 override fun onAuthenticationError(code:Int,msg:CharSequence) { status.text=msg }
             })
     }
-    private fun runCheck(row:LinkRegistry.Row, exit:Boolean, browser:Boolean) {
+    private fun runCheck(row:LinkRegistry.Row, exit:Boolean, browser:Boolean, fallback:Boolean) {
         if(browser && !exit) {
             if(VpnService.prepare(this)!=null) return
-            GatewayVpn.ticket.set(row)
+            GatewayVpn.ticket.set(row to fallback)
             try {
                 startForegroundService(android.content.Intent(this,GatewayVpn::class.java))
                 status.text="请查询 VPN 状态，连接后可切换到其他应用"
@@ -183,6 +197,7 @@ class GatewayActivity : Activity() {
                             socket.connect(InetSocketAddress(answers.first(),443),10000)
                         }
                         if(browser) {
+                            checkup.preferDirect(fallback,relay::close){ GatewayIce.create(applicationContext,true) }
                             checkup.browserExit(ctx,{
                                 relay.waitForClient(it)
                                 show("公网出口等待连接，请保持本页打开")
@@ -231,7 +246,7 @@ class GatewayActivity : Activity() {
                         "站点 HTTP $code · 未检查拦截页内容"
                     }
                 }
-            } } catch(e:Exception) { "未完成 · $phase · ${e.javaClass.simpleName}" }
+            } } catch(e:DirectRequired) { "无法直连，未使用中继流量。请检查两端网络和版本。" } catch(e:Exception) { "未完成 · $phase · ${e.javaClass.simpleName}" }
             runOnUiThread {
                 if(current===active) {
                     status.text=result

@@ -106,12 +106,25 @@ fun main() {
 
     for(ip in listOf("127.0.0.1","169.254.169.254","10.1.1.1","::1","fc00::1","fe80::1","2001:db8::1","2002::1"))
         check(!GatewayBrowser.publicIp(InetAddress.getByName(ip)))
-    run {
+    for(mode in listOf("legacy","direct","fallback","strict-client","strict-exit")){
+        val relayBytes=AtomicLong()
+        val rejected=AtomicInteger()
+        val strict=mode.startsWith("strict")
+        val via=ServerSocket(0,1,home).apply { soTimeout=6000 }
+        fun candidate()=object:GatewayDirect {
+            override fun offer()="local-test"
+            override fun answer(offer:String):String {check(offer=="local-test");return "answer"}
+            override fun connect(answer:String?):Socket {
+                check(mode=="direct")
+                return if(answer!=null) Socket(home,via.localPort) else via.accept()
+            }
+            override fun close(){via.close()}
+        }
         val secret="test-key".toByteArray()
         val dns=DatagramSocket(0,home)
         dns.soTimeout=15000
         kotlin.concurrent.thread(isDaemon=true){
-            repeat(2){
+            repeat(if(strict) 0 else 2){
                 val p=DatagramPacket(ByteArray(4096),4096)
                 dns.receive(p)
                 dns.send(p)
@@ -128,7 +141,7 @@ fun main() {
         val count=AtomicInteger()
         val go=CountDownLatch(4)
         val echo=kotlin.concurrent.thread(isDaemon=true){
-            repeat(4){
+            repeat(if(strict) 0 else 4){
                 val s=origin.accept()
                 kotlin.concurrent.thread(isDaemon=true){
                     s.use {
@@ -143,7 +156,9 @@ fun main() {
         }
         val server=kotlin.concurrent.thread(isDaemon=true){
             runCatching {
-                GatewayCheck({alive.get()},true) {}.browserExit(
+                GatewayCheck({alive.get()},true) {}.apply {
+                    if(mode!="legacy") preferDirect(mode!="strict-exit",transport::close,::candidate)
+                }.browserExit(
                     GatewayCheck.deviceContext(manager("server"),false){it.contentEquals(cp)},
                     {transport.waitForClient(it);ready.put(it)},object:GatewayBrowser.Egress {
                         override fun tcp(s:Socket,remote:InetSocketAddress){
@@ -156,7 +171,7 @@ fun main() {
                             s.connect(InetSocketAddress(home,dns.localPort))
                         }
                     })
-            }.onFailure { if(alive.get()) it.printStackTrace() }
+            }.onFailure { if(it is DirectRequired) rejected.incrementAndGet() else if(alive.get()) it.printStackTrace() }
         }
         ready.poll(5,TimeUnit.SECONDS)!!
         val dest=remote.dial { got,gone ->
@@ -182,12 +197,12 @@ fun main() {
                 override fun text(type:String,build:JsonObjectBuilder.()->Unit){}
                 override fun bytes(b:ByteArray) {
                     val f=LinkFrame.parse(b)!!
-                    if(f.type==LinkFrame.DATA) got(f.body) else gone("closed")
+                    if(f.type==LinkFrame.DATA) { relayBytes.addAndGet(f.body.size.toLong());got(f.body) } else gone("closed")
                 }
             })
             host.frame(LinkFrame.pack(LinkFrame.OPEN,sid,byteArrayOf(LinkFrame.DAILY)))
             object:LinkClient.Wire {
-                override fun send(b:ByteArray)=host.frame(LinkFrame.pack(LinkFrame.DATA,sid,b))
+                override fun send(b:ByteArray){relayBytes.addAndGet(b.size.toLong());host.frame(LinkFrame.pack(LinkFrame.DATA,sid,b))}
                 override fun close()=host.frame(LinkFrame.pack(LinkFrame.CLOSE,sid))
             }
         }
@@ -195,12 +210,23 @@ fun main() {
         val allow=AtomicBoolean(false)
         val client=kotlin.concurrent.thread(isDaemon=true){
             runCatching {
-                GatewayCheck({alive.get()},true) {}.browserClient(dest,
+                GatewayCheck({alive.get()},true) {}.apply {
+                    if(mode!="legacy") preferDirect(mode!="strict-client",remote::close,::candidate)
+                }.browserClient(dest,
                     GatewayCheck.deviceContext(manager("client"),true){it.contentEquals(sp)},
                     proxy,secret,{started.countDown()})
-            }.onFailure { if(alive.get()) it.printStackTrace() }
+            }.onFailure { if(it is DirectRequired) rejected.incrementAndGet() else if(alive.get()) it.printStackTrace() }
         }
-        check(started.await(6,TimeUnit.SECONDS))
+        if(strict){
+            server.join(7000);client.join(7000)
+            check(started.count==1L && count.get()==0 && rejected.get()==2)
+            remote.close();transport.close();proxy.close();origin.close();dns.close();via.close()
+            println("PASS $mode: no data / no fallback")
+            continue
+        }
+        check(started.await(10,TimeUnit.SECONDS))
+        Thread.sleep(100)
+        val signal=relayBytes.get()
         fun auth(s:Socket,key:ByteArray=secret){
             s.soTimeout=5000
             val out=s.getOutputStream()
@@ -251,10 +277,13 @@ fun main() {
             }
         }
         jobs.forEach { it.join(15000) }
+        val transferred=relayBytes.get()-signal
         alive.set(false)
         client.join(4000);server.join(4000)
         remote.close();transport.close();proxy.close();origin.close()
         check(!client.isAlive && !server.isAlive && tools.get()==0 && count.get()==4 && ok.get()==4)
-        println("PASS VPN relay: auth, private IP, UDP 53/443, IPv4/IPv6, 4 TCP streams, revoke")
+        via.close()
+        check(if(mode=="direct") transferred==0L else transferred>=262144L)
+        println("PASS $mode: relay before payload=$signal, during payload=$transferred bytes")
     }
 }

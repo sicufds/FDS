@@ -8,13 +8,35 @@ import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import javax.net.ssl.*
 
-/** Debug only. One instance per foreground, user-approved check. */
+/** Candidate descriptions may only be exchanged inside a pinned session. */
+internal interface GatewayDirect : Closeable {
+    fun offer():String
+    fun answer(offer:String):String
+    fun connect(answer:String?):Socket
+}
+
+internal class DirectRequired:IOException("直连失败，已禁止中继流量")
+
+/** One instance per local user approval. */
 internal class GatewayCheck(
     private val live: () -> Boolean,
     private val browserMode:Boolean=false,
     private val stage: (String) -> Unit
 ) : Closeable {
+    private var makeDirect:(()->GatewayDirect)?=null
+    private var allowRelay=true
+    private var releaseRelay:()->Unit={}
+    var route="中继"
+        private set
+    fun preferDirect(fallback:Boolean,release:()->Unit,factory:()->GatewayDirect) {
+        check(browserMode && !used.get())
+        makeDirect=factory
+        allowRelay=fallback
+        releaseRelay=release
+    }
     companion object {
+        private const val SIGNAL="fds-gateway-ice-1"
+        private const val DIRECT="fds-gateway-direct-1"
         const val HOST = "www.12315.cn"
         const val PORT = 43125
         
@@ -71,19 +93,87 @@ internal class GatewayCheck(
         if (stopped.get()) { s.close(); error("已停止") }
         return s
     }
-    private fun secure(raw: Socket, ctx: SSLContext, client: Boolean): SSLSocket {
+    private fun secure(raw: Socket, ctx: SSLContext, client: Boolean, direct:Boolean=false): SSLSocket {
         guard()
-        stage("设备认证")
+        stage(if(direct) "核对直连设备" else "设备认证")
         val s = keep(ctx.socketFactory.createSocket(raw, raw.inetAddress.hostAddress, raw.port,true) as SSLSocket)
         s.soTimeout = 10000
         s.useClientMode = client
         if (!client) s.needClientAuth = true
         s.enabledProtocols = arrayOf("TLSv1.3")
-        s.sslParameters = s.sslParameters.apply { applicationProtocols = arrayOf(PURPOSE) }
+        val protocols=when {
+            direct->arrayOf(DIRECT)
+            makeDirect==null->arrayOf(PURPOSE)
+            allowRelay->arrayOf(SIGNAL,PURPOSE)
+            else->arrayOf(SIGNAL)
+        }
+        s.sslParameters = s.sslParameters.apply { applicationProtocols = protocols }
         s.startHandshake()
-        check(s.applicationProtocol == PURPOSE && s.session.peerCertificates.size == 1)
+        check(s.applicationProtocol in protocols && s.session.peerCertificates.size == 1)
         guard()
         return s
+    }
+    private fun select(raw:Socket,ctx:SSLContext,client:Boolean):SSLSocket {
+        val signal=secure(raw,ctx,client)
+        if(signal.applicationProtocol!=SIGNAL){
+            check(allowRelay)
+            stage("已连接 · 中继（对端未启用直连）")
+            return signal
+        }
+        stage("尝试 P2P 直连")
+        signal.soTimeout=35000
+        val input=DataInputStream(signal.inputStream)
+        val out=DataOutputStream(signal.outputStream)
+        fun send(s:String) {
+            val b=s.toByteArray()
+            require(b.size<=49152)
+            out.writeInt(b.size);out.write(b);out.flush()
+        }
+        fun receive():String {
+            val size=input.readInt()
+            require(size in 0..49152)
+            return ByteArray(size).also(input::readFully).decodeToString(throwOnInvalidSequence=true)
+        }
+        fun <T> attempt(block:()->T):T? = try {block()} catch(_:Exception){null} catch(_:LinkageError){null}
+        val candidate=attempt { keep(requireNotNull(makeDirect).invoke()) }
+        val answer=if(client){
+            send(attempt { candidate?.offer() }.orEmpty())
+            receive()
+        } else {
+            val offer=receive()
+            val reply=if(offer.isEmpty()) "" else attempt { candidate?.answer(offer) }.orEmpty()
+            send(reply)
+            reply
+        }
+        guard()
+        val path=if(answer.isEmpty() || candidate==null) null else attempt {
+            val sock=keep(candidate.connect(if(client) answer else null))
+            secure(sock,ctx,client,true)
+        }
+        // Both peers must commit the same route before the first application frame.
+        guard()
+        out.writeByte(if(path!=null) 1 else 0)
+        out.writeByte(if(allowRelay) 1 else 0)
+        out.flush()
+        val other=input.readUnsignedByte()
+        val fallback=input.readUnsignedByte()
+        require(other<=1 && fallback<=1)
+        guard()
+        if(path!=null && other==1){
+            // A final barrier on the new transport avoids dropping the last relay frame.
+            path.outputStream.write(71)
+            path.outputStream.flush()
+            check(path.inputStream.read()==71)
+            guard()
+            route="P2P 直连"
+            releaseRelay()
+            stage("已连接 · $route")
+            return path
+        }
+        candidate?.close()
+        if(!allowRelay || fallback==0) throw DirectRequired()
+        stage("直连不可用 · 已回退中继")
+        return signal
     }
     private fun begin() {
         check(used.compareAndSet(false,true))
@@ -98,8 +188,7 @@ internal class GatewayCheck(
         ready(listener.localPort)
         val raw=keep(listener.accept())
         listener.close()
-        val peer=secure(raw,ctx,false)
-        stage("公网 VPN 出口已连接")
+        val peer=select(raw,ctx,false)
         keep(GatewayBrowser(peer,live)).exit(dial)
     }
     fun browserClient(endpoint:InetSocketAddress,ctx:SSLContext,proxy:ServerSocket,secret:ByteArray,ready:()->Unit)=use {
@@ -107,7 +196,7 @@ internal class GatewayCheck(
         guard()
         val raw=keep(Socket())
         raw.connect(endpoint,10000)
-        val peer=secure(raw,ctx,true)
+        val peer=select(raw,ctx,true)
         guard()
         ready()
         keep(GatewayBrowser(peer,live)).browser(proxy,secret)

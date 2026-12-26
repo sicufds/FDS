@@ -35,3 +35,6 @@
 # 1.9.268 内嵌隔离 Python：JNI 和隔离服务的类名不能被混淆
 -keep class app.fds.core.isolation.** { *; }
 -keepclasseswithmembernames class * { native <methods>; }
+
+# WebRTC JNI calls Java observers by name.
+-keep class org.webrtc.** { *; }
