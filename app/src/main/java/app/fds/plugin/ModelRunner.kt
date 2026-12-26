@@ -85,7 +85,8 @@ internal class ModelRunner(private val c: Context) {
     }
     /** 运行结束时收尾。 */
     fun close() { stop(); synchronized(this) { free() } }
-    fun drop(m: Model) { try { call(ModelWire.CLOSE, { it.writeInt(m.id) }) { } } catch (_: Exception) { } }
+    /** 正在算的先算完，再关掉它。 */
+    @Synchronized fun drop(m: Model) { try { call(ModelWire.CLOSE, { it.writeInt(m.id) }) { } } catch (_: Exception) { } }
 
     companion object {
         /** 界面靠这几个字认出「要先下载模块」，给出下载的入口。 */

@@ -201,7 +201,7 @@ watch 会弹出系统的「共享屏幕」窗口，选「共享一个应用」�
 
 cam.next() 等到画面有变化就给你最新的一帧。画面一秒没动，会把同一帧再给一次，这时 f.still 是 true。
 
-画面只在内存里，不会存成文件。切到 FDS、系统设置、银行类应用，或者拉下通知栏时，插件会等着，切回来接着给。
+画面只在内存里，不会存成文件（除非插件用 save 或 vision.dataset 存，那要你同意）。切到 FDS、系统设置、银行类应用，或者拉下通知栏时，插件会等着，切回来接着给。
 
 ## 15. 在画面里找东西
 
@@ -498,6 +498,89 @@ const out = await m.run([0.5, 1, 2])
 
 模型只用加载一次，放在循环外面。同时最多开 4 个，用完的 await m.close()。
 
+### 直接得到框
+
+目标检测模型（YOLO 这类）给出的是一长串数字，自己解很麻烦。用 m.detect，直接得到屏幕上的框：
+
+```
+const m = await model("/sdcard/Download/my-yolo.onnx")
+const cam = await watch()
+const f = await cam.next()
+const d = await m.detect(f)
+for (const t of d.items) print("第 " + t.classId + " 类", t.x, t.y, t.score)
+```
+
+每个框有 x 和 y（中心，可以直接 tap）、box（[左, 上, 右, 下]）、classId（第几类，从 0 数）、score（多有把握，0 到 1）。最有把握的排前面，同一个东西重复的框已经去掉。画面会等比缩放再补边，不会拉变形。什么都没找到时 items 是空的。
+
+常用的写法，都可以不写：
+
+- threshold: 0.35：低于这个分数的不要。
+- area: [左, 上, 右, 下]：只看这一块。小东西认不出来时，只看一小块会准很多。
+- limit: 64：最多要几个。
+- iou: 0.5：两个框重叠多少才算同一个东西。
+
+下面几样要和模型导出时一样，用 FDS 的训练包练出来的模型都不用写：head 是 "class"（默认）、"objectness"（老的 YOLOv5 那种）或 "xyxy"（导出时已经去过重的）；units 是 "pixel"（默认）或 "normalized"；layout 是 "BCN" 或 "BNC"；还有 classes、output、order、range、pad。写错了会告诉你模型实际给出的形状。
+
+### 记住谁是谁
+
+每一帧找到的框互相没有关系。用 vision.tracker 连起来，同一个东西一直是同一个编号，还能知道它往哪走：
+
+```
+const m = await model("/sdcard/Download/my-yolo.onnx")
+const cam = await watch()
+const tr = await vision.tracker()
+while (true) {
+  const f = await cam.next()
+  if (f.still) continue
+  const r = await tr.update(f, await m.detect(f))
+  for (const t of r.tracks) print(t.id, t.state, t.x, t.y, t.vx, t.vy)
+}
+```
+
+- state 是 "observed"（这一帧看到了）或 "coasting"（被挡住了，位置是推算的）。
+- vx、vy：每秒走多少像素。写 tr.update(f, d, { predictMs: 100 })，predictedCenter 就是 100 毫秒后大概在哪。
+- 画面自己在动时，用 shift: [横, 竖] 告诉它背景挪了多少。
+- vision.tracker({ matchPx: 60, maxLostMs: 280 })：一帧里最多挪多远还算同一个；看不到多久就忘掉它。
+
+不用模型也行：f.find 找到的色块可以直接交给它，tr.update(f, await f.find("#ff3b30"))。
+
+### 练一个自己的模型
+
+FDS 帮你攒图、打包，训练在有显卡的电脑上做，手机跑不动。Kaggle 有免费的显卡，手机浏览器就能用。
+
+第一步，攒图。边看屏幕边存，框写在第二个位置：
+
+```
+const set = await vision.dataset("/sdcard/Download/我的训练图", { classes: ["红块", "蓝块"] })
+const cam = await watch()
+for (let i = 0; i < 300; i++) {
+  const f = await cam.next()
+  const red = await f.find("#ff3b30", { min: 400 })
+  const blue = await f.find("#007aff", { min: 400 })
+  await set.add(f, [...red.map(t => ({ ...t, name: "红块" })), ...blue.map(t => ({ ...t, name: "蓝块" }))])
+  await sleep(0.5)
+}
+print("攒了 " + set.count + " 张")
+const p = await set.pack()
+print("训练包在 " + p.path)
+```
+
+- 每个框写 box 或 left、top、right、bottom，再写 name（哪一类）。只有一类时不用写 name。
+- 框从哪来都行：f.find 找颜色、f.match 找图案、已经有的模型 m.detect，或者让用户点。框错了，模型就学错。
+- 一张里什么都没有，写 set.add(f, [])。放一些这样的图，模型不容易乱认。
+- 隔一会儿存一张，别连着存几乎一样的。每一类最好有几百张，亮的暗的、大的小的都要有。
+- 同一个文件夹下次可以接着攒，最多 5000 张。classes 的顺序不能变，新的加在后面。
+
+第二步，把训练包 fds-yolo.zip 上传到 Kaggle，运行里面的 train.py。每一步写在包里的「说明.txt」。
+
+第三步，把练好的 my-yolo.onnx 放进手机下载文件夹，用 m.detect 认东西。
+
+要在「设置」里打开「屏幕」和「手机文件」，用模型再打开「本地模型」。图是你屏幕上的画面，存在手机的下载文件夹里，上传前先看一眼。「撤回」删不掉这些图，不要了就自己删掉文件夹。
+
+训练用的 Ultralytics YOLO 是 AGPL-3.0 许可，要公开发布模型或商用，先看它的要求。
+
+### 换一种算法
+
 觉得慢，换一种算法再试：model("位置", { use: "xnnpack" })，或者 { use: "nnapi" }，后面这个会用手机的 AI 芯片。哪种快要看手机和模型，有的模型换了反而更慢。
 
 ## 19. 做自己的界面
@@ -609,6 +692,9 @@ await fds.tool("clipboard.write", { text: "你好" })
 - press(x, y, 毫秒) 长按；taps(x, y, 几下, 间隔) 连点；drag(x1, y1, x2, y2, 毫秒, 先按多久) 拖动。
 - swipeHold(x1, y1, x2, y2, 毫秒, 停多久)；draw(位置清单, 毫秒)；pinch(x, y, 从, 到, 毫秒)；rotate(x, y, 半径, 角度, 毫秒)。前面都要写 await。
 - await model("位置")：打开一个模型；await m.run(画面)：运行；await m.close()：关掉。
+- await m.detect(画面)：找东西，得到 items，每个有 x、y、box、classId、score。
+- const tr = await vision.tracker()：跨帧记住谁是谁；await tr.update(画面, 找到的东西)；await tr.reset()；await tr.close()。
+- const set = await vision.dataset("文件夹", { classes: ["名字"] })：攒训练图；await set.add(画面, [{ box, name }])；await set.pack()；set.count。
 - const ui = await panel([…])：在浮窗里显示界面；ui.on("id", 函数)、ui.on("id", "down" 或 "up", 函数)、ui.value、ui.set、await ui.next()、ui.close()。
 - await fds.tools("词")：查有哪些工具；await fds.tool("工具", { 参数 })：用一个工具。
 

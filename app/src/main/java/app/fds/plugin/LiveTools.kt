@@ -118,6 +118,14 @@ internal class PictureWriteTool(private val c: Context) : Tool {
     }
 }
 
+/** 开始攒训练图：用户同意之后，这次运行里可以一直往这一个文件夹里存画面和框。 */
+internal class DatasetOpenTool(private val c: Context) : Tool {
+    override val descriptor = ToolDescriptor(id = "fs.dataset_open", version = 1, name = "攒训练图", description = "插件把看到的画面和标好的框存进一个文件夹，用来训练模型。", inputSchema = path(),
+        risk = RiskLevel.MEDIUM, requiredCapabilities = emptySet(), approval = ApprovalMode.NEVER, timeoutMs = 20_000, readOnly = false)
+    override fun describeAction(arguments: JsonObject) = "把看到的画面一张张存进文件夹，直到插件停止：" + arguments.text("path")
+    override fun execute(arguments: JsonObject): JsonObject { desk().folder(FsGuard.resolve(c, arguments.text("path"))); return buildJsonObject { put("ready", true) } }
+}
+
 /** 把一个模型文件交给模型运行模块。插件自己读不到文件内容。 */
 internal class ModelOpenTool(private val c: Context) : Tool {
     override val descriptor = ToolDescriptor(id = "model.open", version = 1, name = "使用模型", description = "插件用一个模型文件在手机上识别画面。", inputSchema = path(),

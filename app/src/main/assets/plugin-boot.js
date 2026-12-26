@@ -34,13 +34,22 @@ for(const k in all){const i=this.inputs.find(v=>v.name===k);if(!i)throw new Erro
 if(v instanceof Picture)inputs.push({name:k,picture:v.id,area:box(o.area),width:o.width,height:o.height,order:o.order,range:o.range,mean:o.mean,std:o.std});
 else{const d=v.data===undefined?v:v.data;const n=d.length;let s=v.shape||i.shape;if(!v.shape){const know=s.filter(e=>e>0).reduce((p,e)=>p*e,1);s=s.map(e=>e>0?e:s.filter(q=>q<1).length===1?n/know:1)}inputs.push({name:k,shape:s,data:pack(d,i.type)})}}
 return ask('run',{model:this.id,inputs}).then(async l=>{const r={};for(const t of l)r[t.name]=await got(t);return r})}
+detect(p,o={}){const id=ref(p);if(id===undefined)throw new Error('detect 的第一个要写画面');return eye('visionDetect',{model:this.id,id,options:{...o,area:box(o.area)}})}
 close(){return ask('forget',{model:this.id})}}
 const eye=(op,o)=>ask(op,o).catch(e=>{const m=/^VISION\/([A-Z_]+) /.exec(e.message);if(m)e.code=m[1];throw e});
 const nums=v=>Array.isArray(v)||ArrayBuffer.isView(v)?Array.from(v,Number):v;
 class Batch{constructor(o){Object.defineProperty(this,'id',{value:o.id})}
 run(f,l){if(l instanceof Promise)throw new Error('要算的清单'+LOST);return eye('visionBatchRun',{batch:this.id,id:ref(f),jobs:Array.isArray(l)?l.map(j=>j&&typeof j==='object'?{...j,color:j.color==null?undefined:hue(j.color),area:box(j.area)}:j):l})}
 close(){return eye('visionBatchClose',{batch:this.id}).then(()=>undefined)}}
-const vision={info:()=>eye('visionInfo',{}),batch:(o={})=>eye('visionBatchOpen',{templates:Array.isArray(o.templates)?o.templates.map(t=>t&&typeof t==='object'?{...t,data:nums(t.data)}:t):o.templates}).then(r=>new Batch(r))};
+const spot=l=>{if(l instanceof Promise)throw new Error('找到的东西'+LOST);const a=l&&l.items?l.items:l;return Array.isArray(a)?a.map(v=>v&&typeof v==='object'?{box:box(v.box||(v.left===undefined?undefined:v)),classId:v.classId,name:v.name,score:v.score}:v):a};
+class Tracker{constructor(o){Object.defineProperty(this,'id',{value:o.id})}
+update(f,l,o={}){const items=spot(l);return eye('visionTrackUpdate',{tracker:this.id,id:ref(f),items,frameId:l?l.frameId:undefined,shift:o.shift||(l&&l.shift),predictMs:o.predictMs===undefined&&l?l.predictMs:o.predictMs})}
+reset(){return eye('visionTrackReset',{tracker:this.id}).then(()=>undefined)}
+close(){return eye('visionTrackClose',{tracker:this.id}).then(()=>undefined)}}
+class Dataset{constructor(o){Object.defineProperty(this,'id',{value:o.id});this.count=o.count}
+add(f,l){const boxes=spot(l===undefined?[]:l);return eye('visionSetAdd',{set:this.id,id:ref(f),boxes}).then(r=>{this.count=r.count;return r})}
+pack(){return eye('visionSetPack',{set:this.id})}}
+const vision={tracker:(o={})=>eye('visionTrackOpen',{options:o}).then(r=>new Tracker(r)),dataset:(p,o={})=>eye('visionSetOpen',{path:str(p),classes:typeof o.classes==='string'?[o.classes]:o.classes}).then(r=>new Dataset(r)),info:()=>eye('visionInfo',{}),batch:(o={})=>eye('visionBatchOpen',{templates:Array.isArray(o.templates)?o.templates.map(t=>t&&typeof t==='object'?{...t,data:nums(t.data)}:t):o.templates}).then(r=>new Batch(r))};
 const pt=v=>{if(v instanceof Promise)throw new Error('位置'+LOST);if(Array.isArray(v))return[v[0],v[1]].map(Number);if(v&&typeof v==='object')return[Number(v.x),Number(v.y)];throw new Error('位置写成 [横, 竖]')};
 const many=v=>Array.isArray(v)&&typeof v[0]==='object';
 const where=a=>{const v=a.shift();if(many(v))return v.map(pt);if(v&&typeof v==='object')return[pt(v)];return[[Number(v),Number(a.shift())]]};

@@ -265,6 +265,7 @@ class FdsCore(context: Context) {
         registerForPlugins(app.fds.plugin.TouchTool(context))
         registerForPlugins(app.fds.plugin.PictureReadTool(context))
         registerForPlugins(app.fds.plugin.PictureWriteTool(context))
+        registerForPlugins(app.fds.plugin.DatasetOpenTool(context))
         registerForPlugins(app.fds.plugin.ModelOpenTool(context))
         register(MemorySaveTool(memory))
         register(MemoryForgetTool(memory))

@@ -38,7 +38,7 @@ class ModelDeviceTest {
         sh("appops set --uid " + ctx.packageName + " MANAGE_EXTERNAL_STORAGE allow"); prefs.edit().putString("files_mode", "all").commit()
         val end = System.currentTimeMillis() + 10_000; while (!android.os.Environment.isExternalStorageManager() && System.currentTimeMillis() < end) Thread.sleep(100)
         dir.deleteRecursively(); assertTrue("folder", dir.mkdirs())
-        File(dir, "mean.onnx").writeBytes(java.util.Base64.getDecoder().decode(MODEL)); File(dir, "bad.onnx").writeText("这不是模型")
+        File(dir, "mean.onnx").writeBytes(java.util.Base64.getDecoder().decode(MODEL)); File(dir, "find.onnx").writeBytes(java.util.Base64.getDecoder().decode(FIND)); File(dir, "bad.onnx").writeText("这不是模型")
         val b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(51, 102, 204)) }; File(dir, "a.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     @After fun tearDown() {
@@ -73,14 +73,26 @@ class ModelDeviceTest {
             print("each " + ((Date.now() - start) / 50) + " ms, bgr top " + (await m.run(pic, {order: "bgr"})).top.data[0])
             const x = await model("$at/mean.onnx", {use: "xnnpack"})
             print("xnnpack " + (await x.run(pic)).top.data[0])
+            const y = await model("$at/find.onnx")
+            const d = await y.detect(pic)
+            print("found " + d.items.map(t => [t.classId, t.x, t.y, t.box, t.score.toFixed(2)].join(" ")).join("; "))
+            try { await m.detect(pic) } catch (e) { print("not a detector: " + e.code) }
+            const set = await vision.dataset("$at/set", {classes: ["甲", "乙"]})
+            for (let i = 0; i < 12; i++) await set.add(pic, d.items)
+            print("pack " + JSON.stringify(await set.pack()) + " " + set.count)
+            try { await vision.dataset("$at", {classes: ["甲"]}) } catch (e) { print("taken: " + e.code) }
+            await y.close()
+            try { await y.detect(pic) } catch (e) { print("gone: " + e.code) }
             await m.close()
             try { await m.run(pic) } catch (e) { print("closed: " + e.message) }
             try { await model("$at/bad.onnx") } catch (e) { print("bad: " + e.message.slice(0, 40)) }
             try { await model("$at/none.onnx") } catch (e) { print("none: " + e.message) }
         """.trimIndent())
         android.util.Log.i("FdsModel", out.toString()); assertEquals("$out", "插件运行完成", said)
-        for (l in listOf("in image float32 1,3,32,32", "mean 0.20,0.40,0.80", "top 2 number 1", "raw 0.5", "xnnpack 2", "closed: 模型已经关闭", "none: 模型文件不存在，或者这是文件夹")) assertTrue("$l in $out", l in out)
+        for (l in listOf("in image float32 1,3,32,32", "mean 0.20,0.40,0.80", "top 2 number 1", "raw 0.5", "xnnpack 2", "found 1 32 32 24,16,40,48 0.93", "not a detector: FORMAT", "pack {\"path\":\"/sdcard/Download/fds_model_test/set/fds-yolo.zip\",\"train\":10,\"val\":2} 12", "taken: ARG", "gone: MODEL_CLOSED", "closed: 模型已经关闭", "none: 模型文件不存在，或者这是文件夹")) assertTrue("$l in $out", l in out)
         assertTrue("$out", out.any { it.startsWith("each ") && it.endsWith("bgr top 0") } && out.any { it.startsWith("bad: 模型出错") })
+        assertEquals("1 0.500000 0.500000 0.250000 0.500000\n", File(dir, "set/labels/000001.txt").readText()); android.graphics.BitmapFactory.decodeFile(File(dir, "set/images/000001.jpg").path).let { b -> assertEquals(64, b.width); val c = b.getPixel(30, 30); assertTrue(Integer.toHexString(c), Math.abs(android.graphics.Color.red(c) - 51) < 6 && Math.abs(android.graphics.Color.blue(c) - 204) < 6) }
+        assertTrue(run(plugin(PluginPermission.SCREEN), "await vision.dataset('$at/no', {classes: ['甲']})").first.contains("没有申请「手机文件」权限")); assertFalse(File(dir, "no").exists())
         // 没写明要用模型：不行
         assertTrue(run(plugin(PluginPermission.FILES), "await model('$at/mean.onnx')").first.contains("没有申请「本地模型」权限"))
         // 卸载模块之后：说清要下载什么，而且不会先去问能不能读文件
@@ -88,5 +100,6 @@ class ModelDeviceTest {
         assertFalse(OptionalPackage.MODEL.ready(ctx)); run(plugin(PluginPermission.MODEL), "await model('$at/mean.onnx')").first.let { assertTrue(it, ModelRunner.MISSING in it && "第 1 行" in it) }
     }
 
-    private companion object { const val MODEL = "CAk6xgEKMAoFaW1hZ2UKBGF4ZXMSBG1lYW4iClJlZHVjZU1lYW4qDwoIa2VlcGRpbXMYAKABAgoxCgRtZWFuEgN0b3AiBkFyZ01heCoLCgRheGlzGAGgAQIqDwoIa2VlcGRpbXMYAKABAhIDZmRzKg4IAhAHOgICA0IEYXhlc1ofCgVpbWFnZRIWChQIARIQCgIIAQoCCAMKAgggCgIIIGIWCgRtZWFuEg4KDAgBEggKAggBCgIIA2IRCgN0b3ASCgoICAcSBAoCCAFCBAoAEBI=" }
+    private companion object { const val FIND = "CAg6mQMKOQoGaW1hZ2VzEgFtIgpSZWR1Y2VNZWFuKg8KBGF4ZXNAAUACQAOgAQcqDwoIa2VlcGRpbXMYAKABAgoOCgFtCgF3EgFzIgNNdWwKJgoDYm94CgFzEgdvdXRwdXQwIgZDb25jYXQqCwoEYXhpcxgBoAECEgFnKpABCAEIBAgIEAFCA2JveEqAAQAAAEIAAARCAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAAAAAQgAAAEIAAKBAAACgQAAAoEAAAKBAAACgQAAAoEAAAIBBAACAQQAAoEAAAKBAAACgQAAAoEAAAKBAAACgQAAAAEIAAABCAACgQAAAoEAAAKBAAACgQAAAoEAAAKBAKk0IAQgCCAgQAUIBd0pAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAADAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFogCgZpbWFnZXMSFgoUCAESEAoCCAEKAggDCgIIQAoCCEBiHQoHb3V0cHV0MBISChAIARIMCgIIAQoCCAYKAggIQgQKABAN"
+        const val MODEL = "CAk6xgEKMAoFaW1hZ2UKBGF4ZXMSBG1lYW4iClJlZHVjZU1lYW4qDwoIa2VlcGRpbXMYAKABAgoxCgRtZWFuEgN0b3AiBkFyZ01heCoLCgRheGlzGAGgAQIqDwoIa2VlcGRpbXMYAKABAhIDZmRzKg4IAhAHOgICA0IEYXhlc1ofCgVpbWFnZRIWChQIARIQCgIIAQoCCAMKAgggCgIIIGIWCgRtZWFuEg4KDAgBEggKAggBCgIIA2IRCgN0b3ASCgoICAcSBAoCCAFCBAoAEBI=" }
 }

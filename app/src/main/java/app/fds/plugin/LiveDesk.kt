@@ -63,6 +63,12 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
             return 0 }
         override fun moment(at: Long) = this@LiveDesk.moment(at)
         override fun id() = next.incrementAndGet()
+        override fun picture(id: Int) = this@LiveDesk.picture(id)
+        override fun model(id: Int) = models[id]
+        override fun infer(m: ModelRunner.Model, x: TensorIn) = out.models().run(m, listOf(x))
+        override fun folder(path: String): java.io.File { folder = null; step("fs.dataset_open", buildJsonObject { put("path", real(path)) }); return folder.also { folder = null } ?: throw No("文件夹没有打开") }
+        override fun encode(f: Frame): ByteArray { val b = android.graphics.Bitmap.createBitmap(IntArray(f.w * f.h) { Frame.flip(f.px[it]) or (255 shl 24) }, f.w, f.h, android.graphics.Bitmap.Config.ARGB_8888)
+            try { return java.io.ByteArrayOutputStream().also { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray() } finally { b.recycle() } }
     })
     private val pictures = HashMap<Int, Frame>(); private var kept = 0L
     private val next = java.util.concurrent.atomic.AtomicInteger(); private var given = 0; private val born = System.nanoTime()
@@ -78,7 +84,10 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     /** 用户同意之后打开的模型文件，马上就用掉。 */
     @Volatile private var file: Pair<android.os.ParcelFileDescriptor, Long>? = null
     fun handOver(f: android.os.ParcelFileDescriptor, size: Long) { file?.first?.close(); file = f to size }
-    private val models = HashMap<Int, ModelRunner.Model>()
+    private val models = java.util.concurrent.ConcurrentHashMap<Int, ModelRunner.Model>()
+    /** 用户同意之后，用来攒训练图的文件夹，马上就用掉。只由 [DatasetOpenTool] 调用。 */
+    @Volatile private var folder: java.io.File? = null
+    fun folder(f: java.io.File) { folder = f }
 
     fun close() { letGo("插件已经结束"); quit(); vision.close(); guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
 

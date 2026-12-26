@@ -76,6 +76,6 @@ class VisionBatchTest {
         shots[1] = VisionSession.Shot(noise, 3, 0); val b = open(); val one = """{"key":"a","op":"find","color":"#fff"}"""; fun run(id: Int = 1, batch: Int = b) = bad("visionBatchRun", """{"batch":$batch,"id":$id,"jobs":[$one]}""")
         assertEquals("没有报错", run()); assertEquals("EXPIRED", run(99)); epoch = 4; assertEquals("CONTEXT", run()); epoch = 0; assertEquals("CONTEXT", run()); epoch = 3; stop = true; assertEquals("CANCELLED", run()); stop = false
         val c = open(); assertEquals("LIMIT", bad("visionBatchOpen", "{}")); act("visionBatchClose", """{"batch":$c}"""); act("visionBatchClose", """{"batch":$c}"""); assertEquals("CLOSED", run(batch = c)); val d = open(); v.close(); assertEquals("CLOSED", run(batch = d)); assertEquals("CLOSED", run())
-        val i = act("visionInfo", "{}").jsonObject; assertEquals("[\"batch\"]", i.getValue("features").toString()); assertEquals(64.0, i.getValue("limits").jsonObject.n("jobs"), 0.0); assertNull(v.act("find", JsonObject(emptyMap())))
+        val i = act("visionInfo", "{}").jsonObject; assertEquals("[\"batch\",\"detect\",\"track\",\"dataset\"]", i.getValue("features").toString()); assertEquals(64.0, i.getValue("limits").jsonObject.n("jobs"), 0.0); assertNull(v.act("find", JsonObject(emptyMap())))
     }
 }

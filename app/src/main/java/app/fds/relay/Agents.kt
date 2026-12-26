@@ -36,7 +36,7 @@ internal object Remember {
         "dev.ship", "device.get_info", "device.list_apps", "device.open_app", "device.open_app_info", "device.open_link",
         "device.open_settings", "device.open_url", "diagram.draw", "display.color_mode", "display.font_scale",
         "display.rotate", "display.screen_timeout", "doc.read", "fds.open", "fds.task", "fds.task_result", "file.inspect",
-        "files.read", "files.undo_last", "files.write", "flashlight.set", "fs.copy", "fs.edit", "fs.hash", "fs.list", "fs.mkdir",
+        "files.read", "files.undo_last", "files.write", "flashlight.set", "fs.copy", "fs.dataset_open", "fs.edit", "fs.hash", "fs.list", "fs.mkdir",
         "fs.move", "fs.open", "fs.picture_read", "fs.picture_write", "fs.read", "fs.restore", "fs.search", "fs.share", "fs.write", "fs.zip", "gh.artifact",
         "gh.create_repo", "gh.diff", "gh.dispatch", "gh.pull", "gh.push", "gh.run_log", "gh.runs", "gh.whoami",
         "image.edit", "image.gen", "image.view", "inbox.list", "inbox.read", "maps.search", "media", "media.control", "memory.forget",

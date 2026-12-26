@@ -70,7 +70,7 @@ internal object ToolEffects {
         put("image.view", Cls.D2, Cls.D1, holds = setOf(Holds.FILE))
         // 只给插件：把一个模型文件交给模型运行模块。插件拿不到文件内容，只拿到算出来的结果
         put("model.open", Cls.D2, holds = setOf(Holds.FILE))
-        put("fs.write fs.edit fs.copy fs.move fs.mkdir fs.delete fs.restore fs.zip fs.picture_write", Cls.D2)
+        put("fs.write fs.edit fs.copy fs.move fs.mkdir fs.delete fs.restore fs.zip fs.picture_write fs.dataset_open", Cls.D2)
         put("fs.open", Cls.D2, Cls.C1)
         put("ws.import", Cls.D2, Cls.D1, holds = setOf(Holds.FILE))
         put("ws.export undo files.undo_last image.edit", Cls.D2, Cls.D1)

@@ -617,4 +617,6 @@ GPT 静态读了 `CageGate`、`AccessAsk`、`CageAccess`、`AccessRequest`、`Re
 - 没装模块时先提示下载，不会先问用户能不能读文件。
 - 停止任务会断开模块，它的进程整个结束。
 
-测试：`TensorsTest`、`ModelDeviceTest`。
+- `vision.dataset` 由 `fs.dataset_open`（D2 类，按写文件判断）打开一个文件夹，要先写明「手机文件」权限。同意之后，这次运行里可以一直往这一个文件夹存画面和框，不再逐张询问；只认空文件夹和自己以前建的，不碰别的文件。只给插件。
+
+测试：`TensorsTest`、`VisionModelTest`、`ModelDeviceTest`。

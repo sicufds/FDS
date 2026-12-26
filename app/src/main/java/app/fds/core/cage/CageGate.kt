@@ -92,7 +92,7 @@ internal object CageTarget {
     private val NO_FOLDER = setOf("inbox.list", "inbox.read", "inbox.clear", "files.read", "files.write", "files.undo_last", "undo", "ws.export", "fs.restore")
     private val PATHS = listOf("path", "from", "to", "out", "dir", "folder", "file", "src", "dst", "paths", "files", "folders", "save_to")
     /** 会一并处理下级内容的工具：对象是被禁文件夹的上级时也算碰到。 */
-    private val DEEP = setOf("fs.search", "fs.copy", "fs.move", "fs.delete", "fs.zip", "fs.share", "ws.import", "media")
+    private val DEEP = setOf("fs.search", "fs.dataset_open", "fs.copy", "fs.move", "fs.delete", "fs.zip", "fs.share", "ws.import", "media")
     /** 里面的每一步单独判断。 */
     val STEPPED = setOf("plan.run", "code.phone", "playbook")
     /** 离开当前应用：任何应用里都允许，免得困在禁用的应用里。 */
