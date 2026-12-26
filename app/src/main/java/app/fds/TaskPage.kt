@@ -133,16 +133,21 @@ internal fun SchedCard(withFlows: Boolean = true) {
     var schedDaily by remember { mutableStateOf(true) }
     var note by remember { mutableStateOf("") }
     FdsCard {
-        TitleHint("到点自动做一件事", "到点 FDS 在后台做一件只读的小事（查资料、汇总、计算），结果用通知告诉你。“让 AI 做事”在后台只读，不能操作手机；“回放动作”会真的操作手机，只在手机亮着且已解锁时执行，锁屏时留一条通知，解锁后点一下再回放。时间是大约，系统省电时可能晚几分钟；把 FDS 设为“后台不限制”更准。这可能会额外消耗 token。")
+        TitleHint("到点自动做一件事", "到点 FDS 在后台做一件只读的小事（查资料、汇总、计算），结果用通知告诉你。它不能操作手机，要用 AI 钥匙（API Key），网页版 AI 做不了。时间是大约，系统省电时可能晚几分钟；把 FDS 设为“后台不限制”更准。这可能会额外消耗 token。")
         val tasks = remember(schedTick) { val flows = if (withFlows) emptySet() else app.fds.Workflows.load(context).map { it.schedId }.toSet(); Sched.load(context).filter { it.id !in flows } }
         if (tasks.isEmpty()) Text("（还没有定时任务）", style = MaterialTheme.typography.bodySmall)
         for (t in tasks) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    t.hour.toString().padStart(2, '0') + ":" + t.minute.toString().padStart(2, '0') +
-                        (if (t.daily) " 每天 " else " 一次 ") + t.text,
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f)
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        t.hour.toString().padStart(2, '0') + ":" + t.minute.toString().padStart(2, '0') +
+                            (if (t.daily) " 每天 " else " 一次 ") + t.text,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (t.begun > 0) Text("正在做", style = MaterialTheme.typography.bodySmall)
+                    else if (t.said.isNotEmpty()) Text("上次没做成：" + t.said.removePrefix("没做成："), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                if (!t.enabled) TextButton(onClick = { Sched.setEnabled(context, t.id, true); schedTick++ }) { Text("再约") }
                 TextButton(onClick = { confirm.ask("删除这个定时任务？", t.text) { Sched.remove(context, t.id); schedTick++ } }) { Text("删除") }
             }
         }
@@ -158,7 +163,7 @@ internal fun SchedCard(withFlows: Boolean = true) {
                 if (schedText.isBlank()) return@Button
                 android.app.TimePickerDialog(context, { _, h, m ->
                     val id = Sched.add(context, h, m, schedDaily, schedText)
-                    if (id != null) { schedText = ""; note = "已添加，每次的结果用通知告诉你。" } else note = "没有添加：最多 ${Sched.MAX} 个，先删掉不用的。"
+                    if (id != null) { schedText = ""; note = "已添加，每次的结果用通知告诉你。" } else note = if (Sched.load(context).size >= Sched.MAX) "没有添加：最多 ${Sched.MAX} 个，先删掉不用的。" else "没有添加：系统没让 FDS 设闹钟，过一会儿再试。"
                     schedTick++
                 }, 8, 0, true).show()
             }) { Text("选时间并添加") }

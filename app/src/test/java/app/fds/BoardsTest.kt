@@ -43,4 +43,10 @@ class BoardsTest {
         fun at(d: Int, h: Int, m: Int = 0) = Calendar.getInstance().apply { clear(); set(2026, 11, d, h, m) }.timeInMillis
         assertEquals("00:10", ChatList.timeText(at(23, 0, 10), at(23, 0, 30))); assertEquals("昨天", ChatList.timeText(at(22, 23, 50), at(23, 0, 30))); assertEquals("12月21日", ChatList.timeText(at(21, 9), at(23, 9)))
     }
+
+    /** 小块里至少放得下两个字；常见手机的样子不变。 */
+    @Test fun smallTilesAlwaysFitTheirWords() {
+        for (w in listOf(320f, 350f, 372f, 560f)) assertEquals(SplitForm.PAIR, SplitForm.of(w, 1f))
+        assertEquals(SplitForm.PAIR, SplitForm.of(280f, 1f)); assertEquals(SplitForm.PAIR, SplitForm.of(320f, 1.3f)); assertEquals(SplitForm.STACK, SplitForm.of(280f, 1.3f)); assertEquals(SplitForm.ROWS, SplitForm.of(280f, 2f)); assertEquals(SplitForm.ROWS, SplitForm.of(350f, 2f))
+    }
 }

@@ -41,6 +41,10 @@ object ForegroundApp {
 /** 「回来接着做」的闹钟。以前借用出门功能的接收器。 */
 class LaterReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Later.ACTION) try { Later.fire(context, intent.getIntExtra("id", -1)) } catch (e: Exception) { }
+        if (intent.action == Later.ACTION) try {
+            // 接上了：做完之前别让手机睡过去
+            if (Later.fire(context, intent.getIntExtra("id", -1))) (context.applicationContext as? FdsApp)?.let { app ->
+                AwakeHold.go(context, 30 * 60_000L) { val end = android.os.SystemClock.elapsedRealtime() + 30 * 60_000L; while (app.runner.taskBusy && android.os.SystemClock.elapsedRealtime() < end) Thread.sleep(1000) } }
+        } catch (e: Exception) { }
     }
 }

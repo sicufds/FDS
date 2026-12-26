@@ -349,16 +349,9 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) msg = if (AgentAvatars.set(c, id, uri)) "头像已更换" else "这张图读不了，换一张试试"
     }
-    var kbMsg by remember { mutableStateOf("") }
     var kbVer by remember { mutableStateOf(0) }
-    val pickKb = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val errs = uris.mapNotNull { u ->
-            val n = try { c.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cur -> if (cur.moveToFirst()) cur.getString(0) else null } } catch (e: Throwable) { null } ?: "资料.txt"
-            Knowledge.add(c, id, u, n)?.let { n + "：" + it }
-        }
-        kbMsg = if (errs.isEmpty()) (if (uris.isEmpty()) "" else "已放进 " + uris.size + " 份") else errs.joinToString("\n")
-        kbVer++
-    }
+    val kbNow = KbImport.of(id); val kbSeen = KbImport.version.intValue
+    val pickKb = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> KbImport.start(c, id, uris) }
     var sheet by remember { mutableStateOf("") }  // name / ai / habit / style / custom / delete
     fun apply() {
         if (id == Characters.activeId(prefs)) try { app.core.persona.useCharacter(c, id) } catch (e: Throwable) { }
@@ -394,7 +387,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
         SetRow("人设", style.ifBlank { "设定身份与性格" }) { sheet = "style" }
         HorizontalDivider(Modifier.padding(vertical = 6.dp))
         SetRow("专长", skill.ifBlank { "设置擅长的任务" }) { sheet = "skill" }
-        val kbFiles = remember(id, kbVer) { Knowledge.files(c, id) }
+        val kbFiles = remember(id, kbVer, kbSeen) { Knowledge.files(c, id) }
         SetRow("资料库", if (kbFiles.isEmpty()) "添加参考文件" else kbFiles.size.toString() + " 份资料") { sheet = "kb" }
         val exList = remember(id, kbVer) { Examples.all(c, id) }
         SetRow("范例", if (exList.isEmpty()) "在聊天中收藏回答" else exList.size.toString() + " 段") { sheet = "ex" }
@@ -446,14 +439,15 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("把笔记、范文、设定、说明书等文字资料喂给它。它做事时会先找相关的几段参考。不用显卡、不用懂训练，资料只存在你手机里，只有相关的几段会随任务发给它用的 AI。",
                     style = MaterialTheme.typography.bodySmall)
-                val list = remember(kbVer) { Knowledge.files(c, id) }
+                val list = remember(id, kbVer, kbSeen) { Knowledge.files(c, id) }
                 for (f in list) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(f.name + "（" + StorageUsage.human(f.length()) + "）", modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TextButton(onClick = { Knowledge.delete(c, id, f.name); kbVer++ }) { Text("移除") }
                 }
+                val kbMsg = kbNow?.let { if (it.running) "正在放进去：第 " + (it.done + 1).coerceAtMost(it.total) + " 份，共 " + it.total + " 份…" else it.text }.orEmpty()
                 if (kbMsg.isNotEmpty()) Text(kbMsg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             } },
-            confirmButton = { TextButton(onClick = { pickKb.launch(arrayOf("text/*", "application/json", "application/octet-stream", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation")) }) { Text("添加资料") } },
+            confirmButton = { if (kbNow?.running == true) TextButton(onClick = { KbImport.stop(id) }) { Text("停止") } else TextButton(onClick = { pickKb.launch(arrayOf("text/*", "application/json", "application/octet-stream", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation")) }) { Text("添加资料") } },
             dismissButton = { TextButton(onClick = { sheet = "" }) { Text("关闭") } })
         "ex" -> AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("范例") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {

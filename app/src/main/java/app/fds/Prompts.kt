@@ -35,7 +35,6 @@ object Prompts {
         sb.append(persona.render()).append('\n')
         sb.append("你的名字是「").append(persona.displayName).append("」，称呼用户为「").append(persona.callUser.ifBlank { PersonaStore.DEFAULT_CALL }).append("」，不说“作为AI”。\n")
         sb.append("现在是聊天，不是办事：像发消息一样自然、简短地回答，用中文。不列步骤、不做方案。")
-        sb.append("要查最新信息可以用 web.search；用户其实是要你动手办事时，告诉他直接说“帮我……”。")
         sb.append("不编造事实；用户提到伤害自己时认真关心并给出求助方式。\n")
         sb.append(WIDGET_HINT).append(WidgetKit.HINT).append('\n')
         sb.append("回复开头可以加一个表情标签，只能从 [").append(Emotions.choices).append("] 里选一个，拿不准就不加。\n")

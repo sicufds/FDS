@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.PowerManager
 import java.util.Calendar
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -18,9 +17,13 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-class SchedTask(val id: Int, val hour: Int, val minute: Int, val daily: Boolean, val text: String, val enabled: Boolean, val macroId: Int = 0)
+data class SchedTask(val id: Int, val hour: Int, val minute: Int, val daily: Boolean, val text: String, val enabled: Boolean, val macroId: Int = 0,
+    /** 该做的时间。因为手机在忙往后推时不变，才看得出晚了多久。0 = 旧记录，还没算过。 */ val at: Long = 0,
+    /** 已经开始做的时间；做完清掉。FDS 重新启动时还在，说明上次做到一半进程没了。 */ val begun: Long = 0,
+    /** 上一次没做成的原因，显示给用户；做成了是空。 */ val said: String = "")
 
 /**
  * 定时任务：到点由 FDS 在后台用 AI 做一件只读的事（查天气、汇总、计算等），把结果用通知告诉你。
@@ -32,10 +35,20 @@ object Sched {
     const val ACTION_RUN = "app.fds.SCHED_RUN"
     private const val CHANNEL = "fds_sched"
 
+    private const val SOON = 60_000L
+    private const val WAIT = 10 * 60_000L
+    private const val HOUR = 3_600_000L
+    private val lock = Any()
+    /** 这个进程里正在做的那一个。 */
+    @Volatile private var live = 0
+
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
 
-    fun load(c: Context): List<SchedTask> = try {
-        (Json.parseToJsonElement(prefs(c).getString("sched", "[]") ?: "[]") as JsonArray).mapNotNull {
+    fun load(c: Context): List<SchedTask> = parse(prefs(c).getString("sched", "[]") ?: "[]")
+
+    /** 一条坏了只丢那一条，不连累别的。 */
+    internal fun parse(text: String): List<SchedTask> = try {
+        (Json.parseToJsonElement(text) as JsonArray).mapNotNull { try {
             val o = it as? JsonObject ?: return@mapNotNull null
             SchedTask(
                 (o["id"] as JsonPrimitive).content.toInt(),
@@ -44,44 +57,80 @@ object Sched {
                 (o["daily"] as? JsonPrimitive)?.booleanOrNull ?: true,
                 (o["text"] as JsonPrimitive).content,
                 (o["on"] as? JsonPrimitive)?.booleanOrNull ?: true,
-                (o["mac"] as? JsonPrimitive)?.intOrNull ?: 0
-            ).takeIf { t -> t.macroId == 0 } // 旧版本的“回放动作”定时任务，功能已删除，直接丢掉
-        }
+                (o["mac"] as? JsonPrimitive)?.intOrNull ?: 0,
+                (o["at"] as? JsonPrimitive)?.longOrNull ?: 0L,
+                (o["begun"] as? JsonPrimitive)?.longOrNull ?: 0L,
+                (o["said"] as? JsonPrimitive)?.contentOrNull ?: ""
+            ).takeIf { t -> t.macroId == 0 && t.hour in 0..23 && t.minute in 0..59 } // 旧版本的“回放动作”定时任务，功能已删除，直接丢掉
+        } catch (e: Exception) { null } }
     } catch (e: Exception) {
         emptyList()
     }
 
-    private fun save(c: Context, list: List<SchedTask>) {
-        val arr = JsonArray(list.map {
-            buildJsonObject {
-                put("id", it.id); put("h", it.hour); put("m", it.minute)
-                put("daily", it.daily); put("text", it.text); put("on", it.enabled)
-            }
-        })
-        prefs(c).edit().putString("sched", arr.toString()).apply()
-    }
+    internal fun encode(list: List<SchedTask>): String = JsonArray(list.map {
+        buildJsonObject {
+            put("id", it.id); put("h", it.hour); put("m", it.minute)
+            put("daily", it.daily); put("text", it.text); put("on", it.enabled)
+            put("at", it.at); put("begun", it.begun); put("said", it.said)
+        }
+    }).toString()
 
-    /** 返回新任务编号；已满或参数不对返回 null。 */
+    /** 所有改动都走这里：界面、智能体和闹钟同时改，不会互相盖掉。写到磁盘上才算数。 */
+    private fun edit(c: Context, change: (List<SchedTask>) -> List<SchedTask>): List<SchedTask> = synchronized(lock) {
+        val old = load(c); val new = change(old)
+        if (new != old) prefs(c).edit().putString("sched", encode(new)).commit()
+        new
+    }
+    private fun editOne(c: Context, id: Int, change: (SchedTask) -> SchedTask?): SchedTask? =
+        edit(c) { l -> l.mapNotNull { if (it.id == id) change(it) else it } }.firstOrNull { it.id == id }
+
+    /** 返回新任务编号；已满、参数不对或系统没让设闹钟，返回 null。 */
     fun add(c: Context, hour: Int, minute: Int, daily: Boolean, text: String): Int? {
-        val list = load(c)
-        if (list.size >= MAX || text.isBlank() || hour !in 0..23 || minute !in 0..59) return null
-        val id = (list.maxOfOrNull { it.id } ?: 0) + 1
-        val t = SchedTask(id, hour, minute, daily, text.trim().take(200), true)
-        save(c, list + t)
-        schedule(c, t)
+        if (text.isBlank() || hour !in 0..23 || minute !in 0..59) return null
+        var id = 0
+        edit(c) { l ->
+            if (l.size >= MAX) l else {
+                id = (l.maxOfOrNull { it.id } ?: 0) + 1
+                l + SchedTask(id, hour, minute, daily, text.trim().take(200), true).let { it.copy(at = nextTime(it)) }
+            }
+        }
+        if (id == 0) return null
+        if (!arm(c, id)) { remove(c, id); return null }
         return id
     }
 
     fun remove(c: Context, id: Int) {
         cancel(c, id)
-        save(c, load(c).filter { it.id != id })
+        editOne(c, id) { null }
     }
 
     fun setEnabled(c: Context, id: Int, on: Boolean) {
-        val list = load(c).map { if (it.id == id) SchedTask(it.id, it.hour, it.minute, it.daily, it.text, on, it.macroId) else it }
-        save(c, list)
-        list.firstOrNull { it.id == id }?.let { if (on) schedule(c, it) else cancel(c, id) }
+        editOne(c, id) { it.copy(enabled = on, said = "", at = nextTime(it)) }
+        if (on) arm(c, id) else cancel(c, id)
     }
+
+    // ---- 纯逻辑（有测试） ----
+
+    /** 晚多久还值得做：只做一次的 12 小时内都补，每天的过了 3 小时就等明天。 */
+    internal fun tooLate(t: SchedTask, now: Long) = t.at > 0 && now - t.at > (if (t.daily) 3 else 12) * HOUR
+
+    /** 这次没做成。每天的等下一次；只做一次的留在列表里停着，由用户决定要不要再约，不悄悄消失。 */
+    internal fun failed(t: SchedTask, why: String, now: Long): SchedTask =
+        if (t.daily) t.copy(begun = 0, said = why, at = if (t.at > now) t.at else nextTime(t, now)) else t.copy(begun = 0, said = why, enabled = false)
+
+    /** FDS 重新启动、手机开机时，每一条该变成什么样。 */
+    internal fun afterRestart(t: SchedTask, now: Long): SchedTask = when {
+        t.begun > 0 -> failed(t, "做到一半 FDS 被系统关掉了，没有自动重做", now)
+        !t.enabled -> t
+        t.at <= 0 -> t.copy(at = nextTime(t, now))
+        tooLate(t, now) -> failed(t, "到点时手机关着，或 FDS 没在运行，错过了", now)
+        // 可能换了时区，重新算；马上就到的不动，免得跳到明天
+        t.at - now >= SOON -> t.copy(at = nextTime(t, now))
+        else -> t
+    }
+
+    /** 闹钟该几点响；0 = 不用响。已经过点的一分钟后补上。 */
+    internal fun ring(t: SchedTask, now: Long): Long = if (!t.enabled || t.begun > 0) 0 else if (t.at > now) t.at else now + SOON
 
     fun nextTime(t: SchedTask, now: Long = System.currentTimeMillis()): Long {
         val cal = Calendar.getInstance()
@@ -100,17 +149,17 @@ object Sched {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
-    private fun setAt(c: Context, id: Int, at: Long) {
-        try {
-            (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
-                .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(c, id))
-        } catch (e: Exception) {
-            // 下次打开 FDS 会重新安排
-        }
+    private fun setAt(c: Context, id: Int, at: Long): Boolean = try {
+        (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
+            .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(c, id))
+        true
+    } catch (e: Exception) {
+        false // 下次打开 FDS 会重新安排
     }
 
-    fun schedule(c: Context, t: SchedTask) {
-        if (t.enabled) setAt(c, t.id, nextTime(t))
+    private fun arm(c: Context, id: Int): Boolean {
+        val at = ring(load(c).firstOrNull { it.id == id } ?: return false, System.currentTimeMillis())
+        return at == 0L || setAt(c, id, at)
     }
 
     fun cancel(c: Context, id: Int) {
@@ -121,28 +170,53 @@ object Sched {
     }
 
     fun rescheduleAll(c: Context) {
-        for (t in load(c)) schedule(c, t)
+        val now = System.currentTimeMillis(); var before = emptyList<SchedTask>()
+        val after = edit(c) { l -> before = l; l.map { if (it.id == live) it else afterRestart(it, now) } }
+        for (t in after) if (t.id != live) {
+            arm(c, t.id)
+            if (t.said.isNotEmpty() && before.none { it.id == t.id && it.said == t.said && it.begun == t.begun }) notify(c, t, t.said)
+        }
     }
 
-    /** 闹钟响了。在后台线程里调用。 */
+    /** 闹钟响了。在后台线程里调用。任务记录一直留到真的做完。 */
     fun fire(app: FdsApp, id: Int) {
         val t = load(app).firstOrNull { it.id == id } ?: return
-        if (!t.enabled) return
-        if (app.runner.running) {
-            setAt(app, id, System.currentTimeMillis() + 10 * 60_000L) // 正在执行别的任务，十分钟后再试
+        val now = System.currentTimeMillis()
+        if (!t.enabled || t.begun > 0) return
+        if (t.at > now + SOON) { arm(app, id); return }
+        if (tooLate(t, now)) return miss(app, id, "到点后手机一直在做别的事，没轮到它")
+        val wf = if (t.text.startsWith(Workflows.SCHED_TAG)) Workflows.load(app).firstOrNull { it.schedId == id } else null
+        var answer: String? = null
+        val no = try {
+            // 工作流用它现在的完整步骤：定时记录里只存了前 200 字
+            app.runner.runHeadless(if (wf != null) Workflows.schedText(wf) else t.text, {
+                live = id
+                editOne(app, id) { it.copy(begun = System.currentTimeMillis(), said = "", at = if (it.daily) nextTime(it) else it.at) }
+                cancel(app, id)
+                app.log.add("—— 定时任务：" + t.text)
+                if (wf != null) WorkflowRuns.begin(app, wf)
+            }) { answer = it }
+        } catch (e: Throwable) {
+            app.log.add("定时任务出错：" + (e.message ?: e.javaClass.simpleName)); answer = "出错了，已停止"; null
+        }
+        if (no != null) {
+            if (!no.later) return miss(app, id, no.why)
+            app.log.add("定时任务先等一等：" + no.why + "，十分钟后再试"); setAt(app, id, now + WAIT)
             return
         }
-        // 先安排好下一次（每天）或删除（一次），再执行
-        if (t.daily) schedule(app, t) else remove(app, id)
-        app.log.add("—— 定时任务：" + t.text)
-        val wf = if (t.text.startsWith(Workflows.SCHED_TAG)) Workflows.load(app).firstOrNull { it.schedId == id } else null
-        if (wf != null) WorkflowRuns.begin(app, wf)
-        app.runner.runHeadless(t.text) { answer ->
-            if (wf != null) WorkflowRuns.onTaskDone(answer) else notify(app, t, answer)
-        }
+        val said = answer.orEmpty()
+        if (WorkflowRuns.isFailureAnswer(said)) editOne(app, id) { failed(it, "没做成：" + said.ifBlank { "AI 没有回答" }.take(80), System.currentTimeMillis()) }
+        else editOne(app, id) { if (it.daily) it.copy(begun = 0) else null }
+        live = 0; arm(app, id)
+        if (wf != null) WorkflowRuns.onTaskDone(said) else notify(app, t, said)
     }
 
-    private fun notify(app: FdsApp, t: SchedTask, answer: String) {
+    private fun miss(app: FdsApp, id: Int, why: String) {
+        val t = editOne(app, id) { failed(it, why, System.currentTimeMillis()) } ?: return
+        arm(app, id); app.log.add("定时任务没做：" + t.text + "（" + why + "）"); notify(app, t, "这次没做：$why")
+    }
+
+    private fun notify(app: Context, t: SchedTask, answer: String) {
         try {
             val nm = app.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "定时任务", NotificationManager.IMPORTANCE_DEFAULT))
@@ -169,16 +243,13 @@ class SchedReceiver : BroadcastReceiver() {
         val id = intent.getIntExtra("id", -1)
         if (id < 0) return
         val app = context.applicationContext as FdsApp
-        val wl = (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fds:sched")
-        try { wl.acquire(3 * 60_000L) } catch (e: Exception) { }
-        Thread {
+        AwakeHold.go(context) {
             try {
                 Sched.fire(app, id)
             } catch (e: Throwable) {
                 app.log.add("定时任务出错：" + (e.message ?: e.javaClass.simpleName))
             }
-        }.start()
+        }
     }
 }
 

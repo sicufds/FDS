@@ -120,34 +120,41 @@ object Later {
     }
 
     fun cancel(c: Context, id: Int) {
-        saveList(c, list(c).filter { it.id != id })
+        put(c, id, null)
         try { (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pending(c, id)) } catch (e: Exception) { }
     }
 
-    /** 到点了：AI 忙着就过 3 分钟再来（最多 5 次）；不忙就发通知、开始接着做。 */
-    fun fire(c: Context, id: Int) {
-        val app = c.applicationContext as? FdsApp ?: return
-        val item = list(c).firstOrNull { it.id == id } ?: return
-        if (app.runner.running) {
-            if (item.tries >= 5) { cancel(c, id); try { app.log.add("【回来接着做】AI 一直在忙，放弃了：" + item.note) } catch (e: Exception) { }; return }
-            val next = Item(item.id, System.currentTimeMillis() + 3 * 60_000L, item.note, item.goal, item.tries + 1, item.far)
-            saveList(c, list(c).map { if (it.id == id) next else it })
-            arm(c, next)
-            return
+    @Synchronized
+    private fun put(c: Context, id: Int, next: Item?) = saveList(c, list(c).mapNotNull { if (it.id == id) next else it })
+
+    /** 到点了：没开始成（AI 忙着、正在更新）就过 3 分钟再来，最多 5 次；真的接上了才从列表里去掉。返回有没有接上。 */
+    fun fire(c: Context, id: Int): Boolean {
+        val app = c.applicationContext as? FdsApp ?: return false
+        val item = list(c).firstOrNull { it.id == id } ?: return false
+        var why = "AI 一直在忙"
+        if (!app.runner.running && app.runner.comeBack(goal(item, System.currentTimeMillis()), item.far) { why = it }) {
+            put(c, id, null)
+            notify(c, item, "AI 回来接着做了")
+            try { app.log.add("【回来接着做】" + item.note) } catch (e: Exception) { }
+            return true
         }
-        saveList(c, list(c).filter { it.id != id })
-        notify(c, item)
-        try { app.log.add("【回来接着做】" + item.note) } catch (e: Exception) { }
-        app.runner.comeBack(goal(item, System.currentTimeMillis()), item.far)
+        if (item.tries >= 5) {
+            cancel(c, id); notify(c, item, "没能回来接着做：" + why.take(60))
+            try { app.log.add("【回来接着做】没接上，放弃了（" + why.take(60) + "）：" + item.note) } catch (e: Exception) { }
+        } else {
+            val next = Item(item.id, System.currentTimeMillis() + 3 * 60_000L, item.note, item.goal, item.tries + 1, item.far)
+            put(c, id, next); arm(c, next)
+        }
+        return false
     }
 
-    private fun notify(c: Context, item: Item) {
+    private fun notify(c: Context, item: Item, title: String) {
         try {
             val nm = c.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel("fds_later", "AI 回来接着做", NotificationManager.IMPORTANCE_DEFAULT))
             val tap = PendingIntent.getActivity(c, 7460, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
             nm.notify(7460 + item.id % 50, Notification.Builder(c, "fds_later")
-                .setContentTitle("AI 回来接着做了")
+                .setContentTitle(title)
                 .setContentText(item.note)
                 .setSmallIcon(android.R.drawable.ic_popup_reminder)
                 .setContentIntent(tap).setAutoCancel(true).build())

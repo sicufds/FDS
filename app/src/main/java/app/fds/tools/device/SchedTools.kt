@@ -57,7 +57,7 @@ class SchedAddTool(context: Context) : Tool {
         val text = a(arguments, "text") ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "缺少 text")
         val daily = a(arguments, "daily") != "false"
         val id = Sched.add(app, h, m, daily, text)
-            ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "添加失败：时间不对，或定时任务已满（最多 " + Sched.MAX + " 个）")
+            ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "添加失败：时间不对、定时任务已满（最多 " + Sched.MAX + " 个），或系统没让设闹钟")
         return buildJsonObject { put("id", id) }
     }
 }
@@ -73,7 +73,7 @@ class SchedListTool(context: Context) : Tool {
         put("tasks", buildJsonArray {
             for (t in Sched.load(app)) add(
                 "#" + t.id + " " + t.hour + ":" + t.minute.toString().padStart(2, '0') +
-                    (if (t.daily) " 每天 " else " 一次 ") + t.text + (if (t.enabled) "" else "（已暂停）")
+                    (if (t.daily) " 每天 " else " 一次 ") + t.text + (if (t.enabled) "" else "（停着，不会再自动做）") + (if (t.said.isEmpty()) "" else "（上次没做：" + t.said + "）")
             )
         })
     }

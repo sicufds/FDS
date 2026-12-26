@@ -123,18 +123,29 @@ internal fun DayRing(counts: List<Int>, total: String, modifier: Modifier) {
     }
 }
 
+/** 页面最上面的一组怎么排。小块里要放得下两个字：平时两小块并排；放不下就竖着排成三条；字特别大时一条一条占满整行。 */
+internal enum class SplitForm { PAIR, STACK, ROWS;
+    companion object { fun of(width: Float, font: Float): SplitForm { val side = (width - 10) * .394f
+        return if ((side - 10) / 2 >= 42 * font) PAIR else if (side >= 78 * font) STACK else ROWS } } }
+
 /** 页面最上面的一组：左边一大块，右边上面一条、下面两小块。记录页和我的页共用。 */
 @Composable
 internal fun Split(big: @Composable (Modifier) -> Unit, wide: @Composable (Modifier) -> Unit, left: @Composable (Modifier) -> Unit, right: @Composable (Modifier) -> Unit) {
     val gap = 10.dp; val f = LocalDensity.current.fontScale.coerceIn(1f, 2f)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val form = SplitForm.of(maxWidth.value, LocalDensity.current.fontScale)
+        if (form == SplitForm.ROWS) { Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            big(Modifier.fillMaxWidth().height(136.dp * f)); wide(Modifier.fillMaxWidth().height(66.dp * f))
+            Row(Modifier.fillMaxWidth().height(70.dp * f), horizontalArrangement = Arrangement.spacedBy(gap)) { left(Modifier.weight(1f).fillMaxHeight()); right(Modifier.weight(1f).fillMaxHeight()) }
+        }; return@BoxWithConstraints }
         // 屏幕很宽时不跟着变高；字放大时变高
-        val side = minOf((maxWidth - gap) * .606f, 240.dp); val high = maxOf(side, 206.dp * (if (f > 1.15f) f * .87f else 1f).coerceAtLeast(.9f))
+        val side = minOf((maxWidth - gap) * .606f, 240.dp); val high = maxOf(side, 206.dp * (if (f > 1.15f) f * .87f else 1f).coerceAtLeast(.9f), if (form == SplitForm.STACK) 206.dp * f else 0.dp)
         Row(Modifier.fillMaxWidth().height(high), horizontalArrangement = Arrangement.spacedBy(gap)) {
             big(Modifier.weight(.606f).fillMaxHeight())
             Column(Modifier.weight(.394f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
                 wide(Modifier.weight(1f).fillMaxWidth())
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) { left(Modifier.weight(1f).fillMaxHeight()); right(Modifier.weight(1f).fillMaxHeight()) }
+                if (form == SplitForm.STACK) { left(Modifier.weight(1f).fillMaxWidth()); right(Modifier.weight(1f).fillMaxWidth()) }
+                else Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) { left(Modifier.weight(1f).fillMaxHeight()); right(Modifier.weight(1f).fillMaxHeight()) }
             }
         }
     }

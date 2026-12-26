@@ -29,6 +29,8 @@ class UpdateService : Service() {
         /** 正在下的是哪个版本。 */
         @Volatile var version = ""
         @Volatile private var connection: HttpURLConnection? = null
+        /** 系统说后台下载的时间用完了。 */
+        @Volatile private var overtime = false
         private const val CHANNEL = "fds_update"
         private const val NOTE_ID = 4711
 
@@ -62,23 +64,32 @@ class UpdateService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (running) return START_NOT_STICKY
         val p = getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
         val ver = p.getString("update_dl_ver", null)
         val url = p.getString("update_dl_url", null)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "FDS 更新下载", NotificationManager.IMPORTANCE_LOW))
-        startForeground(
-            NOTE_ID,
-            builder("FDS 更新 " + (ver ?: ""), "准备下载……").setOngoing(true).build(),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        )
+        try {
+            startForeground(
+                NOTE_ID,
+                builder("FDS 更新 " + (ver ?: ""), "准备下载……").setOngoing(true).build(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } catch (e: Exception) {
+            // 系统给后台下载的时间用完了；打开 FDS 后会重新给
+            message = "系统暂时不让在后台下载，回到 FDS 再试"
+            p.edit().putBoolean("update_dl_failed", true).apply()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (running) return START_NOT_STICKY
         if (ver == null || url == null) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
         running = true
+        overtime = false
         version = ver
         message = ""
         done = 0L
@@ -90,32 +101,43 @@ class UpdateService : Service() {
             } catch (e: Throwable) {
                 message = e.message ?: e.javaClass.simpleName
             }
-            if (dropped(p, ver)) {
+            val gone = dropped(p, ver)
+            if (gone) {
                 val apk = Updater.apkFile(this, ver)
                 File(apk.path + ".part").delete()
                 apk.delete()
-                // 和 onStartCommand 同在主线程，新的下载不会被这里误停
-                android.os.Handler(mainLooper).post {
-                    running = false
+            }
+            // 收尾和 onStartCommand 同在主线程，新的下载不会被这里误停
+            android.os.Handler(mainLooper).post {
+                running = false
+                val half = overtime && !ok && !gone
+                if (gone || half) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     nm.cancel(NOTE_ID)
-                    stopSelf()
-                    if (p.getString("update_dl_ver", null) != null) try { start(applicationContext) } catch (_: Exception) { }
+                } else {
+                    if (!ok) p.edit().putBoolean("update_dl_failed", true).apply()
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                    val n = if (ok) builder("FDS " + ver + " 下载好了", "点这里回到 FDS，在“设置”页点“安装”")
+                    else builder("FDS 更新没下载成功", "回到 FDS 的“设置”页，点“重新下载”")
+                    nm.notify(
+                        NOTE_ID,
+                        n.setSmallIcon(android.R.drawable.stat_sys_download_done).setOngoing(false).setAutoCancel(true).build()
+                    )
                 }
-                return@Thread
+                if (half) nm.notify(NOTE_ID, builder("FDS 更新下到一半", "点这里回到 FDS，会从断的地方接着下").setAutoCancel(true).build())
+                stopSelf()
+                if (gone && p.getString("update_dl_ver", null) != null) try { start(applicationContext) } catch (_: Exception) { }
             }
-            if (!ok) p.edit().putBoolean("update_dl_failed", true).apply()
-            running = false
-            stopForeground(STOP_FOREGROUND_DETACH)
-            val n = if (ok) builder("FDS " + ver + " 下载好了", "点这里回到 FDS，在“设置”页点“安装”")
-            else builder("FDS 更新没下载成功", "回到 FDS 的“设置”页，点“重新下载”")
-            nm.notify(
-                NOTE_ID,
-                n.setSmallIcon(android.R.drawable.stat_sys_download_done).setOngoing(false).setAutoCancel(true).build()
-            )
-            stopSelf()
         }.start()
         return START_NOT_STICKY
+    }
+
+    /** 安卓 15 起，后台下载一天累计有上限。到了就马上让出来，下好的部分留着，回到 FDS 会接着下。 */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        overtime = true
+        interrupt()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     /** 断点续传 + 自动重试，成功返回 true。 */
@@ -129,7 +151,7 @@ class UpdateService : Service() {
         val part = File(apk.path + ".part")
         val urls = Updater.candidates(this, url)
         for (attempt in 0 until 30) {
-            if (dropped(p, ver)) return false
+            if (dropped(p, ver) || overtime) return false
             // 每个地址先试 2 次，不行换下一个（直连 → 镜像），已下载的部分接着用
             val cur = urls[(attempt / 2) % urls.size]
             try {
@@ -161,7 +183,7 @@ class UpdateService : Service() {
                         FileOutputStream(part, append).use { out ->
                             UpdateStorage.copy(ins, out, base) { bytes ->
                                 done = bytes
-                                if (dropped(p, ver)) throw Cancelled()
+                                if (dropped(p, ver) || overtime) throw Cancelled()
                                 val now = System.currentTimeMillis()
                                 if (now - lastNote > 800) {
                                     lastNote = now
@@ -189,7 +211,7 @@ class UpdateService : Service() {
                 part.delete()
                 throw e
             } catch (e: Exception) {
-                if (dropped(p, ver)) return false
+                if (dropped(p, ver) || overtime) return false
                 message = e.message ?: e.javaClass.simpleName
                 try { Thread.sleep(3000) } catch (ie: InterruptedException) { return false }
             }
