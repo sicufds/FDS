@@ -27,7 +27,7 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
         fun sleep(seconds: Double)
         fun print(text: String)
         /** 看屏幕和处理图片。 */
-        fun live(ask: JsonObject): Pair<Boolean, String> = false to "这里不能看屏幕"
+        fun live(ask: JsonObject, queued: Long = System.nanoTime()): Pair<Boolean, String> = false to "这里不能看屏幕"
         /** 用户的手有动静时，用 tell 告诉插件。 */
         fun hands(tell: (String) -> Unit) {}
         /** 直接用一个工具。list：只查有哪些。 */
@@ -38,6 +38,8 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
     /** line：代码里出错的那一行，从 1 数起；0 = 说不准。 */
     data class Outcome(val ok: Boolean, val message: String = "", val line: Int = 0)
 
+    /** 正在算和等着算的批量看图。 */
+    private val looking = java.util.concurrent.atomic.AtomicInteger()
     /** 有界面开着。 */
     private var lively = false
     private val clock = lazy { java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fds-plugin-clock").apply { isDaemon = true } } }
@@ -69,7 +71,12 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
                         "live" -> { val a = Json.parseToJsonElement(text) as JsonObject; val op = (a["op"] as? JsonPrimitive)?.contentOrNull
                             if (op == "hold" || op == "observe") lively = true
                             val slow = when (op) { "next" -> "eyes"; "go", "stay" -> "fingers${((a["hand"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0) % 10}"; else -> null }
-                            if (slow == null) reply(o, host.live(a)) else lane(slow).execute { try { reply(o, try { host.live(a) } catch (e: Exception) { false to "运行环境出错：" + (e.message ?: e.javaClass.simpleName).take(200) }) } catch (_: Exception) { } } }
+                            if (op == "visionBatchRun") {
+                                // 最多一个在算、一个在等。再多就当场说忙，不越排越长
+                                val at = System.nanoTime()
+                                if (looking.incrementAndGet() > 2) { looking.decrementAndGet(); reply(o, false to "VISION/BUSY 上一批还没算完。等它回来再发下一批") }
+                                else lane("vision").execute { val r = try { host.live(a, at) } catch (e: Throwable) { false to "VISION/INTERNAL " + e.javaClass.simpleName } finally { looking.decrementAndGet() }; try { reply(o, r) } catch (_: Exception) { } }
+                            } else if (slow == null) reply(o, host.live(a)) else lane(slow).execute { try { reply(o, try { host.live(a) } catch (e: Exception) { false to "运行环境出错：" + (e.message ?: e.javaClass.simpleName).take(200) }) } catch (_: Exception) { } } }
                         "tool" -> reply(o, host.tool(Json.parseToJsonElement(text) as JsonArray, false))
                         "tools" -> reply(o, host.tool(JsonArray(listOf(JsonPrimitive(text))), true))
                         "panel" -> { val a = Json.parseToJsonElement(text) as JsonObject; val op = (a["op"] as? JsonPrimitive)?.contentOrNull

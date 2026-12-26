@@ -35,6 +35,12 @@ if(v instanceof Picture)inputs.push({name:k,picture:v.id,area:box(o.area),width:
 else{const d=v.data===undefined?v:v.data;const n=d.length;let s=v.shape||i.shape;if(!v.shape){const know=s.filter(e=>e>0).reduce((p,e)=>p*e,1);s=s.map(e=>e>0?e:s.filter(q=>q<1).length===1?n/know:1)}inputs.push({name:k,shape:s,data:pack(d,i.type)})}}
 return ask('run',{model:this.id,inputs}).then(async l=>{const r={};for(const t of l)r[t.name]=await got(t);return r})}
 close(){return ask('forget',{model:this.id})}}
+const eye=(op,o)=>ask(op,o).catch(e=>{const m=/^VISION\/([A-Z_]+) /.exec(e.message);if(m)e.code=m[1];throw e});
+const nums=v=>Array.isArray(v)||ArrayBuffer.isView(v)?Array.from(v,Number):v;
+class Batch{constructor(o){Object.defineProperty(this,'id',{value:o.id})}
+run(f,l){if(l instanceof Promise)throw new Error('要算的清单'+LOST);return eye('visionBatchRun',{batch:this.id,id:ref(f),jobs:Array.isArray(l)?l.map(j=>j&&typeof j==='object'?{...j,color:j.color==null?undefined:hue(j.color),area:box(j.area)}:j):l})}
+close(){return eye('visionBatchClose',{batch:this.id}).then(()=>undefined)}}
+const vision={info:()=>eye('visionInfo',{}),batch:(o={})=>eye('visionBatchOpen',{templates:Array.isArray(o.templates)?o.templates.map(t=>t&&typeof t==='object'?{...t,data:nums(t.data)}:t):o.templates}).then(r=>new Batch(r))};
 const pt=v=>{if(v instanceof Promise)throw new Error('位置'+LOST);if(Array.isArray(v))return[v[0],v[1]].map(Number);if(v&&typeof v==='object')return[Number(v.x),Number(v.y)];throw new Error('位置写成 [横, 竖]')};
 const many=v=>Array.isArray(v)&&typeof v[0]==='object';
 const where=a=>{const v=a.shift();if(many(v))return v.map(pt);if(v&&typeof v==='object')return[pt(v)];return[[Number(v),Number(a.shift())]]};
@@ -75,7 +81,7 @@ const panel=async l=>{if(l instanceof Promise)throw new Error('界面'+LOST);con
 const v=JSON.parse(await call('panel',JSON.stringify({op:'open',items:l})));if(pan)pan.shut=true;else open++;return pan=new Panel(v,k)};
 const cam={next:()=>ask('next').then(o=>new Picture(o)),stop:()=>ask('close')};
 const screen={size:()=>ask('size')};
-const api={fds,panel,screen,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
+const api={fds,panel,screen,vision,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
 tap:(x,y)=>{if(x&&typeof x==='object'){y=x.y;x=x.x}return call('fds','screen tap '+Math.round(x)+','+Math.round(y)+' --quick')},
 swipe:(...a)=>{const p=[];while(p.length<4&&a.length){const v=a.shift();if(v&&typeof v==='object')p.push(v.x,v.y);else p.push(v)}const n=p.map(v=>Math.round(v));return call('fds','screen swipe '+n[0]+','+n[1]+' '+n[2]+','+n[3]+' --quick'+(a[0]===undefined?'':' --ms '+Math.round(a[0])))},
 hold,touch,

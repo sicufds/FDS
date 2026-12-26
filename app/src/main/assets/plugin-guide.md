@@ -398,6 +398,44 @@ f.changed(以前的画面) 告诉你有多少变了，0 是没变，1 是全变�
 
 f.age 是这一帧从出现到你拿到，过了多少毫秒，用它看快不快。
 
+### 一次算很多小块
+
+要看十几块、几十块地方时，一块一块取像素很慢。用 vision.batch 一次交代清楚，FDS 在同一帧上全部算完，只把数字送回来：
+
+```
+const batch = await vision.batch()
+const cam = await watch({ scale: 2 })
+const f = await cam.next()
+const r = await batch.run(f, [
+  { key: "red", op: "find", color: "#ac4040", near: 46, min: 14 },
+  { key: "bar", op: "ratio", area: [100, 40, 500, 80], width: 48, height: 8, low: [150, 0, 0], high: [255, 115, 125] }
+])
+print("红色有 " + r.results[0].hits.length + " 块")
+print("血条剩 " + Math.round(r.results[1].ratio * 100) + "%")
+await cam.stop()
+await batch.close()
+```
+
+每一项都要写 key（自己起的名字，字母和数字）和 op，area 是屏幕上的整数位置。结果按你写的顺序排。op 有四种：
+
+- find：和 f.find 一样找色块，得到 hits。area 不写就是整个画面。
+- ratio：先缩到 width × height 个点，数出红、绿、蓝都在 low 到 high 之间的点，得到 count、total、ratio。
+- columns：同样先缩小，数出每一列里比 threshold 亮的点，得到 counts 和 total。亮不亮看红绿蓝里最小的那个。
+- ncc：拿登记过的小模板去比，得到每个模板最像的地方：matches 里的 score（1 是一模一样）和 box。一处都比不出来时两个都是 null。
+
+模板在打开时登记，data 是一行一行排好的数：
+
+```
+const batch = await vision.batch({ templates: [{ key: "a", width: 3, height: 2, data: [0, 9, 0, 9, 9, 9] }] })
+const r = await batch.run(f, [{ key: "p1", op: "ncc", area: [100, 100, 196, 156], width: 48, height: 28, templates: ["a"] }])
+```
+
+一批最多 64 项，一共最多取 262144 个点；最多登记 16 个模板。只能用刚从 cam.next() 拿到的画面。
+
+出错时 e.code 告诉你是哪种：EXPIRED 是这一帧太旧，CONTEXT 是画面换了应用或转了屏，这两种取新的一帧再算就行；BUSY 是上一批还没算完；ARG 是写法不对；LIMIT 是一次要得太多。
+
+f.bounds 是这一帧在屏幕上的范围，f.epoch 是画面的号，换应用、转屏、重新开始看都会变。r.ageMs 是算完时这一帧已经过了多久。await vision.info() 能查到有哪些功能和上限。
+
 ## 18. 用模型认东西
 
 颜色和图案认不出来的东西，可以交给一个训练好的小模型。模型在手机上算，不联网。大部分插件用不到这一节。
@@ -560,6 +598,7 @@ await fds.tool("clipboard.write", { text: "你好" })
 - await watch()：开始看屏幕。可以写 watch({ scale: 1 })，数字是画面缩小几倍，1 最清楚，也最慢。
 - await cam.next()：最新的一帧；await cam.stop()：不看了。
 - 画面和图片都能用：color、find、match、cut、changed、pixels、save、drop，前面都要写 await。
+- const b = await vision.batch()：准备一次算很多小块；await b.run(画面, [{ key, op, … }])；await b.close()；await vision.info()：有哪些功能。
 - await picture("位置")：读一张图片。
 - await tap(x, y)：点一下。
 - await swipe(x1, y1, x2, y2, 毫秒)：从一个位置滑到另一个位置，毫秒可以不写。

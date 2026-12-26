@@ -52,7 +52,7 @@ jobs:
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --stacktrace
       - name: Build test APK
-        run: gradle :app:assembleDebug --stacktrace
+        run: gradle -PfdsSideBySide=true :app:assembleDebug --stacktrace
       - name: Upload test APK (unsigned for release, test key only)
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4

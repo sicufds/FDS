@@ -176,6 +176,51 @@ class LiveScreenDeviceTest {
         android.util.Log.i("FdsLive", "plugin swipe ${lines()}"); assertTrue("${lines()}", lines().single().toDouble() < 900)
     }
 
+    /** 同一帧上 44 块一次算完：和一块一块取像素算出来的一样，并且更快；换了应用，旧的一帧不能再算。 */
+    @Test fun aBatchGivesTheSameNumbersAsReadingEachPiece() {
+        paint(Color.RED); val at = IntArray(2); until("mark placed") { mark!!.getLocationOnScreen(at); mark!!.isLaidOut && at[1] > 0 }
+        val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T))
+        val end = start(p, """
+            print("info " + (await vision.info()).features.join(","))
+            const batch = await vision.batch({templates: [{key: "edge", width: 4, height: 2, data: new Float32Array([0, 0, 1, 1, 0, 0, 1, 1])}]})
+            const cam = await watch({scale: 2})
+            let f = await cam.next(), red = await f.find("#ff0000", {near: 12, min: 20000})
+            while (!red.length) { f = await cam.next(); red = await f.find("#ff0000", {near: 12, min: 20000}) }
+            const areas = []; for (let i = 0; i < 44; i++) areas.push([20 + i * 6, 60 + i * 9, 116 + i * 6, 116 + i * 9])
+            const dim = (d, k) => Math.min(d[k], d[k + 1], d[k + 2])
+            let one = 0, all = 0, bad = 0
+            for (let turn = 0; turn < 5; turn++) {
+              f = await cam.next()
+              let t = await touch.now()
+              const old = await Promise.all(areas.map(async area => { const q = await f.pixels({area, width: 48, height: 28}); const c = Array(48).fill(0); for (let k = 0; k < 48 * 28; k++) if (dim(q.data, k * 4) > 90) c[k % 48]++; return c }))
+              one += await touch.now() - t; t = await touch.now()
+              const r = await batch.run(f, areas.map((area, i) => ({key: "a" + i, op: "columns", area, width: 48, height: 28, threshold: 90})))
+              all += await touch.now() - t
+              r.results.forEach((v, i) => { if (v.counts.join() !== old[i].join()) bad++ })
+              if (r.frameId !== f.id || r.epoch !== f.epoch || r.bounds.join() !== f.bounds.join()) bad++
+            }
+            print("same " + (bad === 0))
+            const n = await batch.run(f, [{key: "whole", op: "find", color: "#ff0000", near: 12, min: 20000}, {key: "red", op: "ratio", area: [red[0].left + 8, red[0].top + 8, red[0].right - 8, red[0].bottom - 8], width: 20, height: 10, low: [200, 0, 0], high: [255, 60, 60]}, {key: "e", op: "ncc", area: areas[0], width: 48, height: 28, templates: ["edge"]}])
+            print("red " + n.results[0].hits.some(h => Math.abs(h.left - red[0].left) < 4) + " " + n.results[1].ratio)
+            print("NOTICE batch " + Math.round(all / 5) + " ms, one by one " + Math.round(one / 5) + " ms")
+            const code = async g => { try { await g(); return "none" } catch (e) { return e.code } }
+            const go = () => batch.run(f, [{key: "k", op: "find", color: "#ff0000"}])
+            print("wrong " + await code(() => batch.run(f, [{key: "k", op: "ratio", area: [0, 0, 99999, 9]}])))
+            print("cut " + await code(async () => batch.run(await f.cut(red[0]), [{key: "k", op: "find", color: "#ff0000"}])))
+            const many = await Promise.all([1, 2, 3, 4].map(() => code(go)))
+            print("busy " + many.includes("BUSY") + " " + many.includes("none"))
+            print("switch now")
+            let c = "none"; while (c === "none") { c = await code(go); await sleep(0.05) }
+            print("after " + c)
+            await cam.stop(); await batch.close(); await batch.close()
+            print("closed " + await code(go))
+        """.trimIndent())
+        until("batch part done") { lines().any { it.startsWith("switch now") } || PluginConsole.result != null }
+        sh("am start -W -n " + ctx.packageName + "/app.fds.MainActivity"); val said = end(); val o = lines(); val all = o.toString() + said
+        o.firstOrNull { it.startsWith("NOTICE ") }?.let { android.util.Log.i("FdsLive", it) }
+        for (x in listOf("info batch", "same true", "red true 1", "wrong ARG", "cut EXPIRED", "busy true true", "after CONTEXT", "closed CLOSED")) assertTrue("$x · $all", x in o)
+    }
+
     /** 验收 1、2：按下、移动 100 次、松开，应用只收到一次按下和一次松开；中途松开马上生效。 */
     @Test fun aHeldFingerStaysDownUntilItIsReleased() {
         val seen = java.util.Collections.synchronizedList(ArrayList<List<Int>>()); val at = IntArray(2); val pad = java.util.concurrent.atomic.AtomicReference<View>(); val s = FdsAccessibilityService.instance!!

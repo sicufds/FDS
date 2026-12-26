@@ -51,6 +51,19 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     private var live: LiveScreen? = null
     /** 取画面和做别的事在不同的线程上。 */
     private val frames: MutableMap<Int, Frame> = java.util.Collections.synchronizedMap(object : LinkedHashMap<Int, Frame>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<Int, Frame>?) = size > FRAMES })
+    /** 每一帧属于哪个画面、什么时候的。帧丢了，这里留着也没用，多留几个不碍事。 */
+    private val stamps: MutableMap<Int, Pair<Int, Long>> = java.util.Collections.synchronizedMap(object : LinkedHashMap<Int, Pair<Int, Long>>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<Int, Pair<Int, Long>>?) = size > FRAMES * 2 })
+    private val epochs = java.util.concurrent.atomic.AtomicInteger()
+    private val vision = VisionSession(object : VisionSession.Host {
+        override val stopped get() = out.stopped
+        override fun shot(id: Int): VisionSession.Shot? { val f = frames[id] ?: return null; val (e, t) = stamps[id] ?: return null; return VisionSession.Shot(f, e, t) }
+        // 窗口刚有动静时，等盯着的线程看清楚再回答
+        override fun epoch(): Int { val end = System.nanoTime() + 150_000_000L
+            while (live != null && !out.stopped) { val v = seen; if (v != null && v.change == BridgeForeground.generation()) return if (v.look === Look.Clear) v.epoch else 0; if (System.nanoTime() > end) return 0; Thread.sleep(3) }
+            return 0 }
+        override fun moment(at: Long) = this@LiveDesk.moment(at)
+        override fun id() = next.incrementAndGet()
+    })
     private val pictures = HashMap<Int, Frame>(); private var kept = 0L
     private val next = java.util.concurrent.atomic.AtomicInteger(); private var given = 0; private val born = System.nanoTime()
     @Volatile private var allowed: Set<String> = emptySet()
@@ -67,9 +80,9 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     fun handOver(f: android.os.ParcelFileDescriptor, size: Long) { file?.first?.close(); file = f to size }
     private val models = HashMap<Int, ModelRunner.Model>()
 
-    fun close() { letGo("插件已经结束"); quit(); guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
+    fun close() { letGo("插件已经结束"); quit(); vision.close(); guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
 
-    fun run(o: JsonObject): Pair<Boolean, String> = try { true to act(o).toString() } catch (e: No) { false to e.message.orEmpty() }
+    fun run(o: JsonObject, queued: Long = System.nanoTime()): Pair<Boolean, String> = try { true to (o.text("op").takeIf { it.startsWith("vision") }?.let { vision.act(it, o, queued) } ?: act(o)).toString() } catch (e: No) { false to e.message.orEmpty() }
         catch (e: IllegalArgumentException) { false to (e.message ?: "写法不对") } catch (e: IllegalStateException) { false to (e.message ?: "没有成功") }
 
     private fun act(o: JsonObject): JsonElement {
@@ -80,7 +93,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
             "open" -> { val s = (o["scale"] as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: 0f; if (s != 0f && s !in 1f..8f) throw No("scale 要写 1 到 8")
                 live?.close(); last = 0; live = out.open(if (s == 0f) 0f else s); look(); JsonObject(emptyMap()) }
             "next" -> frame()
-            "close" -> { guard?.interrupt(); guard = null; live?.close(); live = null; JsonNull }
+            "close" -> { guard?.interrupt(); guard = null; live?.close(); live = null; seen = null; JsonNull }
             "color" -> shot().color(o.int("x"), o.int("y")).let { if (it < 0) JsonNull else JsonPrimitive(hex(it)) }
             "find" -> hits(shot().find(colour(o.text("color")), o.int("near", 24).coerceIn(0, 255), area, o.int("min", 16).coerceAtLeast(1), o.int("limit", 100).coerceIn(1, 2000)), false)
             "match" -> { val f = shot(); val p = o.int("picture").let { frames[it] ?: picture(it) } ?: throw No("要找的图不见了"); val like = ((o["like"] as? JsonPrimitive)?.doubleOrNull ?: 0.9).toFloat(); if (like !in 0.5f..1f) throw No("like 要写 0.5 到 1，越大要求越像")
@@ -240,7 +253,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     // ---- 一帧一帧地给 ----
 
     internal sealed class Look { object Clear : Look(); class Wait(val why: String) : Look(); class Ask(val apps: Set<String>) : Look(); class No(val why: String) : Look() }
-    private class Seen(val change: Long, val look: Look, val front: String, val since: Long, val ox: Int, val oy: Int)
+    private class Seen(val change: Long, val look: Look, val front: String, val since: Long, val ox: Int, val oy: Int, val w: Int, val h: Int, val epoch: Int)
     @Volatile private var seen: Seen? = null
     private var guard: Thread? = null
     /** 刚判断过的那个应用，只在盯着的线程里用。 */
@@ -253,14 +266,16 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         guard = Thread({ try {
             while (!out.stopped && !Thread.interrupted()) {
                 val change = BridgeForeground.generation(); val s = live ?: return@Thread; if (s.over) return@Thread
-                val old = seen; val l = try { out.within { judge() } } catch (e: InterruptedException) { throw e } catch (_: Exception) { Look.Wait("看不清前面是什么应用") }
+                val w = s.width; val h = s.height; val old = seen; val l = try { out.within { judge() } } catch (e: InterruptedException) { throw e } catch (_: Exception) { Look.Wait("看不清前面是什么应用") }
                 // 只交判断「可以看」之后才出现的画面；刚换过来时，切换动画里还有上一个应用，等它放完
                 // 还是同一个应用，中间最多只有它自己开了个新窗口，就不用等
                 val same = old != null && old.look === Look.Clear && l === Look.Clear && old.front == front && change - old.change <= 1
                 val at = if (same) old!!.since else System.nanoTime() + SETTLE * 1_000_000
                 val (ox, oy) = if (l === Look.Clear) corner(s) else 0 to 0
-                if (change == BridgeForeground.generation()) { seen = Seen(change, l, front, at, ox, oy); if (l === Look.Clear && !same) s.again(SETTLE + 10) }
-                var n = 0; while (n++ < 25 && BridgeForeground.generation() == change && !out.stopped) Thread.sleep(10)
+                if (change == BridgeForeground.generation()) {
+                    val still = same && old!!.w == w && old.h == h && old.ox == ox && old.oy == oy
+                    seen = Seen(change, l, front, at, ox, oy, w, h, if (still) old!!.epoch else epochs.incrementAndGet()); if (l === Look.Clear && !same) s.again(SETTLE + 10) }
+                var n = 0; while (n++ < 25 && BridgeForeground.generation() == change && s.width == w && s.height == h && !out.stopped) Thread.sleep(10)
             }
         } catch (_: InterruptedException) { } }, "fds-live-guard").apply { isDaemon = true; start() }
     }
@@ -307,7 +322,9 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
                     val got = s.grab(max(last, v.since), 100, v.ox, v.oy)
                     // 取画面的这一会儿又换了窗口：这一帧不算
                     if (BridgeForeground.generation() != v.change) continue
-                    if (got != null) { last = got.first; lastId = next.incrementAndGet(); frames[lastId] = got.second; return shown(lastId, got.first, false) }
+                    // 刚转屏，还没重新判断：等一下再取，免得位置和大小对不上
+                    if (got != null && (v.w != s.width || v.h != s.height)) { Thread.sleep(3); continue }
+                    if (got != null) { last = got.first; lastId = next.incrementAndGet(); stamps[lastId] = v.epoch to got.first; frames[lastId] = got.second; return shown(lastId, got.first, false) }
                     idle += System.nanoTime() - from
                     // 画面一直没动：把同一帧再给一次，免得插件卡在这里
                     if (idle > STILL && last >= v.since) frames[lastId]?.let { return shown(lastId, last, true) }
@@ -316,7 +333,8 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         }
     }
     private fun shown(id: Int, at: Long, still: Boolean) = frames.getValue(id).let { f -> buildJsonObject {
-        put("id", id); put("width", f.width); put("height", f.height); put("time", (at - born) / 1_000_000); put("timestamp", moment(at)); put("age", (System.nanoTime() - at) / 1_000_000); put("still", still) } }
+        put("id", id); put("width", f.width); put("height", f.height); put("time", (at - born) / 1_000_000); put("timestamp", moment(at)); put("age", (System.nanoTime() - at) / 1_000_000); put("still", still)
+        put("bounds", VisionSession.box(VisionSession.bounds(f))); put("epoch", stamps[id]?.first ?: 0) } }
 
     companion object {
         /** 正在运行的插件。同一时间只有一个。 */

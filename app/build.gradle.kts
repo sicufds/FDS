@@ -26,6 +26,8 @@ chaquopy {
 
 // Explicit disposable security profile: separate package; ARM64 only by opt-in for private device testing.
 val securityEmulator = providers.gradleProperty("fdsSecurityEmulator").orNull == "true"
+// 和正式版并排装的试验包：另一个包名，不碰正式版的数据。Public CI 用它出包。
+val sideBySide = providers.gradleProperty("fdsSideBySide").orNull == "true" && !securityEmulator
 val securityArm64 = providers.gradleProperty("fdsSecurityArm64").orNull == "true"
 val embeddedPython = providers.gradleProperty("fdsEmbeddedPython").orNull == "true"
 val productionWorker = providers.gradleProperty("fdsProductionWorker").orNull == "true"
@@ -34,6 +36,7 @@ val productionWorker = providers.gradleProperty("fdsProductionWorker").orNull ==
 val migrationBridge = providers.gradleProperty("fdsMigrationBridge").orNull == "true"
 val signedUpdateProfile = productionWorker || migrationBridge
 // 1.9.268 创始人决定：正式版也带内嵌隔离 Python（设置里的实验开关，默认关）。签名分发档仍不允许。
+require(!sideBySide || !signedUpdateProfile) { "Side-by-side trial is not a release profile" }
 require(!embeddedPython || !signedUpdateProfile) { "Embedded Python is not available to signed worker profiles" }
 val embeddedPythonDir = layout.buildDirectory.dir("generated/fdsEmbeddedPython").get().asFile
 if (embeddedPython) {
@@ -68,11 +71,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = if (securityEmulator) "app.fds.android.securitytest" else "app.fds.android"
+        applicationId = if (securityEmulator) "app.fds.android.securitytest" else if (sideBySide) "app.fds.android.trial" else "app.fds.android"
         manifestPlaceholders["fdsCalcIsolationEnabled"] = (securityEmulator || embeddedPython).toString()
         // 测试包用自己的权限名，否则和正式 FDS 重复声明同名 signature 权限，系统拒装（“软件包冲突”）
-        manifestPlaceholders["fdsLlmPermission"] = if (securityEmulator) "app.fds.securitytest.permission.LOCAL_LLM" else "app.fds.permission.LOCAL_LLM"
-        manifestPlaceholders["fdsModelPermission"] = if (securityEmulator) "app.fds.securitytest.permission.RUN_MODEL" else "app.fds.permission.RUN_MODEL"
+        manifestPlaceholders["fdsLlmPermission"] = if (securityEmulator) "app.fds.securitytest.permission.LOCAL_LLM" else if (sideBySide) "app.fds.trial.permission.LOCAL_LLM" else "app.fds.permission.LOCAL_LLM"
+        manifestPlaceholders["fdsModelPermission"] = if (securityEmulator) "app.fds.securitytest.permission.RUN_MODEL" else if (sideBySide) "app.fds.trial.permission.RUN_MODEL" else "app.fds.permission.RUN_MODEL"
         buildConfigField("boolean", "FDS_WORKER_PRODUCTION", signedUpdateProfile.toString())
         buildConfigField("boolean", "FDS_MIGRATION_BRIDGE", migrationBridge.toString())
         // GPT 的内嵌 Python 实验开关（默认关；由 GPT 的构建档打开）
@@ -111,6 +114,7 @@ android {
     buildTypes {
         // Only the standalone release uses the public beta UI and kernel policy.
         getByName("release") {
+            require(!sideBySide || gradle.startParameter.taskNames.none { "Release" in it }) { "Side-by-side trial is debug only" }
             buildConfigField("boolean", "FDS_PUBLIC_BETA", (!securityEmulator && !signedUpdateProfile).toString())
         }
         if (signedUpdateProfile) getByName("release") {

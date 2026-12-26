@@ -69,7 +69,7 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
                 }
                 override fun sleep(seconds: Double) { val end = System.currentTimeMillis() + (seconds * 1000).toLong(); while (!over() && System.currentTimeMillis() < end) Thread.sleep(minOf(200L, maxOf(1L, end - System.currentTimeMillis()))) }
                 override fun print(text: String) = PluginConsole.line(text)
-                override fun live(ask: JsonObject) = desk.run(ask)
+                override fun live(ask: JsonObject, queued: Long) = desk.run(ask, queued)
                 override fun hands(tell0: (String) -> Unit) { tell = tell0 }
                 override fun tool(ask: JsonArray, list: Boolean): Pair<Boolean, String> { pause(); val id = (ask.getOrNull(0) as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
                     if (list) return true to JsonArray(loop.pluginTools().filter { d -> d.id !in PluginManifest.PAIRED && plugin.manifest.copy(permissions = PluginPermission.values().toSet()).refuse(d.id, JsonObject(emptyMap())) == null && (id.isEmpty() || listOf(d.id, d.name, d.description).any { it.contains(id, true) }) }
