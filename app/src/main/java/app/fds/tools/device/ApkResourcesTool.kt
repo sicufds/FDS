@@ -16,13 +16,14 @@ internal class ApkResourcesTool(context: Context) : Tool {
     private val ctx = context.applicationContext
 
     override val descriptor = ToolDescriptor(
-        id = "device.apk_resources", version = 2, name = "查看安装包公开资源",
-        description = "传 package 查询 assets 和 res/raw。可传 archive 指向公开 .npk，仅支持 NXPK 明文目录。query 按名称筛选（NPK 可用 | 分隔最多 12 个词，任一命中），改传 entry 读小型文字配置（有 archive 时填包内完整路径）。翻页、分包、archive 和 entry 都带回 revision。用 next_offset 翻页。",
+        id = "device.apk_resources", version = 3, name = "查看安装包公开资源",
+        description = "传 package 查询 assets 和 res/raw。可传 archive 指向公开 .npk，只查 NXPK 明文目录。configs_only=true 可只列配置候选。partial 会保留可验证的名称并报告跳过原因，mapping_verified=false 时只列名称。query 按名称筛选（NPK 可用 | 分隔最多 12 个词，任一命中），改传 entry 读小型文字配置（有 archive 时填包内完整路径）。翻页、分包、archive 和 entry 都带回 revision。用 next_offset 翻页。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
                 for ((key, size) in mapOf("package" to 255, "query" to 256, "entry" to 512, "archive" to 512, "revision" to 64))
                     put(key, buildJsonObject { put("type", "string"); put("maxLength", size) })
+                put("configs_only", buildJsonObject { put("type", "boolean") })
                 for (key in listOf("part", "offset", "limit"))
                     put(key, buildJsonObject { put("type", "integer") })
             })
@@ -84,7 +85,7 @@ internal class ApkResourcesTool(context: Context) : Tool {
             val result = if (p.archive.isEmpty()) {
                 ApkResourceReader.read(apk, p.query, p.entry, p.offset, p.limit)
             } else {
-                NpkDirectory.read(apk, p.archive, p.query, p.entry, p.offset, p.limit)
+                NpkDirectory.read(apk, p.archive, p.query, p.entry, p.offset, p.limit, p.configsOnly)
             }
             val data = Json.parseToJsonElement(result).jsonObject
             if (snapshot(p.pkg) != first) changed()
@@ -113,10 +114,10 @@ internal class ApkResourcesTool(context: Context) : Tool {
 
 internal data class ApkPage(
     val pkg: String, val part: Int, val query: String, val entry: String,
-    val offset: Int, val limit: Int, val revision: String, val archive: String
+    val offset: Int, val limit: Int, val revision: String, val archive: String, val configsOnly: Boolean
 ) {
     companion object {
-        private val keys = setOf("package", "part", "query", "entry", "offset", "limit", "revision", "archive")
+        private val keys = setOf("package", "part", "query", "entry", "offset", "limit", "revision", "archive", "configs_only")
         fun parse(a: JsonObject): ApkPage {
             require(a.keys.all { it in keys })
             fun str(k: String, max: Int): String {
@@ -150,7 +151,11 @@ internal data class ApkPage(
             if (entry.isNotEmpty()) {
                 require(if (archive.isEmpty()) ApkResourceReader.isConfig(entry) else ApkResourceReader.isInnerConfig(entry))
             }
-            return ApkPage(pkg, part, query, entry, offset, number("limit", 30, 1..60), rev, archive)
+            val configsOnly = a["configs_only"]?.let {
+                require(archive.isNotEmpty() && entry.isEmpty() && it is JsonPrimitive && !it.isString)
+                requireNotNull(it.booleanOrNull)
+            } ?: false
+            return ApkPage(pkg, part, query, entry, offset, number("limit", 30, 1..60), rev, archive, configsOnly)
         }
     }
 }

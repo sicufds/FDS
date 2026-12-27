@@ -50,6 +50,11 @@ class ApkPageTest {
         val p = ApkPage.parse(args { put("archive",path); put("entry",text); put("revision","1-42") })
         assertEquals(path,p.archive)
         assertEquals(text,p.entry)
+        assertFalse(p.configsOnly)
+        assertTrue(ApkPage.parse(args { put("archive",path); put("revision","1-42"); put("configs_only",true) }).configsOnly)
+        reject { put("configs_only",true) }
+        reject { put("archive",path); put("revision","1-42"); put("configs_only","true") }
+        reject { put("archive",path); put("revision","1-42"); put("entry",text); put("configs_only",true) }
         reject { put("archive",path) }
         reject { put("archive",path); put("revision"," ") }
         reject { put("entry",text); put("revision","1-42") }

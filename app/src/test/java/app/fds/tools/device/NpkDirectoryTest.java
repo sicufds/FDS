@@ -55,6 +55,10 @@ public final class NpkDirectoryTest {
         return le(buf.toByteArray()).put(utf("NXPK")).putInt(rows.length).putInt(20, index).array();
     }
     private static String call(byte[] npk, int method, String query, String entry, int at, int limit) throws IOException {
+        return call(npk,method,query,entry,at,limit,false);
+    }
+    private static String call(byte[] npk, int method, String query, String entry, int at, int limit,
+                               boolean configsOnly) throws IOException {
         File apk = File.createTempFile("mock-nxpk", ".apk");
         try {
             try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(apk))) {
@@ -68,7 +72,7 @@ public final class NpkDirectoryTest {
                 zip.write(npk);
                 zip.closeEntry();
             }
-            return NpkDirectory.read(apk, ARCHIVE, query, entry, at, limit);
+            return NpkDirectory.read(apk, ARCHIVE, query, entry, at, limit, configsOnly);
         } finally { apk.delete(); }
     }
     private static int next(String page) {
@@ -113,6 +117,98 @@ public final class NpkDirectoryTest {
             if (path.isEmpty()) check(!page.contains("\"path\":") && !page.contains(NAME), "invented paths");
             else check(!page.contains("\"status\":\"ok\""), "accepted " + path);
         } catch (IllegalArgumentException | IOException expected) { }
+    }
+    private static String partial(byte[] data, String filter, int cursor, int limit) throws IOException {
+        String s = call(data, ZipEntry.STORED, filter, "", cursor, limit);
+        check(s.contains("\"status\":\"partial\"") && Pattern.compile("\"valid_names\":2[,}]").matcher(s).find()
+                && Pattern.compile("\"skipped_names\":4[,}]").matcher(s).find(), "global counts on partial page");
+        check(!s.contains("hidden") && !s.contains("\ufffd") && !s.contains(MARK)
+                && !s.contains("\"path\":\"\"") && !s.contains("xxxxxxxx"), "unsafe path disclosed");
+        return s;
+    }
+
+    @Test public void keepRowAlignmentAcrossInvalidNames() throws Exception {
+        String last = "config/stage06_final.txt";
+        char[] pad = new char[65536 + 1700];
+        Arrays.fill(pad, 'x');
+        byte[] raw = pack(new Item(NAME, utf("first"), 0),
+                new Item("hidden_bad.txt", utf(MARK), 0),
+                new Item("hidden_" + new String(pad) + "hidden_tail.txt", utf(MARK), 0),
+                new Item("", utf(MARK), 0),
+                new Item("../hidden_rel.txt", utf(MARK), 0),
+                new Item(last, utf("last"), 1));
+        int table = le(raw).getInt(20), names = table + 6 * 28 + 16;
+        raw[names + utf(NAME).length + 1 + 7] = (byte)0xff;
+        String all = partial(raw, "", 0, 60);
+        check(all.contains(NAME) && all.contains(last) && next(all) == -1, "full partial result");
+        check(all.split("\"path\":", -1).length == 3, "unexpected names");
+        for (String field : new String[]{"invalid_utf8","unsafe","empty","overlong","first_bad_name"})
+            check(all.contains("\"" + field + "\":1"),all);
+        String first = partial(raw, "StAgE06", 0, 1);
+        String second = partial(raw, "StAgE06", 1, 1);
+        check(first.contains(NAME) && !first.contains(last) && next(first) == 1, "first valid match");
+        check(second.contains(last) && !second.contains(NAME) && next(second) == -1, "second valid match");
+        String one = partial(raw, "hidden|FINAL", 0, 1);
+        check(one.contains(last) && !one.contains(NAME) && next(one) == -1, "filtered match");
+        check(partial(raw, "hidden", 0, 1).contains("\"entries\":[]"), "invalid name matched");
+        for (int method : new int[]{ZipEntry.STORED, ZipEntry.DEFLATED}) {
+            check(call(raw, method, "", NAME, 0, 1).contains("\"text\":\"first\""), "first text");
+            check(call(raw, method, "", last, 0, 1).contains("\"text\":\"last\""), "last text");
+        }
+        blocked(raw, "hidden_tail.txt");
+        blocked(raw, "../hidden_rel.txt");
+        blocked(le(raw.clone()).putInt(table + 28 + 4, 25).array(), NAME);
+        Item same = new Item(NAME, utf(MARK), 0);
+        blocked(pack(same, new Item("", utf(MARK), 0), same), NAME);
+    }
+
+    @Test public void distinguishNamesAndTextCandidates() throws Exception {
+        byte[] raw = pack(new Item("avatar.bin",utf("other"),0),
+                new Item(NAME,utf("test"),0), new Item("bad.txt",utf("bad"),0),
+                new Item("unknown.txt",utf(MARK),99), new Item("ok.json",utf("{}"),1));
+        int index = le(raw).getInt(20);
+        le(raw).putInt(index+2*28+4,0xfffffff0);
+        String first = call(raw,ZipEntry.STORED,"","",0,1,true);
+        check(first.contains(NAME) && next(first)==1 && first.contains("\"config_candidates\":2")
+                && first.contains("\"invalid_records\":1") && first.contains("\"first_bad_record\":2"), first);
+        String second = call(raw,ZipEntry.STORED,"","",1,60,true);
+        check(second.contains("ok.json") && !second.contains("unknown.txt") && !second.contains("bad.txt")
+                && !second.contains("avatar.bin") && next(second)==-1, second);
+        check(call(raw,ZipEntry.STORED,"","ok.json",0,1).contains("\"text\":\"{}\""), "unrelated row");
+        blocked(raw,"bad.txt");
+        blocked(raw,"unknown.txt");
+        int tag = index+5*28;
+        String[] errors = {"missing_nxfn","unsupported_name_flags","name_lengths_differ"};
+        for (int k=0; k<errors.length; k++) {
+            byte[] wrong = le(raw.clone()).putInt(tag+4*k,0x7fff).array();
+            String s = call(wrong,ZipEntry.STORED,"","",0,1);
+            check(s.contains(errors[k]) && !s.contains("\"path\":"),s);
+        }
+    }
+
+    @Test public void brokenNameCountPermitsListingOnly() throws Exception {
+        String last = "config/unfinished.txt";
+        byte[] data = pack(new Item(NAME, utf(MARK), 0), new Item(last, utf("other"), 0));
+        int header = le(data).getInt(20) + 2 * 28;
+        int names = header + 16;
+        byte[] cut = Arrays.copyOf(data, data.length - 1);
+        byte[] missing = Arrays.copyOf(data, names + utf(NAME).length + 1);
+        byte[] extra = Arrays.copyOf(data, data.length + 2);
+        extra[data.length] = 'x';
+        for (byte[] b : new byte[][]{missing, extra}) {
+            int len = b.length - names;
+            le(b).putInt(header + 8, len).putInt(header + 12, len);
+        }
+        for (byte[] broken : new byte[][]{cut, missing, extra}) {
+            String s = call(broken, ZipEntry.STORED, "", "", 0, 60);
+            check(s.contains(NAME) && !s.contains(MARK), "lost safe first name");
+            check(s.contains("\"mapping_verified\":false") && !s.contains("\"size\":")
+                    && !s.contains("\"config_candidate\":true"),s);
+            check(call(broken,ZipEntry.STORED,"","",0,60,true).contains("unverified_mapping"),s);
+            if (broken != extra) check(!s.contains(last), "unterminated name disclosed");
+            blocked(broken, NAME);
+            blocked(broken, last);
+        }
     }
     @Test public void rejectUnsafeAndAmbiguousEntries() throws Exception {
         for (String path : new String[]{"../a.txt", "/a.txt", "a/../x.txt", "a\\b.txt", "a//b.txt", "a.bin"})
