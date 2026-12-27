@@ -57,11 +57,19 @@ internal class VisionSet private constructor(val dir: File, val classes: List<St
         return VisionTracks.number(c, "$who 的 classId", 0.0, classes.size - 1.0, 0.0).let { if (it != Math.rint(it)) VisionBatch.arg("$who 的 classId 要写整数"); it.toInt() }
     }
 
+    /** 第 i 张是不是留着检查用的，不拿去练。 */
+    private fun check(i: Int, all: Int) = i / (if (all >= 50) 10 else 2) % 5 == 4
+    /** 拿去练的，和留着检查的。 */
+    fun split(): kotlin.Pair<List<Int>, List<Int>> { val all = numbers().map { it.first }; if (all.size < 10) throw VisionError("ARG", "才 ${all.size} 张图，至少要 10 张。想要好用，每一类最好有几百张")
+        if (numbers().none { it.second > 0 }) throw VisionError("ARG", "图里一个框都没有，不知道要认什么。先用 f.mark 或 f.find 标出来"); return all.withIndex().partition { !check(it.index, all.size) }.let { (a, b) -> a.map { it.value } to b.map { it.value } } }
+    /** 练好的模型存在哪：每次一个新的，不盖掉以前的。 */
+    fun model(): File = generateSequence(1) { it + 1 }.map { File(dir, "model-$it.onnx") }.first { !it.exists() }
+
     class Pack(val file: File, val train: Int, val check: Int)
     /** 每 50 张里拿连着的 10 张做检查：连着的画面长得几乎一样，隔一张抽一张等于拿原题考试。 */
     fun pack(stopped: () -> Boolean = { false }): Pack {
         val all = images.listFiles { f -> f.name.endsWith(".jpg") }.orEmpty().sortedBy { it.name }; if (all.size < 10) throw VisionError("ARG", "才 ${all.size} 张图，至少要 10 张。想要好用，每一类最好有几百张")
-        val block = if (all.size >= 50) 10 else 2; fun test(i: Int) = i / block % 5 == 4
+        fun test(i: Int) = check(i, all.size)
         val out = File(dir, PACK); val part = File(dir, "$PACK.part"); var a = 0; var b = 0
         try { ZipOutputStream(part.outputStream().buffered()).use { z ->
             fun put(n: String, d: ByteArray) { z.putNextEntry(ZipEntry(n)); z.write(d); z.closeEntry() }

@@ -34,6 +34,12 @@ jobs:
           notices=plugin-onnx/src/main/assets/ThirdPartyNotices-onnxruntime.txt
           curl -fsSL -o "$notices" https://raw.githubusercontent.com/microsoft/onnxruntime/v1.32.0/ThirdPartyNotices.txt
           echo "d8696258afcf9df7827a5e01d6b6d55ee9b461b4e82020f5f48242deb9cc2270  $notices" | sha256sum -c -
+          # The small trainer is compiled here, with the same pinned tools as the app.
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$manager" || manager="$(command -v sdkmanager)"
+          test -d "$SDK/ndk/27.2.12479018" || "$manager" --sdk_root="$SDK" "ndk;27.2.12479018"
+          test -x "$SDK/cmake/3.22.1/bin/cmake" || "$manager" --sdk_root="$SDK" "cmake;3.22.1"
           gradle :plugin-onnx:assembleRelease --stacktrace
           apk=plugin-onnx/build/outputs/apk/release/plugin-onnx-release-unsigned.apk
           test -s "$apk"
@@ -75,8 +81,8 @@ jobs:
           echo "BT=$bt" >> "$GITHUB_ENV"
           "$bt/aapt" dump badging candidate.apk > package.txt
           grep -Ex "native-code: 'arm64-v8a' *" package.txt
-          grep -F "package: name='app.fds.plugin.onnx' versionCode='1' versionName='1.0.0'" package.txt
-          echo "APK=FDS-ONNX-1.0.0.apk" >> "$GITHUB_ENV"
+          grep -F "package: name='app.fds.plugin.onnx' versionCode='2' versionName='1.1.0'" package.txt
+          echo "APK=FDS-ONNX-1.1.0.apk" >> "$GITHUB_ENV"
       - name: Sign on isolated runner
         env:
           IDENTITY: ${{ secrets.FDS_RELEASE_IDENTITY }}

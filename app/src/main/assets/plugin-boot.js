@@ -53,6 +53,7 @@ list(){return eye('visionSetList',{set:this.id})}
 read(n){return eye('visionSetRead',{set:this.id,number:n}).then(r=>({number:n,picture:new Picture({id:r.id,width:r.width,height:r.height}),boxes:r.boxes}))}
 fix(p,l){return eye('visionSetFix',{set:this.id,number:p&&p.number,id:ref(p&&p.picture),boxes:spot(l)})}
 remove(n){return eye('visionSetRemove',{set:this.id,number:n}).then(r=>{this.count=r.count})}
+async train(o={}){const{on,...r}=o;if(on!==undefined&&typeof on!=='function')throw new Error('on 要写成函数，比如 on: p => print(p.percent)');await eye('visionSetTrain',{set:this.id,options:{...r,quiet:!!on||!!r.quiet}});for(;;){const p=await eye('visionSetWatch',{});if(p.done){delete p.done;return p}if(on)await on(p)}}
 pack(){return eye('visionSetPack',{set:this.id})}}
 const vision={tracker:(o={})=>eye('visionTrackOpen',{options:o}).then(r=>new Tracker(r)),dataset:(p,o={})=>eye('visionSetOpen',{path:str(p),classes:typeof o.classes==='string'?[o.classes]:o.classes}).then(r=>new Dataset(r)),info:()=>eye('visionInfo',{}),batch:(o={})=>eye('visionBatchOpen',{templates:Array.isArray(o.templates)?o.templates.map(t=>t&&typeof t==='object'?{...t,data:nums(t.data)}:t):o.templates}).then(r=>new Batch(r))};
 const pt=v=>{if(v instanceof Promise)throw new Error('位置'+LOST);if(Array.isArray(v))return[v[0],v[1]].map(Number);if(v&&typeof v==='object')return[Number(v.x),Number(v.y)];throw new Error('位置写成 [横, 竖]')};

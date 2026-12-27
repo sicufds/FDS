@@ -15,10 +15,14 @@ import javax.net.ssl.HttpsURLConnection
  */
 internal class OptionalPackage(val id: String, val title: String, val version: String, val code: Long, private val url: String, private val hash: String? = null,
                                /** 没装时、装好后各说一句。 */
-                               val about: String, val done: String, /** 两个按钮上的字。 */ val kind: String = "官方插件", val local: String = "导入本地插件 APK") {
+                               val about: String, val done: String, /** 两个按钮上的字。 */ val kind: String = "官方插件", val local: String = "导入本地插件 APK",
+                               /** 现在最新的一版。比它旧、但不低于 code 的照样能用，只是提醒可以更新。 */ private val newest: Long = code) {
     fun installed(c: Context): Boolean = try { c.packageManager.getPackageInfo(id, 0); c.packageManager.checkSignatures(c.packageName, id) == PackageManager.SIGNATURE_MATCH } catch (_: Exception) { false }
+    private fun atLeast(c: Context, v: Long) = installed(c) && try { c.packageManager.getPackageInfo(id, 0).longVersionCode >= v } catch (_: Exception) { false }
     /** 装了，而且够新。 */
-    fun ready(c: Context): Boolean = installed(c) && try { c.packageManager.getPackageInfo(id, 0).longVersionCode >= code } catch (_: Exception) { false }
+    fun ready(c: Context): Boolean = atLeast(c, code)
+    /** 是最新的一版。 */
+    fun fresh(c: Context): Boolean = atLeast(c, newest)
 
     fun verify(context: Context, file: File) {
         require(hash == null || LocalPluginPackage.digest(file) == hash) { "文件与官方插件不一致，请重新下载。" }
@@ -26,7 +30,7 @@ internal class OptionalPackage(val id: String, val title: String, val version: S
         val flags = PackageManager.GET_SIGNING_CERTIFICATES
         val p = requireNotNull(pm.getPackageArchiveInfo(file.path, flags)) { "无法读取 APK" }
         val signed = requireNotNull(p.signingInfo?.apkContentsSigners?.singleOrNull()) { "安装包没有签名" }
-        require(p.packageName == id && (if (hash != null) p.longVersionCode == code && p.versionName == version else p.longVersionCode >= code) &&
+        require(p.packageName == id && (if (hash != null) p.longVersionCode == code && p.versionName == version else p.longVersionCode >= newest) &&
             signed == pm.getPackageInfo(context.packageName, flags).signingInfo?.apkContentsSigners?.singleOrNull()) { "插件身份或签名不匹配" }
         val old = try { pm.getPackageInfo(p.packageName, 0) } catch (_: PackageManager.NameNotFoundException) { null }
         require(old == null || old.longVersionCode <= p.longVersionCode) { "已安装更高版本，禁止降级" }
@@ -77,8 +81,8 @@ internal class OptionalPackage(val id: String, val title: String, val version: S
         val LLM = OptionalPackage(app.fds.local.LocalLlm.PKG, "本地推理", LocalPluginPackage.VERSION, LocalPluginPackage.CODE, FROM + "llm-1.0.2/FDS-LLM-1.0.2.apk", LocalPluginPackage.HASH,
             "让智能体在手机上离线运行 GGUF 模型，仅支持官方 ARM64 插件。", "在智能体的 AI 设置里选一个 GGUF 模型即可使用。")
         /** 只有要运行模型的插件才用得到。 */
-        val MODEL = OptionalPackage(app.fds.plugin.wire.ModelWire.PACKAGE, "模型运行模块", "1.0.0", 1, FROM + "onnx-1.0.0/FDS-ONNX-1.0.0.apk", null,
-            "让插件在手机上运行 ONNX 模型。下载约 17 MB。它只管算，没有联网、文件和屏幕权限。", "插件可以运行模型了。", "官方模块", "从手机里选安装包")
+        val MODEL = OptionalPackage(app.fds.plugin.wire.ModelWire.PACKAGE, "模型运行模块", "1.1.0", 1, FROM + "onnx-1.1.0/FDS-ONNX-1.1.0.apk", null,
+            "让插件在手机上运行 ONNX 模型，也能练自己的小模型。下载约 17 MB。它只管算，没有联网、文件和屏幕权限。", "插件可以在手机上运行和训练模型了。", "官方模块", "从手机里选安装包", newest = app.fds.plugin.wire.ModelWire.CAN_TRAIN)
     }
 }
 

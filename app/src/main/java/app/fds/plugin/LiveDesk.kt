@@ -69,11 +69,23 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         override fun model(id: Int) = models[id]
         override fun infer(m: ModelRunner.Model, x: TensorIn) = out.models().run(m, listOf(x))
         override fun folder(path: String): java.io.File { folder = null; step("fs.dataset_open", buildJsonObject { put("path", real(path)) }); return folder.also { folder = null } ?: throw No("文件夹没有打开") }
-        override fun decode(raw: ByteArray): Int { val b = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: throw No("这张图坏了"); val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height); for (i in px.indices) px[i] = Frame.flip(px[i]) or (255 shl 24)
-            return keep(Frame(b.width, b.height, px)).also { b.recycle() } }
+        override fun decode(raw: ByteArray) = keep(open(raw))
+        override fun open(raw: ByteArray): Frame { val b = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: throw No("有一张图坏了"); val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height); for (i in px.indices) px[i] = Frame.flip(px[i]) or (255 shl 24)
+            return Frame(b.width, b.height, px).also { b.recycle() } }
+        override val gym get() = out.models().gym
+        override fun say(text: String) = out.say(text)
+        override fun scratch() = java.io.File.createTempFile("fds-train-", ".bin", (out.context ?: throw No("这里不能训练")).cacheDir)
+        override fun shrink(raw: ByteArray, w: Int, h: Int): VisionTrain.Small { val b = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: throw No("有一张图坏了"); val k = minOf(w.toFloat() / b.width, h.toFloat() / b.height); if (k >= 1) return VisionTrain.Small(raw, b.width, b.height).also { b.recycle() }
+            val s = android.graphics.Bitmap.createScaledBitmap(b, maxOf(1, Math.round(b.width * k)), maxOf(1, Math.round(b.height * k)), true); try { return VisionTrain.Small(java.io.ByteArrayOutputStream().also { s.compress(android.graphics.Bitmap.CompressFormat.JPEG, 93, it) }.toByteArray(), s.width, s.height) } finally { if (s !== b) s.recycle(); b.recycle() } }
+        override fun <T> trying(file: java.io.File, block: (ModelRunner.Model) -> T): T { val r = out.models(); val m = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { r.open(it, file.length(), "", 0) }; try { return block(m) } finally { r.drop(m) } }
+        override fun battery(): Int { val b = out.context?.getSystemService(android.os.BatteryManager::class.java) ?: return 100; return if (b.isCharging) 100 else b.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 } ?: 100 }
+        override fun awake(on: Boolean) { if (on) { if (lock == null) lock = try { out.context?.getSystemService(android.os.PowerManager::class.java)?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "fds:train")?.apply { setReferenceCounted(false); acquire(10 * 60 * 60_000L) } } catch (_: Exception) { null } }
+            else { try { lock?.release() } catch (_: Exception) { }; lock = null } }
         override fun encode(f: Frame): ByteArray { val b = android.graphics.Bitmap.createBitmap(IntArray(f.w * f.h) { Frame.flip(f.px[it]) or (255 shl 24) }, f.w, f.h, android.graphics.Bitmap.Config.ARGB_8888)
             try { return java.io.ByteArrayOutputStream().also { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray() } finally { b.recycle() } }
     })
+    /** 训练时关着屏幕也接着算。 */
+    @Volatile private var lock: android.os.PowerManager.WakeLock? = null
     private val pictures = HashMap<Int, Frame>(); private var kept = 0L
     private val next = java.util.concurrent.atomic.AtomicInteger(); private var given = 0; private val born = System.nanoTime()
     @Volatile private var allowed: Set<String> = emptySet()

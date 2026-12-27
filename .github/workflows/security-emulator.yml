@@ -70,9 +70,9 @@ jobs:
           test -x "$SDK_ROOT/emulator/emulator" || packages+=("emulator")
           test -x "$SDK_ROOT/platform-tools/adb" || packages+=("platform-tools")
           test -f "$SDK_ROOT/platforms/android-36/android.jar" || packages+=("platforms;android-36")
-          if [[ "$FDS_EMBEDDED_PYTHON" == true ]]; then
-            test -x "$SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang" || packages+=("ndk;27.2.12479018")
-          fi
+          # The model runner compiles its small trainer.
+          test -x "$SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang" || packages+=("ndk;27.2.12479018")
+          test -x "$SDK_ROOT/cmake/3.22.1/bin/cmake" || packages+=("cmake;3.22.1")
           test -f "$SDK_ROOT/system-images/android-35/google_apis/x86_64/system.img" || packages+=("system-images;android-35;google_apis;x86_64")
           if (( ${#packages[@]} )); then
             for attempt in 1 2 3; do

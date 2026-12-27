@@ -443,7 +443,7 @@ f.bounds 是这一帧在屏幕上的范围，f.epoch 是画面的号，换应用
 先准备三样：
 
 1. 在「设置」里打开「本地模型」。
-2. 第一次点「运行」时，FDS 会带你去下载「模型运行模块」。它是单独的安装包，约 17 MB，不用时可以卸载。
+2. 第一次点「运行」时，FDS 会带你去下载「模型运行模块」。它是单独的安装包，约 17 MB，不用时可以卸载。在手机上练模型也靠它。
 3. 一个 .onnx 格式的模型文件，放进手机的下载文件夹。FDS 不带模型。用别的工具训练的模型，一般都能导出成这种格式。
 
 先看模型要什么、给什么：
@@ -546,7 +546,7 @@ while (true) {
 
 ### 练一个自己的模型
 
-FDS 帮你攒图、打包，训练在有显卡的电脑上做，手机跑不动。Kaggle 有免费的显卡，手机浏览器就能用。
+三步：攒图、练、用。图和训练都在手机上，不联网。
 
 第一步，攒图。边看屏幕边存，框写在第二个位置：
 
@@ -561,8 +561,6 @@ for (let i = 0; i < 300; i++) {
   await sleep(0.5)
 }
 print("攒了 " + set.count + " 张")
-const p = await set.pack()
-print("训练包在 " + p.path)
 ```
 
 - 每个框写 box 或 left、top、right、bottom，再写 name（哪一类）。只有一类时不用写 name。
@@ -603,13 +601,40 @@ for (const t of await set.list()) {
 
 上面这样写，点「跳过这张」就是不要它了。挑掉的图会挪到文件夹里的 removed，打包时不算，不会真的删。
 
-第二步，把训练包 fds-yolo.zip 上传到 Kaggle，运行里面的 train.py。每一步写在包里的「说明.txt」。
+第二步，练：
 
-第三步，把练好的 my-yolo.onnx 放进手机下载文件夹，用 m.detect 认东西。
+```
+const set = await vision.dataset("/sdcard/Download/我的训练图", { classes: ["红块", "蓝块"] })
+const r = await set.train()
+print("认对 " + r.hit + " / " + r.all + "，多认 " + r.extra + " 个")
+print("模型在 " + r.path)
+```
 
-要在「设置」里打开「屏幕」和「手机文件」，用模型再打开「本地模型」。图是你屏幕上的画面，存在手机的下载文件夹里，上传前先看一眼。「撤回」删不掉这些图，不要了就自己删掉文件夹。
+第三步，用：
 
-训练用的 Ultralytics YOLO 是 AGPL-3.0 许可，要公开发布模型或商用，先看它的要求。
+```
+const m = await model("/sdcard/Download/我的训练图/model-1.onnx")
+const cam = await watch()
+const d = await m.detect(await cam.next())
+print(d.items)
+```
+
+关于训练：
+
+- 要先装「模型运行模块」1.1.0 或更新的，插件页里能下载、能更新。
+- 要多久看手机和图的多少，一般几分钟到十几分钟。会发热，最好充着电。关掉屏幕也接着练，手机太热会自己歇一会儿。
+- FDS 每 50 张图留 10 张不拿去练，练完用它们打分：hit 认对几个，all 一共几个，extra 多认几个。认对的少就再攒些图，多认的多就放一些什么都没有的图。
+- 每次练好存成新的 model-1.onnx、model-2.onnx……，不盖掉以前的。
+- 可以写的有：size: 640 是看图的大小，256 到 960，目标很小就加大，嫌慢就改小；steps 是练多少步；minutes: 5 是最多练几分钟，到点就用练到的。
+- 想自己显示进度：set.train({ on: p => print(p.percent + "%，还要 " + p.left + " 秒") })。
+
+这个小模型只有 YOLO 的二十几分之一大，适合种类不多、样子比较固定的东西，比如图标、按钮、固定的角色。照片里的真猫真狗这种千变万化的，还是用下面的 YOLO。
+
+想练更大的：const p = await set.pack() 把图打成训练包 fds-yolo.zip，上传到 Kaggle，用它的免费显卡运行里面的 train.py，手机浏览器就能做。每一步写在包里的「说明.txt」。练好的 my-yolo.onnx 放回手机，一样用 m.detect。
+
+要在「设置」里打开「屏幕」和「手机文件」，用模型再打开「本地模型」。图是你屏幕上的画面，存在手机的下载文件夹里。要上传训练包时，先看一眼里面有没有不想给别人看的。「撤回」删不掉这些图，不要了就自己删掉文件夹。
+
+手机上练出来的模型是你自己的，随便用。训练包里的 Ultralytics YOLO 是 AGPL-3.0 许可，用它练的模型要公开发布或商用，先看它的要求。
 
 ### 换一种算法
 
@@ -743,7 +768,7 @@ await fds.tool("clipboard.write", { text: "你好" })
 - await model("位置")：打开一个模型；await m.run(画面)：运行；await m.close()：关掉。
 - await m.detect(画面)：找东西，得到 items，每个有 x、y、box、classId、score。
 - const tr = await vision.tracker()：跨帧记住谁是谁；await tr.update(画面, 找到的东西)；await tr.reset()；await tr.close()。
-- const set = await vision.dataset("文件夹", { classes: ["名字"] })：攒训练图；await set.add(画面, [{ box, name }])；await set.pack()；set.count。
+- const set = await vision.dataset("文件夹", { classes: ["名字"] })：攒训练图；await set.add(画面, [{ box, name }])；await set.train()，得到 { path, hit, all, extra, … }；await set.pack()；set.count。
 - await set.list()；await set.read(第几张)，得到 { number, picture, boxes }；await set.fix(读出来的那张, 新的框)；await set.remove(第几张)。
 - await f.mark(["名字"], { boxes })：请你用手指在这一帧上框，得到框的清单，跳过时是 null。
 - await store.get("名字", 默认值)、store.set("名字", 值)、store.remove("名字")、store.keys()：下次运行还在。

@@ -10,13 +10,15 @@ val emulator = providers.gradleProperty("fdsSecurityEmulator").orNull == "true"
 android {
     namespace = "app.fds.plugin.onnx"
     compileSdk = 36
+    ndkVersion = "27.2.12479018"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     sourceSets.getByName("main").java.srcDir(rootProject.file("shared/model-wire"))
     defaultConfig {
         applicationId = "app.fds.plugin.onnx"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         manifestPlaceholders["fdsModelPermission"] = if (emulator) "app.fds.securitytest.permission.RUN_MODEL" else "app.fds.permission.RUN_MODEL"
         ndk { abiFilters += if (emulator) "x86_64" else "arm64-v8a" }
     }

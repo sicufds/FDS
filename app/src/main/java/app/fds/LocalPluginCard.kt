@@ -21,7 +21,7 @@ internal fun LocalPluginCard(p: OptionalPackage = OptionalPackage.LLM) {
     var confirming by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var mb by remember { mutableStateOf(0L) }
-    fun current() = p.ready(c)
+    fun current() = p.fresh(c)
     var installed by remember { mutableStateOf(current()) }
     LaunchedEffect(installed, ready, confirming) {
         if (installed && !confirming) {

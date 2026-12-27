@@ -48,11 +48,38 @@ class ModelDeviceTest {
     }
     private fun plugin(vararg x: PluginPermission): Plugins.Plugin { val p = Plugins.create(ctx, "认一认"); Plugins.saveAbout(ctx, p.id) { it.copy(permissions = x.toSet()) }
         assertTrue(prefs.edit().putString("cage_records_v1", JsonObject(mapOf(p.subject to Cage.encode(CageRecord(Level.T)))).toString()).commit()); Principals.invalidate(p.subject); return Plugins.get(ctx, p.id)!! }
-    private fun run(p: Plugins.Plugin, code: String): Pair<String, List<String>> {
+    private fun run(p: Plugins.Plugin, code: String, wait: Long = 90): Pair<String, List<String>> {
         val end = System.currentTimeMillis() + 15_000; while (app.runner.taskBusy && System.currentTimeMillis() < end) Thread.sleep(50)
         inst.runOnMainSync { PluginConsole.begin(p.id) }; val done = CountDownLatch(1); var said = ""
-        assertTrue(app.runner.startPlugin(PluginRun(p, code)) { said = it; done.countDown() }); assertTrue("no answer", done.await(90, TimeUnit.SECONDS)); inst.waitForIdleSync(); Thread.sleep(200)
+        assertTrue(app.runner.startPlugin(PluginRun(p, code)) { said = it; done.countDown() }); assertTrue("no answer", done.await(wait, TimeUnit.SECONDS)); inst.waitForIdleSync(); Thread.sleep(200)
         return said to PluginConsole.lines.toList()
+    }
+
+    /** 攒图、在这台设备上练、马上用，全程不出设备。红方块是要找的，绿圆是干扰。 */
+    @Test fun aModelIsTrainedOnTheDeviceAndFindsThings() {
+        val at = "/sdcard/Download/fds_model_test"; val dice = java.util.Random(3)
+        for (i in 0 until 41) { val b = Bitmap.createBitmap(160, 96, Bitmap.Config.ARGB_8888); val g = android.graphics.Canvas(b); g.drawColor(android.graphics.Color.rgb(dice.nextInt(90), dice.nextInt(90), dice.nextInt(90))); val p = android.graphics.Paint()
+            p.color = android.graphics.Color.rgb(0, 200, 60); g.drawCircle(10f + dice.nextInt(140), 10f + dice.nextInt(76), 9f, p); p.color = android.graphics.Color.rgb(255, 30, 30); val x = dice.nextInt(130).toFloat(); val y = dice.nextInt(66).toFloat(); g.drawRect(x, y, x + 26, y + 24, p)
+            File(dir, "s$i.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }; b.recycle() }
+        val (said, out) = run(plugin(PluginPermission.MODEL, PluginPermission.FILES), """
+            const set = await vision.dataset("$at/tiny", {classes: ["方块"]})
+            for (let i = 0; i < 40; i++) { const p = await picture("$at/s" + i + ".png"); await set.add(p, await p.find("#ff1e1e", {near: 40, min: 100})); await p.drop() }
+            let seen = 0
+            const r = await set.train({size: 256, steps: 160, on: p => { seen++; if (p.step > p.steps) print("odd") }})
+            print("progress " + (seen > 0) + ", " + r.steps + " steps in " + r.seconds + " s, train " + r.train + " val " + r.val)
+            print("score " + r.hit + "/" + r.all + " extra " + r.extra)
+            print("file " + r.path)
+            const m = await model(r.path)
+            const last = await picture("$at/s40.png")
+            const truth = (await last.find("#ff1e1e", {near: 40, min: 100}))[0]
+            const d = await m.detect(last)
+            print("new " + (d.items.length > 0 && Math.abs(d.items[0].x - truth.x) < 6 && Math.abs(d.items[0].y - truth.y) < 6) + " " + JSON.stringify(d.items.slice(0, 2)) + " " + truth.x + "," + truth.y)
+        """.trimIndent(), 420)
+        android.util.Log.i("FdsModel", "NOTICE train: $out"); assertEquals("$out", "插件运行完成", said); assertTrue("$out", out.any { it.startsWith("progress true, 160 steps") } && "file $at/tiny/model-1.onnx" in out && out.any { it.startsWith("new true") })
+        val s = Regex("score (\\d+)/(\\d+) extra (\\d+)").find(out.first { it.startsWith("score") })!!.groupValues.drop(1).map { it.toInt() }; assertTrue("$out", s[0] >= s[1] * 3 / 4)
+        // 练到一半停掉：马上停，不留半个模型
+        val begun = System.currentTimeMillis(); val p = plugin(PluginPermission.MODEL, PluginPermission.FILES); Thread { Thread.sleep(6_000); app.runner.cancel() }.start(); run(p, "const s = await vision.dataset('$at/tiny', {classes: ['方块']})\nawait s.train({size: 256, steps: 20000})")
+        assertTrue(System.currentTimeMillis() - begun < 30_000); assertEquals(listOf("model-1.onnx"), File(dir, "tiny").list()!!.filter { it.startsWith("model") })
     }
 
     @Test fun aPluginRunsItsOwnModelAndIsToldToDownloadTheModule() {

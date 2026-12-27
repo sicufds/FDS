@@ -32,6 +32,19 @@ internal class VisionSession(private val host: Host) {
         fun folder(path: String): java.io.File = throw IllegalStateException("这里不能存图")
         /** 读回一张存过的图，返回编号。 */
         fun decode(raw: ByteArray): Int = throw IllegalStateException("这里不能读图")
+        fun open(raw: ByteArray): Frame = throw IllegalStateException("这里不能读图")
+        // 下面几样只有训练用
+        val gym: VisionTrain.Gym get() = throw IllegalStateException(ModelRunner.MISSING)
+        fun say(text: String) {}
+        fun scratch(): java.io.File = throw IllegalStateException("这里不能训练")
+        /** 缩到不超过 w × h，本来就小的原样给。 */
+        fun shrink(raw: ByteArray, w: Int, h: Int): VisionTrain.Small = throw IllegalStateException("这里不能训练")
+        /** 打开一个刚练好的模型用一下，用完关掉。 */
+        fun <T> trying(file: java.io.File, block: (ModelRunner.Model) -> T): T = throw IllegalStateException("这里不能训练")
+        /** 还剩百分之几的电，充着电算 100。 */
+        fun battery() = 100
+        /** 练的时候关了屏幕也别睡。 */
+        fun awake(on: Boolean) {}
         fun encode(f: Frame): ByteArray = throw IllegalStateException("这里不能存图")
     }
     private class Batch(val templates: Map<String, VisionBatch.Template>) { @Volatile var shut = false }
@@ -40,11 +53,11 @@ internal class VisionSession(private val host: Host) {
     private val tracks = ConcurrentHashMap<Int, Trail>(); private val sets = ConcurrentHashMap<Int, VisionSet>()
     private class Trail(val t: VisionTracks) { var epoch = 0 }
 
-    fun close() { batches.values.forEach { it.shut = true }; batches.clear(); tracks.clear(); sets.clear() }
+    fun close() { batches.values.forEach { it.shut = true }; batches.clear(); tracks.clear(); sets.clear(); run = null; host.awake(false) }
 
     /** queued：脚本发来的时刻，算排队用。不认识的返回空。 */
     fun act(op: String, o: JsonObject, queued: Long = System.nanoTime()): JsonElement? = when (op) {
-        "visionInfo" -> buildJsonObject { put("version", 1); put("features", buildJsonArray { for (f in listOf("batch", "detect", "track", "dataset")) add(JsonPrimitive(f)) }); put("heads", JsonArray(listOf("class", "objectness", "xyxy").map { JsonPrimitive(it) })); put("module", "unknown")
+        "visionInfo" -> buildJsonObject { put("version", 1); put("features", buildJsonArray { for (f in listOf("batch", "detect", "track", "dataset", "train")) add(JsonPrimitive(f)) }); put("heads", JsonArray(listOf("class", "objectness", "xyxy").map { JsonPrimitive(it) })); put("module", "unknown")
             put("limits", buildJsonObject { put("jobs", VisionBatch.JOBS); put("samples", VisionBatch.SAMPLES); put("items", VisionBatch.HITS); put("templates", VisionBatch.TEMPLATES) }) }
         "visionBatchOpen" -> { val t = VisionBatch.templates(o["templates"])
             synchronized(batches) { if (batches.size >= OPEN) throw VisionError("LIMIT", "最多同时开 $OPEN 个。用完的先 await batch.close()"); val n = host.id(); batches[n] = Batch(t); buildJsonObject { put("id", n) } } }
@@ -64,8 +77,48 @@ internal class VisionSession(private val host: Host) {
             buildJsonObject { put("id", id); put("width", f.width); put("height", f.height); put("boxes", buildJsonArray { for (b in s.boxes(n, f.width, f.height)) add(buildJsonObject { put("x", Math.round((b.l + b.r) / 2)); put("y", Math.round((b.t + b.b) / 2)); put("box", JsonArray(listOf(b.l, b.t, b.r, b.b).map { JsonPrimitive(Math.round(it * 10) / 10.0) })); put("classId", b.kind); put("name", s.classes.getOrNull(b.kind) ?: "") }) }) } }
         "visionSetFix" -> { val f = host.picture(num(o, "id")) ?: throw VisionError("EXPIRED", "这张图已经丢掉了，重新 set.read 一次"); JsonPrimitive(set(o).fix(num(o, "number"), f, o["boxes"] as? JsonArray ?: VisionBatch.arg("框写成清单"))) }
         "visionSetRemove" -> { val s = set(o); s.remove(num(o, "number")); buildJsonObject { put("count", s.count) } }
+        "visionSetTrain" -> train(o)
+        "visionSetWatch" -> watchTraining()
         "visionSetPack" -> set(o).pack { host.stopped || Thread.interrupted() }.let { buildJsonObject { put("path", it.file.path.replace("/storage/emulated/0/", "/sdcard/")); put("train", it.train); put("val", it.check) } }
         else -> null
+    }
+
+    // ---- 在手机上练 ----
+
+    private class Run(val set: VisionSet, val plan: VisionTrain.Plan, val train: Int, val check: List<Int>) { val began = System.nanoTime(); var told = 0; var early = ""; var asked = false }
+    @Volatile private var run: Run? = null
+
+    private fun train(o: JsonObject): JsonElement {
+        if (run != null) throw VisionError("BUSY", "上一次还没练完"); val s = set(o); val gym = host.gym; val (train, check) = s.split()
+        if (host.battery() < 15) throw VisionError("LIMIT", "电量不到 15%，充上电再练")
+        val first = host.open(s.raw(train[0])); val plan = VisionTrain.plan(o["options"], first.w, first.h, train.size); val file = host.scratch()
+        host.awake(true)
+        try { if (!plan.quiet) host.say("（正在准备 ${train.size} 张图）"); VisionTrain.write(file, s, train, plan, host::shrink) { host.stopped || Thread.interrupted() }; gym.start(file, VisionTrain.options(plan, s.classes.size)); run = Run(s, plan, train.size, check) }
+        catch (e: Throwable) { host.awake(false); throw e } finally { file.delete() }
+        return buildJsonObject { put("steps", plan.steps); put("width", plan.width); put("height", plan.height); put("train", train.size); put("val", check.size) }
+    }
+
+    /** 等一秒，说练到哪了；练完就存好、打分。 */
+    private fun watchTraining(): JsonElement {
+        val r = run ?: throw VisionError("CLOSED", "没有在训练"); val gym = host.gym
+        fun end() { run = null; host.awake(false) }
+        try {
+            val until = System.nanoTime() + 1_000_000_000L; var a = gym.look(); fun text(k: String) = (a[k] as? JsonPrimitive)?.content.orEmpty()
+            while (text("state") == "run" && System.nanoTime() < until) { if (host.stopped) throw VisionError("CANCELLED", "已停止"); Thread.sleep(100); a = gym.look() }
+            val step = text("step").toInt(); val seconds = text("seconds").toLong()
+            when (text("state")) {
+                "run" -> { val left = VisionTrain.left(step, r.plan.steps, seconds); val part = step * 10 / r.plan.steps
+                    if (!r.asked) { r.early = if (r.plan.minutes > 0 && System.nanoTime() - r.began > r.plan.minutes * 60_000_000_000L) "到了 ${r.plan.minutes} 分钟" else if (host.battery() < 10) "电量不到 10%" else ""; if (r.early.isNotEmpty()) { r.asked = true; gym.finish() } }
+                    if (!r.plan.quiet && part > r.told) { r.told = part; host.say("（练了 ${part * 10}%" + (left?.let { "，还要约 " + VisionTrain.words(it) } ?: "") + (if (text("hot") == "true") "，手机太热，正在歇一会儿" else "") + "）") }
+                    return buildJsonObject { put("done", false); put("step", step); put("steps", r.plan.steps); put("percent", step * 100 / r.plan.steps); put("seconds", seconds); if (left != null) put("left", left); put("loss", text("loss").toDouble()); put("hot", text("hot") == "true") } }
+                "done" -> { val to = r.set.model(); val part = java.io.File(to.path + ".part"); try { part.writeBytes(gym.take()); check(part.renameTo(to)) { "模型存不进去，手机空间可能不够" } } finally { part.delete() }
+                    if (!r.plan.quiet) host.say("（练好了，正在用没练过的 ${r.check.size} 张图检查）"); val score = VisionTrain.Score()
+                    host.trying(to) { m -> for (n in r.check) { if (host.stopped) throw VisionError("CANCELLED", "已停止"); val f = host.open(r.set.raw(n)); val opt = VisionDetect.options(null, bounds(f), m.inputs, m.outputs); val g = VisionDetect.Fit(opt.area, opt.width, opt.height)
+                        score.add(VisionDetect.decode(host.infer(m, VisionDetect.prepare(f, opt, g)).first { it.name == opt.output }, opt, g).items, r.set.boxes(n, f.w, f.h)) } }
+                    end(); return buildJsonObject { put("done", true); put("path", to.path.replace("/storage/emulated/0/", "/sdcard/")); put("classes", JsonArray(r.set.classes.map { JsonPrimitive(it) })); put("hit", score.hit); put("all", score.all); put("extra", score.extra); put("train", r.train); put("val", r.check.size); put("steps", step); put("seconds", seconds); if (r.early.isNotEmpty()) put("early", r.early) } }
+                else -> throw VisionError("INTERNAL", "没有练成：" + text("why"))
+            }
+        } catch (e: Throwable) { end(); throw e }
     }
 
     private fun trail(o: JsonObject) = tracks[num(o, "tracker")] ?: throw VisionError("CLOSED", "这个 tracker 已经关掉了")

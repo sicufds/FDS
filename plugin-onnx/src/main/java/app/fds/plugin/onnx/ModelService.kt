@@ -32,16 +32,23 @@ class ModelService : Service() {
     /** 正在算的那一次，停止时用。 */
     @Volatile private var going: OrtSession.RunOptions? = null
     private val one = Any()
+    /** 正在练的那一个，同时只有一个。 */
+    @Volatile private var training: TinyTrain? = null
 
     private val door = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            if (code !in ModelWire.OPEN..ModelWire.CLOSE) return super.onTransact(code, data, reply, flags)
+            if (code !in ModelWire.OPEN..ModelWire.TAKE) return super.onTransact(code, data, reply, flags)
             val back = reply ?: return false
             try { when (code) {
                 ModelWire.OPEN -> open(data, back)
                 ModelWire.RUN -> run(data, back)
-                ModelWire.STOP -> { going?.let { try { it.setTerminate(true) } catch (_: Exception) { } }; back.writeInt(0) }
+                ModelWire.STOP -> { going?.let { try { it.setTerminate(true) } catch (_: Exception) { } }; training?.stop(); back.writeInt(0) }
                 ModelWire.CLOSE -> { val id = data.readInt(); synchronized(one) { open.remove(id)?.close() }; back.writeInt(0) }
+                ModelWire.TRAIN -> { val f = requireNotNull(ParcelFileDescriptor.CREATOR.createFromParcel(data)); val size = data.readLong(); val o = JSONObject(data.readString()!!); training?.stop(); training = null; training = TinyTrain(this@ModelService, f, size, o); back.writeInt(0) }
+                ModelWire.LOOK -> { val t = training ?: error("没有在训练"); back.writeInt(0); back.writeString(t.about()) }
+                ModelWire.FINISH -> { training?.finish(); back.writeInt(0) }
+                ModelWire.TAKE -> { val raw = (training ?: error("没有在训练")).result(); training = null
+                    SharedMemory.create("fds-model-new", raw.size).use { m -> val to = m.mapReadWrite(); try { to.put(raw) } finally { SharedMemory.unmap(to) }; m.setProtect(android.system.OsConstants.PROT_READ); back.writeInt(0); back.writeInt(raw.size); m.writeToParcel(back, 0) } }
             } } catch (e: Throwable) { back.setDataSize(0); back.setDataPosition(0); back.writeInt(1); back.writeString(e.message?.take(1000) ?: e.javaClass.simpleName) }
             return true
         }

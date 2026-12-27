@@ -223,10 +223,10 @@ internal fun InstallPage(i: Incoming, onBack: () -> Unit, onDone: (String?, Stri
 /** 模型运行模块的状态，点开去下载。 */
 @Composable
 private fun ModuleLink(first: Boolean = false, who: String = "这个插件", onOpen: () -> Unit) {
-    val c = LocalContext.current; val ready = remember { mutableStateOf(OptionalPackage.MODEL.ready(c)) }
+    val c = LocalContext.current; val ready = remember { mutableStateOf(OptionalPackage.MODEL.ready(c)) }; val fresh = remember { mutableStateOf(OptionalPackage.MODEL.fresh(c)) }
     // 从系统的安装界面回来时重新看一眼
-    androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused.let { on -> LaunchedEffect(on) { ready.value = OptionalPackage.MODEL.ready(c) } }
-    SkinLink(ModelRunner.NAME, if (ready.value) "插件靠它在手机上运行模型" else who + "要用到它，需要先下载", if (ready.value) "已安装" else "未安装", first = first) { onOpen() }
+    androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused.let { on -> LaunchedEffect(on) { ready.value = OptionalPackage.MODEL.ready(c); fresh.value = OptionalPackage.MODEL.fresh(c) } }
+    SkinLink(ModelRunner.NAME, if (fresh.value) "插件靠它在手机上运行和训练模型" else if (ready.value) "能运行模型。更新后还能在手机上训练" else who + "要用到它，需要先下载", if (fresh.value) "已安装" else if (ready.value) "有更新" else "未安装", first = first) { onOpen() }
 }
 
 /** 用到才下载：说清它是什么、多大、能碰到什么，再给下载。 */
@@ -234,7 +234,7 @@ private fun ModuleLink(first: Boolean = false, who: String = "这个插件", onO
 internal fun ModelModulePage(onBack: () -> Unit) {
     val s = LocalSkin.current
     SkinPage(ModelRunner.NAME, onBack) {
-        Text("有的插件要在手机上运行自己的模型，这部分单独下载，不用的人不必装。", Modifier.padding(top = 4.dp), style = Type.body)
+        Text("有的插件要在手机上运行自己的模型，或者练一个新的，这部分单独下载，不用的人不必装。", Modifier.padding(top = 4.dp), style = Type.body)
         Spacer(Modifier.height(14.dp))
         SkinCard { app.fds.LocalPluginCard(OptionalPackage.MODEL) }
         Text("装好后返回，再点一次「运行」。它会出现在手机的应用列表里，不用时可以直接卸载。", Modifier.padding(top = 10.dp), style = Type.small, color = Color(s.muted))

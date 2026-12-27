@@ -78,6 +78,17 @@ internal class ModelRunner(private val c: Context) {
     private fun spec(o: JSONObject) = Spec(o.getString("name"), o.getString("type"), o.getJSONArray("shape").let { l -> LongArray(l.length()) { l.getLong(it) } })
     private fun free() { view?.let { SharedMemory.unmap(it) }; view = null; room?.close(); room = null }
 
+    // ---- 训练：在模块里自己的线程上练，这边隔一会儿问一次 ----
+
+    val gym = object : VisionTrain.Gym {
+        override fun start(data: java.io.File, options: String) {
+            if (!OptionalPackage.MODEL.fresh(c)) throw IllegalStateException(OLD)
+            ParcelFileDescriptor.open(data, ParcelFileDescriptor.MODE_READ_ONLY).use { f -> call(ModelWire.TRAIN, { d -> f.writeToParcel(d, 0); d.writeLong(data.length()); d.writeString(options) }) { } } }
+        override fun look() = call(ModelWire.LOOK, { }) { kotlinx.serialization.json.Json.parseToJsonElement(it.readString()!!) as kotlinx.serialization.json.JsonObject }
+        override fun finish() = call(ModelWire.FINISH, { }) { }
+        override fun take() = call(ModelWire.TAKE, { }) { r -> val n = r.readInt(); SharedMemory.CREATOR.createFromParcel(r).use { m -> val from = m.mapReadOnly(); try { ByteArray(n).also { from.get(it) } } finally { SharedMemory.unmap(from) } } }
+    }
+
     /** 从别的线程叫停正在算的那一次。算不停的，断开之后那边的进程会整个结束。 */
     fun stop() {
         door?.let { b -> val d = Parcel.obtain(); val r = Parcel.obtain(); try { b.transact(ModelWire.STOP, d, r, 0) } catch (_: Exception) { } finally { d.recycle(); r.recycle() } }
@@ -92,6 +103,7 @@ internal class ModelRunner(private val c: Context) {
         /** 界面靠这几个字认出「要先下载模块」，给出下载的入口。 */
         const val NAME = "模型运行模块"
         const val MISSING = "要先下载「$NAME」，插件才能在手机上运行模型"
+        const val OLD = "要把「$NAME」更新到 1.1.0，才能在手机上训练。在插件页点它就能更新"
         const val MAX_FILE = 1024L * 1024 * 1024
     }
 }

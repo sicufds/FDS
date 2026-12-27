@@ -246,7 +246,7 @@ class LiveScreenDeviceTest {
         until("batch part done") { lines().any { it.startsWith("switch now") } || PluginConsole.result != null }
         sh("am start -W -n " + ctx.packageName + "/app.fds.MainActivity"); val said = end(); val o = lines(); val all = o.toString() + said
         o.firstOrNull { it.startsWith("NOTICE ") }?.let { android.util.Log.i("FdsLive", it) }
-        for (x in listOf("info batch,detect,track,dataset", "same true", "red true 1", "wrong ARG", "cut EXPIRED", "busy true true", "after CONTEXT", "closed CLOSED")) assertTrue("$x · $all", x in o)
+        for (x in listOf("info batch,detect,track,dataset,train", "same true", "red true 1", "wrong ARG", "cut EXPIRED", "busy true true", "after CONTEXT", "closed CLOSED")) assertTrue("$x · $all", x in o)
     }
 
     /** 验收 1、2：按下、移动 100 次、松开，应用只收到一次按下和一次松开；中途松开马上生效。 */
