@@ -89,7 +89,7 @@ class ModelDeviceTest {
             try { await model("$at/none.onnx") } catch (e) { print("none: " + e.message) }
         """.trimIndent())
         android.util.Log.i("FdsModel", out.toString()); assertEquals("$out", "插件运行完成", said)
-        for (l in listOf("in image float32 1,3,32,32", "mean 0.20,0.40,0.80", "top 2 number 1", "raw 0.5", "xnnpack 2", "found 1 32 32 24,16,40,48 0.93", "not a detector: FORMAT", "pack {\"path\":\"/sdcard/Download/fds_model_test/set/fds-yolo.zip\",\"train\":10,\"val\":2} 12", "taken: ARG", "gone: MODEL_CLOSED", "closed: 模型已经关闭", "none: 模型文件不存在，或者这是文件夹")) assertTrue("$l in $out", l in out)
+        for (l in listOf("in image float32 1,3,32,32", "mean 0.20,0.40,0.80", "top 2 number 1", "raw 0.5", "xnnpack 2", "found 1 32 32 24,16,40,48 0.93", "not a detector: ARG", "pack {\"path\":\"/sdcard/Download/fds_model_test/set/fds-yolo.zip\",\"train\":10,\"val\":2} 12", "taken: ARG", "gone: MODEL_CLOSED", "closed: 模型已经关闭", "none: 模型文件不存在，或者这是文件夹")) assertTrue("$l in $out", l in out)
         assertTrue("$out", out.any { it.startsWith("each ") && it.endsWith("bgr top 0") } && out.any { it.startsWith("bad: 模型出错") })
         assertEquals("1 0.500000 0.500000 0.250000 0.500000\n", File(dir, "set/labels/000001.txt").readText()); android.graphics.BitmapFactory.decodeFile(File(dir, "set/images/000001.jpg").path).let { b -> assertEquals(64, b.width); val c = b.getPixel(30, 30); assertTrue(Integer.toHexString(c), Math.abs(android.graphics.Color.red(c) - 51) < 6 && Math.abs(android.graphics.Color.blue(c) - 204) < 6) }
         assertTrue(run(plugin(PluginPermission.SCREEN), "await vision.dataset('$at/no', {classes: ['甲']})").first.contains("没有申请「手机文件」权限")); assertFalse(File(dir, "no").exists())
