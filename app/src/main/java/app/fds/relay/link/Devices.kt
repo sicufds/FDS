@@ -146,7 +146,12 @@ internal object Devices {
                 override fun onMessage(webSocket: WebSocket, text: String) { webSocket.close(4002, null) }
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null); gone(if (code == 4000) "那台手机掉线了" else "连接断开") }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    why = when (response?.code) { 401 -> "那台手机不认识这台，可能已经撤销了配对"; 404 -> if (pair) "配对码不对，或已经过期" else "中转站还不支持"; 503 -> "那台手机不在线。在它上面打开 FDS，确认「允许其他手机控制这台」开着"; 429 -> "太频繁或正忙，过一分钟再试"; else -> "连不上中转站，看看网络" }
+                    why = when (response?.code) { 401 -> "那台手机不认识这台，可能已经撤销了配对"; 404 -> if (pair) "配对码不对，或已经过期" else "中转站还不支持"; 503 -> "那台手机不在线。在它上面打开 FDS，确认「允许其他手机控制这台」开着"; 429 -> "太频繁或正忙，过一分钟再试"; else -> when (t) {
+                        is java.net.UnknownHostException -> "无法解析中转站地址，请检查 DNS 或换网络"
+                        is javax.net.ssl.SSLException -> "中转站加密连接失败，请检查系统时间和网络"
+                        is java.net.SocketTimeoutException -> "连接中转站超时，请换网络后用新码重试"
+                        else -> response?.code?.let { "中转站连接失败（HTTP $it）" } ?: "连不上中转站，请检查网络"
+                    } }
                     open.countDown(); gone(why!!) }
             })
             if (!try { open.await(20, TimeUnit.SECONDS) } catch (e: InterruptedException) { ws.cancel(); throw e }) { ws.cancel(); throw LinkClient.Offline("连不上中转站，看看网络") }

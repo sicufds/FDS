@@ -211,6 +211,8 @@ internal class LinkHost(
     inner class Offer(val code: String) {
         @Volatile var phase = Phase.WAIT; private set
         @Volatile var listed = false
+        private var pendingReverse: String? = null
+        val reverseCode: String? get() = if (phase == Phase.DONE) pendingReverse else null
         @Volatile var problem = ""; private set
         @Volatile var check = ""; private set
         /** 对方自己报的，没有核实。 */
@@ -230,7 +232,7 @@ internal class LinkHost(
                 "pair1" -> { who = clean(m.text("name")) + "（" + clean(m.text("model")) + "）"; title = clean(m.text("name"))
                     e.promise(raw(m.text("commit")))?.let { n -> ch.say("pair2") { put("name", name().take(80)); put("n", LinkCode.encode(n)) } } == true }
                 "pair3" -> e.reveal(raw(m.text("n"))).also { if (it) { check = e.check!!; phase = Phase.CHECK } }
-                "confirm" -> e.peerConfirmed().also { if (it) settle() }
+                "confirm" -> e.peerConfirmed().also { if (it) { pendingReverse = m.text("reverse"); settle() } }
                 else -> false
             }
             if (!ok) { end(e.end?.text ?: "对方的配对信息不正确，已取消"); ch.close() }

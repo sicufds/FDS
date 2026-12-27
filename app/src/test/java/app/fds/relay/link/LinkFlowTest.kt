@@ -65,6 +65,21 @@ class LinkFlowTest {
         fun call(id: String, tool: String = "fds", x: Int = 0, limit: Long = 20_000, stop: () -> Boolean = { false }) = client.call(id, tool, buildJsonObject { put("x", x) }, limit, stop)
     }
 
+    @Test fun reverseInviteOnlyAfterBothConfirm() {
+        val w = World().apply { boot() }; val back = World().apply { boot() }
+        val o = w.host.offer()!!; val j = w.join(); j.dial(o.code)
+        until("first") { j.phase == LinkClient.Phase.CHECK && o.phase == LinkHost.Phase.CHECK }
+        val r = back.host.offer()!!
+        assertFalse(j.confirm("bad")); assertTrue(j.confirm(r.code))
+        assertNull(o.reverseCode); assertEquals("", o.approve())
+        until("forward") { j.phase == LinkClient.Phase.DONE }
+        val k = back.join(); k.dial(o.reverseCode!!)
+        until("reverse") { k.phase == LinkClient.Phase.CHECK && r.phase == LinkHost.Phase.CHECK }
+        assertEquals(r.check, k.check); assertTrue(back.b.rows.isEmpty())
+        assertTrue(k.confirm()); assertEquals("", r.approve())
+        until("both") { k.phase == LinkClient.Phase.DONE }
+    }
+
     @Test fun pairThenRunStepsOnceEach() {
         val w = World().apply { boot() }; val id = w.pair()
         assertEquals("配好还没连过，不能执行", LinkRegistry.State.COMMITTING, w.b.rows.single().state)
@@ -174,6 +189,41 @@ class LinkFlowTest {
         var got: LinkClient.Answer? = null; val t = Thread { got = w.call(id) }.apply { start() }
         assertTrue(inside.await(5, TimeUnit.SECONDS)); w.cut(); go.countDown(); Thread.sleep(300); w.generation = 0L to "临时权限到期"; w.net(); t.join(10_000)
         assertEquals("SUCCEEDED", got!!.state); assertTrue(got!!.text, "已过期" in got!!.text)
+    }
+
+    @Test fun stalledPairingClosesAndIgnoresLateReplies() {
+        val w = World()
+        var clock=0L
+        val closed=CountDownLatch(1)
+        lateinit var reply: (ByteArray)->Unit
+        val dialer=object:LinkClient.Dialer {
+            override fun dial(path:String,tag:String?,got:(ByteArray)->Unit,gone:(String)->Unit):LinkClient.Wire {
+                reply=got
+                return object:LinkClient.Wire {
+                    override fun send(b:ByteArray) {}
+                    override fun close(){ closed.countDown() }
+                }
+            }
+        }
+        val client=LinkClient(w.a.registry,{error("unused")},{null},dialer,
+            {_,_,ok->Plain(w.pinA,ok)},{"a"},"m","v",35)
+        val j=client.Joining("x",w.pinA,random,{clock}) {_,_->error("late save")}
+        j.dial("ABCDEFGH")
+        assertEquals(LinkClient.PairProgress.WAIT,j.progress)
+        clock=19999; j.tick(); assertEquals(LinkClient.Phase.DIALING,j.phase)
+        clock=20000; j.tick()
+        assertTrue(closed.await(2,TimeUnit.SECONDS))
+        reply(w.pinB)
+        assertEquals(LinkClient.Phase.FAILED,j.phase)
+        assertTrue(j.problem.contains("没有回应"))
+        assertTrue(w.a.rows.isEmpty())
+        val k=client.Joining("x",w.pinA,random,{clock}) {_,_->error("unexpected save")}
+        k.dial("ABCDEFGH")
+        clock+=8000;reply(w.pinB)
+        assertEquals(LinkClient.PairProgress.VERIFY,k.progress)
+        clock+=20000; k.tick()
+        assertEquals(LinkClient.Phase.FAILED,k.phase)
+        assertTrue(k.problem.contains("核对信息"))
     }
 
     @Test fun pairingNeedsBothPeopleAndTheRightCode() {

@@ -47,7 +47,7 @@ internal object LinkWire {
         "pair1" to mapOf("name" to str(80), "model" to str(80), "commit" to b32),
         "pair2" to mapOf("name" to str(80), "n" to b32),
         "pair3" to mapOf("n" to b32),
-        "confirm" to emptyMap(),
+        "confirm" to mapOf("reverse" to Field(false) { it is JsonPrimitive && it.isString && LinkCode.normal(it.content) == it.content }),
         "linked" to mapOf("link" to b32, "tag" to b32, "device" to str(32))
     )
     private val DAILY = mapOf(

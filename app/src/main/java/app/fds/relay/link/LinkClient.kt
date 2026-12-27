@@ -116,6 +116,12 @@ internal class LinkClient(
 
     // ---- 配对 ----
 
+    enum class PairProgress(val label: String, val timeout: String) {
+        OPEN("正在连接配对中转站", "连不上配对中转站，请检查当前网络"),
+        WAIT("已连上中转站，等待另一台手机回应", "中转站已接通，但另一台手机没有回应，请保持对方配对页打开并换新码"),
+        HANDSHAKE("收到对方回应，正在建立加密连接", "已收到对方回应，但加密连接超时，请两端更新后换新码"),
+        VERIFY("已建立加密连接，等待核对码", "加密连接已建立，但未收到核对信息，请换新码重试")
+    }
     enum class Phase { DIALING, CHECK, WAITING, DONE, FAILED }
     /** 一次配对。界面隔一会儿看一眼这里的字段。 */
     inner class Joining(private val alias: String, private val myPin: ByteArray, private val random: (Int) -> ByteArray, private val now: () -> Long, private val save: (LinkRegistry.Row, String) -> Unit) {
@@ -125,22 +131,36 @@ internal class LinkClient(
         @Volatile var who = ""; private set
         private var side: LinkPairing.Controller? = null; private var pin = ""; private var channel: LinkChannel? = null; private var wire: Wire? = null
         private val began = now()
+        @Volatile var progress = PairProgress.OPEN; private set
+        @Volatile private var lastProgress = began
+        @Synchronized private fun advance(next: PairProgress) {
+            if (phase == Phase.DIALING && next.ordinal > progress.ordinal) {
+                lastProgress = now()
+                progress = next
+            }
+        }
+        fun secondsLeft() = ((minOf(lastProgress + 20_000, began + 45_000) - now() + 999) / 1000).coerceIn(0,20)
         private fun raw(s: String?) = java.util.Base64.getUrlDecoder().decode(s)
 
         /** 阻塞到连上为止。 */
         fun dial(code: String) {
             try {
+                if (phase != Phase.DIALING) return
                 val ch = LinkChannel(pipe(alias, true) { true }, true) { b -> wire!!.send(b) }; channel = ch
-                ch.ready = { p -> pin = LinkCode.encode(p); val s = LinkPairing.Controller(myPin, p, random, now); side = s
+                ch.ready = { p -> advance(PairProgress.VERIFY); pin = LinkCode.encode(p); val s = LinkPairing.Controller(myPin, p, random, now); side = s
                     ch.say("pair1") { put("name", name().take(80)); put("model", model.take(80)); put("commit", LinkCode.encode(s.commit()!!)) } }
                 ch.got = { m -> step(ch, m) }
                 ch.gone = { w -> end(w.ifEmpty { LinkPairing.End.DISCONNECTED.text }) }
                 val early = ArrayList<ByteArray>(); var set = false
-                wire = dialer.dial("/link-pair/" + LinkCode.slot(code), null, { b -> val go = synchronized(early) { if (!set) { early.add(b); false } else true }; if (go) ch.receive(b) }, { w -> ch.close(w) })
+                val opened = dialer.dial("/link-pair/" + LinkCode.slot(code), null, { b -> advance(PairProgress.HANDSHAKE); val go = synchronized(early) { if (!set) { early.add(b); false } else true }; if (go) ch.receive(b) }, { w -> ch.close(w) })
+                wire = opened
+                if (phase != Phase.DIALING) { opened.close(); return }
+                advance(PairProgress.WAIT)
                 ch.start(); synchronized(early) { early.forEach(ch::receive); set = true }
             } catch (e: Offline) { end(e.message.orEmpty()) } catch (e: Exception) { end("没有连上：" + (e.message ?: e.javaClass.simpleName).take(100)) }
         }
-        private fun step(ch: LinkChannel, m: LinkWire.Message) {
+        @Synchronized private fun step(ch: LinkChannel, m: LinkWire.Message) {
+            if (phase == Phase.FAILED || phase == Phase.DONE) return
             val s = side ?: return ch.close("顺序不对")
             when (m.type) {
                 "pair2" -> { who = LinkHost.clean(m.text("name")).ifEmpty { "另一台手机" }; val n = s.reveal(raw(m.text("n"))) ?: return ch.close(s.end!!.text); check = s.check!!
@@ -155,9 +175,20 @@ internal class LinkClient(
             }
         }
         /** 本人核对过两边的数字一致。 */
-        fun confirm(): Boolean { val ch = channel ?: return false; if (phase != Phase.CHECK || side?.confirm() != true) { end(side?.end?.text ?: "已取消"); return false }; phase = Phase.WAITING; return ch.say("confirm") }
+        fun confirm(reverse: String? = null): Boolean { if (reverse != null && LinkCode.normal(reverse) != reverse) return false; val ch = channel ?: return false; if (phase != Phase.CHECK || side?.confirm() != true) { end(side?.end?.text ?: "已取消"); return false }; phase = Phase.WAITING; return ch.say("confirm") { if (reverse != null) put("reverse", reverse) } }
         fun end(why: String) { synchronized(this) { if (phase == Phase.DONE || phase == Phase.FAILED) return; problem = why; phase = Phase.FAILED }; try { channel?.close(); wire?.close() } catch (_: Exception) { } }
-        fun tick() { if (now() - began > LinkPairing.LIMIT_MS + 15_000) end(LinkPairing.End.EXPIRED.text) }
+        fun tick() {
+            val why = synchronized(this) {
+                when {
+                    phase == Phase.FAILED || phase == Phase.DONE -> return
+                    now() - began > LinkPairing.LIMIT_MS + 15_000 -> LinkPairing.End.EXPIRED.text
+                    phase == Phase.DIALING && secondsLeft() == 0L -> progress.timeout
+                    else -> return
+                }.also { problem = it; phase = Phase.FAILED }
+            }
+            // Never wait on WebSocket or channel locks from Compose.
+            Thread { runCatching { wire?.close() }; runCatching { channel?.close(why) } }.start()
+        }
     }
     companion object {
         const val LOST = "LOST"
