@@ -44,6 +44,27 @@ class ApkPageTest {
         reject { put("limit", "3") }
         reject { put("offset", -1) }
     }
+    @Test fun nestedPageStaysBoundToAnExactPublicArchiveAndRevision() {
+        val path = "assets/sub/game.npk"
+        val text = "config/关卡.json"
+        val p = ApkPage.parse(args { put("archive",path); put("entry",text); put("revision","1-42") })
+        assertEquals(path,p.archive)
+        assertEquals(text,p.entry)
+        reject { put("archive",path) }
+        reject { put("archive",path); put("revision"," ") }
+        reject { put("entry",text); put("revision","1-42") }
+        for (bad in listOf("private/a.npk","assets/../a.npk","assets/file.zip","assets/.npk/./a.npk")) {
+            reject { put("archive",bad); put("revision","1-42") }
+        }
+        for (bad in listOf("/etc/test.json","../file.txt","data/../x.xml","x.bin","other.npk","x.py","a//b.json")) {
+            reject { put("archive",path); put("revision","1-42"); put("entry",bad) }
+        }
+        reject { put("archive",path); put("revision","1-42"); put("entry",text); put("query","abc") }
+        reject { put("archive",path); put("revision","1-42"); put("byte_offset",0) }
+        reject { put("archive",path); put("revision","1-42"); put("query","abc||def") }
+        reject { put("archive",path); put("revision","1-42"); put("query","x|".repeat(12)+"x") }
+    }
+
     @Test fun policyTiesReadToCallingRoleAndPackage() {
         val effect = checkNotNull(ToolEffects.of(id) { "" })
         assertEquals(setOf(Cls.C1), effect.classes)

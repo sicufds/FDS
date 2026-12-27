@@ -40,15 +40,28 @@ public final class ApkResourceReader {
         return allowed(name) && TEXT.matcher(name).find();
     }
 
+    static boolean isArchive(String name) {
+        return allowed(name) && name.toLowerCase(Locale.ROOT).endsWith(".npk");
+    }
+
+    static boolean isInnerConfig(String name) {
+        return safeName(name) && TEXT.matcher(name).find();
+    }
+
     private static boolean allowed(String name) {
+        return (name.startsWith("assets/") || name.startsWith("res/raw/") ||
+                name.startsWith("res/raw-") && RAW.matcher(name).matches()) && safeName(name);
+    }
+
+    static boolean safeName(String name) {
+        if (name.isEmpty() || name.startsWith("/") || name.startsWith("./") ||
+                name.startsWith("../") || name.equals(".") || name.equals("..")) return false;
         if (name.length() > 512 || name.endsWith("/") || name.contains("//") ||
                 name.contains("\\") || name.contains(":") || name.contains("/./") ||
                 name.contains("/../") || name.endsWith("/.") || name.endsWith("/..")) return false;
-        if (!name.startsWith("assets/") && !name.startsWith("res/raw/") &&
-                !(name.startsWith("res/raw-") && RAW.matcher(name).matches())) return false;
         for (int i = 0; i < name.length();) {
             int cp = name.codePointAt(i);
-            if (Character.isISOControl(cp) || cp >= 0x202a && cp <= 0x202e || cp >= 0x2066 && cp <= 0x2069 || cp >= 0xd800 && cp <= 0xdfff) return false;
+            if (Character.isISOControl(cp) || cp >= 0x2028 && cp <= 0x202e || cp >= 0x2066 && cp <= 0x2069 || cp >= 0xd800 && cp <= 0xdfff) return false;
             i += Character.charCount(cp);
         }
         return true;
@@ -101,7 +114,16 @@ public final class ApkResourceReader {
         CRC32 crc = new CRC32();
         crc.update(bytes);
         if (crc.getValue() != item.getCrc()) throw new IOException("配置文件校验失败");
-        String value = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+        return configPage(bytes, offset);
+    }
+
+    // Only explicit UTF-16 BOMs may select an alternate encoding. Never guess from arbitrary binary.
+    static String configPage(byte[] bytes, int offset) throws IOException {
+        if (bytes.length > MAX_BYTES || offset < 0) throw new IllegalArgumentException();
+        boolean bom16 = bytes.length >= 2 && ((bytes[0] == -1 && bytes[1] == -2)
+                || (bytes[0] == -2 && bytes[1] == -1));
+        String value = (bom16 ? StandardCharsets.UTF_16 : StandardCharsets.UTF_8)
+                .newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
         int chars = 0, pos = -1;
         for (int i = 0; i < value.length();) {
             int cp = value.codePointAt(i);
@@ -125,7 +147,7 @@ public final class ApkResourceReader {
     }
 
     // Only the three allowed control characters can reach here.
-    private static void escape(StringBuilder out, char c) {
+    static void escape(StringBuilder out, char c) {
         switch (c) {
             case '"': case '\\': out.append('\\').append(c); break;
             case '\n': out.append("\\n"); break;

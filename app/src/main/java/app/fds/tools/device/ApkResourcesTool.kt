@@ -16,12 +16,12 @@ internal class ApkResourcesTool(context: Context) : Tool {
     private val ctx = context.applicationContext
 
     override val descriptor = ToolDescriptor(
-        id = "device.apk_resources", version = 1, name = "查看安装包公开资源",
-        description = "传应用 package，按文件名 query 分页查 assets 和 res/raw。读小型 UTF-8 配置时改传 entry。主包 part=0，分包从 1 起。翻页用 next_offset，翻页、读文本或换分包都带回 revision。无文件写入。",
+        id = "device.apk_resources", version = 2, name = "查看安装包公开资源",
+        description = "传 package 查询 assets 和 res/raw。可传 archive 指向公开 .npk，仅支持 NXPK 明文目录。query 按名称筛选（NPK 可用 | 分隔最多 12 个词，任一命中），改传 entry 读小型文字配置（有 archive 时填包内完整路径）。翻页、分包、archive 和 entry 都带回 revision。用 next_offset 翻页。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
-                for ((key, size) in mapOf("package" to 255, "query" to 256, "entry" to 512, "revision" to 64))
+                for ((key, size) in mapOf("package" to 255, "query" to 256, "entry" to 512, "archive" to 512, "revision" to 64))
                     put(key, buildJsonObject { put("type", "string"); put("maxLength", size) })
                 for (key in listOf("part", "offset", "limit"))
                     put(key, buildJsonObject { put("type", "integer") })
@@ -36,14 +36,16 @@ internal class ApkResourcesTool(context: Context) : Tool {
     override fun describeAction(arguments: JsonObject): String {
         val pkg = (arguments["package"] as? JsonPrimitive)?.content.orEmpty()
         val entry = (arguments["entry"] as? JsonPrimitive)?.content.orEmpty()
-        val what = if (entry.isBlank()) "一页公开资源名称与大小" else "一页配置原文（${entry.take(100)}）"
-        return "读取 $pkg 原版安装包的$what 并返回给调用方。不会启动应用或读取账号数据目录。"
+        val archive = (arguments["archive"] as? JsonPrimitive)?.content.orEmpty()
+        val src = if (archive.isEmpty()) "原版安装包" else "原版安装包内的资源包「$archive」"
+        val what = if (entry.isEmpty()) "一页公开目录信息" else "一页配置原文「$entry」"
+        return "从 $pkg 的$src 读取$what 并返回给调用方。不会启动应用或访问账号数据目录。"
     }
 
     override fun problem(arguments: JsonObject): String? = try {
         ApkPage.parse(arguments)
         null
-    } catch (e: IllegalArgumentException) { "请检查包名、分包、分页参数与 revision。query 和 entry 不能同时填写。" }
+    } catch (e: IllegalArgumentException) { "请检查包名、分包、分页与 revision，archive 仅接受公开 .npk 路径。query 和 entry 不能同时填写。" }
 
     private fun allowed(pkg: String): Boolean =
         pkg != ctx.packageName && !ScreenPrivacy.isProtected(pkg) &&
@@ -79,7 +81,11 @@ internal class ApkResourcesTool(context: Context) : Tool {
             val apk = File(path)
             if (!apk.isAbsolute || apk.extension != "apk" || !apk.isFile || !apk.canRead()) missing()
             if (!allowed(p.pkg)) deny()
-            val result = ApkResourceReader.read(apk, p.query, p.entry, p.offset, p.limit)
+            val result = if (p.archive.isEmpty()) {
+                ApkResourceReader.read(apk, p.query, p.entry, p.offset, p.limit)
+            } else {
+                NpkDirectory.read(apk, p.archive, p.query, p.entry, p.offset, p.limit)
+            }
             val data = Json.parseToJsonElement(result).jsonObject
             if (snapshot(p.pkg) != first) changed()
             return buildJsonObject {
@@ -107,16 +113,16 @@ internal class ApkResourcesTool(context: Context) : Tool {
 
 internal data class ApkPage(
     val pkg: String, val part: Int, val query: String, val entry: String,
-    val offset: Int, val limit: Int, val revision: String
+    val offset: Int, val limit: Int, val revision: String, val archive: String
 ) {
     companion object {
-        private val keys = setOf("package", "part", "query", "entry", "offset", "limit", "revision")
+        private val keys = setOf("package", "part", "query", "entry", "offset", "limit", "revision", "archive")
         fun parse(a: JsonObject): ApkPage {
             require(a.keys.all { it in keys })
             fun str(k: String, max: Int): String {
                 val v = a[k] ?: return ""
                 require(v is JsonPrimitive && v.isString && v.content.length <= max)
-                require(v.content.none { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' })
+                require(v.content.none { it.isISOControl() || it in '\u2028'..'\u202e' || it in '\u2066'..'\u2069' })
                 return v.content
             }
             fun number(k: String, fallback: Int, range: IntRange): Int {
@@ -132,9 +138,19 @@ internal data class ApkPage(
             val entry = str("entry", 512)
             val rev = str("revision", 64)
             require(query.isEmpty() || entry.isEmpty())
-            require((part == 0 && offset == 0 && entry.isEmpty()) || rev.isNotEmpty())
-            if (entry.isNotEmpty()) require(ApkResourceReader.isConfig(entry))
-            return ApkPage(pkg, part, query, entry, offset, number("limit", 30, 1..60), rev)
+            val archive = str("archive", 512)
+            require((part == 0 && offset == 0 && entry.isEmpty() && archive.isEmpty()) || rev.isNotBlank())
+            if (archive.isNotEmpty()) {
+                require(ApkResourceReader.isArchive(archive))
+                if (query.isNotEmpty()) {
+                    val terms = query.split('|')
+                    require(terms.size <= 12 && terms.none { it.isEmpty() })
+                }
+            }
+            if (entry.isNotEmpty()) {
+                require(if (archive.isEmpty()) ApkResourceReader.isConfig(entry) else ApkResourceReader.isInnerConfig(entry))
+            }
+            return ApkPage(pkg, part, query, entry, offset, number("limit", 30, 1..60), rev, archive)
         }
     }
 }
