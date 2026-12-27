@@ -102,6 +102,7 @@ internal object ToolEffects {
         put("gh.create_repo gh.dispatch", Cls.F, Cls.E2, net = SEND, userAccount = true, touchesFds = true)
         put("dev.ship", Cls.F, Cls.E2, Cls.D1, Cls.C1, net = SEND, userAccount = true, touchesFds = true)
         // C1 非 shell 命令
+        put("device.apk_resources", Cls.C1, holds = setOf(Holds.FILE))
         put("alarm.set timer.set flashlight.set media.control settings.set_volume settings.set_brightness settings.set_dnd " +
             "display.font_scale display.rotate display.screen_timeout app.find device.list_apps device.open_app phone.dial", Cls.C1)
         put("device.open_settings device.open_app_info fds.open", Cls.C1, touchesFds = true)

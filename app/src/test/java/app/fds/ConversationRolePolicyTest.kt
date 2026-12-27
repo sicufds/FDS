@@ -217,8 +217,9 @@ class ConversationRolePolicyTest {
 
     @Test fun restrictedLaunchBindsOnlyRequestedPackageAndRejectsImplicitLink() {
         var runs = 0
+        val routes = listOf("device.open_app", "device.open_link", "device.apk_resources")
         val registry = ToolRegistry().apply {
-            for (id in listOf("device.open_app", "device.open_link")) register(object : app.fds.core.tool.Tool {
+            for (id in routes) register(object : app.fds.core.tool.Tool {
                 override val descriptor = NeedsApprovalTool().descriptor.copy(id = id, inputSchema = buildJsonObject {
                     put("type", "object")
                     put("properties", buildJsonObject {
@@ -246,7 +247,11 @@ class ConversationRolePolicyTest {
                 buildJsonObject { put("url", "https://example.test") }), pin) is ToolResult.Failure)
             assertTrue(c.submit(ToolCall("link-denied", "device.open_link",
                 buildJsonObject { put("url", "https://example.test"); put("package", " TEST.SOCIAL ") }), pin) is ToolResult.Failure)
-            for ((i, id) in listOf("device.open_app", "device.open_link").withIndex()) {
+            assertTrue(c.submit(ToolCall("apk-denied", "device.apk_resources",
+                buildJsonObject { put("package", "test.social") }), pin) is ToolResult.Failure)
+            assertTrue(c.submit(ToolCall("apk-empty", "device.apk_resources",
+                buildJsonObject { }), pin) is ToolResult.Failure)
+            for ((i, id) in routes.withIndex()) {
                 val call = ToolCall("scope-launch-$i", id, buildJsonObject {
                     put("package", "test.calculator")
                     if (id == "device.open_link") put("url", "https://example.test")
@@ -256,7 +261,7 @@ class ConversationRolePolicyTest {
                 assertTrue("$id: $result", result is ToolResult.Success)
             }
         }
-        assertEquals(2, runs)
+        assertEquals(routes.size, runs)
     }
 
     @Test fun restrictedRoleCannotRunLegacyPhoneScriptViaRecipe() {

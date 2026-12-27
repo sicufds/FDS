@@ -112,6 +112,7 @@ class FdsCore(context: Context) {
         register(app.fds.tools.ext.WebCallTool(context))
         register(EchoTool())
         register(ListAppsTool(context))
+        register(app.fds.tools.device.ApkResourcesTool(context))
         register(AskUserTool { question, options -> asker.ask(question, options) })
         register(app.fds.tools.user.HelpTool())
         register(app.fds.tools.user.PermRequestTool(context) { question, options -> asker.ask(question, options) })

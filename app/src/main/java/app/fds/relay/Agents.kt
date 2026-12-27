@@ -18,6 +18,7 @@ internal fun grantAdd(c: Context, agent: String, tool: String) = AgentGrants.add
 internal object Remember {
     /** 每次都问：删除、系统级改动、联系他人。 */
     val ONCE = setOf(
+        "device.apk_resources", // 公开安装资源可能含配置原文，逐次按实际应用确认
         "code.rm", "fs.delete", "inbox.clear", "spec.delete", "schedule.remove",
         "root.shell", "system.run", "display.own", "root.settings_put", "root.debloat", "root.restore_app",
         "shizuku.force_stop", "shizuku.set_radio", "sms.compose", "phone.dial",

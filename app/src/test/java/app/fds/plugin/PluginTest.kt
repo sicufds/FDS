@@ -66,6 +66,11 @@ class PluginTest {
         for (t in listOf("screen.read", "screen.tap", "device.open_app", "device.list_apps")) assertTrue(t, m.refuse(t, none)!!.contains("没有申请"))
         // 别的工具要写明「更多能力」；没有这个工具的照实说
         val ids = ToolEffects.ids; val more = m.copy(permissions = setOf(PluginPermission.TOOLS))
+        val index = "device.apk_resources"
+        assertNotNull(m.refuse(index, none))
+        assertNotNull(more.refuse(index, none))
+        assertNotNull(m.copy(permissions = setOf(PluginPermission.APPS)).refuse(index, none))
+        assertNull(m.copy(permissions = setOf(PluginPermission.APPS, PluginPermission.FILES)).refuse(index, none))
         for (t in listOf("web.ask_ai", "web.download", "notifications.read", "code.exec", "system.run", "clipboard.read", "fs.share")) { assertTrue(t, t in ids && m.refuse(t, none)!!.contains("没有申请「更多能力」")); assertNull(t, more.refuse(t, none)) }
         assertNotNull(more.refuse("brand.new", none)); assertNotNull("更多能力不包括文件", more.refuse("fs.list", none)); assertNull(more.refuse("web.fetch", buildJsonObject { put("url", "https://evil.net") }))
         // 换别人的身份做事、给自己要权限，写明了也不行

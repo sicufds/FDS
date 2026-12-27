@@ -5,6 +5,7 @@ object ToolConsent {
     private val families = setOf("web", "vision", "image", "video", "ai_app", "gh",
         "root", "shizuku", "contacts", "calendar", "notifications", "clipboard", "social")
     private val actions = setOf(
+        "device.apk_resources",
         "privacy.upload", "store.search", "device.open_url", "dev.ship", "doc.read",
         "code.run", "code.phone", "code.rm", "fs.delete", "fs.share",
         "files.undo_last", "phone.files", "ws.export", "inbox.clear", "spec.delete",

@@ -46,6 +46,7 @@ data class PluginManifest(val id: String, val title: String, val summary: String
             tool == "user.ask" -> null
             tool.startsWith("screen.") || tool == "user.help" -> need(PluginPermission.SCREEN)
             tool == "model.open" -> need(PluginPermission.MODEL)
+            tool == "device.apk_resources" -> need(PluginPermission.APPS) ?: need(PluginPermission.FILES)
             tool == "device.open_app" || tool == "device.list_apps" -> need(PluginPermission.APPS)
             tool.startsWith("fs.") && tool != "fs.share" || tool in FILE_TOOLS -> need(PluginPermission.FILES)
             tool == "web.fetch" && PluginPermission.TOOLS !in permissions -> {

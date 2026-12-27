@@ -109,6 +109,9 @@ class CageGateTest {
             assertEquals(DENY, x("screen.tap", null)); assertEquals(DENY, x("device.open_app", setOf("a.app"), "package" to "B.App"))
             assertEquals(DENY, x("device.open_url", setOf("a.app"), "url" to "https://a.com")); assertEquals(DENY, x("share.text", setOf("a.app"), "text" to "x"))
             assertEquals(DENY, x("shizuku.force_stop", setOf("a.app"), "package" to "b.app"))
+            assertEquals(DENY, decide("device.apk_resources", b, args("package" to "B.App"),
+                opens = "a.app", visible = setOf("a.app"), owner = true, remembered = true).verdict)
+            assertEquals(DENY, x("device.apk_resources", setOf("a.app")))
             assertNotEquals(DENY, x("screen.back", setOf("b.app"))); assertNotEquals(DENY, x("screen.tap", setOf("a.app"))); assertNotEquals(DENY, x("calc.eval", null))
         }
         assertEquals(DENY, v("shizuku.force_stop", t.copy(bans = setOf(Ban("C2", null, ""))), "package" to "a.b"))

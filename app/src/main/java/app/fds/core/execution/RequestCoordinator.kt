@@ -193,8 +193,8 @@ class RequestCoordinator(
         private fun requestedPackage(): String = (call.arguments["package"] as? kotlinx.serialization.json.JsonPrimitive)
             ?.takeIf { it.isString }?.content.orEmpty().trim()
 
-        fun deniesAppLaunch(): Boolean =
-            call.toolId in setOf("device.open_app", "device.open_link") &&
+        fun deniesPackageTarget(): Boolean =
+            call.toolId in setOf("device.open_app", "device.open_link", "device.apk_resources") &&
                 app.fds.Principals.explicitlyDeniesApp(role.policy, requestedPackage())
 
         private fun hasAppExclusions() = app.fds.Principals.hasAppExclusions(role.policy)
@@ -226,7 +226,7 @@ class RequestCoordinator(
         fun deniesUnverifiedAppRoute(): Boolean = hasAppExclusions() &&
             ((call.toolId == "screen.tap" && tapWindow == null) ||
                 (call.toolId == "screen.type_text" && inputTarget == null) ||
-                (call.toolId == "device.open_link" && requestedPackage().isBlank()) ||
+                (call.toolId in setOf("device.open_link", "device.apk_resources") && requestedPackage().isBlank()) ||
                 (call.toolId == "device.open_app" && (requestedPackage().isBlank() || call.arguments.keys != setOf("package"))) ||
                 app.fds.Principals.opaqueAppRoute(call.toolId))
 
@@ -242,7 +242,7 @@ class RequestCoordinator(
                     val service = app.fds.tools.screen.FdsAccessibilityService.instance
                     service != null && target.window.pkg == pkg && target.current(service)
                 } == true
-                "device.open_app", "device.open_link" -> pkg == requestedPackage()
+                "device.open_app", "device.open_link", "device.apk_resources" -> pkg == requestedPackage()
                 else -> true
             } }
         }
@@ -256,7 +256,7 @@ class RequestCoordinator(
         }
 
         // Re-evaluated at admission, approval, actual worker start and result publication.
-        override fun invoke(): Boolean = identityLive() && !deniesAppLaunch() && !deniesUnverifiedAppRoute()
+        override fun invoke(): Boolean = identityLive() && !deniesPackageTarget() && !deniesUnverifiedAppRoute()
 
         // The shared Principals route table is also consulted by non-Coordinator entry points.
     }
@@ -269,7 +269,7 @@ class RequestCoordinator(
     private fun submitRole(call: ToolCall, role: app.fds.Principals.LocalPin): ToolResult {
         val admission = RoleAdmission(role, call)
         if (!authorized { admission.identityLive() }) return authorizationDenied(call.requestId)
-        if (admission.deniesAppLaunch()) {
+        if (admission.deniesPackageTarget()) {
             // No pending approval, launch, or provider fallback is created for explicit exclusions.
             runCatching { audit.record(AuditEvent(clock(), call.requestId, call.toolId, "denied:role_app")) }
             return ToolResult.Failure(call.requestId, ErrorCodes.TARGET_NOT_ALLOWED,
