@@ -71,15 +71,15 @@ class PluginDeviceTest {
     @Test fun stopEndsEvenAnEndlessLoop() {
         val p = Plugins.create(ctx, "停不下来"); val done = CountDownLatch(1); var said = ""
         assertTrue(app.runner.startPlugin(PluginRun(p, "while (true) {}")) { said = it; done.countDown() })
-        Thread.sleep(4_000); assertTrue("still running: $said", app.runner.running)
-        app.runner.cancel(); assertTrue(done.await(5, TimeUnit.SECONDS)); assertEquals("已停止", said)
+        Thread.sleep(4_000); assertTrue("still running: $said", app.runner.plugins.has(p.id)); assertFalse("不占智能体的位置", app.runner.running)
+        app.runner.stopAll(); assertTrue(done.await(5, TimeUnit.SECONDS)); assertEquals("已停止", said)
         // 停下之后马上能跑下一个
-        val end = System.currentTimeMillis() + 10_000; while (app.runner.taskBusy && System.currentTimeMillis() < end) Thread.sleep(50)
-        assertFalse(app.runner.taskBusy); assertNull(Plugins.running); assertEquals("插件运行完成", go(p, "print(1)"))
+        val end = System.currentTimeMillis() + 10_000; while (app.runner.plugins.busy && System.currentTimeMillis() < end) Thread.sleep(50)
+        assertFalse(app.runner.plugins.busy); assertEquals("插件运行完成", go(p, "print(1)"))
     }
 
     private fun go(p: Plugins.Plugin, code: String): String {
-        val end = System.currentTimeMillis() + 10_000; while (app.runner.taskBusy && System.currentTimeMillis() < end) Thread.sleep(50)
+        val end = System.currentTimeMillis() + 10_000; while (app.runner.plugins.busy && System.currentTimeMillis() < end) Thread.sleep(50)
         val done = CountDownLatch(1); var said = ""
         app.runner.startPlugin(PluginRun(p, code)) { said = it; done.countDown() }
         assertTrue("no answer", done.await(40, TimeUnit.SECONDS)); return said

@@ -30,6 +30,12 @@ class OverlayApproval(context: Context, private val popupSec: Long = 60L) : Appr
     /** 用户按了停止：正在等的确认当场作废，不用等到时间。 */
     override fun abort() { for (w in waits) w.complete(ApprovalCard.DENY) }
 
+    /** 每个插件自己在等的确认，和它被停过几次。 */
+    private val mine = java.util.concurrent.ConcurrentHashMap<CompletableFuture<Int>, String>(); private val stops = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    override fun abort(role: String) { stops.merge(role, 1, Int::plus); for ((w, r) in mine) if (r == role) w.complete(ApprovalCard.DENY) }
+    /** 几个插件和智能体同时要问时，一个一个弹，不叠在一起。 */
+    private val one = java.util.concurrent.locks.ReentrantLock(true)
+
     override fun ask(toolId: String, summary: String): Boolean {
         if (socialBlocked(toolId, summary)) return false
         return card(toolId, summary) != ApprovalCard.DENY
@@ -62,10 +68,14 @@ class OverlayApproval(context: Context, private val popupSec: Long = 60L) : Appr
     private fun card(toolId: String, summary: String, check: String = "", note: String = ""): Int {
         val s = spec(toolId, summary, check, note, null)
         // 插件运行时用户就在旁边；外部智能体的等待由它自己的入口负责
-        if (app.fds.RemoteCaller.active || app.fds.plugin.Plugins.running != null) return show(s)
-        val first = app.fds.core.kernel.SelfGuard.during { guarded(s, ApprovalCard.UNANSWERED, true) }
+        if (app.fds.RemoteCaller.active) return show(s)
+        val role = app.fds.plugin.Plugins.caller
+        if (role != null) { val was = stops[role]; return alone { if (stops[role] != was) ApprovalCard.DENY else app.fds.core.kernel.SelfGuard.during { guarded(s, ApprovalCard.DENY, role = role) } } }
+        val first = alone { app.fds.core.kernel.SelfGuard.during { guarded(s, ApprovalCard.UNANSWERED, true) } }
         return if (first != ApprovalCard.UNANSWERED) first else hold(s)
     }
+
+    private fun alone(show: () -> Int): Int { try { one.lockInterruptibly() } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return ApprovalCard.DENY }; return try { show() } finally { one.unlock() } }
 
     /** 没人回应：任务停在这一步，请求留在通知栏里，内容和弹窗是同一份。用户点了才继续，权限在执行前由 Core 重新核对。 */
     private fun hold(spec: ApprovalCard.Spec): Int {
@@ -93,7 +103,7 @@ class OverlayApproval(context: Context, private val popupSec: Long = 60L) : Appr
 
     private fun spec(toolId: String, summary: String, check: String, note: String, who: String?): ApprovalCard.Spec {
         val (headline, body) = ApprovalCard.split(summary)
-        val plugin = if (who != null || app.fds.RemoteCaller.active) null else app.fds.plugin.Plugins.running
+        val plugin = if (who != null || app.fds.RemoteCaller.active) null else app.fds.plugin.Plugins.caller
         val role = if (who != null || app.fds.RemoteCaller.active) null else plugin ?: try {
             Characters.activeId(appContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)) } catch (_: Exception) { null }
         return ApprovalCard.Spec(if (plugin == null) ApprovalCard.TEMP else ApprovalCard.PLUGIN, who ?: plugin?.let { Characters.nameOf(appContext, it) } ?: app.fds.RemoteCaller.label(), headline, body, toolId, role,
@@ -105,10 +115,11 @@ class OverlayApproval(context: Context, private val popupSec: Long = 60L) : Appr
     internal fun show(spec: ApprovalCard.Spec): Int = app.fds.core.kernel.SelfGuard.during { guarded(spec, ApprovalCard.DENY) }
 
     /** silent：到时间没人回应时返回什么。task：手机里的智能体的任务，用户按停止时一起作废。 */
-    private fun guarded(spec: ApprovalCard.Spec, silent: Int, task: Boolean = false): Int {
+    private fun guarded(spec: ApprovalCard.Spec, silent: Int, task: Boolean = false, role: String? = null): Int {
         if (Looper.myLooper() == Looper.getMainLooper()) return ApprovalCard.DENY
         app.fds.tools.screen.TouchShield.releaseForUser(appContext)
         val decision = CompletableFuture<Int>()
+        if (role != null) { mine[decision] = role; decision.whenComplete { _, _ -> mine.remove(decision) } }
         if (task) { waits.add(decision); decision.whenComplete { _, _ -> waits.remove(decision) } }
         val req = PromptBridge.Req(spec.title, card = spec, approval = decision)
         // 没有悬浮窗权限时改用整页确认和通知，不能不声不响地当成用户拒绝

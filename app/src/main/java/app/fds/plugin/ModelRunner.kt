@@ -45,14 +45,17 @@ internal class ModelRunner(private val c: Context) {
         return door ?: throw IllegalStateException("「模型运行模块」没有启动，请再运行一次")
     }
 
+    /** 这个插件自己正在算、正在练。模块是大家共用的，没有在算就不去叫停，免得停掉别的插件的。 */
+    private val busy = java.util.concurrent.atomic.AtomicInteger(); @Volatile private var training = false
+
     private fun <T> call(code: Int, write: (Parcel) -> Unit, read: (Parcel) -> T): T {
-        val b = bind(); val data = Parcel.obtain(); val back = Parcel.obtain()
+        val b = bind(); val data = Parcel.obtain(); val back = Parcel.obtain(); busy.incrementAndGet()
         try {
             write(data)
             try { b.transact(code, data, back, 0) } catch (_: RemoteException) { door = null; throw Gone() }
             if (back.readInt() != 0) throw IllegalStateException("模型出错：" + back.readString())
             return read(back)
-        } finally { data.recycle(); back.recycle() }
+        } finally { busy.decrementAndGet(); data.recycle(); back.recycle() }
     }
 
     fun open(file: ParcelFileDescriptor, size: Long, use: String, threads: Int): Model = try { load(file, size, use, threads) } catch (e: Gone) {
@@ -83,15 +86,18 @@ internal class ModelRunner(private val c: Context) {
     val gym = object : VisionTrain.Gym {
         override fun start(data: java.io.File, options: String) {
             if (!OptionalPackage.MODEL.fresh(c)) throw IllegalStateException(OLD)
+            if (!gymUser.compareAndSet(null, this@ModelRunner) && gymUser.get() !== this@ModelRunner) throw IllegalStateException("另一个插件正在训练，等它练完再试")
+            training = true
             ParcelFileDescriptor.open(data, ParcelFileDescriptor.MODE_READ_ONLY).use { f -> call(ModelWire.TRAIN, { d -> f.writeToParcel(d, 0); d.writeLong(data.length()); d.writeString(options) }) { } } }
         override fun look() = call(ModelWire.LOOK, { }) { kotlinx.serialization.json.Json.parseToJsonElement(it.readString()!!) as kotlinx.serialization.json.JsonObject }
         override fun finish() = call(ModelWire.FINISH, { }) { }
-        override fun take() = call(ModelWire.TAKE, { }) { r -> val n = r.readInt(); SharedMemory.CREATOR.createFromParcel(r).use { m -> val from = m.mapReadOnly(); try { ByteArray(n).also { from.get(it) } } finally { SharedMemory.unmap(from) } } }
+        override fun take() = call(ModelWire.TAKE, { }) { r -> training = false; gymUser.compareAndSet(this@ModelRunner, null); val n = r.readInt(); SharedMemory.CREATOR.createFromParcel(r).use { m -> val from = m.mapReadOnly(); try { ByteArray(n).also { from.get(it) } } finally { SharedMemory.unmap(from) } } }
     }
 
     /** 从别的线程叫停正在算的那一次。算不停的，断开之后那边的进程会整个结束。 */
     fun stop() {
-        door?.let { b -> val d = Parcel.obtain(); val r = Parcel.obtain(); try { b.transact(ModelWire.STOP, d, r, 0) } catch (_: Exception) { } finally { d.recycle(); r.recycle() } }
+        if (busy.get() > 0 || training) door?.let { b -> val d = Parcel.obtain(); val r = Parcel.obtain(); try { b.transact(ModelWire.STOP, d, r, 0) } catch (_: Exception) { } finally { d.recycle(); r.recycle() } }
+        training = false; gymUser.compareAndSet(this, null)
         link?.let { try { c.unbindService(it) } catch (_: Exception) { } }; link = null; door = null
     }
     /** 运行结束时收尾。 */
@@ -100,6 +106,8 @@ internal class ModelRunner(private val c: Context) {
     @Synchronized fun drop(m: Model) { try { call(ModelWire.CLOSE, { it.writeInt(m.id) }) { } } catch (_: Exception) { } }
 
     companion object {
+        /** 模块一次只练一个。 */
+        private val gymUser = java.util.concurrent.atomic.AtomicReference<ModelRunner?>()
         /** 界面靠这几个字认出「要先下载模块」，给出下载的入口。 */
         const val NAME = "模型运行模块"
         const val MISSING = "要先下载「$NAME」，插件才能在手机上运行模型"

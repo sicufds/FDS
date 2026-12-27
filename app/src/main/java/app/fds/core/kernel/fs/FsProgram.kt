@@ -275,6 +275,4 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
         } finally { app.fds.update.UpgradeGate.exit() }
     }
 
-    @Suppress("unused")
-    private fun unusedImports() = buildJsonArray { add("") }
 }

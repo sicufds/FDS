@@ -24,32 +24,6 @@ private fun openLink(c: Context, url: String) {
     }
 }
 
-/** 一步步教你拿到某家服务商的 API Key：注册 → 充值 → 创建 Key → 复制 → 回来粘贴。 */
-@Composable
-fun KeyGuide(providerId: String) {
-    val context = LocalContext.current
-    val p = Providers.byId(providerId)
-    val l = Providers.links(providerId)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("还没有 " + p.name + " 的 API Key？照下面做：", style = MaterialTheme.typography.titleSmall)
-        if (l == null) {
-            Text("到你使用的服务商官网注册、充值、创建 API Key，复制后粘贴到下面。", style = MaterialTheme.typography.bodySmall)
-            return@Column
-        }
-        Text(l.tip, style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { openLink(context, l.site) }) { Text("① 打开官网注册") }
-            if (l.topUp != null) TextButton(onClick = { openLink(context, l.topUp) }) { Text("② 充值") }
-            TextButton(onClick = { openLink(context, l.keys) }) { Text(if (l.topUp != null) "③ 创建 Key" else "② 创建 Key") }
-        }
-        Text(
-            "创建后会显示一串以 sk- 之类开头的 Key，只显示一次：长按复制，回到 FDS 粘贴并保存。Key 就像银行卡密码，不要发给别人；FDS 只加密保存在这部手机上。",
-            style = MaterialTheme.typography.bodySmall
-        )
-        Text("官网页面可能改版，找不到入口就在官网里找“API Key / 密钥”。", style = MaterialTheme.typography.bodySmall)
-    }
-}
-
 /** 新手引导里用：几家常见服务商，一键打开官网。 */
 @Composable
 fun KeyGuideStarter() {

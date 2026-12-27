@@ -94,50 +94,8 @@ object WorkExam {
         }
     }
 
-    /** 考题用的小坦克：2 帧，灰车身 + 蓝色条纹 + 亮边，透明底。 */
-    fun makeTank(f: File) {
-        val b = android.graphics.Bitmap.createBitmap(80, 40, android.graphics.Bitmap.Config.ARGB_8888)
-        for (fr in 0..1) for (y in 6 until 34) for (x in 6 until 34) {
-            val c = when {
-                y in 16..20 -> android.graphics.Color.rgb(40, 80, 200)
-                x == 6 || y == 6 -> android.graphics.Color.rgb(230, 230, 230)
-                (x + y + fr) % 7 == 0 -> android.graphics.Color.rgb(90, 90, 90)
-                else -> android.graphics.Color.rgb(130, 130, 130)
-            }
-            b.setPixel(fr * 40 + x, y, c)
-        }
-        f.parentFile?.mkdirs()
-        f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
     private fun px(b: android.graphics.Bitmap): IntArray { val a = IntArray(b.width * b.height); b.getPixels(a, 0, b.width, 0, 0, b.width, b.height); return a }
     private fun opaque(p: Int) = (p ushr 24) > 20
-
-    /** 贴图变体题：在 tex/ 里找出红色版、精英版、残骸，按数字规则判分。 */
-    fun checkTex(orig: File, dir: File): String? {
-        val o = BitmapFactory.decodeFile(orig.path) ?: return "原图 tank.png 不见了"
-        val op = px(o)
-        if (op[17 * 80 + 10] != android.graphics.Color.rgb(40, 80, 200)) return "原图被改动了"
-        val outs = dir.listFiles()?.filter { it.extension.lowercase() == "png" && !it.name.contains("preview") }.orEmpty()
-            .mapNotNull { BitmapFactory.decodeFile(it.path)?.takeIf { b -> b.width == 80 && b.height == 40 } }
-        if (outs.isEmpty()) return "files/exam/tex/ 里没有和原图一样大（80×40）的图"
-        val n0 = op.count { opaque(it) }.toDouble()
-        var red = false; var elite = false; var wreck = false
-        for (b in outs) {
-            val p = px(b)
-            val stripe = p[17 * 80 + 10]
-            val r = stripe shr 16 and 255; val g = stripe shr 8 and 255; val bl = stripe and 255
-            if (opaque(stripe) && r > 120 && r > g * 1.6 && r > bl * 1.6) red = true
-            val changed = op.indices.count { opaque(op[it]) && opaque(p[it]) && kotlin.math.abs((op[it] shr 16 and 255) - (p[it] shr 16 and 255)) + kotlin.math.abs((op[it] shr 8 and 255) - (p[it] shr 8 and 255)) + kotlin.math.abs((op[it] and 255) - (p[it] and 255)) > 40 } / n0
-            // 金色：偏暖的亮色（红明显高于蓝）。精英是和原色混合的，蓝通道不会很低
-            val gold = p.count { opaque(it) && (it shr 16 and 255) > 160 && (it shr 8 and 255) > 110 && (it shr 16 and 255) - (it and 255) > 50 }
-            if (gold > 0 && changed in 0.02..0.2) elite = true
-            val lost = 1 - p.count { opaque(it) } / n0
-            if (lost in 0.02..0.25) wreck = true
-        }
-        val miss = listOfNotNull(if (!red) "红色版" else null, if (!elite) "精英版（金边 2%~20%）" else null, if (!wreck) "残骸（烧穿 2%~25%）" else null)
-        return if (miss.isEmpty()) null else "没做对：" + miss.joinToString("、")
-    }
 
     // ---------- 检查（纯逻辑尽量在这里，方便测试）：null = 通过 ----------
 

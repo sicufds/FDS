@@ -122,7 +122,7 @@ class LauncherDeviceTest {
 
             // 只发真实触摸、不接手：用来分清是谁影响了后面的测试
             if (InstrumentationRegistry.getArguments().getString("touch") == "probe") return
-            TouchLink.start(ctx); TouchLink.onHand = { hands.add(it) }; Thread.sleep(300); seen.clear()
+            TouchLink.start(ctx, this); TouchLink.onHand = { hands.add(it) }; Thread.sleep(300); seen.clear()
             down(panel, hx + 20, y + 30); until("felt", 5_000) { hands.any { it.kind == 0 } }; val h0 = hands.first { it.kind == 0 }; note("touch: felt at ${h0.x},${h0.y}, wanted ${hx + 20},${y + 30}")
             assertTrue(kotlin.math.abs(h0.x - hx - 20) <= 3 && kotlin.math.abs(h0.y - y - 30) <= 3); assertEquals("只看不接手", 1, seen.count { it.act == 0 })
             // 手还按着：先不接，等它离开
@@ -147,9 +147,9 @@ class LauncherDeviceTest {
             // 还回去以后，触摸屏直接归系统
             TouchLink.join(false); until("given back", 5_000) { !TouchLink.joined }; Thread.sleep(300); seen.clear(); down(panel, hx, y); up(panel); until("native again", 5_000) { seen.size >= 2 }; note("touch: native again device ${seen[0].dev}"); assertTrue(seen[0].dev > 0)
             // FDS 突然没了：触摸屏自己回来
-            TouchLink.join(true); until("joined again", 5_000) { TouchLink.joined }; TouchLink.stop(); Thread.sleep(800); seen.clear(); down(panel, hx, y); up(panel); until("native after a drop", 5_000) { seen.isNotEmpty() }; assertTrue(seen[0].dev > 0)
+            TouchLink.join(true); until("joined again", 5_000) { TouchLink.joined }; TouchLink.quit(this); Thread.sleep(800); seen.clear(); down(panel, hx, y); up(panel); until("native after a drop", 5_000) { seen.isNotEmpty() }; assertTrue(seen[0].dev > 0)
             // 模拟器的键盘碰到真实触摸后，会弹出整屏的「试试手写笔」教程，挡住后面的测试
-        } finally { sh("settings put secure stylus_handwriting_enabled 0"); app.fds.tools.screen.HeldFingers.letGo("测试结束"); TouchLink.stop(); inst.runOnMainSync { pad?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) } }; sh("settings put secure enabled_accessibility_services null"); sh("settings put secure accessibility_enabled 0") }
+        } finally { sh("settings put secure stylus_handwriting_enabled 0"); app.fds.tools.screen.HeldFingers.letGo("测试结束"); TouchLink.quit(this); inst.runOnMainSync { pad?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) } }; sh("settings put secure enabled_accessibility_services null"); sh("settings put secure accessibility_enabled 0") }
     }
 
     @Test fun aBrowserOnAScreenNobodySees() = app.fds.browse.BrowserCheck.run(ctx, { inst.runOnMainSync(it) }) { note(it) }

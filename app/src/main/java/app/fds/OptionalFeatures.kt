@@ -29,6 +29,4 @@ object OptionalFeatures {
     /** 这个工具属于哪个可选功能；不属于任何可选功能返回 null。 */
     fun featureOf(toolId: String): Feature? = ALL.firstOrNull { toolId in it.tools }
 
-    /** 工具现在能不能用（所属功能关了就不能）。 */
-    fun toolAllowed(ctx: Context, toolId: String): Boolean = featureOf(toolId)?.let { isOn(ctx, it.id) } ?: true
 }

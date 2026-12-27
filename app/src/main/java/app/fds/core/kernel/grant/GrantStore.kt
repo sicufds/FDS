@@ -312,8 +312,9 @@ object Grants {
     )
     val local = Subject.LocalAgent("fds-app")
     /** Current task handle (for pinning BEFORE an approval is shown). */
-    @Volatile var current: TaskHandle? = null
-        private set
+    @Volatile private var task: TaskHandle? = null
+    /** 插件不占这个位置，智能体的任务同时在跑时，它的步骤也不能算到那个任务头上。 */
+    val current: TaskHandle? get() = if (app.fds.plugin.Plugins.caller != null) null else task
     fun epoch(): Long = app.fds.core.execution.RequestCoordinator.stopEpoch
     // Resolve package identity and directories outside both locks. Never sample
     // a newer stop epoch or consent to authorize an older scope.
@@ -323,13 +324,13 @@ object Grants {
         val scope = resolve(expected.enabled)
         val subject = roleId?.let { Subject.LocalAgent("role:$it") } ?: local
         return synchronized(this) {
-            store.beginPinnedTask(subject, stop, scope, expected)?.also { current = it }
+            store.beginPinnedTask(subject, stop, scope, expected)?.also { task = it }
         }
     }
 
     /** Policy edits revoke only the matching role's active lease. */
     @Synchronized internal fun revokeRole(roleId: String) {
-        val h = current ?: return
+        val h = task ?: return
         if (h.subject == Subject.LocalAgent("role:$roleId")) endTask(h)
     }
     /** Ends exactly this task; an old task can never revoke a newer one. */
@@ -337,6 +338,6 @@ object Grants {
     fun endTask(h: TaskHandle?) {
         if (h == null) return
         store.endTask(h)
-        if (current === h) current = null
+        if (task === h) task = null
     }
 }

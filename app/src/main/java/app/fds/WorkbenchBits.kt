@@ -44,21 +44,6 @@ object Workbench {
     )
 }
 
-/** B：三个小数字。 */
-@Composable
-fun StatTiles(items: List<Pair<String, String>>, onTap: (Int) -> Unit = {}) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((k, it) in items.withIndex()) Column(
-            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.secondaryContainer)
-                .clickable { onTap(k) }.padding(10.dp)
-        ) {
-            Text(it.first, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-            Text(it.second, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
-        }
-    }
-}
-
 /** C：她边做边汇报的话，竖线时间线，最后一条是正在做的。 */
 @Composable
 fun ThoughtTimeline(done: Boolean = false) {

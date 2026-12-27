@@ -120,7 +120,7 @@ internal object Plugins {
         val p = get(c, id)
         dir(c, id).deleteRecursively()
         if (p != null) Principals.remove(c, p.subject)
-        PluginAuto.put(c, id, null); LiveShare.put(c, id, false)
+        PluginAuto.put(c, id, null); LiveShare.put(c, id, false); PluginConsole.forget(id)
         changes.value++
     }
 
@@ -133,8 +133,6 @@ internal object Plugins {
 
     // ---- 正在运行 ----
 
-    /** 正在运行的插件的身份。弹窗和记录用它写明是谁，不能写成当前的智能体。 */
-    @Volatile var running: String? = null
-        private set
-    fun <T> during(role: String, block: () -> T): T { running = role; try { return block() } finally { running = null } }
+    /** 这一步是哪个插件在做；不是插件就返回空。弹窗和记录用它写明是谁，不能写成当前的智能体。 */
+    val caller: String? get() = app.fds.Workspaces.currentId().takeIf(::isRole)
 }

@@ -42,18 +42,21 @@ class ModelDeviceTest {
         File(dir, "mean.onnx").writeBytes(java.util.Base64.getDecoder().decode(MODEL)); File(dir, "find.onnx").writeBytes(java.util.Base64.getDecoder().decode(FIND)); File(dir, "bad.onnx").writeText("这不是模型")
         val b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(51, 102, 204)) }; File(dir, "a.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+    /** 正在看的那个插件的输出。 */
+    @Volatile private var cur = "none"
+    private fun con() = PluginConsole.of(cur)
     @After fun tearDown() {
-        app.runner.cancel(); dir.deleteRecursively(); Plugins.all(ctx).forEach { Plugins.remove(ctx, it.id) }
+        app.runner.stopAll(); dir.deleteRecursively(); Plugins.all(ctx).forEach { Plugins.remove(ctx, it.id) }
         prefs.edit().apply { for ((k, v) in saved) if (v == null) remove(k) else putString(k, v) }.commit()
         // 「所有文件」权限不收回：一收回，系统会当场结束这个应用，测试也跟着断
     }
     private fun plugin(vararg x: PluginPermission): Plugins.Plugin { val p = Plugins.create(ctx, "认一认"); Plugins.saveAbout(ctx, p.id) { it.copy(permissions = x.toSet()) }
         assertTrue(prefs.edit().putString("cage_records_v1", JsonObject(mapOf(p.subject to Cage.encode(CageRecord(Level.T)))).toString()).commit()); Principals.invalidate(p.subject); return Plugins.get(ctx, p.id)!! }
     private fun run(p: Plugins.Plugin, code: String, wait: Long = 90): Pair<String, List<String>> {
-        val end = System.currentTimeMillis() + 15_000; while (app.runner.taskBusy && System.currentTimeMillis() < end) Thread.sleep(50)
-        inst.runOnMainSync { PluginConsole.begin(p.id) }; val done = CountDownLatch(1); var said = ""
+        val end = System.currentTimeMillis() + 15_000; while (app.runner.plugins.busy && System.currentTimeMillis() < end) Thread.sleep(50)
+        cur = p.id; inst.runOnMainSync { con().begin() }; val done = CountDownLatch(1); var said = ""
         assertTrue(app.runner.startPlugin(PluginRun(p, code)) { said = it; done.countDown() }); assertTrue("no answer", done.await(wait, TimeUnit.SECONDS)); inst.waitForIdleSync(); Thread.sleep(200)
-        return said to PluginConsole.lines.toList()
+        return said to con().lines.toList()
     }
 
     /** 打包、用户挑、导入、马上用、分享。系统的选择器和分享面板用固定的回答代替，其余都是真的。 */
@@ -86,7 +89,7 @@ class ModelDeviceTest {
         // 没有选就关掉：是 null，不是出错
         m = answer(android.app.Activity.RESULT_CANCELED, null); val (_, out3) = try { run(p, "print(await file.pick('any'))\nprint((await file.pick({many: true})).length)") } finally { inst.removeMonitor(m) }; assertEquals(listOf("null", "0"), out3)
         // 没写明「手机文件」的，选择器都不会打开
-        val (said4, _) = run(plugin(PluginPermission.MODEL), "await file.pick('any')"); assertTrue(said4, "手机文件" in said4 || PluginConsole.result?.message.orEmpty().contains("手机文件"))
+        val (said4, _) = run(plugin(PluginPermission.MODEL), "await file.pick('any')"); assertTrue(said4, "手机文件" in said4 || con().result?.message.orEmpty().contains("手机文件"))
         // 分享：打开的是系统面板，几个文件一起
         val tool = FsShareTool(ctx); val w = inst.addMonitor(android.content.IntentFilter(android.content.Intent.ACTION_CHOOSER), android.app.Instrumentation.ActivityResult(0, null), true)
         try { tool.execute(kotlinx.serialization.json.buildJsonObject { put("paths", kotlinx.serialization.json.JsonArray(listOf("$at/a.png", "$at/方案.zip").map { kotlinx.serialization.json.JsonPrimitive(it) })) }); assertEquals(1, w.hits) } finally { inst.removeMonitor(w) }
@@ -115,7 +118,7 @@ class ModelDeviceTest {
         android.util.Log.i("FdsModel", "NOTICE train: $out"); assertEquals("$out", "插件运行完成", said); assertTrue("$out", out.any { it.startsWith("progress true, 160 steps") } && "file $at/tiny/model-1.onnx" in out && out.any { it.startsWith("new true") })
         val s = Regex("score (\\d+)/(\\d+) extra (\\d+)").find(out.first { it.startsWith("score") })!!.groupValues.drop(1).map { it.toInt() }; assertTrue("$out", s[0] >= s[1] * 3 / 4)
         // 练到一半停掉：马上停，不留半个模型
-        val begun = System.currentTimeMillis(); val p = plugin(PluginPermission.MODEL, PluginPermission.FILES); Thread { Thread.sleep(6_000); app.runner.cancel() }.start(); run(p, "const s = await vision.dataset('$at/tiny', {classes: ['方块']})\nawait s.train({size: 256, steps: 20000})")
+        val begun = System.currentTimeMillis(); val p = plugin(PluginPermission.MODEL, PluginPermission.FILES); Thread { Thread.sleep(6_000); app.runner.stopAll() }.start(); run(p, "const s = await vision.dataset('$at/tiny', {classes: ['方块']})\nawait s.train({size: 256, steps: 20000})")
         assertTrue(System.currentTimeMillis() - begun < 30_000); assertEquals(listOf("model-1.onnx"), File(dir, "tiny").list()!!.filter { it.startsWith("model") })
     }
 

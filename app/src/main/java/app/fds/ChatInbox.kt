@@ -96,24 +96,9 @@ object ChatInbox {
         save(p, list)
     }
 
-    @Synchronized
-    fun noteSent(p: SharedPreferences, to: Msg, text: String) {
-        save(p, merge(all(p), Msg(to.pkg, to.twin, to.chat, ME, text.take(500), System.currentTimeMillis(), true)).first)
-    }
-
-    /** 出门时给 AI 的一句话（没有未读就是空）。 */
-    fun unreadLine(p: SharedPreferences): String {
-        val u = unread(p)
-        if (u.isEmpty()) return ""
-        val chats = u.map { it.chat }.distinct()
-        return "QQ 上有 " + u.size + " 条未读（" + chats.take(4).joinToString("、") + "），用 social.inbox 看、social.reply 回，不用打开 QQ 翻找"
-    }
-
     // ---------- 通知 ----------
 
     private val intents = ConcurrentHashMap<String, PendingIntent>()
-
-    fun intentFor(chatKey: String): PendingIntent? = intents[chatKey]
 
     /** 这个应用（原版/分身）登录的是不是 AI 自己的账号。 */
     fun aiAccount(p: SharedPreferences, pkg: String, twin: Boolean): Boolean =

@@ -1,21 +1,12 @@
 package app.fds.tools.ext
 
 import android.content.Context
-import android.util.Base64
-import app.fds.core.ai.KeyVault
 import app.fds.core.tool.ApprovalMode
-import app.fds.core.tool.Capability
 import app.fds.core.tool.ErrorCodes
 import app.fds.core.tool.RiskLevel
 import app.fds.core.tool.Tool
 import app.fds.core.tool.ToolDescriptor
 import app.fds.core.tool.ToolException
-import app.fds.tools.device.CodeWorkspace
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -24,136 +15,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
-/** 1.9.6 外接能力：生图、识别物体。和看图一样，钥匙在 KeyVault，AI 拿不到。 */
-object ExtMore {
-    const val SLOT_GEN = "ext_gen"
-    const val GEN_URL = "ext_gen_url"
-    const val GEN_MODEL = "ext_gen_model"
-    const val SLOT_DET = "ext_det"
-    const val DET_URL = "ext_det_url"
-
-    val GEN_PRESETS = listOf(
-        ExtModels.Preset("doubao", "豆包·Seedream", "https://ark.cn-beijing.volces.com/api/v3", "doubao-seedream-3-0-t2i-250415", "火山方舟申请钥匙；中文描述效果好"),
-        ExtModels.Preset("silicon", "硅基流动", "https://api.siliconflow.cn/v1", "Kwai-Kolors/Kolors", "国内直连，有免费额度"),
-        ExtModels.Preset("openai", "OpenAI", "https://api.openai.com/v1", "gpt-image-1", "海外"),
-        ExtModels.Preset("custom", "其他（自己填）", "", "", "OpenAI 兼容的 /images/generations 接口")
-    )
-
-    fun genReady(ctx: Context, v: KeyVault): Boolean {
-        val p = ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-        return v.hasKey(SLOT_GEN) && !p.getString(GEN_URL, "").isNullOrBlank() && !p.getString(GEN_MODEL, "").isNullOrBlank()
-    }
-
-    fun detReady(ctx: Context): Boolean =
-        !ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getString(DET_URL, "").isNullOrBlank()
-
-    /** 纯逻辑：生图请求体（gpt-image 系列不接受 response_format）。 */
-    fun genBody(model: String, prompt: String, size: String): String = buildJsonObject {
-        put("model", model); put("prompt", prompt); put("n", 1); put("size", size)
-        if (!model.startsWith("gpt-image")) put("response_format", "b64_json")
-    }.toString()
-
-    /** 纯逻辑：从回复里取 (b64, url) 或报错。 */
-    fun genParse(raw: String): Triple<String?, String?, String?> {
-        val j = try { Json.parseToJsonElement(raw) as? JsonObject } catch (e: Exception) { null }
-            ?: return Triple(null, null, "生图服务返回读不懂：" + raw.take(160))
-        val first = ((j["data"] as? JsonArray)?.firstOrNull() as? JsonObject)
-            ?: ((j["images"] as? JsonArray)?.firstOrNull() as? JsonObject)
-        val b64 = (first?.get("b64_json") as? JsonPrimitive)?.contentOrNull
-        val url = (first?.get("url") as? JsonPrimitive)?.contentOrNull
-        if (b64 != null || url != null) return Triple(b64, url, null)
-        val err = ((j["error"] as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull ?: (j["message"] as? JsonPrimitive)?.contentOrNull
-        return Triple(null, null, "生图失败：" + (err ?: raw.take(160)))
-    }
-
-    /** 只允许这几种尺寸，别的换成最接近的方图。 */
-    fun size(s: String): String = if (Regex("\\d{3,4}x\\d{3,4}").matches(s.trim())) s.trim() else "1024x1024"
-
-    fun post(url: String, key: String?, body: String, timeout: Int = 120_000): Pair<Int, String> {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.requestMethod = "POST"; c.connectTimeout = 20_000; c.readTimeout = timeout; c.doOutput = true
-        c.setRequestProperty("Content-Type", "application/json")
-        if (!key.isNullOrBlank()) c.setRequestProperty("Authorization", "Bearer $key")
-        c.outputStream.use { it.write(body.toByteArray()) }
-        val code = c.responseCode
-        val raw = (if (code in 200..299) c.inputStream else (c.errorStream ?: c.inputStream)).bufferedReader().use { it.readText() }
-        return code to raw
-    }
-}
-
 private fun eArg(a: JsonObject, k: String) = (a[k] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
 private fun eStr() = buildJsonObject { put("type", "string") }
-
-class ImageGenTool(private val context: Context, private val vault: KeyVault) : Tool {
-    override val descriptor = ToolDescriptor(
-        id = "image.gen", version = 1, name = "生图",
-        description = "按描述画一张新图，存到工作区 files/gen/。接了生图模型就用它；没接就自动用网页版 AI（默认 ChatGPT 网页版）画并把图取回来——用户说“用网页版画”就是调它。" +
-            "prompt 写清楚主体、风格、配色、视角；" +
-            "size 如 1024x1024；name 是保存的文件名。会花用户的钱，每次先问用户。画完有 vision.look 就用它看一眼。",
-        inputSchema = buildJsonObject {
-            put("type", "object")
-            put("properties", buildJsonObject { put("prompt", eStr()); put("size", eStr()); put("name", eStr()) })
-            put("required", buildJsonArray { add("prompt") })
-        },
-        risk = RiskLevel.MEDIUM, requiredCapabilities = setOf(Capability.LAUNCH_APPS),
-        approval = ApprovalMode.ALWAYS, timeoutMs = 180_000, readOnly = false
-    )
-
-    override fun describeAction(arguments: JsonObject): String = "用生图模型画一张图（会用到你的生图额度）：" + eArg(arguments, "prompt").take(100)
-
-    override fun execute(arguments: JsonObject): JsonObject {
-        val prompt = eArg(arguments, "prompt").ifEmpty { throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "prompt 不能为空") }
-        if (!ExtMore.genReady(context, vault)) return viaWeb(prompt, eArg(arguments, "name"))
-        val p = context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-        val base = p.getString(ExtMore.GEN_URL, "").orEmpty().trim().trimEnd('/')
-        val url = if (base.endsWith("/images/generations")) base else "$base/images/generations"
-        val (code, raw) = try { ExtMore.post(url, vault.load(ExtMore.SLOT_GEN), ExtMore.genBody(p.getString(ExtMore.GEN_MODEL, "").orEmpty(), prompt, ExtMore.size(eArg(arguments, "size")))) }
-            catch (e: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "连不上生图服务：" + (e.message ?: "").take(120)) }
-        val (b64, link, err) = ExtMore.genParse(raw)
-        if (err != null) throw ToolException(ErrorCodes.EXECUTION_FAILED, (if (code == 401 || code == 403) "钥匙不对或没开通。" else "") + err)
-        val bytes = if (b64 != null) Base64.decode(b64, Base64.DEFAULT) else try {
-            (URL(link).openConnection() as HttpURLConnection).run { connectTimeout = 20_000; readTimeout = 60_000; inputStream.use { it.readBytes() } }
-        } catch (e: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "图画好了但下载失败：" + (e.message ?: "").take(100)) }
-        val name = app.fds.tools.files.DataFiles.safeName(eArg(arguments, "name").ifEmpty { "gen_" + System.currentTimeMillis() % 100000 + ".png" })
-        val dir = File(CodeWorkspace.root(context), "files/gen").also { it.mkdirs() }
-        val out = File(dir, if (name.contains('.')) name else "$name.png")
-        out.writeBytes(bytes)
-        return buildJsonObject { put("saved", "files/gen/" + out.name); put("bytes", out.length()) }
-    }
-
-    /**
-     * 1.9.38：没接生图模型时，用网页版 AI 画（默认 ChatGPT，可在设置里换），把画好的图取回工作区。
-     * 取图是通用做法（找页面里新出现的大图），豆包、Gemini、元宝等会画图的网站也能用。
-     */
-    private fun viaWeb(prompt: String, name: String): JsonObject {
-        val p = context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-        val site = p.getString("web_gen_site", null) ?: "chatgpt"
-        val ses = app.fds.webai.WebAiManager.session(context, site)
-            ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "没接生图模型，也找不到网页版「$site」的配置")
-        val dir = File(CodeWorkspace.root(context), "files/gen").also { it.mkdirs() }
-        val ask = "请直接画一张图（只要图，不用解释）：" + prompt
-        val (r, files) = ses.askForImages(ask, dir)
-        if (files.isEmpty()) {
-            val why = when (r.status) {
-                "NEED_LOGIN" -> "网页版还没登录，已展开网页，请用户登录后重试"
-                "NEED_HUMAN" -> "网站要人工验证，已展开网页"
-                "LIMIT" -> "网站的画图额度用完了：" + r.detail.take(80)
-                else -> "网页里没等到画好的图（" + r.status + "：" + (r.detail.ifEmpty { r.text }).take(80) + "）"
-            }
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "用网页版 $site 画图没成：$why")
-        }
-        val base = app.fds.tools.files.DataFiles.safeName(name.ifEmpty { "gen_" + System.currentTimeMillis() % 100000 }).substringBeforeLast('.')
-        val saved = files.mapIndexed { i, f ->
-            val t = File(dir, base + (if (i == 0) "" else "_$i") + ".png")
-            if (t.exists()) t.delete(); f.renameTo(t); "files/gen/" + t.name
-        }
-        return buildJsonObject {
-            put("saved", saved.first())
-            put("all", kotlinx.serialization.json.JsonArray(saved.map { kotlinx.serialization.json.JsonPrimitive(it) }))
-            put("via", "网页版 $site")
-        }
-    }
-}
 
 /**
  * 1.9.47 请教网页版 AI：在后台的网页窗里（不碰用户屏幕、不打开别的应用）问 ChatGPT/DeepSeek 等一个问题，把回答取回来。
@@ -254,42 +117,4 @@ class WebAskResultTool : Tool {
     override fun describeAction(arguments: JsonObject): String = "取网页 AI 的回答"
     override fun execute(arguments: JsonObject): JsonObject =
         WebAskJobs.jobs[eArg(arguments, "job")] ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这个任务号（FDS 重启后会清空）")
-}
-
-class DetectTool(private val context: Context, private val vault: KeyVault) : Tool {
-    override val descriptor = ToolDescriptor(
-        id = "vision.detect", version = 1, name = "识别物体",
-        description = "找出图里有哪些东西、各在什么位置（返回物体名和框）。用户接了自己的识别服务（如 YOLO）就用它，没接就用看图模型估一个。" +
-            "path：工作区 files/… 或手机路径；target：想找什么（可空）。图会发给外部服务，先问用户。",
-        inputSchema = buildJsonObject {
-            put("type", "object")
-            put("properties", buildJsonObject { put("path", eStr()); put("target", eStr()) })
-            put("required", buildJsonArray { add("path") })
-        },
-        risk = RiskLevel.MEDIUM, requiredCapabilities = setOf(Capability.LAUNCH_APPS),
-        approval = ApprovalMode.ALWAYS, timeoutMs = 120_000, readOnly = true
-    )
-
-    override fun describeAction(arguments: JsonObject): String = "把图片 " + eArg(arguments, "path").substringAfterLast('/') + " 发去识别物体" +
-        eArg(arguments, "target").let { if (it.isEmpty()) "" else "（找：$it）" }
-
-    override fun execute(arguments: JsonObject): JsonObject {
-        val path = eArg(arguments, "path")
-        val target = eArg(arguments, "target")
-        val f = if (path.startsWith("files/")) CodeWorkspace.resolve(context, path) else app.fds.tools.files.FsGuard.resolve(context, path)
-        if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "图片不存在：$path")
-        if (ExtMore.detReady(context)) {
-            val p = context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-            val body = buildJsonObject { put("image", ExtModels.jpegBase64(f, 1280)); put("target", target) }.toString()
-            val (code, raw) = try { ExtMore.post(p.getString(ExtMore.DET_URL, "").orEmpty(), vault.load(ExtMore.SLOT_DET), body, 60_000) }
-                catch (e: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "连不上识别服务：" + (e.message ?: "").take(120)) }
-            if (code !in 200..299) throw ToolException(ErrorCodes.EXECUTION_FAILED, "识别服务报错（$code）：" + raw.take(200))
-            return buildJsonObject { put("by", "你的识别服务"); put("result", raw.take(4000)) }
-        }
-        if (!ExtModels.usable(context, vault)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "还没接识别服务或看图模型（「我的」→ 当前模型 → 看图、画图、识别物体）")
-        val q = "找出图里" + (if (target.isEmpty()) "所有明显的物体" else "的「$target」") +
-            "。只用 JSON 回答：{\"objects\":[{\"name\":\"名字\",\"box\":[左,上,右,下]}]}，box 用 0~1 的比例坐标（左上角是 0,0）。不确定的不要写。"
-        val ans = try { ExtModels.ask(context, vault, q, f) } catch (e: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "连不上看图模型：" + (e.message ?: "").take(120)) }
-        return buildJsonObject { put("by", "看图模型（估计值，没有 YOLO 准）"); put("result", ans.take(4000)) }
-    }
 }

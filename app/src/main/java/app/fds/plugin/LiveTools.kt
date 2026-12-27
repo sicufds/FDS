@@ -24,7 +24,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /** 正在运行的插件才能用下面几个工具。智能体的清单里没有它们，硬调也到不了这里。 */
-private fun desk(): LiveDesk = LiveDesk.now?.takeIf { it.subject == CageRuntime.caller()?.subject } ?: throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "只有正在运行的插件能用")
+private fun desk(): LiveDesk = LiveDesk.of(CageRuntime.caller()?.subject) ?: throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "只有正在运行的插件能用")
 private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
 private fun path(vararg more: String) = buildJsonObject { put("type", "object"); put("properties", buildJsonObject { for (k in listOf("path") + more) put(k, buildJsonObject { put("type", "string"); put("maxLength", 300) }) })
     put("required", buildJsonArray { add(JsonPrimitive("path")) }); put("additionalProperties", false) }

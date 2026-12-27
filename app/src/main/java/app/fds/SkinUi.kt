@@ -332,11 +332,3 @@ internal fun SkinLink(name: String, note: String = "", value: String = "", icon:
         if (arrow) { Spacer(Modifier.width(8.dp)); GlyphIcon(Glyph.next, s.muted, 16) }
     }
 }
-
-/** 一格对应一个真实单位：0 = 没到，1 = 完成，2 = 进行中。 */
-@Composable
-internal fun Cells(states: List<Int>, full: Int, now: Int, empty: Int, height: Int = 11) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (states.size > 30) 2.dp else 3.dp)) {
-        for (k in states) Box(Modifier.weight(1f).height(height.dp).then(if (k == 0) Modifier.border(1.5.dp, Color(empty)) else Modifier.background(Color(if (k == 2) now else full))))
-    }
-}

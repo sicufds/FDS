@@ -218,7 +218,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
 
     private fun touch(mode: String) {
         val c = out.context ?: throw No("这里不能用"); step("screen.touch", buildJsonObject { put("mode", mode) })
-        app.fds.launcher.TouchLink.start(c); app.fds.launcher.TouchLink.onHand = ::felt
+        app.fds.launcher.TouchLink.start(c, this); app.fds.launcher.TouchLink.onHand = ::felt
         if (toucher?.isAlive == true) return
         toucher = Thread({ try { while (!out.stopped && app.fds.launcher.TouchLink.open) {
             val ok = try { out.within { mayTouch() } } catch (e: InterruptedException) { throw e } catch (_: Exception) { false }
@@ -249,7 +249,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     }
     /** 没人用了就断开。 */
     private fun rest() { if (watchers.isEmpty() && !together) quit() }
-    private fun quit() { together = false; watchers.clear(); toucher?.interrupt(); toucher = null; app.fds.launcher.TouchLink.stop() }
+    private fun quit() { together = false; watchers.clear(); toucher?.interrupt(); toucher = null; app.fds.launcher.TouchLink.quit(this) }
 
     /** 用户同意了按住：真的按下去，并记住同意的是哪些应用。只由 [HoldTool] 调用。 */
     fun holding(s: FdsAccessibilityService, at: List<Strokes.P>, scope: CageRuntime.Scope?, apps: Set<String>) {
@@ -379,8 +379,11 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         put("bounds", VisionSession.box(VisionSession.bounds(f))); put("epoch", stamps[id]?.first ?: 0) } }
 
     companion object {
-        /** 正在运行的插件。同一时间只有一个。 */
-        @Volatile var now: LiveDesk? = null
+        /** 正在运行的插件，各有各的，按身份找。 */
+        private val all = java.util.concurrent.ConcurrentHashMap<String, LiveDesk>()
+        fun of(subject: String?): LiveDesk? = subject?.let(all::get)
+        fun put(d: LiveDesk) { all[d.subject] = d }
+        fun remove(d: LiveDesk) { all.remove(d.subject, d) }
         private const val LONGEST = 10_000
         private const val FRAMES = 4; private const val PICTURES = 500; private const val MODELS = 4; private const val PIXELS = 20_000_000L; private const val STILL = 1_000_000_000L
         /** 切换应用的动画时间，毫秒。 */

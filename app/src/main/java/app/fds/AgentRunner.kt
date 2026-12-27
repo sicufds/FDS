@@ -34,6 +34,8 @@ interface Approver {
 
     /** 用户按了停止：正在等的确认当场作废。 */
     fun abort() {}
+    /** 只作废这个插件正在等的确认。 */
+    fun abort(role: String) {}
 }
 
 class AgentRunner(
@@ -272,10 +274,10 @@ class AgentRunner(
         task: String,
         onEvent: (String) -> Unit,
         onDone: (String) -> Unit
-    ): Boolean = admit(task, onEvent, onDone, null, RemoteCaller.active)
+    ): Boolean = admit(task, onEvent, onDone, RemoteCaller.active)
 
     /** 到点回来接着做。far：当初那件事追到头是不是手机外面的 AI 派的。 */
-    fun comeBack(task: String, far: Boolean, refused: (String) -> Unit): Boolean = admit(task, { }, refused, null, far)
+    fun comeBack(task: String, far: Boolean, refused: (String) -> Unit): Boolean = admit(task, { }, refused, far)
 
     /** 用户点了停止，任务正在收尾。 */
     val stopping get() = cancelRequested
@@ -283,11 +285,14 @@ class AgentRunner(
     @Volatile var far = false
         private set
 
-    /** 用户点了插件的「运行」。和智能体的任务共用同一个运行槽、停止按钮和收尾，只是身份换成这个插件自己。 */
-    internal fun startPlugin(run: app.fds.plugin.PluginRun, onDone: (String) -> Unit): Boolean =
-        admit("运行插件「" + run.plugin.manifest.title + "」", { }, onDone, run)
+    /** 正在跑的插件，和智能体的任务各跑各的。 */
+    internal val plugins = app.fds.plugin.PluginLanes(core, approver, log, ::grantScope, ::loadSwitches) { taskBusy }
+    /** 用户点了插件的「运行」。 */
+    internal fun startPlugin(run: app.fds.plugin.PluginRun, onDone: (String) -> Unit): Boolean = plugins.start(run, onDone)
+    /** 智能体的任务和所有插件一起停。安装更新、悬浮球上的「停止」用。 */
+    fun stopAll() { cancel(); plugins.stopAll() }
 
-    private fun admit(task: String, onEvent: (String) -> Unit, onDone: (String) -> Unit, plugin: app.fds.plugin.PluginRun?, from: Boolean = false): Boolean {
+    private fun admit(task: String, onEvent: (String) -> Unit, onDone: (String) -> Unit, from: Boolean = false): Boolean {
         val once = java.util.concurrent.atomic.AtomicBoolean(false)
         // 1.9.142：可信入口只在新任务开始时签发句柄；结束/停止只收回当时那一个
         // 1.9.143：先原子拿到唯一运行槽，再签发这次任务的句柄。没拿到槽的请求（忙碌被拒等）
@@ -301,11 +306,10 @@ class AgentRunner(
             return false
         }
         if (owner) cancelRequested = false
-        val role = if (owner) try { if (plugin != null) Principals.pinPlugin(core.appContext, plugin.plugin.role) else Principals.pinLocal(core.appContext) } catch (_: Exception) { null } else null
+        val role = if (owner) try { Principals.pinLocal(core.appContext) } catch (_: Exception) { null } else null
         val handle = if (owner && role?.live() == true) try {
             app.fds.core.kernel.grant.Grants.beginTask(role.roleId) { preview ->
-                if (plugin != null) app.fds.core.kernel.grant.Scope(setOf("file.write:*", "file.read:*"))
-                else if (role.chatOnly) app.fds.core.kernel.grant.Scope.of("chat.respond:local")
+                if (role.chatOnly) app.fds.core.kernel.grant.Scope.of("chat.respond:local")
                 else taskScope(preview)
             }
         } catch (_: Exception) { null } else null
@@ -330,9 +334,10 @@ class AgentRunner(
                 if (owner) {
                     stopHook = null
                     // 1.9.135：任务结束，收回「仅这次任务」的应用授权
-                    try { app.fds.tools.screen.ScreenPrivacy.endTask() } catch (e: Throwable) { }
+                    try { if (!plugins.busy) app.fds.tools.screen.ScreenPrivacy.endTask() } catch (e: Throwable) { }
                     try { app.fds.core.kernel.grant.Grants.endTask(handle) } catch (e: Throwable) { }
                     if (taskHandle === handle) taskHandle = null
+                    role?.let { app.fds.tools.screen.HandTurn.leave(Principals.localId(it.roleId)) }
                     // 任务里同意过的长期权限现在才生效：中途改级别会让这个任务立刻作废
                     role?.let { r -> try { val id = Principals.localId(r.roleId)
                         // 刚同意过长期权限的，不再紧接着提醒升级
@@ -366,14 +371,14 @@ class AgentRunner(
             // 1.9.139：任务开始由可信入口签发任务租约（文件夹范围仍由文件适配器按用户设置收窄）
             stopHook = {
                 life.stop()
-                finish(if (plugin != null) "已停止" else "已停止。做完的步骤都留着，说「继续」就从断点接着做。")
+                finish("已停止。做完的步骤都留着，说「继续」就从断点接着做。")
             }
             if (handle == null || handle.epoch != app.fds.core.kernel.grant.Grants.epoch()) {
                 life.stop()
                 finish("任务已停止")
                 return false
             }
-            return if (plugin != null) runPlugin(plugin, task, finish) else startInner0(task, onEvent, finish)
+            return startInner0(task, onEvent, finish)
         } catch (_: java.util.concurrent.CancellationException) {
             finish("任务已停止")
             return false
@@ -391,36 +396,6 @@ class AgentRunner(
         core.screenImageAllowed = prefs.getBoolean("allow_ocr", false)
         core.shizukuAllowed = prefs.getBoolean("allow_shizuku", false)
         app.fds.tools.shizuku.ShizukuShell.rootEnabled = prefs.getBoolean("root_ok", false)
-    }
-
-    private fun runPlugin(run: app.fds.plugin.PluginRun, task: String, finish: (String) -> Unit): Boolean {
-        val pin = checkNotNull(taskRole); val role = run.plugin.role
-        currentGoal = task; lastResult = ""
-        try { TaskConsole.begin(task); AiTerminal.beginRun() } catch (e: Exception) { }
-        val say: (String) -> Unit = { line -> log.add(line); try { TaskConsole.feed(line) } catch (e: Exception) { }; try { AiTerminal.event(line) } catch (e: Exception) { }; try { AssistantSignals.progress?.invoke(line) } catch (e: Exception) { } }
-        val loop = AgentLoop(
-            registry = core.registry, coordinator = core.coordinator, backend = run,
-            askApproval = { id, summary -> approver.ask(id, summary) },
-            askFresh = { id, summary -> approver.askFresh(id, summary) },
-            askCarry = { id, summary -> approver.askCarry(id, summary) },
-            askTask = { id, summary, grants -> approver.askTask(id, summary, grantScope(id, grants)) },
-            onEvent = say, isCancelled = { cancelRequested }, waitIfPaused = { waitWhilePaused() }, isPaused = { paused }, rolePin = pin
-        )
-        loadSwitches()
-        paused = false
-        approver.reset()
-        log.add("—— 新任务：$task")
-        try { UndoLog.markTask(core.appContext, Principals.localId(pin.roleId)) } catch (e: Throwable) { }
-        running = true
-        liveBackends.add(run)
-        checkNotNull(lifetime).launch {
-            try {
-                // 身份、弹窗上的名字和执行线程都绑在这个插件上，跑完就解开
-                val out = Workspaces.withAgent(role) { app.fds.plugin.Plugins.during(role) { run.go(core.appContext, loop, { waitWhilePaused() }) { cancelRequested } } }
-                finish(if (out.ok) "插件运行完成" else if (out == app.fds.plugin.PluginSession.STOPPED) "已停止" else "插件出错" + (if (out.line > 0) "（第 ${out.line} 行）" else "") + "：" + out.message)
-            } finally { liveBackends.remove(run) }
-        }
-        return true
     }
 
     private fun startInner0(task: String, onEvent: (String) -> Unit, finish: (String) -> Unit): Boolean = run {
@@ -1480,13 +1455,9 @@ class AgentRunner(
         if (!prefs.getBoolean("root_ok", false)) hidePrefix("root.")
         hidePrefix("debug.")
         hide.add("image.view")   // 只对外部 AI 有用，手机里的 AI 用 vision.look
-        if (try { AiAccounts.all(prefs).isEmpty() } catch (e: Throwable) { true }) { hide.add("social.me"); hide.add("social.post") }
-        if (!(try { ChatInbox.hasAccount(prefs) } catch (e: Throwable) { false })) { hide.add("social.inbox"); hide.add("social.reply") }
         if (!(try { app.fds.tools.ext.ExtModels.usable(core.appContext, core.keyVault) } catch (e: Throwable) { false })) {
             hide.add("vision.look")
-            if (prefs.getString(app.fds.tools.ext.ExtMore.DET_URL, "").isNullOrBlank()) hide.add("vision.detect")
         }
-        // 1.9.39：没接生图模型也不藏 image.gen——它会自动用网页版 AI 画
         return hide
     }
 

@@ -21,7 +21,7 @@ import kotlinx.serialization.json.*
  * 插件在浮窗里的界面：文字、按钮、开关、滑块、单选。插件只说要放什么，画和点都在这边；
  * 点击只认用户的手（见 [FloatShell]），智能体看不到也点不了。样子固定用 FDS 的，插件冒充不了系统或 FDS 的弹窗。
  */
-internal object PluginPanel {
+internal class PluginPanel {
     enum class Kind { TEXT, BUTTON, SWITCH, SLIDER, CHOICE, ROW }
     class Item(val kind: Kind, val id: String, text: String, value: JsonPrimitive, val from: Double, val to: Double, val step: Double, val options: List<String>, val items: List<Item>, val big: Boolean, val main: Boolean, val color: Int?) {
         @Volatile var text = text; internal set
@@ -31,6 +31,7 @@ internal object PluginPanel {
         @Volatile var press = false; internal set
     }
     class Bad(message: String) : Exception(message)
+    companion object {
     private const val MAX = 40; private const val ROW = 4; private const val TEXT = 500
 
     private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
@@ -61,9 +62,11 @@ internal object PluginPanel {
     fun snap(v: Double, from: Double, to: Double, step: Double): Double = Math.round((from + Math.round((v.coerceIn(from, to) - from) / step) * step).coerceAtMost(to) * 1e6) / 1e6
     fun show(v: Double) = if (v == Math.rint(v)) v.toLong().toString() else java.math.BigDecimal(v.toString()).stripTrailingZeros().toPlainString()
 
-    // ---- 现在的界面 ----
-
     private val ui by lazy { Handler(Looper.getMainLooper()) }
+    }
+
+    // ---- 现在的界面，一次运行一份 ----
+
     /** 空 = 没有界面。换一套就是换一个新的清单。 */
     @Volatile var now: List<Item>? = null
         private set

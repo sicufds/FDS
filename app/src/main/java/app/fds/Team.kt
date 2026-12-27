@@ -16,8 +16,6 @@ object Team {
 
     fun idOf(p: SharedPreferences, role: String): String = p.getString("team_$role", "") ?: ""
 
-    fun polishId(p: SharedPreferences): String = idOf(p, ROLE_POLISH)
-
     /** 给这个角色的额外要求（用户写的，最多 100 字）。 */
     fun note(p: SharedPreferences, role: String): String = (p.getString("team_note_$role", "") ?: "").trim().take(100)
 
@@ -47,8 +45,4 @@ object Team {
         }
     }
 
-    fun polishTarget(p: SharedPreferences, vault: KeyVault): Provider? = target(p, vault, ROLE_POLISH)
-    fun researchTarget(p: SharedPreferences, vault: KeyVault): Provider? = target(p, vault, ROLE_RESEARCH)
-    fun supTarget(p: SharedPreferences, vault: KeyVault): Provider? = target(p, vault, ROLE_SUP)
-    fun execTarget(p: SharedPreferences, vault: KeyVault): Provider? = target(p, vault, ROLE_EXEC)
 }

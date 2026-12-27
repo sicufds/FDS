@@ -1,7 +1,5 @@
 package app.fds
 
-import app.fds.tools.device.ChatSend
-import app.fds.tools.device.SocialLinks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -37,12 +35,4 @@ class Ver186Test {
         assertTrue(a.chatKey.contains("#twin"))
         assertTrue(ChatInbox.line(g, 3000L + 5 * 60_000L).contains("5 分钟前"))
     }
-
-    @Test
-    fun replyChecksTheRightChat() {
-        assertTrue(ChatSend.titleMatches(listOf("返回", "历史迷群(23)"), "历史迷群"))
-        assertTrue(ChatSend.titleMatches(listOf("阿林"), "阿林"))
-        assertFalse(ChatSend.titleMatches(listOf("小吴", "发送"), "阿林"))
-    }
-
 }

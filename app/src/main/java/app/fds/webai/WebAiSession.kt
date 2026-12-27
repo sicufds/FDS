@@ -512,16 +512,6 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
         harvested = got
     }
 
-    /** 让网页 AI 画图，把画好的图存到 dir。返回回复和存下的图。 */
-    fun askForImages(prompt: String, dir: java.io.File, maxWaitMs: Long = 240_000): Pair<WebReply, List<java.io.File>> = synchronized(askLock) {
-        idleHandler.removeCallbacks(idleRelease)
-        asking = true; harvestDir = dir; harvested = emptyList()
-        try {
-            val r = OnBehalf.asking(app, config.id, maxWaitMs, { it.status == "OK" }) { askRounds(prompt, true, maxWaitMs) }
-            r to harvested
-        } finally { asking = false; harvestDir = null; scheduleIdle() }
-    }
-
     private fun askOnce(text: String, newChat: Boolean, maxWaitMs: Long, reload: Boolean): WebReply {
         traceStart = System.currentTimeMillis()
         synchronized(traceLog) { traceLog.clear() }

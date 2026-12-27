@@ -609,7 +609,7 @@ class FloatingBallService : Service(), AssistantHost {
         val stop = ViewLook.button(this)
         stop.text = "停止"
         stop.setOnClickListener {
-            runner.cancel()
+            runner.stopAll()
             showBubble("正在停止…", 0)
             hidePanel()
         }

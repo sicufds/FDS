@@ -77,13 +77,14 @@ class PluginPageDeviceTest {
     /** 真的露在屏幕上，没有被键盘或底部按钮挡住。 */
     private fun seen(t: String) { text(t); Thread.sleep(1_000); val b = Rect().also { text(t).getBoundsInScreen(it) }; assertTrue("$t $b in ${reachable()}", reachable().contains(b) && b.bottom <= button("运行").top) }
 
-    private fun over() { val end = SystemClock.uptimeMillis() + 10_000; while (PluginConsole.running && SystemClock.uptimeMillis() < end) Thread.sleep(50); assertEquals(PluginSession.Outcome(true), PluginConsole.result) }
+    private lateinit var out: PluginConsole
+    private fun over() { val end = SystemClock.uptimeMillis() + 10_000; while (out.running && SystemClock.uptimeMillis() < end) Thread.sleep(50); assertEquals(PluginSession.Outcome(true), out.result) }
 
     @Test fun runIsReachableWithAFingerWithAndWithoutTheKeyboard() {
         inst.uiAutomation.serviceInfo = inst.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         // 代码比一屏长、输出也比一屏长：运行后直接看到最后的输出，不能让人去找
         val code = "for (let i = 0; i < 60; i++) print(\"第 \" + i + \" 行\")\nprint(\"碰到了\")" + "\n// 说明".repeat(40)
-        val p = Plugins.create(ctx, "点一下"); Plugins.saveCode(ctx, p.id, code)
+        val p = Plugins.create(ctx, "点一下"); Plugins.saveCode(ctx, p.id, code); out = PluginConsole.of(p.id)
         page = inst.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         inst.runOnMainSync { page.setContent { FdsTheme { PluginPage(p.id, {}) {} } } }
         // 标题没有钻到状态栏下面，底部按钮整个露在外面
@@ -96,8 +97,8 @@ class PluginPageDeviceTest {
         tap(Rect(f.left + 60, f.top + 20, f.left + 120, f.top + 60))
         val end = SystemClock.uptimeMillis() + 20_000; while (reachable().bottom == full && SystemClock.uptimeMillis() < end) Thread.sleep(200)
         assertTrue("keyboard did not open", reachable().bottom < full); Thread.sleep(800)
-        inside("print"); val busy = System.currentTimeMillis() + 10_000; while ((ctx.applicationContext as FdsApp).runner.taskBusy && System.currentTimeMillis() < busy) Thread.sleep(50)
-        inst.runOnMainSync { PluginConsole.lines.clear() }; tap(inside("运行")); seen("碰到了"); over()
+        inside("print"); val busy = System.currentTimeMillis() + 10_000; while ((ctx.applicationContext as FdsApp).runner.plugins.busy && System.currentTimeMillis() < busy) Thread.sleep(50)
+        inst.runOnMainSync { out.lines.clear() }; tap(inside("运行")); seen("碰到了"); over()
         assertEquals("the keyboard must be gone", full, reachable().bottom); assertEquals(code, Plugins.code(ctx, p.id))
     }
 }

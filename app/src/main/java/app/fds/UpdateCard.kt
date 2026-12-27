@@ -376,7 +376,7 @@ internal fun UnresolvedFileOpsSection() {
         Button(modifier = Modifier.fillMaxWidth(), onClick = {
             app.fds.update.SensitiveConfirm.request(context, "确认已核对这一条", desc + "\n只记录你的核对，不代表当时操作成功，不会重试或补救。", {
                 try { val fdsApp = context.applicationContext as app.fds.FdsApp
-                    fdsApp.runner.cancel()
+                    fdsApp.runner.stopAll()
                     check(app.fds.update.UpgradeGate.awaitIdle(30_000L)) { "当前任务仍未结束" }
                     app.fds.update.UpgradeGate.review(it); "已记录你的核对（不代表当时操作成功）" }
                 catch (e: Exception) { "没能记录，仍保持结果不明：" + (e.message ?: "") }
@@ -419,7 +419,7 @@ private fun RepairCorruptRow(item: app.fds.update.JournalScan.Item, done: (Strin
         app.fds.update.SensitiveConfirm.request(context, "保留原件并接管未核实结果", t.confirmationBody(), {
             try {
                 val fa = context.applicationContext as app.fds.FdsApp
-                fa.runner.cancel()
+                fa.runner.stopAll()
                 check(app.fds.update.UpgradeGate.awaitIdle(30_000L)) { "当前任务仍未结束" }
                 app.fds.update.UpgradeGate.repair(t)
                 "已保留原件并记录你的接管：这份记录的结果仍然不明，也不能据此撤回"

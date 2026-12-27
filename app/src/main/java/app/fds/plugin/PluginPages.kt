@@ -101,10 +101,10 @@ internal fun PluginsPage(onBack: () -> Unit) {
         if (msg.isNotEmpty()) Text(msg, Modifier.padding(top = 4.dp, bottom = 12.dp), style = Type.body)
         if (list.isEmpty()) Text("还没有插件。插件是用代码写的小工具，可以自己写，也可以导入别人发来的 .fdsmod 文件。", Modifier.padding(top = 4.dp, bottom = 16.dp), style = Type.body)
         else SkinCard { list.forEachIndexed { n, p ->
-            val running = PluginConsole.running && PluginConsole.of == p.id
+            val running = p.id in PluginConsole.live
             PluginRow(p.manifest.title, if (running) "正在运行" else if (p.id in blank) "还没有写代码" else p.manifest.summary.ifEmpty { if (p.mine) "我写的" else "别人写的，未经审核" }, n == 0,
                 if (running) "停止" else if (p.id in blank) "写代码" else if (p.outside) "浮窗" else "运行", !running && p.id !in blank, { open = Open(p.id) }) {
-                if (running) app.runner.cancel() else if (p.outside && p.id !in blank) msg = PluginFloatService.open(c, p.id).orEmpty() else open = Open(p.id, run = p.id !in blank)
+                if (running) app.runner.plugins.stop(p.id) else if (p.outside && p.id !in blank) msg = PluginFloatService.open(c, p.id).orEmpty() else open = Open(p.id, run = p.id !in blank)
             }
         } }
         Spacer(Modifier.height(12.dp))
@@ -127,6 +127,13 @@ internal fun PluginsPage(onBack: () -> Unit) {
         "model" -> ModelModulePage { side = "" }
     }
     incoming?.let { i -> InstallPage(i, { incoming = null }) { id, text -> incoming = null; msg = text; if (id != null) open = Open(id) } }
+}
+
+/** 行动页：有插件在跑时才出现，一个一个停。 */
+@Composable
+internal fun RunningPlugins() {
+    val c = LocalContext.current; val live = PluginConsole.live.toList(); if (live.isEmpty()) return
+    SkinSection("正在运行的插件") { SkinCard { live.forEachIndexed { n, id -> app.fds.SkinItem(Plugins.get(c, id)?.manifest?.title ?: "插件", PluginConsole.of(id).lines.lastOrNull()?.take(60) ?: "还没有输出", "停止", n == 0) { (c.applicationContext as FdsApp).runner.plugins.stop(id) } } } }
 }
 
 /** 要看屏幕、点屏幕的插件是用在别的应用里的，默认从浮窗启动。 */
@@ -267,7 +274,7 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
     fun save() { if (p.mine && now != saved) try { Plugins.saveCode(c, id, now); saved = now; note = "" } catch (e: Exception) { note = e.message ?: "没有保存" } }
     LaunchedEffect(edit.text) { delay(700); save() }
     DisposableEffect(id) { onDispose { save() } }
-    val mine = PluginConsole.of == id; val running = mine && PluginConsole.running
+    val out = remember(id) { PluginConsole.of(id) }; val running = out.running; val mine = running || out.result != null
     val back = { save(); onClose() }
     // 要运行模型、手机上还没有那个模块：先带用户去下载，不让他运行到一半才报错
     var fetch by remember(id) { mutableStateOf(false) }
@@ -277,7 +284,6 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
     val lacking = { PluginPermission.MODEL in p.manifest.permissions && !OptionalPackage.MODEL.ready(c) }
     var turn by remember(id) { mutableStateOf(0) }       // 第几次点运行
     fun go() {
-        if (PluginConsole.running) { note = "另一个插件还在运行，先停止它。"; return }
         if (lacking()) { fetch = true; return }
         save(); note = ""; tab = "use"; turn++
         PluginFloat.run(c, p, now)?.let { note = it }
@@ -290,12 +296,12 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
         var end = -1
         if (mine) snapshotFlow { scroll.maxValue }.collect { max ->
             if (max == Int.MAX_VALUE) return@collect
-            if (PluginConsole.lines.isEmpty()) { end = -1; return@collect }
+            if (out.lines.isEmpty()) { end = -1; return@collect }
             if (end < 0 || scroll.value >= end - 60) scroll.scrollTo(max)
             end = max
         }
     }
-    val fault = if (mine) PluginConsole.result?.takeIf { !it.ok && it != PluginSession.STOPPED } else null
+    val fault = if (mine) out.result?.takeIf { !it.ok && it != PluginSession.STOPPED } else null
     SkinPage(p.manifest.title, back, scroll = scroll, action = if (tab == "code" && p.mine) ({ SkinText("说明书") { onGuide() } }) else null, top = {
         SkinTabs(if (p.mine) listOf("use" to "使用", "code" to "代码", "about" to "设置") else listOf("use" to "使用", "about" to "介绍", "code" to "代码"), tab) { tab = it }
     }, bottom = {
@@ -306,7 +312,7 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val ready = edit.text.isNotBlank()
-                SkinButton(if (running) "停止" else "运行", Modifier.weight(1f), enabled = running || ready, filled = !running && !p.outside) { if (running) app.runner.cancel() else { focus.clearFocus(); go() } }
+                SkinButton(if (running) "停止" else "运行", Modifier.weight(1f), enabled = running || ready, filled = !running && !p.outside) { if (running) app.runner.plugins.stop(id) else { focus.clearFocus(); go() } }
                 SkinButton("浮窗", Modifier.weight(1f), enabled = ready, filled = p.outside && !running) { focus.clearFocus(); save(); if (lacking()) fetch = true else note = PluginFloatService.open(c, id).orEmpty() }
             }
         }
@@ -323,7 +329,7 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
                         if (!on) { LiveShare.put(c, p.id, false); direct = false }
                         else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "让「${p.manifest.title}」直接看屏幕", "以后它一运行就能开始看，看的是整个屏幕，不能只共享一个应用。FDS 仍然只把你允许的应用交给它，它在看的时候通知栏会一直显示。要用到高级权限。",
                             { LiveShare.put(c, p.id, true); "" }) { direct = LiveShare.on(c, p.id); note = it } } }
-                if (mine) Output(if (fault != null && fault.line > 0) ({ tab = "code" }) else null, { fetch = true }) { tab = "about" }
+                if (mine) Output(out, if (fault != null && fault.line > 0) ({ tab = "code" }) else null, { fetch = true }) { tab = "about" }
             }
             "code" -> {
                 // 哪里错了，写在代码上面，对着改
@@ -400,13 +406,13 @@ internal fun CodeView(code: String) {
 }
 
 @Composable
-private fun Output(toCode: (() -> Unit)?, onModule: () -> Unit, onSettings: () -> Unit) {
-    val s = LocalSkin.current; val r = PluginConsole.result
-    SkinSection("输出", if (PluginConsole.running) "正在运行" else if (r == null) "" else if (r.ok) "运行完成" else if (r == PluginSession.STOPPED) "已停止" else "出错了") {
+private fun Output(out: PluginConsole, toCode: (() -> Unit)?, onModule: () -> Unit, onSettings: () -> Unit) {
+    val s = LocalSkin.current; val r = out.result
+    SkinSection("输出", if (out.running) "正在运行" else if (r == null) "" else if (r.ok) "运行完成" else if (r == PluginSession.STOPPED) "已停止" else "出错了") {
         SkinCard { SelectionContainer { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (PluginConsole.dropped > 0) Text("前面 ${PluginConsole.dropped} 行没有显示", style = Type.small, color = Color(s.muted))
-            for (l in PluginConsole.lines) Text(l, style = MONO)
-            if (PluginConsole.lines.isEmpty() && r?.ok != false) Text(if (PluginConsole.running) "还没有输出" else "没有输出。用 print 可以显示文字", style = Type.small, color = Color(s.muted))
+            if (out.dropped > 0) Text("前面 ${out.dropped} 行没有显示", style = Type.small, color = Color(s.muted))
+            for (l in out.lines) Text(l, style = MONO)
+            if (out.lines.isEmpty() && r?.ok != false) Text(if (out.running) "还没有输出" else "没有输出。用 print 可以显示文字", style = Type.small, color = Color(s.muted))
             if (r != null && !r.ok && r != PluginSession.STOPPED) Text((if (r.line > 0) "第 ${r.line} 行：" else "") + r.message, style = Type.bodyStrong, color = Color(s.blocked))
         } }
             if (toCode != null && r != null) { SkinLine(); SkinText("到代码里看第 ${r.line} 行") { toCode() } }

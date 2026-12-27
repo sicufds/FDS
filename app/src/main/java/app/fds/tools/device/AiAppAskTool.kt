@@ -355,11 +355,6 @@ class AiAppAskTool(private val context: Context) : Tool {
         (clickTarget(n) ?: n).guardedAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
-    private fun stuckHint(nodes: List<AccessibilityNodeInfo>): String {
-        val t = visibleTexts(nodes).take(12).joinToString(" | ")
-        return "screen shows: $t"
-    }
-
     private fun sleep(ms: Long) {
         try {
             Thread.sleep(ms)

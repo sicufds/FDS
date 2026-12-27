@@ -172,6 +172,4 @@ object Envelopes {
         return out
     }
 
-    @Suppress("unused")
-    private fun dummy(e: JsonElement) = e
 }

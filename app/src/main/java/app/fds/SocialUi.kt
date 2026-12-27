@@ -158,10 +158,6 @@ object OwnAccounts {
         typed = Triple(System.currentTimeMillis(), pkg, text.take(300))
     }
 
-    /** 它最近在这些应用里说过的话（最多 5 条），出门时提醒它，好把聊天接下去。 */
-    fun recentSaid(p: SharedPreferences, pkgs: Set<String>, label: (String) -> String): List<String> =
-        log(p).filter { it.text.isNotEmpty() && it.app in pkgs }.takeLast(5).map { label(it.app) + "：" + it.text.take(60) }
-
     /** 被点的那段文字：“点击「发送」” → 发送。 */
     fun labelOf(summary: String): String =
         (Regex("「(.*?)」").find(summary)?.groupValues?.get(1) ?: summary).trim().take(40)
@@ -204,7 +200,6 @@ object OwnAccounts {
                 "\n今天还能互动 " + left(p) + " 次（点赞、评论、关注、发送、发动态都算一次，被拒绝多半是额度用完或档案里没允许）。" +
                 "用户让你“用你的号发一条”“去回一下评论”时，直接用这些账号去做，不用等用户按发送。" +
                 AiAccounts.howToBe(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) +
-                (if (ChatInbox.hasAccount(p)) "QQ 上别人发给你的消息用 social.inbox 看，回复用 social.reply（直达聊天、自动填好发出，不用打开 QQ 翻找）。" else "") +
                 "规矩：不发广告、不刷屏、不骚扰、不吵架、不跟风骂人；不冒充用户，不透露用户的任何隐私；别人问你是不是 AI 就如实说；打赏、充值、购买一律不做。" +
                 "别的应用里的账号都是用户的，在那里发送仍然要用户自己按。\n"
         }

@@ -143,7 +143,9 @@ class PluginTest {
 
     @Test fun itStartsOnlyOnArriving() {
         val m = mapOf("x" to PluginAuto.Rule(setOf("game", "game2")), "y" to PluginAuto.Rule(setOf("chat"), false)); assertEquals(m, PluginAuto.decode(PluginAuto.encode(m))); assertTrue(PluginAuto.decode("坏的").isEmpty())
-        assertEquals("x", PluginAuto.pick(m, "", "game")); assertEquals("y", PluginAuto.pick(m, "game", "chat")); assertNull(PluginAuto.pick(m, "game", "game2")); assertNull(PluginAuto.pick(m, "chat", "home"))
+        assertEquals(listOf("x"), PluginAuto.pick(m, "", "game")); assertEquals(listOf("y"), PluginAuto.pick(m, "game", "chat")); assertTrue(PluginAuto.pick(m, "game", "game2").isEmpty()); assertTrue(PluginAuto.pick(m, "chat", "home").isEmpty())
+        // 几个插件选了同一个应用，一起开始
+        assertEquals(setOf("x", "y"), PluginAuto.pick(m + ("y" to PluginAuto.Rule(setOf("game"))), "", "game").toSet())
     }
 
     @Test fun mistakesPointToTheLineInPlainWords() {

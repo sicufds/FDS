@@ -27,7 +27,6 @@ import kotlinx.serialization.json.put
  * 护栏：只碰手机共享存储（/sdcard），不碰别的应用的数据；删除只是移进 FDS 回收站（30 天内可恢复）。
  */
 object FsGuard {
-    val FOLDERS = listOf("Download", "Documents", "Pictures", "DCIM", "Movies", "Music")
     private const val MAX_COPY_BYTES = 300L * 1024 * 1024
 
     fun prefs(context: Context) = context.applicationContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)

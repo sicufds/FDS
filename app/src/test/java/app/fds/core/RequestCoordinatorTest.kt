@@ -433,4 +433,20 @@ class ScopedRequestCoordinatorTest {
         assertTrue(c.approveScoped(pending.requestId) is ToolResult.Failure)
         assertEquals(0, t.runs)
     }
+
+    /** 停一个插件，别的插件和智能体正在做的不受影响；停智能体也不影响插件。 */
+    @Test
+    fun stoppingOnePluginLeavesTheRestRunning() {
+        val slow = object : Tool {
+            override val descriptor = ToolDescriptor("test.slow", 1, "慢", "test tool", buildJsonObject { put("type", "object") }, RiskLevel.LOW, emptySet(), ApprovalMode.NEVER, 20_000, false)
+            override fun describeAction(arguments: JsonObject) = "慢"
+            override fun execute(arguments: JsonObject): JsonObject { Thread.sleep(8_000); return JsonObject(emptyMap()) }
+        }
+        val c = RequestCoordinator(ToolRegistry().apply { register(slow) }, PolicyEngine(StaticCapabilityChecker(emptySet())), InMemoryAuditSink())
+        val ended = java.util.concurrent.ConcurrentHashMap<String, Long>(); val from = System.currentTimeMillis()
+        val l = listOf("plugin:a", "plugin:b", "someone").map { who -> Thread { app.fds.Workspaces.withAgent(who) { c.submit(ToolCall("r-$who", "test.slow", JsonObject(emptyMap()))) }; ended[who] = System.currentTimeMillis() - from }.apply { start() } }
+        Thread.sleep(1_000); RequestCoordinator.cancelRole("plugin:a"); Thread.sleep(700); assertEquals(setOf("plugin:a"), ended.keys.toSet())
+        c.cancelAll(); Thread.sleep(700); assertEquals(setOf("plugin:a", "someone"), ended.keys.toSet())
+        l.forEach { it.join() }; assertTrue("$ended", ended.getValue("plugin:b") >= 7_900)
+    }
 }

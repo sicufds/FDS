@@ -29,27 +29,6 @@ object LocalAsr {
 
     private fun urlOf(host: String, name: String) = host + REPO + "/resolve/main/" + name
 
-    /** 下载前先问一下总大小（字节），问不到返回 0。 */
-    fun totalSize(): Long {
-        for (h in HOSTS) {
-            try {
-                val conn = URL(urlOf(h, MODEL)).openConnection() as HttpURLConnection
-                try {
-                    conn.requestMethod = "HEAD"
-                    conn.connectTimeout = 10_000
-                    conn.readTimeout = 10_000
-                    conn.instanceFollowRedirects = true
-                    if (conn.responseCode == 200 && conn.contentLengthLong > 0) return conn.contentLengthLong
-                } finally {
-                    conn.disconnect()
-                }
-            } catch (e: Exception) {
-                // 换下一个地址
-            }
-        }
-        return 0L
-    }
-
     /** 下载（可断点续传，直连失败换镜像）。成功返回 null，失败返回原因。onProgress 参数是已下载字节。 */
     fun download(c: Context, onProgress: (Long) -> Unit): String? {
         if (true) return "离线语音识别已移除，请用输入法的语音输入"

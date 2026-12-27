@@ -153,17 +153,26 @@ class RequestCoordinator(
     private val seen = HashSet<String>()
     private val seenOrder = ArrayDeque<String>()
     // 1.9.32：每按一次停止就加一；任务登记时记下当时的值，放进 running 后再对一次，对不上就立刻取消（堵住“提交了还没登记”的空档）
-    @Volatile private var cancelEpoch = 0L
+    // 插件各停各的：每个插件一个数，其余的（智能体的任务、外部智能体）共用一个。线程上带着是谁在调用，见 [Origin]
+    private val epochs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private fun lane() = app.fds.plugin.Plugins.caller.orEmpty()
+    private val cancelEpoch: Long get() = epochs[lane()] ?: 0L
+    /** 会在别的线程上再看的，要先记住是谁。 */
+    private fun sameEpoch(epoch: Long): () -> Boolean { val k = lane(); return { (epochs[k] ?: 0L) == epoch } }
+    private val runningLane = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    /** 用户按停止：正在跑的工具全部中断，等待中的审批全部作废。 */
-    fun cancelAll() {
+    /** 用户按停止：正在跑的工具全部中断，等待中的审批全部作废。插件有自己的停止，不在内。 */
+    fun cancelAll() = cancelLane("")
+
+    private fun cancelLane(key: String) {
         synchronized(lock) {
-            cancelEpoch++
-            for ((id, pending) in pendingCalls) results[id] = CachedResult(
+            epochs.merge(key, 1L, Long::plus)
+            val gone = pendingCalls.filterValues { p -> (p.authorization as? RoleAdmission)?.role?.roleId?.takeIf(app.fds.plugin.Plugins::isRole).orEmpty() == key }
+            for ((id, pending) in gone) results[id] = CachedResult(
                 expired(id, "用户按了停止，这个审批已作废"), (pending.authorization as? RoleAdmission)?.role)
-            pendingCalls.clear()
+            pendingCalls.keys.removeAll(gone.keys)
         }
-        for ((_, f) in running) try { f.cancel(true) } catch (e: Throwable) { }
+        for ((id, f) in running) if (runningLane[id].orEmpty() == key) try { f.cancel(true) } catch (e: Throwable) { }
     }
 
     private fun expired(id: String, why: String): ToolResult =
@@ -301,8 +310,8 @@ class RequestCoordinator(
 
     internal fun cancellationCheck(): () -> Boolean {
         val stop = stopEpoch
-        val local = cancelEpoch
-        return { stopEpoch == stop && cancelEpoch == local }
+        val local = sameEpoch(cancelEpoch); val plugin = lane().isNotEmpty()
+        return { (plugin || stopEpoch == stop) && local() }
     }
 
     // Separate from the local proof route. Never accept a peer-supplied coordinator id.
@@ -539,6 +548,10 @@ class RequestCoordinator(
         /** 所有协调器里正在执行的工具数（升级前等静止用）。 */
         fun activeCount(): Int = synchronized(all) { all.toList() }.sumOf { it.running.size }
 
+        /** 只停这一个插件：它正在跑的工具、等着的审批。别人不受影响。 */
+        internal fun cancelRole(role: String) { for (c in synchronized(all) { all.toList() }) try { c.cancelLane(role) } catch (e: Throwable) { } }
+        private val NO_HANDS = setOf("screen.watch", "screen.touch", "user.help", "playbook")
+
         fun cancelEverything() {
             synchronized(all) { stopEpoch++ }
             val list = synchronized(all) { all.toList() }
@@ -575,7 +588,21 @@ class RequestCoordinator(
         return pending.origin.bind { finish(pending.call, ToolResult.Denied(requestId)) }
     }
 
+    /** 要占用手指的步骤，是谁在做；不占用的返回空。看画面、等人帮忙、自己的隐藏屏幕都不占。 */
+    private fun handsOf(tool: Tool, a: (() -> Boolean)?): String? {
+        val d = tool.descriptor; if (d.readOnly || app.fds.side.SideScreen.current() != null) return null; val who = subjectOf(a)?.id ?: return null
+        val e = app.fds.core.cage.ToolEffects.of(d.id) { "" } ?: return null
+        return who.takeIf { d.id.startsWith("device.open") || app.fds.core.cage.Cls.B in e.classes && !e.delegates && d.id !in NO_HANDS }
+    }
+
     private fun run(origin: Origin, call: ToolCall, tool: Tool, epoch: Long, inputGeneration: Any?, authorization: (() -> Boolean)?, screenAllowed: ((String) -> Boolean)?, approved: Boolean, expected: CageDecision?): ToolResult {
+        val who = handsOf(tool, authorization) ?: return perform(origin, call, tool, epoch, inputGeneration, authorization, screenAllowed, approved, expected)
+        if (!app.fds.tools.screen.HandTurn.wait(who) { cancelEpoch == epoch && authorized(authorization) })
+            return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.EXECUTION_FAILED, if (cancelEpoch == epoch) app.fds.tools.screen.HandTurn.BUSY else "用户按了停止"))
+        try { return perform(origin, call, tool, epoch, inputGeneration, authorization, screenAllowed, approved, expected) } finally { app.fds.tools.screen.HandTurn.done(who) }
+    }
+
+    private fun perform(origin: Origin, call: ToolCall, tool: Tool, epoch: Long, inputGeneration: Any?, authorization: (() -> Boolean)?, screenAllowed: ((String) -> Boolean)?, approved: Boolean, expected: CageDecision?): ToolResult {
         if (!authorized(authorization)) return finish(call, authorizationDenied(call.requestId))
         if (inputGeneration != null && !confirmationGate.current(inputGeneration)) return inputDenied(call)
         // 到这里 requestId 已经被 submit/approve 占住了
@@ -625,8 +652,9 @@ class RequestCoordinator(
                     }
                     if (call.toolId == "compute.python" && authorization is RoleAdmission) {
                         val owner = Thread.currentThread()
+                        val same = sameEpoch(epoch)
                         computeAdmission.set(ComputeLease {
-                            !owner.isInterrupted && cancelEpoch == epoch && !app.fds.update.UpgradeGate.closed &&
+                            !owner.isInterrupted && same() && !app.fds.update.UpgradeGate.closed &&
                                 origin.bind { authorized(authorization) }
                         })
                     }
@@ -641,10 +669,10 @@ class RequestCoordinator(
                         return app.fds.Doer.run(owner.id) { gate.run(owner, tool, if (expected.verdict == Verdict.DIRECT) last.apps else expected.apps, block) }
                     }
                     val roleReadScope = (authorization as? RoleAdmission)?.appScope()?.let { check ->
-                        { pkg: String -> cancelEpoch == epoch && check(pkg) }
+                        val same = sameEpoch(epoch); { pkg: String -> same() && check(pkg) }
                     }
                     val roleInputScope = (authorization as? RoleAdmission)?.inputScope()?.let { check ->
-                        { node: android.view.accessibility.AccessibilityNodeInfo -> cancelEpoch == epoch && check(node) }
+                        val same = sameEpoch(epoch); { node: android.view.accessibility.AccessibilityNodeInfo -> same() && check(node) }
                     }
                     if (authorization == null || (authorization is RoleAdmission && roleReadScope == null) ||
                         (authorization is RelayAdmission && authorization.folders == null && screenAllowed == null)) {
@@ -670,7 +698,7 @@ class RequestCoordinator(
             if (claim.compareAndSet(false, true)) app.fds.update.UpgradeGate.exit()
             return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.EXECUTION_FAILED, "同时在跑的工具太多，稍后再试"))
         }
-        running[call.requestId] = future
+        runningLane[call.requestId] = lane(); running[call.requestId] = future
         if (cancelEpoch != epoch) future.cancel(true)
         val result: ToolResult = try {
             ToolResult.Success(call.requestId, future.get(limitMs, java.util.concurrent.TimeUnit.MILLISECONDS))
@@ -688,7 +716,7 @@ class RequestCoordinator(
         } catch (e: java.util.concurrent.CancellationException) {
             ToolResult.Failure(call.requestId, ErrorCodes.EXECUTION_FAILED, "用户按了停止")
         } finally {
-            running.remove(call.requestId)
+            running.remove(call.requestId); runningLane.remove(call.requestId)
             if (claim.compareAndSet(false, true)) app.fds.update.UpgradeGate.exit()   // 从未开始执行的由这里释放
         }
         if (call.toolId == "compute.python") {

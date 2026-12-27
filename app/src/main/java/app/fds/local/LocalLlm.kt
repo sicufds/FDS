@@ -134,5 +134,4 @@ class LocalLlm(context: Context) {
         conn = null; service = null; loadedPath = null
     }
 
-    val isLoaded: Boolean get() = loadedPath != null && service != null
 }

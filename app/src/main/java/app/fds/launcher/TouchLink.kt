@@ -22,6 +22,7 @@ internal object TouchLink {
     private var arrived: CountDownLatch? = null
     private val out by lazy { Handler(HandlerThread("fds-touch-out", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }.looper) }
     @Volatile var onHand: ((Hand) -> Unit)? = null
+    @Volatile private var user: Any? = null
     private lateinit var ctx: Context
 
     val open get() = live?.over == false
@@ -30,8 +31,10 @@ internal object TouchLink {
     val why get() = live?.why.orEmpty()
 
     /** 连上。失败时抛出，message 可以给用户看。只能在后台线程调用。 */
-    @Synchronized fun start(c: Context) {
-        ctx = c.applicationContext; if (open) return
+    @Synchronized fun start(c: Context, who: Any) {
+        // 手指合在一起只有一条线，同一时间给一个插件用
+        if (open && user != null && user !== who) throw IllegalStateException("另一个插件正在用「和用户一起操作」，等它停下再试")
+        ctx = c.applicationContext; user = who; if (open) return
         if (!BuiltInShell.ready()) throw IllegalStateException(NEED)
         val l = CountDownLatch(1); arrived = l
         try { BuiltInShell.touch() } catch (e: java.io.IOException) { throw IllegalStateException(e.message ?: NEED) }
@@ -88,6 +91,8 @@ internal object TouchLink {
         if (ok) l.withIndex().filter { it.value.to == end && it.value.m.length > 0f }.let { e -> if (e.isNotEmpty()) fingers(e.associate { (n, s) -> s.m.getPosTan(s.m.length, at, null); n to p() }) }
         fingers(emptyMap()); done(ok) }
 
-    fun stop() { onHand = null; wanted = false; synchronized(parts) { parts.clear() }; live?.let(::end); if (::ctx.isInitialized) ctx.getSystemService(DisplayManager::class.java).unregisterDisplayListener(turns) }
+    /** 只有正在用的那个能断开。 */
+    @Synchronized fun quit(who: Any) { if (user === who) stop() }
+    private fun stop() { user = null; onHand = null; wanted = false; synchronized(parts) { parts.clear() }; live?.let(::end); if (::ctx.isInitialized) ctx.getSystemService(DisplayManager::class.java).unregisterDisplayListener(turns) }
     const val NEED = "这个接口要用 FDS 自带的高级权限服务。先到「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限，在最上面启动它（安卓 12 以上）"
 }

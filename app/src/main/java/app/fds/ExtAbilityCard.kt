@@ -21,23 +21,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.fds.tools.ext.ExtModels
-import app.fds.tools.ext.ExtMore
 
 /**
- * 模型页「外接能力」：给 AI 接上它自己没有的本事——看图（1.9.0）、生图、识别物体（1.9.6）。
+ * 模型页「外接能力」：给 AI 接上它自己没有的本事——看图。
  * 钥匙加密存在手机上，AI 看不到。
  */
 @Composable
 fun ExtAbilityCard(core: FdsCore) {
     FdsCard {
-        TitleInfo("外接能力", "给 AI 接上它自己没有的本事。主力 AI 看不到图，就接一个看图模型；要画图就接生图模型。每次把图发出去、每次生图都会先问你。")
+        TitleInfo("外接能力", "给 AI 接上它自己没有的本事。主力 AI 看不到图，就接一个看图模型。每次把图发出去都会先问你。")
         ExtSection(core, "看图", ExtModels.SLOT_VISION, ExtModels.K_URL, ExtModels.K_MODEL, "ext_vision_preset", ExtModels.PRESETS,
             "做完图她会先用它检查乱不乱、有没有重叠，改好再交给你")
-        ExtSection(core, "生图", ExtMore.SLOT_GEN, ExtMore.GEN_URL, ExtMore.GEN_MODEL, "ext_gen_preset", ExtMore.GEN_PRESETS,
-            "让她画图、做素材时用，画好的图放在工作区 files/gen/")
-        ExtSection(core, "识别物体（YOLO 等）", ExtMore.SLOT_DET, ExtMore.DET_URL, null, "ext_det_preset",
-            listOf(ExtModels.Preset("custom", "你自己的识别服务", "", "", "FDS 会 POST {image: JPEG 的 base64, target: 想找什么}，把你服务返回的 JSON 原样交给 AI")),
-            "没接也能用：会改用看图模型估算位置（没有 YOLO 准）。钥匙可以不填", keyOptional = true)
     }
 }
 

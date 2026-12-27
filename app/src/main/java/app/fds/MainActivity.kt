@@ -290,10 +290,8 @@ fun HomeScreen(
     var showAdvanced by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
     var confirmAll by remember { mutableStateOf(false) }
-    var appReactOn by remember { mutableStateOf(prefs.getBoolean("app_react", false)) }
     var humanTouch by remember { mutableStateOf(prefs.getBoolean("human_touch", true)) }
     var workGlow by remember { mutableStateOf(prefs.getBoolean(WorkingGlow.KEY, true)) }
-    var showMore by remember { mutableStateOf(false) }
     var showPerms by remember { mutableStateOf(false) }
     var allowSettings by remember { mutableStateOf(prefs.getBoolean("allow_settings", false)) }
     var allowClipboard by remember { mutableStateOf(prefs.getBoolean("allow_clipboard", false)) }
@@ -724,6 +722,7 @@ fun HomeScreen(
                         }
                     }
                     CrashNotice()
+                    app.fds.plugin.RunningPlugins()
                     A11yFixCard(refreshTick)
                     if (!aiRunning) {
                         ActGreeting(activityLog, refreshTick)

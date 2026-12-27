@@ -50,7 +50,7 @@ internal object SecureComponent {
 
     fun revokeWorker(c: Context) {
         grants.revokePreview()
-        try { (c.applicationContext as? app.fds.FdsApp)?.runner?.cancel() }
+        try { (c.applicationContext as? app.fds.FdsApp)?.runner?.stopAll() }
         finally { clearLegacy(c) }
     }
 
@@ -344,7 +344,7 @@ internal object PairUpdater {
 
     private fun quiesce(c: Context) {
         val fa = c.applicationContext as? app.fds.FdsApp ?: throw IllegalStateException("FDS 还没准备好")
-        fa.runner.cancel()   // 停止异常不吞：抛出就不装
+        fa.runner.stopAll()   // 停止异常不吞：抛出就不装
         // 等所有已入场的任务和工具线程真实退出（取消信号不算）
         if (!UpgradeGate.awaitIdle(QUIESCE_MS)) throw IllegalStateException("正在进行的操作没能在 30 秒内真正结束，这次没有安装")
         if (JournalScan.anyUnknown(app.fds.core.kernel.fs.FsProgram.txDir(c)))
