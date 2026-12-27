@@ -20,6 +20,7 @@ object ToolGroups {
             listOf("打开", "点", "屏幕", "应用", "app", "apk", "安装包", "拆包", "微信", "淘宝", "支付宝", "浏览器", "计算器", "通知", "剪贴板", "复制", "粘贴", "帮我在", "登录", "搜索框", "界面", "滑", "输入")),
         Group("browser", "内置电脑版浏览器（打开网页、点、填，用用户登录过的账号）", emptySet(), listOf("browser."),
             listOf("网页", "网站", "网址", "浏览器", "电脑版", "后台", "登录", "http", "x.com", "推特", "twitter", "b站", "哔哩", "bilibili", "微博", "知乎", "github", "邮箱", "表单")),
+        Group("plugin", "用户的插件（列出、运行、看结果、停止）", emptySet(), listOf("plugin."), listOf("插件")),
         Group("webtool", "做小工具", emptySet(), listOf("webtool."),
             listOf("小工具", "做个", "做一个", "网页工具")),
         Group("project", "项目、工作流、跨应用协作", setOf("project", "workflow", "media"), listOf("ai_app."),

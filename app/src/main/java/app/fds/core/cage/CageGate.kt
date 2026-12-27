@@ -258,6 +258,7 @@ internal object CageGate {
         if (r.level == null) return deny("该智能体还没有信任级别。请用户在权限管理中选择。")
         val e = q.effect ?: return deny("这个工具还没有归入权限类别，不能使用。")
         if (q.id.startsWith("remote.") && !q.local) return deny("只有手机里的智能体能让另一台手机干活。")
+        if (q.id.startsWith("plugin.") && !q.local) return deny("只有手机里的智能体能运行插件。")
         if (Cls.FORBIDDEN in e.classes) return deny("任何级别都不提供这个操作。")
 
         banned(q.id, e, q.targets, r.bans)?.let { return deny(it) }

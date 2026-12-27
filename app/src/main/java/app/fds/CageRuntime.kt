@@ -112,10 +112,16 @@ internal object CageRuntime {
     /** 外部 AI 可能正替另一个智能体办事时，按两者中更严的判断，见 [OnBehalf]。 */
     fun decide(c: Context, subject: String, holder: Any?, d: ToolDescriptor, a: JsonObject): CageGate.Decision {
         val own = alone(c, subject, holder, d, a)
-        if (!subject.startsWith("ext:") || own.verdict == CageGate.Verdict.DENY) return own
+        if (own.verdict == CageGate.Verdict.DENY) return own
+        // 智能体启动的插件：问不问用户按插件自己的级别，但那个智能体做不了的事，不能借插件做成
+        app.fds.plugin.PluginLanes.starter(subject)?.let { who ->
+            val asker = alone(c, who, null, d, a, subject)
+            if (asker.verdict == CageGate.Verdict.DENY) return CageGate.both(own, asker, "启动这个插件的「" + (OnBehalf.name(c, who) ?: "智能体") + "」不能做这一步：")
+        }
+        if (!subject.startsWith("ext:")) return own
         return try {
             OnBehalf.askers(c, subject).fold(own) { now, who ->
-                CageGate.both(now, alone(c, who, null, d, a), "「" + (OnBehalf.name(c, who) ?: "另一个智能体") + "」刚刚请过这个 AI 帮忙，这一步可能是替它做的，按两者中更严的权限判断。")
+                CageGate.both(now, alone(c, who, null, d, a, subject), "「" + (OnBehalf.name(c, who) ?: "另一个智能体") + "」刚刚请过这个 AI 帮忙，这一步可能是替它做的，按两者中更严的权限判断。")
             }
         } catch (_: Exception) { CageGate.Decision(CageGate.Verdict.DENY, "权限判断出错，为了安全先不执行。") }
     }
@@ -124,10 +130,11 @@ internal object CageRuntime {
     private fun placed(subject: String, id: String, a: JsonObject): JsonObject = if (!id.startsWith("browser.") || id == "browser.open") a
         else JsonObject(a + ("url" to kotlinx.serialization.json.JsonPrimitive(app.fds.browse.Browser.urlOf(subject))))
 
-    private fun alone(c: Context, subject: String, holder: Any?, d: ToolDescriptor, raw: JsonObject): CageGate.Decision = try {
-        val a = placed(subject, d.id, raw)
+    /** seat：真正在动手的是谁。替别人再判断一次时，浏览器开着哪个网站要看动手的那一个。 */
+    private fun alone(c: Context, subject: String, holder: Any?, d: ToolDescriptor, raw: JsonObject, seat: String = subject): CageGate.Decision = try {
+        val a = placed(seat, d.id, raw)
         // 还没有打开网页：这一步只会得到「先打开」，没有可问的
-        val e = if (d.id.startsWith("browser.") && d.id != "browser.open" && app.fds.browse.Browser.urlOf(subject).isEmpty()) ToolEffects.of("browser.close") { "" } else ToolEffects.of(d.id) { (a[it] as? JsonPrimitive)?.contentOrNull.orEmpty() }
+        val e = if (d.id.startsWith("browser.") && d.id != "browser.open" && app.fds.browse.Browser.urlOf(seat).isEmpty()) ToolEffects.of("browser.close") { "" } else ToolEffects.of(d.id) { (a[it] as? JsonPrimitive)?.contentOrNull.orEmpty() }
         val generation = CageAccess.generation(subject)
         val snap = CageAccess.snapshot(c, subject)
         // 插件是别人写的代码，虽然跑在手机里，也按外部智能体那一套更严的规则判断
@@ -179,13 +186,20 @@ internal object CageRuntime {
     /** 这一步获准的范围。按住不放的手指要带着它，直到松开。 */
     internal fun held(): Scope? = scope.get()
 
+    /** 执行时要守的禁令：自己的，加上启动它的那个智能体的。记录读不出来返回空。 */
+    private fun bansOf(c: Context, subject: String): Set<Ban>? {
+        val own = CageAccess.enforcementRecord(c, subject)?.bans ?: return null
+        val who = app.fds.plugin.PluginLanes.starter(subject) ?: return own
+        return own + (CageAccess.enforcementRecord(c, who)?.bans ?: return null)
+    }
+
     /** Direct and approved actions both keep the exact inspected application set. */
     fun scopeFor(c: Context, subject: String, d: ToolDescriptor, apps: Set<String>): Scope? {
-        val r = CageAccess.enforcementRecord(c, subject) ?: return Scope(emptySet()) { false }
+        val all = bansOf(c, subject) ?: return Scope(emptySet()) { false }
         val declined = CageAccess.declined(c)
         val e = ToolEffects.of(d.id) { "" }
         if (e == null || Cls.B !in e.classes || d.id in CageTarget.STEPPED || d.id in CageTarget.LEAVE) return null
-        val bans = r.bans.filter { it.kind == Kind.APP && it.covers(Cls.B) }.map { it.value }.toSet()
+        val bans = all.filter { it.kind == Kind.APP && it.covers(Cls.B) }.map { it.value }.toSet()
         // 上网页版、派给别的应用这类工具会自己切换应用，只核对禁令
         // 判断时就读不出有哪些应用（部分机型、游戏）：没有应用禁令时按原有规则执行，否则会什么都点不了
         if (d.id.startsWith("screen.")) return if (apps.isEmpty() && bans.isEmpty()) Scope(bans, declined, null) else Scope(bans, declined) { it in apps }
@@ -240,7 +254,7 @@ internal object CageRuntime {
     fun sourceAllowed(pkg: String): Boolean = sources.get()?.none { it.equals(pkg, true) } ?: true
     private val sources = ThreadLocal<Set<String>>()
     fun <T> withSources(c: Context, subject: String, block: () -> T): T {
-        val bans = requireNotNull(CageAccess.enforcementRecord(c, subject)).bans
+        val bans = requireNotNull(bansOf(c, subject))
         sources.set(bans.filter { it.kind == Kind.APP }.map { it.value }.toSet())
         sites.set(bans.filter { it.kind == Kind.SITE && (it.covers(Cls.E1) || it.covers(Cls.E2)) }.map { it.value }.toSet())
         return try { block() } finally { sources.remove(); sites.remove() }

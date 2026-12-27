@@ -136,6 +136,24 @@ internal fun RunningPlugins() {
     SkinSection("正在运行的插件") { SkinCard { live.forEachIndexed { n, id -> app.fds.SkinItem(Plugins.get(c, id)?.manifest?.title ?: "插件", PluginConsole.of(id).lines.lastOrNull()?.take(60) ?: "还没有输出", "停止", n == 0) { (c.applicationContext as FdsApp).runner.plugins.stop(id) } } } }
 }
 
+/** 正在跑的插件的名字。开始、结束时页面据此刷新。 */
+@Composable
+internal fun livePlugins(): Set<String> { val c = LocalContext.current; val ids = PluginConsole.live.toList(); return remember(ids) { ids.mapNotNull { Plugins.get(c, it)?.manifest?.title }.toSet() } }
+
+/** 行动页：最近常用的几个，点一下就运行。没用过插件的人看不到。正在跑的列在上面，这里不重复。 */
+@Composable
+internal fun FrequentPlugins(tick: Int) {
+    val c = LocalContext.current; val s = LocalSkin.current; val version by Plugins.changes.collectAsState(); val live = PluginConsole.live.toList()
+    val list = remember(version, live, tick) { val all = Plugins.all(c).associateBy { it.id }; PluginUse.top(c, 3, all.keys).mapNotNull { all[it] }.filter { it.id !in live && Plugins.code(c, it.id).isNotBlank() } }
+    var open by remember { mutableStateOf<String?>(null) }; var guide by remember { mutableStateOf(false) }; var msg by remember { mutableStateOf("") }
+    if (list.isNotEmpty()) SkinSection("常用插件") {
+        SkinCard { list.forEachIndexed { n, p -> app.fds.SkinItem(p.manifest.title, if (p.outside) "浮窗" else "", "运行", n == 0) { msg = ""; if (p.outside) msg = PluginFloatService.go(c, p.id).orEmpty() else open = p.id } } }
+        if (msg.isNotEmpty()) Text(msg, Modifier.padding(top = 8.dp), style = Type.small, color = Color(s.blocked))
+    }
+    open?.let { PluginPage(it, { guide = true }, runNow = true) { open = null } }
+    if (guide) PluginGuide { guide = false }
+}
+
 /** 要看屏幕、点屏幕的插件是用在别的应用里的，默认从浮窗启动。 */
 private val Plugins.Plugin.outside get() = PluginPermission.SCREEN in manifest.permissions
 
@@ -281,6 +299,7 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
     var level by remember(id) { mutableStateOf(false) }
     var auto by remember(id) { mutableStateOf(false) }
     var direct by remember(version, id) { mutableStateOf(LiveShare.on(c, id)) }
+    var ai by remember(version, id) { mutableStateOf(PluginAllow.on(c, id)) }
     val lacking = { PluginPermission.MODEL in p.manifest.permissions && !OptionalPackage.MODEL.ready(c) }
     var turn by remember(id) { mutableStateOf(0) }       // 第几次点运行
     fun go() {
@@ -325,6 +344,10 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
                 if (about.isNotEmpty()) { Text(about, style = Type.body); Spacer(Modifier.height(14.dp)) }
                 SkinCard { SkinLink("信任级别", "决定哪些步骤要先问你", remember(level, version) { CageAccess.summary(c, p.subject) }, first = true) { level = true }
                     SkinLink("自动启动", "打开你选的应用时，它自己开始", remember(auto, version) { PluginAuto.get(c, p.id)?.let { "${it.apps.size} 个应用" } ?: "关" }) { auto = true }
+                    SkinSwitch("允许 AI 运行", "在对话里说「运行${p.manifest.title}」，手机里的智能体就能启动它。它仍然只用自己的权限", ai) { on ->
+                        if (!on) { PluginAllow.put(c, p.id, false); ai = false }
+                        else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "允许 AI 运行「${p.manifest.title}」", "以后手机里的智能体可以启动和停止它，并看到它这次运行的输出。插件按自己的信任级别做事，该问你的照样问；启动它的智能体被禁止做的，它也做不了。接在外面的 AI 不能启动。",
+                            { PluginAllow.put(c, p.id, true); "" }) { ai = PluginAllow.on(c, p.id); note = it } }
                     if (PluginPermission.SCREEN in p.manifest.permissions) SkinSwitch("直接看屏幕", if (direct && !LiveShare.ready()) "高级权限没有在运行，系统还是会问。到「设置 → 工具与扩展 → 高级权限」启动" else "开始看屏幕时，系统不再弹「共享屏幕」", direct) { on ->
                         if (!on) { LiveShare.put(c, p.id, false); direct = false }
                         else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "让「${p.manifest.title}」直接看屏幕", "以后它一运行就能开始看，看的是整个屏幕，不能只共享一个应用。FDS 仍然只把你允许的应用交给它，它在看的时候通知栏会一直显示。要用到高级权限。",

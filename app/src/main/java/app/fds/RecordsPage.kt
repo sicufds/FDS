@@ -45,8 +45,9 @@ internal object RecordFeed {
         return at(y).let { if (it > now + 86_400_000L) at(y - 1) else it }
     }
 
-    fun tasks(log: String, now: Long): List<Item> = LogTasks.split(log).filter { !it.isChat && it.title != "（任务开始前的记录）" }.map {
-        Item(time(it.start, now), Kind.TASK, it.title.ifBlank { "未命名任务" }, LogTasks.userPreview(it.result).ifEmpty { "未记录结果" } + " · " + LogTasks.duration(it.seconds), start = it.start, about = LogTasks.kind(it), outcome = LogTasks.outcome(it)) }
+    /** live：正在跑的插件，还没有结果，先不列；行动页上面有。 */
+    fun tasks(log: String, now: Long, live: Set<String> = emptySet()): List<Item> = LogTasks.split(log).filter { !it.isChat && it.title != "（任务开始前的记录）" && !(it.plugin in live && it.result.isEmpty()) }.map {
+        Item(time(it.start, now), Kind.TASK, it.title.ifBlank { "未命名任务" }, (if (it.by.isEmpty()) "" else it.by + " · ") + LogTasks.userPreview(it.result).ifEmpty { "未记录结果" } + " · " + LogTasks.duration(it.seconds), start = it.start, about = LogTasks.kind(it), outcome = LogTasks.outcome(it)) }
 
     /** 同一组改动合成一行；整组都撤回了才算已撤回。 */
     fun files(entries: List<UndoLog.Entry>): List<Item> = entries.groupBy { it.group }.map { (_, g) ->
@@ -70,8 +71,9 @@ internal object RecordFeed {
 @Composable
 internal fun RecentTaskSection(activityLog: ActivityLog, running: Boolean, limit: Int = 5, onOpenAll: () -> Unit, onOpenTask: (String, String) -> Unit) {
     val now = remember(running) { System.currentTimeMillis() }
-    val tasks by produceState<List<RecordFeed.Item>?>(null, activityLog, running) {
-        value = withContext(Dispatchers.IO) { RecordFeed.tasks(activityLog.readAll(), now).asReversed().take(limit) }
+    val live = app.fds.plugin.livePlugins()
+    val tasks by produceState<List<RecordFeed.Item>?>(null, activityLog, running, live) {
+        value = withContext(Dispatchers.IO) { RecordFeed.tasks(activityLog.readAll(), now, live).asReversed().take(limit) }
     }
     val s = LocalSkin.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -96,9 +98,10 @@ fun RecordsPage(activityLog: ActivityLog, running: Boolean, onOpenLog: () -> Uni
     var tab by remember { mutableStateOf<RecordFeed.Kind?>(null) }
     var msg by remember { mutableStateOf("") }
     val now = remember(running, tick) { System.currentTimeMillis() }
-    val all by produceState<List<RecordFeed.Item>?>(null, activityLog, running, tick) {
+    val live = app.fds.plugin.livePlugins()
+    val all by produceState<List<RecordFeed.Item>?>(null, activityLog, running, tick, live) {
         value = withContext(Dispatchers.IO) {
-            RecordFeed.tasks(activityLog.readAll(), now) + (try { RecordFeed.files(UndoLog.load(c)) } catch (e: Throwable) { emptyList() }) + RecordFeed.blocked(GateLog.list(c))
+            RecordFeed.tasks(activityLog.readAll(), now, live) + (try { RecordFeed.files(UndoLog.load(c)) } catch (e: Throwable) { emptyList() }) + RecordFeed.blocked(GateLog.list(c))
         }
     }
     val confirm = rememberConfirm()
@@ -140,7 +143,7 @@ private fun TaskRow(t: RecordFeed.Item, now: Long, first: Boolean, onOpen: () ->
     if (!first) SkinLine()
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).heightIn(min = 70.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(Color(s.tone.soft)), contentAlignment = Alignment.Center) { GlyphIcon(when (t.about) {
-            "file" -> Glyph.folder; "web" -> Glyph.globe; "app" -> Glyph.phone; "time" -> Glyph.calendar; "code" -> Glyph.code; "image" -> Glyph.image; else -> Glyph.act }, s.primary, 22) }
+            "file" -> Glyph.folder; "web" -> Glyph.globe; "app" -> Glyph.phone; "time" -> Glyph.calendar; "code" -> Glyph.code; "image" -> Glyph.image; "plugin" -> Glyph.app; else -> Glyph.act }, s.primary, 22) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(t.title, style = Type.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(t.note, style = Type.small, color = Color(s.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -237,9 +237,9 @@ internal fun ChatPage(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val proactive = ChatView.isProactive(t.task)
+                        val result = app.fds.plugin.PluginAi.isNote(t.task); val proactive = result || ChatView.isProactive(t.task)
                         if (!proactive) UserBubble(ChatView.userText(t.task))
-                        AiBubble(name, if (proactive) "她来找你" else "") {
+                        AiBubble(name, if (result) "插件的结果" else if (proactive) "她来找你" else "") {
                             // 1.9.15：最后一条回答上面留着时间线（她边做边汇报的话），点一下收起
                             val tl = if (i == turns.size - 1 && !running) (try { TaskConsole.thoughts(t.task) } catch (e: Throwable) { emptyList() }) else emptyList()
                             if (tl.isNotEmpty()) {

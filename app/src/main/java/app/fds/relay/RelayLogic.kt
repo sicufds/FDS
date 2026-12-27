@@ -139,7 +139,7 @@ object RelayLogic {
     )
 
     /** 只给手机里的 AI 用的工具：外部 AI 调用一定被拒，就不列给它看。 */
-    private val LOCAL_ONLY = setOf("compute.python")
+    private val LOCAL_ONLY = app.fds.plugin.PluginTool.IDS + "compute.python"
 
     /** 中转站一次最多等手机 110 秒：会等很久的工具（如 gh.runs 的 wait_seconds）压到 80 秒内，多看几次就行。 */
     fun fitTimeout(m: Mapped): Mapped {

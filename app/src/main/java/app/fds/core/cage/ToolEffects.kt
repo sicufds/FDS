@@ -93,6 +93,9 @@ internal object ToolEffects {
         // 本人的另一台手机：命令和结果都会离开这台。结果里实际有什么看那台手机给的标记，见 RemoteMarks
         put("remote.run", Cls.E2, net = SEND, holds = Holds.values().toSet(), delegates = true)
         put("remote.list", Cls.A)
+        // 插件用自己的身份，每一步按它自己的级别再判断；能不能由智能体启动，看用户给这个插件的开关，见 plugin/PluginAi。输出里可能有它读到的任何东西
+        put("plugin.run plugin.result", Cls.A, holds = Holds.values().toSet(), delegates = true)
+        put("plugin.list plugin.stop", Cls.A)
         // F 开发
         put("gh.diff", Cls.F, Cls.D1, holds = setOf(Holds.FILE))
         put("gh.whoami gh.runs gh.run_log", Cls.F, Cls.E1, net = GET, holds = setOf(Holds.WEB), userAccount = true)
@@ -177,7 +180,7 @@ internal object ToolEffects {
 
     /** 只有画面里真的露出通知（通知栏、横幅、锁屏通知）时才含通知内容的工具。 */
     internal val ONLY_IF_VISIBLE = setOf("screen.read", "screen.elements", "screen.read_image", "screen.capture", "screen.wait_for", "screen.wait_text",
-        "fds.task_result", "remote.run")
+        "fds.task_result", "remote.run", "plugin.run", "plugin.result")
 
     /** 自己不产出屏幕内容，里面每一步都单独经过交付检查。 */
     private val CHECKED_PER_STEP = setOf("plan.run", "code.phone")
@@ -202,10 +205,12 @@ internal object ToolEffects {
     fun withheld(id: String, result: JsonObject): JsonObject = buildJsonObject {
         if (id == "notifications.read") (result["count"] as? JsonPrimitive)?.intOrNull?.let { put("count", it) }
         if (id == "remote.run") for (k in listOf("device", "state", "partial")) result[k]?.let { put(k, it) }
+        if (id.startsWith("plugin.")) for (k in listOf("plugin", "state")) result[k]?.let { put(k, it) }
         put("withheld", true)
         put("note", if (id.startsWith("screen.")) "画面里露出了通知，或无法确认没有通知，这次的内容没有交给你。请先 screen.back 收起通知栏，或等几秒横幅消失后再读一次。"
             else if (id in setOf("contacts.find", "calendar.query", "clipboard.read")) "当前权限不允许把这些个人信息交给你，不要换其他方式读取。"
             else if (id == "remote.run") "那台手机已经处理完这一步，不要重做。结果里有通知或个人信息，或那台手机没有说明有没有（两台都更新到最新的 FDS 就会说明），这台手机没有允许把它们交给你，所以没有给你。用户可以在那台手机上直接看。"
+            else if (id.startsWith("plugin.")) "插件运行的这段时间里读过通知或个人信息，输出没有交给你，不要重新运行。用户可以在插件页里直接看。"
             else if (id == "fds.task_result") "这个任务用到了通知或个人信息，结果没有交给你。用户可以在手机上直接看。"
             else "通知内容未获准交给云端，不要弹窗申请或换其他方式读取。用户需要时，可以告诉他：FDS 设置 → AI 权限 → 权限管理 → 选这个智能体 → 通知，由他本人开启。")
     }

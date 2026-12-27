@@ -729,6 +729,7 @@ fun HomeScreen(
                         ChatOnlyNotice(refreshTick)
                         ActInput(goal, modelReady, { goal = it }, actFiles, { showModel = true }) { if (runAi(actFiles.with(goal))) { goal = ""; actFiles.files = emptyList(); prefs.edit().remove("act_draft").apply() } }
                     }
+                    app.fds.plugin.FrequentPlugins(refreshTick)
                     val unfinished = remember(refreshTick, aiRunning, shownTab) { if (aiRunning || runner.running) null else app.fds.Checkpoint.load(prefs) }
                     unfinished?.let { u ->
                         var gone by remember(u) { mutableStateOf(false) }

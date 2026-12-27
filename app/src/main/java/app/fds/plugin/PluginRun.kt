@@ -18,7 +18,7 @@ import kotlinx.serialization.json.put
 
 /**
  * 插件的一次运行。由 [PluginLanes] 单独开一条线来跑，几个插件可以同时跑，各有各的画面、手指、模型、输出和停止。
- * 只有用户在本机点「运行」才会开始，智能体不能启动插件。
+ * 用户在本机点「运行」、打开用户选好的应用，或手机里的智能体按用户的话启动（见 [PluginAi]，要用户先在插件页打开「允许 AI 运行」）才会开始。
  */
 internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) : ChatBackend {
     @Volatile private var engine: PluginSandbox? = null

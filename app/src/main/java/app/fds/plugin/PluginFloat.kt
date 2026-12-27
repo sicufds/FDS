@@ -43,7 +43,7 @@ import kotlin.math.abs
 /**
  * 插件浮窗：插件多半是用来操作别的应用的，所以要能在别的应用里开始和停止。
  * 收起时是一个小圆钮：点一下展开，能看到正在跑的每一个、单独停止；拖动换位置，拖到屏幕下面的「拖到这里关闭」就关掉。
- * 只认用户的手指：智能体的点击到不了这里，插件仍然只有用户能启动。
+ * 只认用户的手指：智能体的点击到不了这里。它要启动插件，只能走 [PluginAi] 那条受「允许 AI 运行」限制的路。
  */
 class PluginFloatService : Service() {
     private lateinit var wm: WindowManager
@@ -54,6 +54,8 @@ class PluginFloatService : Service() {
     private var id: String? = null
     private var open = true
     private var choosing = false
+    /** 智能体启动插件时自己露出来的，用户没有点过：都跑完就自己收走。 */
+    private var guest = false
     /** 上次看时正在跑的。 */
     private var was: Set<String> = emptySet()
     /** 拖圆钮时屏幕下面的「拖到这里关闭」，和拖之前圆钮在哪。 */
@@ -69,6 +71,8 @@ class PluginFloatService : Service() {
         if (i?.action == CLOSE) { close(); return START_NOT_STICKY }
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         val want = i?.getStringExtra(ID); val run = i?.getBooleanExtra(RUN, false) == true; was = PluginConsole.live.toSet()
+        // 智能体启动的已经在跑了，只露出圆钮；浮窗已经开着就不动它
+        if (i?.getBooleanExtra(SHOW, false) == true) { if (shell == null) { id = pick(this, want); open = false; choosing = false; guest = true }; draw(); ui.removeCallbacks(tick); ui.post(tick); return START_NOT_STICKY }
         // 浮窗已经开着、用户正在用别的插件：不抢过来，只让它开始
         if (run && want != null && shell != null && (open || PluginConsole.live.isNotEmpty())) launch(want)
         else { id = pick(this, want); open = !run; choosing = false; if (run) start() else draw() }
@@ -109,7 +113,7 @@ class PluginFloatService : Service() {
         val key = if (open) state else live.size; if (drawn == key && shell != null) return
         val moved = shell?.wide != open || drawn == null; drawn = key
         val s = shell ?: FloatShell(this, { x, y -> move(x, y) }).also { shell = it }
-        s.wide = open; s.tap = if (open) null else ({ hush(); open = true; draw() }); s.hold = s.tap; s.dropped = if (open) null else ::land
+        s.wide = open; s.tap = if (open) null else ({ hush(); guest = false; open = true; draw() }); s.hold = s.tap; s.dropped = if (open) null else ::land
         s.show(if (open) PluginFloat.card(this, state, object : PluginFloat.Acts {
             override fun toggle() { val x = id; if (x != null && x in PluginConsole.live) lanes.stop(x) else start() }
             override fun stop(id: String) = lanes.stop(id)
@@ -204,7 +208,7 @@ class PluginFloatService : Service() {
 
     companion object {
         private const val CHANNEL = "plugin_float"; private const val NOTE = 7297
-        private const val CLOSE = "app.fds.FLOAT_CLOSE"; private const val ID = "id"; private const val RUN = "run"; private const val LAST = "plugin_float"
+        private const val CLOSE = "app.fds.FLOAT_CLOSE"; private const val ID = "id"; private const val RUN = "run"; private const val SHOW = "show"; private const val LAST = "plugin_float"
         @Volatile internal var now: PluginFloatService? = null
         /** 上次放的位置，关了再开还在那里。 */
         private var at: Pair<Int, Int>? = null
@@ -222,6 +226,13 @@ class PluginFloatService : Service() {
         fun raise(c: Context, id: String) { Handler(Looper.getMainLooper()).post { val s = now; if (s != null) s.raise(id) else try { c.startForegroundService(Intent(c, PluginFloatService::class.java).putExtra(ID, id)) } catch (_: Exception) { } } }
         /** 打开了用户选好的应用：收成圆钮直接运行。返回有没有开始。 */
         fun auto(c: Context, id: String): Boolean = Settings.canDrawOverlays(c) && try { c.startForegroundService(Intent(c, PluginFloatService::class.java).putExtra(ID, id).putExtra(RUN, true)); true } catch (_: Exception) { false }
+        /** 智能体启动了一个插件：露出圆钮，用户看得见、停得掉。没有悬浮窗权限时，在行动页里停。 */
+        fun show(c: Context, id: String) { if (Settings.canDrawOverlays(c)) try { c.startForegroundService(Intent(c, PluginFloatService::class.java).putExtra(ID, id).putExtra(SHOW, true)) } catch (_: Exception) { } }
+        /** 行动页点一下：收成圆钮运行，FDS 退到后面。返回要告诉用户的话。 */
+        fun go(c: Context, id: String): String? = if (!Settings.canDrawOverlays(c)) open(c, id) else if (!auto(c, id)) "没有打开，请再试一次。" else { back(c); null }
+        private fun back(c: Context) { var x: Context? = c; while (x is ContextWrapper && x !is Activity) x = x.baseContext; (x as? Activity)?.moveTaskToBack(true) }
+        /** 智能体启动的跑完了，圆钮留几秒让用户看到结果，再收走。 */
+        fun leave() { Handler(Looper.getMainLooper()).postDelayed({ now?.let { if (it.guest && !it.open && PluginConsole.live.isEmpty()) it.stopSelf() } }, 6_000) }
         fun dismiss() { now?.stopSelf() }
 
         /** 打开浮窗并让 FDS 退到后面。返回要告诉用户的话；空表示已经打开。 */
@@ -231,8 +242,7 @@ class PluginFloatService : Service() {
             } catch (_: Exception) { "请到系统设置的应用信息里，允许 FDS「显示在其他应用上层」。" }
             return try {
                 c.startForegroundService(Intent(c, PluginFloatService::class.java).putExtra(ID, id))
-                var x: Context? = c; while (x is ContextWrapper && x !is Activity) x = x.baseContext
-                (x as? Activity)?.moveTaskToBack(true); null
+                back(c); null
             } catch (_: Exception) { "浮窗没有打开，请再试一次。" }
         }
     }
@@ -290,14 +300,14 @@ internal object PluginFloat {
     /** 无障碍服务发出的触摸带有 0x800 标记，设备号是 0。 */
     fun byHand(flags: Int, device: Int) = flags and 0x800 == 0 && device != 0
 
-    /** 插件页和浮窗用同一个入口。返回没能开始的原因；空表示已经交给任务。 */
-    fun run(c: Context, p: Plugins.Plugin, code: String): String? {
+    /** 插件页、行动页、浮窗和智能体用同一个入口。by：哪个智能体启动的，空 = 用户。返回没能开始的原因；空表示已经开始，结束或没能开始时都会调用 ended。 */
+    fun run(c: Context, p: Plugins.Plugin, code: String, by: PluginAi.Start? = null, ended: () -> Unit = {}): String? {
         val app = c.applicationContext as FdsApp
         app.runner.plugins.why(p.id)?.let { return it }
         if (code.isBlank()) return "这个插件还没有写代码。"
         if (PluginPermission.MODEL in p.manifest.permissions && !OptionalPackage.MODEL.ready(c)) return "它要用「${ModelRunner.NAME}」，请先在 FDS 的插件页里下载。"
-        val out = PluginConsole.of(p.id); out.begin(); var last = ""
-        if (app.runner.startPlugin(PluginRun(p, code)) { last = it }) return null
+        val out = PluginConsole.of(p.id); out.begin(); if (by == null) PluginAi.forget(p.id); var last = ""
+        if (app.runner.startPlugin(PluginRun(p, code), by) { last = it; ended() }) { PluginUse.note(c, p.id); return null }
         out.refuse(last); return last
     }
 

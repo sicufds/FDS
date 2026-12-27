@@ -130,6 +130,7 @@ class AgentRunner(
     /** Stops the running task at the next step (an AI reply already on its way is waited for). */
     fun cancel() {
         cancelRequested = true
+        plugins.stopStartedBy(taskHandle)
         try { app.fds.core.kernel.grant.Grants.endTask(taskHandle) } catch (e: Throwable) { }   // 按停止：只收回这个任务的租约和未用的授权
         paused = false
         // 正在等 AI 回复的请求立刻掐断，不用等它回完
@@ -287,8 +288,10 @@ class AgentRunner(
 
     /** 正在跑的插件，和智能体的任务各跑各的。 */
     internal val plugins = app.fds.plugin.PluginLanes(core, approver, log, ::grantScope, ::loadSwitches) { taskBusy }
-    /** 用户点了插件的「运行」。 */
-    internal fun startPlugin(run: app.fds.plugin.PluginRun, onDone: (String) -> Unit): Boolean = plugins.start(run, onDone)
+    /** 用户点了插件的「运行」，或智能体按用户的话启动（by）。 */
+    internal fun startPlugin(run: app.fds.plugin.PluginRun, by: app.fds.plugin.PluginAi.Start? = null, onDone: (String) -> Unit): Boolean = plugins.start(run, by, onDone)
+    /** 正在做的这一个任务；没有就是空。只用来认是不是同一个。 */
+    internal val taskToken: Any? get() = taskHandle
     /** 智能体的任务和所有插件一起停。安装更新、悬浮球上的「停止」用。 */
     fun stopAll() { cancel(); plugins.stopAll() }
 
