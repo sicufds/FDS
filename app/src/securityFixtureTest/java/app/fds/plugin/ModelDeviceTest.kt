@@ -81,7 +81,7 @@ class ModelDeviceTest {
             try { await file.share("$at/a.png") } catch (e) { print("share " + e.message) }
         """.trimIndent()) } finally { inst.removeMonitor(m) }
         assertEquals("$out2", "插件运行完成", said2); assertEquals("$out2", 2, m.hits)
-        for (x in listOf("方案.zip true", "$at/导入/方案 图/甲.png,设置.json,find.onnx", "5", "64", "true", "$at/存/方案.zip")) assertTrue("$x · $out2", x in out2)
+        for (x in listOf("方案.zip true", "$at/导入/方案 find.onnx,图/甲.png,设置.json", "5", "64", "true", "$at/存/方案.zip")) assertTrue("$x · $out2", x in out2)
         assertTrue("$out2", out2.any { it.startsWith("bad ") && "压缩包" in it } && out2.any { it.startsWith("img ") && "图" in it } && out2.any { it.startsWith("share ") && "更多能力" in it }); assertEquals(1, File(dir, "导入").list()!!.size); assertFalse(File(ctx.cacheDir, "picked").exists())
         // 没有选就关掉：是 null，不是出错
         m = answer(android.app.Activity.RESULT_CANCELED, null); val (_, out3) = try { run(p, "print(await file.pick('any'))\nprint((await file.pick({many: true})).length)") } finally { inst.removeMonitor(m) }; assertEquals(listOf("null", "0"), out3)
