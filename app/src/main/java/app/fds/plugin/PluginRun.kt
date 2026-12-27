@@ -53,9 +53,11 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
             override fun step(tool: String, args: JsonObject): Pair<Boolean, String> { pause(); return refuse(tool, args)?.let { false to it } ?: mine { loop.pluginStep(tool, args) } }
             override fun give(name: String, data: ByteArray) { engine?.give(name, data) }
             override fun say(text: String) = PluginConsole.line(text)
+            override fun mark(f: Frame, names: List<String>, start: List<Marks.Box>): List<Marks.Box>? { refuse("screen.watch", JsonObject(emptyMap()))?.let { throw IllegalStateException(it) }
+                return PluginMark.ask(app.fds.tools.screen.FdsAccessibilityService.instance ?: throw IllegalStateException("无障碍服务没有打开，不能请你标框"), "插件「${plugin.manifest.title}」请你帮忙", f, names, start, over) }
             override fun <T> within(block: () -> T): T = loop.pluginScope(block)
         })
-        LiveDesk.now = desk
+        LiveDesk.now = desk; val book = Plugins.store(c, plugin.id)
         val out = try {
             val e = PluginSandbox.open(c); engine = e
             if (over()) { e.close(); PluginSession.STOPPED } else PluginSession(e, PluginSandbox.boot(c), object : PluginSession.Host {
@@ -77,6 +79,9 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
                     PluginManifest.PAIRED[id]?.let { return false to "请用 $it，它和画面、手指是一套的。" }
                     val args = ask.getOrNull(1) as? JsonObject ?: JsonObject(emptyMap())
                     return plugin.manifest.refuse(id, args)?.let { false to it } ?: mine { loop.pluginStep(id, args) } }
+                override fun store(ask: JsonArray): Pair<Boolean, String> = try { val k = (ask.getOrNull(1) as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    when ((ask[0] as? JsonPrimitive)?.contentOrNull) { "get" -> true to book.get(k).toString(); "set" -> { book.set(k, ask.getOrNull(2) ?: kotlinx.serialization.json.JsonNull); true to "null" }; else -> true to JsonArray(book.keys().map { JsonPrimitive(it) }).toString() }
+                } catch (e: IllegalArgumentException) { false to e.message.orEmpty() } catch (e: IllegalStateException) { false to e.message.orEmpty() } catch (_: java.io.IOException) { false to "没有存下来，手机空间可能不够" }
                 override fun panel(ask: JsonObject, tell: (String, JsonPrimitive) -> Unit): Pair<Boolean, String> = try { when ((ask["op"] as? JsonPrimitive)?.contentOrNull) {
                     "open" -> { if (!android.provider.Settings.canDrawOverlays(c)) false to "要先在插件页点一次「浮窗」，允许 FDS 显示在其他应用上层，才能显示界面。"
                         else { val v = PluginPanel.open(ask["items"] as? JsonArray ?: JsonArray(emptyList()), tell); PluginFloatService.raise(c, plugin.id); true to v.toString() } }
@@ -84,7 +89,7 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
                     else -> { PluginPanel.close(); true to "" }
                 } } catch (e: PluginPanel.Bad) { false to e.message.orEmpty() } catch (e: IllegalArgumentException) { false to e.message.orEmpty() }
             }).run(code)
-        } catch (e: Exception) { if (over()) PluginSession.STOPPED else PluginSession.Outcome(false, e.message ?: "运行环境出错") } finally { engine?.close(); PluginPanel.close(); desk.close(); if (runner.isInitialized()) runner.value.close(); LiveDesk.now = null }
+        } catch (e: Exception) { if (over()) PluginSession.STOPPED else PluginSession.Outcome(false, e.message ?: "运行环境出错") } finally { try { book.flush() } catch (_: Exception) { }; engine?.close(); PluginPanel.close(); desk.close(); if (runner.isInitialized()) runner.value.close(); LiveDesk.now = null }
         PluginConsole.end(out)
         return out
     }

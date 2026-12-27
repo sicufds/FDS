@@ -271,6 +271,10 @@ internal object GitHub {
 
     class Changes(val changed: List<String>, val added: List<String>, val deleted: List<String>) {
         val all get() = changed + added + deleted
+        /** 只留路径以 only 里某一项开头的。空 = 全部。写文件夹时按整段比，src/a 不会带上 src/ab.kt。 */
+        fun only(l: List<String>): Changes { if (l.isEmpty()) return this; val want = l.map { it.trim().trim('/') }.filter { it.isNotEmpty() }
+            fun f(x: List<String>) = x.filter { p -> want.any { p == it || p.startsWith("$it/") } }
+            return Changes(f(changed), f(added), f(deleted)) }
     }
 
     fun localChanges(ctx: Context, m: Meta): Changes {
@@ -365,15 +369,18 @@ internal object GitHub {
     }
 
     /** 提交：只上传改过的文件，一次 commit。远端在这期间也改了同样的文件时停下，不覆盖。 */
-    fun push(ctx: Context, token: String, repo: String, message: String): JsonObject {
+    fun push(ctx: Context, token: String, repo: String, message: String, only: List<String> = emptyList()): JsonObject {
         val m = loadMeta(ctx, repo) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区里没有 $repo 的副本，先 gh.pull")
-        val ch = localChanges(ctx, m)
-        if (ch.all.isEmpty()) return buildJsonObject { put("ok", true); put("note", "没有改动，不用提交") }
+        val every = localChanges(ctx, m); val ch = every.only(only); val left = every.all - ch.all.toSet()
+        if (every.all.isEmpty()) return buildJsonObject { put("ok", true); put("note", "没有改动，不用提交") }
+        if (ch.all.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "only 一个改动都没对上，什么都没提交。现在的改动有：" + every.all.take(20).joinToString("、") + "。only 写从仓库最上层开始的文件或文件夹")
+        var behind = emptyList<String>()
         val head = headSha(token, repo, m.branch)
         if (head != m.base) {
             val cmp = obj(json(call(token, "GET", "/repos/$repo/compare/${m.base}...$head")))
             val remote = (cmp["files"] as? JsonArray)?.mapNotNull { str(it as? JsonObject, "filename").ifEmpty { null } }?.toSet() ?: emptySet()
-            val clash = ch.all.filter { it in remote }
+            // 这次不提交的也要看：提交后就以 GitHub 上最新的为准，不现在说，以后会悄悄盖掉别人的
+            val clash = every.all.filter { it in remote }; behind = remote.filter { it !in every.all }.sorted()
             if (clash.isNotEmpty()) throw ToolException(ErrorCodes.EXECUTION_FAILED,
                 "GitHub 上这些文件在你拉取之后也被别人改过，直接提交会覆盖：" + clash.take(10).joinToString("、") + "。请告诉用户，由用户决定")
         }
@@ -408,6 +415,8 @@ internal object GitHub {
             put("commit", newSha.take(7))
             put("changed", ch.changed.size); put("added", ch.added.size); put("deleted", ch.deleted.size)
             put("files", buildJsonArray { for (p in ch.all.take(30)) add(p) })
+            if (left.isNotEmpty()) { put("not_pushed", buildJsonArray { for (p in left.take(30)) add(p) }); put("not_pushed_count", left.size) }
+            if (behind.isNotEmpty()) put("behind", "GitHub 上还有 ${behind.size} 个文件比工作区里的新（" + behind.take(6).joinToString("、") + "）。要改它们，先全部提交完，再 gh.pull 一次")
             put("next", "用 gh.runs（wait_seconds 设 240 左右）等 CI 跑完")
         }
     }
@@ -513,14 +522,15 @@ class GhDiffTool(private val context: Context) : Tool {
 
 class GhPushTool(private val context: Context) : Tool {
     override val descriptor = desc("gh.push", "提交到 GitHub",
-        "把工作区里这个仓库的全部改动（自动找出改了、加了、删了哪些文件）作为一次提交推到 GitHub。message 写清这次改了什么。推送后通常会触发 CI。",
-        schema(listOf("repo", "message"), "repo" to s(200), "message" to s(300)),
+        "把工作区里这个仓库的全部改动（自动找出改了、加了、删了哪些文件）作为一次提交推到 GitHub。message 写清这次改了什么。工作区里还有别人没做完的改动时，用 only 只提交自己的文件或文件夹，其余的原样留着。推送后通常会触发 CI。",
+        schema(listOf("repo", "message"), "repo" to s(200), "message" to s(300), "only" to buildJsonObject { put("type", "array"); put("items", s(300)); put("maxItems", 100) }),
         RiskLevel.MEDIUM, ApprovalMode.ALWAYS, false, 300_000)
+    private fun only(o: JsonObject) = (o["only"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
     override fun describeAction(arguments: JsonObject): String {
         val n = try {
             val t = GitHub.token(context)
             val repo = GitHub.repo(t, a(arguments, "repo"))
-            GitHub.loadMeta(context, repo)?.let { m -> GitHub.localChanges(context, m).all }
+            GitHub.loadMeta(context, repo)?.let { m -> GitHub.localChanges(context, m).only(only(arguments)).all }
         } catch (e: Exception) { null }
         return "推送到 GitHub " + (a(arguments, "repo") ?: "") + "：" + (a(arguments, "message") ?: "") +
             (if (n != null) "（" + n.size + " 个文件：" + n.take(6).joinToString("、") + (if (n.size > 6) "…" else "") + "）" else "")
@@ -528,7 +538,7 @@ class GhPushTool(private val context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val t = GitHub.token(context)
         val repo = GitHub.repo(t, a(arguments, "repo"))
-        return GitHub.push(context, t, repo, a(arguments, "message").orEmpty().ifBlank { "Update from FDS" })
+        return GitHub.push(context, t, repo, a(arguments, "message").orEmpty().ifBlank { "Update from FDS" }, only(arguments))
     }
 }
 

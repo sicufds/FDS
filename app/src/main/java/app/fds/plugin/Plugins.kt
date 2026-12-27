@@ -40,6 +40,8 @@ internal object Plugins {
     @Synchronized fun all(c: Context): List<Plugin> = root(c).listFiles().orEmpty().filter { NAME.matches(it.name) }
         .mapNotNull { f -> read(f)?.let { it to File(f, "meta.json").lastModified() } }.sortedByDescending { it.second }.map { it.first }
     @Synchronized fun get(c: Context, id: String): Plugin? = if (NAME.matches(id)) read(dir(c, id)) else null
+    /** 插件自己存的东西。 */
+    fun store(c: Context, id: String) = PluginStore(File(dir(c, id), "store.json"))
     @Synchronized fun code(c: Context, id: String): String = File(dir(c, id), "main.js").readText()
 
     private fun read(d: File): Plugin? = try {

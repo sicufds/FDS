@@ -22,6 +22,7 @@ changed(p,o={}){return ask('changed',{id:this.id,old:ref(p),area:box(o.area)})}
 cut(a){return ask('cut',{id:this.id,area:box(a)}).then(o=>new Picture(o))}
 pixels(o={}){return ask('pixels',{id:this.id,area:box(o.area),width:o.width,height:o.height}).then(r=>take.call(globalThis.android,r.data).then(b=>({width:r.width,height:r.height,data:new Uint8ClampedArray(b)})))}
 save(p){return ask('save',{id:this.id,path:str(p)})}
+mark(n=[],o={}){return ask('mark',{id:this.id,names:Array.isArray(n)?n:[str(n)],boxes:spot(o.boxes)})}
 drop(){return ask('drop',{id:this.id})}}
 const TA={float32:Float32Array,float64:Float64Array,int64:BigInt64Array,int32:Int32Array,int8:Int8Array,uint8:Uint8Array,bool:Uint8Array};
 const ABC='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -48,6 +49,10 @@ reset(){return eye('visionTrackReset',{tracker:this.id}).then(()=>undefined)}
 close(){return eye('visionTrackClose',{tracker:this.id}).then(()=>undefined)}}
 class Dataset{constructor(o){Object.defineProperty(this,'id',{value:o.id});this.count=o.count}
 add(f,l){const boxes=spot(l===undefined?[]:l);return eye('visionSetAdd',{set:this.id,id:ref(f),boxes}).then(r=>{this.count=r.count;return r})}
+list(){return eye('visionSetList',{set:this.id})}
+read(n){return eye('visionSetRead',{set:this.id,number:n}).then(r=>({number:n,picture:new Picture({id:r.id,width:r.width,height:r.height}),boxes:r.boxes}))}
+fix(p,l){return eye('visionSetFix',{set:this.id,number:p&&p.number,id:ref(p&&p.picture),boxes:spot(l)})}
+remove(n){return eye('visionSetRemove',{set:this.id,number:n}).then(r=>{this.count=r.count})}
 pack(){return eye('visionSetPack',{set:this.id})}}
 const vision={tracker:(o={})=>eye('visionTrackOpen',{options:o}).then(r=>new Tracker(r)),dataset:(p,o={})=>eye('visionSetOpen',{path:str(p),classes:typeof o.classes==='string'?[o.classes]:o.classes}).then(r=>new Dataset(r)),info:()=>eye('visionInfo',{}),batch:(o={})=>eye('visionBatchOpen',{templates:Array.isArray(o.templates)?o.templates.map(t=>t&&typeof t==='object'?{...t,data:nums(t.data)}:t):o.templates}).then(r=>new Batch(r))};
 const pt=v=>{if(v instanceof Promise)throw new Error('位置'+LOST);if(Array.isArray(v))return[v[0],v[1]].map(Number);if(v&&typeof v==='object')return[Number(v.x),Number(v.y)];throw new Error('位置写成 [横, 竖]')};
@@ -89,8 +94,10 @@ const fire=(p,id)=>{p.busy[id]=true;Promise.resolve().then(()=>p.f[id](p.v[id],p
 const panel=async l=>{if(l instanceof Promise)throw new Error('界面'+LOST);const k={};for(const i of Array.isArray(l)?l:[]){if(!i)continue;if(i.id!==undefined)k[i.id]=i.type;for(const j of Array.isArray(i.items)?i.items:[])if(j&&j.id!==undefined)k[j.id]=j.type}
 const v=JSON.parse(await call('panel',JSON.stringify({op:'open',items:l})));if(pan)pan.shut=true;else open++;return pan=new Panel(v,k)};
 const cam={next:()=>ask('next').then(o=>new Picture(o)),stop:()=>ask('close')};
+const note=(...a)=>call('store',JSON.stringify(a)).then(JSON.parse);
+const store={get:(k,none)=>note('get',str(k)).then(v=>v===null?none:v),set:(k,v)=>{if(v instanceof Promise)throw new Error('要存的值'+LOST);return note('set',str(k),v===undefined?null:v).then(()=>undefined)},remove:k=>note('set',str(k),null).then(()=>undefined),keys:()=>note('keys')};
 const screen={size:()=>ask('size')};
-const api={fds,panel,screen,vision,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
+const api={fds,panel,screen,store,vision,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
 tap:(x,y)=>{if(x&&typeof x==='object'){y=x.y;x=x.x}return call('fds','screen tap '+Math.round(x)+','+Math.round(y)+' --quick')},
 swipe:(...a)=>{const p=[];while(p.length<4&&a.length){const v=a.shift();if(v&&typeof v==='object')p.push(v.x,v.y);else p.push(v)}const n=p.map(v=>Math.round(v));return call('fds','screen swipe '+n[0]+','+n[1]+' '+n[2]+','+n[3]+' --quick'+(a[0]===undefined?'':' --ms '+Math.round(a[0])))},
 hold,touch,

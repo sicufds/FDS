@@ -30,6 +30,8 @@ internal class VisionSession(private val host: Host) {
         fun infer(m: ModelRunner.Model, x: TensorIn): List<ModelRunner.Out> = throw IllegalStateException(ModelRunner.MISSING)
         /** 用户同意之后，能往里存训练图的文件夹。 */
         fun folder(path: String): java.io.File = throw IllegalStateException("这里不能存图")
+        /** 读回一张存过的图，返回编号。 */
+        fun decode(raw: ByteArray): Int = throw IllegalStateException("这里不能读图")
         fun encode(f: Frame): ByteArray = throw IllegalStateException("这里不能存图")
     }
     private class Batch(val templates: Map<String, VisionBatch.Template>) { @Volatile var shut = false }
@@ -53,10 +55,15 @@ internal class VisionSession(private val host: Host) {
         "visionTrackReset" -> { trail(o).t.reset(); JsonNull }
         "visionTrackClose" -> { tracks.remove(num(o, "tracker")); JsonNull }
         "visionTrackUpdate" -> track(o)
-        "visionSetOpen" -> { val names = VisionSet.names((o["classes"] as? JsonArray ?: VisionBatch.arg("classes 写成名字的清单，比如 [\"船\", \"飞机\"]")).map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content })
+        "visionSetOpen" -> { val names = VisionSet.names((o["classes"] as? JsonArray ?: VisionBatch.arg("classes 写成名字的清单，比如 [\"猫\", \"狗\"]")).map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content })
             if (sets.size >= OPEN) throw VisionError("LIMIT", "最多同时开 $OPEN 个"); val s = VisionSet.open(host.folder((o["path"] as? JsonPrimitive)?.content.orEmpty()), names); val n = host.id(); sets[n] = s; buildJsonObject { put("id", n); put("count", s.count) } }
         "visionSetAdd" -> { val s = set(o); val f = host.shot(num(o, "id"))?.frame ?: host.picture(num(o, "id")) ?: throw VisionError("EXPIRED", "这一帧太旧，已经丢掉了。拿到画面就马上存，或者先用 cut 剪下来")
-            val n = s.add(f, o["boxes"] as? JsonArray ?: VisionBatch.arg("框写成清单，这张里什么都没有就写 []"), host::encode); buildJsonObject { put("count", s.count); put("boxes", n) } }
+            val n = s.add(f, o["boxes"] as? JsonArray ?: VisionBatch.arg("框写成清单，这张里什么都没有就写 []"), host::encode); buildJsonObject { put("count", s.count); put("boxes", n); put("number", s.last) } }
+        "visionSetList" -> buildJsonArray { for ((n, b) in set(o).numbers()) add(buildJsonObject { put("number", n); put("boxes", b) }) }
+        "visionSetRead" -> { val s = set(o); val n = num(o, "number"); val id = host.decode(s.raw(n)); val f = host.picture(id)!!
+            buildJsonObject { put("id", id); put("width", f.width); put("height", f.height); put("boxes", buildJsonArray { for (b in s.boxes(n, f.width, f.height)) add(buildJsonObject { put("x", Math.round((b.l + b.r) / 2)); put("y", Math.round((b.t + b.b) / 2)); put("box", JsonArray(listOf(b.l, b.t, b.r, b.b).map { JsonPrimitive(Math.round(it * 10) / 10.0) })); put("classId", b.kind); put("name", s.classes.getOrNull(b.kind) ?: "") }) }) } }
+        "visionSetFix" -> { val f = host.picture(num(o, "id")) ?: throw VisionError("EXPIRED", "这张图已经丢掉了，重新 set.read 一次"); JsonPrimitive(set(o).fix(num(o, "number"), f, o["boxes"] as? JsonArray ?: VisionBatch.arg("框写成清单"))) }
+        "visionSetRemove" -> { val s = set(o); s.remove(num(o, "number")); buildJsonObject { put("count", s.count) } }
         "visionSetPack" -> set(o).pack { host.stopped || Thread.interrupted() }.let { buildJsonObject { put("path", it.file.path.replace("/storage/emulated/0/", "/sdcard/")); put("train", it.train); put("val", it.check) } }
         else -> null
     }

@@ -18,21 +18,38 @@ import kotlinx.serialization.json.contentOrNull
  */
 internal class VisionSet private constructor(val dir: File, val classes: List<String>) {
     private val images = File(dir, "images"); private val labels = File(dir, "labels")
+    /** 最近存进去的是第几张。 */
+    val last get() = next - 1
     private var next = 1
     var count = 0; private set
 
-    /** boxes 为空也算一张：告诉模型这里什么都没有。返回写进去几个框。 */
-    fun add(f: Frame, boxes: JsonArray, encode: (Frame) -> ByteArray): Int {
-        if (count >= IMAGES) throw VisionError("LIMIT", "一个文件夹最多 $IMAGES 张"); if (boxes.size > BOXES) throw VisionError("LIMIT", "一张图最多 $BOXES 个框")
-        if (dir.usableSpace < SPARE) throw VisionError("LIMIT", "手机剩下的空间不多了，先不存")
-        val w = f.width.toDouble(); val h = f.height.toDouble(); val lines = ArrayList<String>()
+    private fun lines(f: Frame, boxes: JsonArray): String {
+        if (boxes.size > BOXES) throw VisionError("LIMIT", "一张图最多 $BOXES 个框"); val w = f.width.toDouble(); val h = f.height.toDouble(); val lines = ArrayList<String>()
         for ((i, x) in boxes.withIndex()) { val who = "第 ${i + 1} 个框"; val o = x as? JsonObject ?: VisionBatch.arg("$who 要写成 { box, name }"); val b = VisionTracks.box(o, who); val c = kind(o, who)
             val l = max(0.0, b[0] - f.ox); val t = max(0.0, b[1] - f.oy); val r = min(w, b[2] - f.ox); val d = min(h, b[3] - f.oy); if (r - l < 1 || d - t < 1) continue
             lines.add(String.format(Locale.US, "%d %.6f %.6f %.6f %.6f", c, (l + r) / 2 / w, (t + d) / 2 / h, (r - l) / w, (d - t) / h)) }
-        val raw = encode(f); val name = String.format(Locale.US, "%06d", next)
+        return lines.joinToString("") { it + "\n" }
+    }
+    private fun image(n: Int) = File(images, String.format(Locale.US, "%06d.jpg", n)).takeIf { n > 0 && it.isFile } ?: throw VisionError("ARG", "没有第 $n 张")
+    private fun label(n: Int) = File(labels, String.format(Locale.US, "%06d.txt", n))
+    fun numbers(): List<Pair<Int, Int>> = images.list().orEmpty().mapNotNull { if (it.endsWith(".jpg")) it.removeSuffix(".jpg").toIntOrNull() else null }.sorted().map { n -> n to (label(n).takeIf { it.isFile }?.readLines()?.count { it.isNotBlank() } ?: 0) }
+    class Seen(val l: Double, val t: Double, val r: Double, val b: Double, val kind: Int)
+    fun raw(n: Int): ByteArray = image(n).readBytes()
+    /** 框换算成这张图自己的像素。 */
+    fun boxes(n: Int, w: Int, h: Int): List<Seen> = label(n).takeIf { it.isFile }?.readLines().orEmpty().mapNotNull { line -> val p = line.trim().split(' ').mapNotNull { it.toDoubleOrNull() }; if (p.size != 5) null else Seen((p[1] - p[3] / 2) * w, (p[2] - p[4] / 2) * h, (p[1] + p[3] / 2) * w, (p[2] + p[4] / 2) * h, p[0].toInt()) }
+    /** 换掉一张图的框。f 是 [raw] 解出来的那张。 */
+    fun fix(n: Int, f: Frame, boxes: JsonArray): Int { image(n); val t = lines(f, boxes); val part = File(labels, "$n.part"); part.writeText(t); check(part.renameTo(label(n))) { "没有存下来" }; return t.count { it == '\n' } }
+    /** 不真的删：挪到 removed 里，打包时不算，后悔了能自己挪回来。 */
+    fun remove(n: Int) { val i = image(n); val to = File(dir, "removed").also { check(it.isDirectory || it.mkdirs()) { "文件夹建不了" } }; val l = label(n); if (l.isFile) l.renameTo(File(to, l.name)); check(i.renameTo(File(to, i.name))) { "这张去不掉" }; count-- }
+
+    /** boxes 为空也算一张：告诉模型这里什么都没有。返回写进去几个框。 */
+    fun add(f: Frame, boxes: JsonArray, encode: (Frame) -> ByteArray): Int {
+        if (count >= IMAGES) throw VisionError("LIMIT", "一个文件夹最多 $IMAGES 张")
+        if (dir.usableSpace < SPARE) throw VisionError("LIMIT", "手机剩下的空间不多了，先不存")
+        val text = lines(f, boxes); val raw = encode(f); val name = String.format(Locale.US, "%06d", next)
         // 先写框再写图：打包时只认有图的，写到一半断了也不会留下没有框的图
-        File(labels, "$name.txt").writeText(lines.joinToString("") { it + "\n" }); val part = File(images, "$name.part"); part.writeBytes(raw); check(part.renameTo(File(images, "$name.jpg"))) { "图存不进去" }
-        next++; count++; return lines.size
+        File(labels, "$name.txt").writeText(text); val part = File(images, "$name.part"); part.writeBytes(raw); check(part.renameTo(File(images, "$name.jpg"))) { "图存不进去" }
+        next++; count++; return text.count { it == '\n' }
     }
     private fun kind(o: JsonObject, who: String): Int {
         val n = o["name"]; if (n != null && n !is JsonNull) { val t = (n as? JsonPrimitive)?.contentOrNull; return classes.indexOf(t).takeIf { it >= 0 } ?: VisionBatch.arg("$who 的 name「$t」不在 classes 里") }
@@ -69,7 +86,7 @@ internal class VisionSet private constructor(val dir: File, val classes: List<St
             if (old != null && classes.take(old.size) != old) VisionBatch.arg("这个文件夹里原来的 classes 是 ${old.joinToString("、")}。顺序要一样，新的加在后面")
             for (d in listOf("images", "labels")) File(dir, d).let { check(it.isDirectory || it.mkdirs()) { "文件夹建不了" } }
             if (old != classes) list.writeText(classes.joinToString("") { it + "\n" })
-            return VisionSet(dir, classes).also { s -> val have = s.images.list().orEmpty().filter { it.endsWith(".jpg") }; s.count = have.size; s.next = (have.mapNotNull { it.removeSuffix(".jpg").toIntOrNull() }.maxOrNull() ?: 0) + 1 }
+            return VisionSet(dir, classes).also { s -> val have = s.images.list().orEmpty().filter { it.endsWith(".jpg") }; s.count = have.size; s.next = ((have + File(dir, "removed").list().orEmpty()).mapNotNull { it.removeSuffix(".jpg").toIntOrNull() }.maxOrNull() ?: 0) + 1 }
         }
 
         val TRAIN = """

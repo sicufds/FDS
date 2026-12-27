@@ -43,6 +43,8 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         /** 用户的手按下、松开时告诉插件，随时会来。 */
         fun hand(json: String) {}
         val context: android.content.Context? get() = null
+        /** 请用户在这一帧上标框。返回空 = 跳过。 */
+        fun mark(f: Frame, names: List<String>, start: List<Marks.Box>): List<Marks.Box>? = throw IllegalStateException("这里不能标框")
         /** 运行模型的模块；没下载时抛出说明。 */
         fun models(): ModelRunner = throw IllegalStateException(ModelRunner.MISSING)
     }
@@ -67,6 +69,8 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         override fun model(id: Int) = models[id]
         override fun infer(m: ModelRunner.Model, x: TensorIn) = out.models().run(m, listOf(x))
         override fun folder(path: String): java.io.File { folder = null; step("fs.dataset_open", buildJsonObject { put("path", real(path)) }); return folder.also { folder = null } ?: throw No("文件夹没有打开") }
+        override fun decode(raw: ByteArray): Int { val b = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: throw No("这张图坏了"); val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height); for (i in px.indices) px[i] = Frame.flip(px[i]) or (255 shl 24)
+            return keep(Frame(b.width, b.height, px)).also { b.recycle() } }
         override fun encode(f: Frame): ByteArray { val b = android.graphics.Bitmap.createBitmap(IntArray(f.w * f.h) { Frame.flip(f.px[it]) or (255 shl 24) }, f.w, f.h, android.graphics.Bitmap.Config.ARGB_8888)
             try { return java.io.ByteArrayOutputStream().also { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray() } finally { b.recycle() } }
     })
@@ -144,6 +148,12 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
             "up" -> { fingers[o.int("hand")]?.release(); JsonNull }
             "load" -> about(step("fs.picture_read", buildJsonObject { put("path", real(o.text("path"))) }).int("picture"))
             "save" -> { val k = if (picture(id) != null) id else keep(shot()); step("fs.picture_write", buildJsonObject { put("path", real(o.text("path"))); put("picture", k.toString()) }); JsonNull }
+            "mark" -> { val f = shot(); val names = (o["names"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim().orEmpty() }.orEmpty(); if (names.size > VisionSet.KINDS || names.any { it.length !in 1..40 } || names.toSet().size != names.size) throw No("名字写成 [\"猫\", \"狗\"]，每个 1 到 40 个字，不能重复")
+                val start = (o["boxes"] as? JsonArray).orEmpty().take(Marks.MAX).mapIndexed { i, x -> val who = "第 ${i + 1} 个框"; val b = x as? JsonObject ?: throw No("$who 要写成 { box, name }"); val v = VisionTracks.box(b, who).map { it.toFloat() }; val n = b.text("name")
+                    val k = if (n.isNotEmpty()) names.indexOf(n).takeIf { it >= 0 } ?: throw No("$who 的 name「$n」不在名字里") else b.int("classId", 0).takeIf { it in 0..maxOf(0, names.size - 1) } ?: throw No("$who 的 classId 不对")
+                    Marks.Box(((v[0] - f.ox) / f.scale).coerceIn(0f, f.w.toFloat()), ((v[1] - f.oy) / f.scale).coerceIn(0f, f.h.toFloat()), ((v[2] - f.ox) / f.scale).coerceIn(0f, f.w.toFloat()), ((v[3] - f.oy) / f.scale).coerceIn(0f, f.h.toFloat()), k) }
+                val got = out.mark(f, names, start); if (got == null) JsonNull else buildJsonArray { for (b in got) { val v = listOf(f.ox + b.l * f.scale, f.oy + b.t * f.scale, f.ox + b.r * f.scale, f.oy + b.b * f.scale).map { Math.round(it) }
+                    add(buildJsonObject { put("x", (v[0] + v[2]) / 2); put("y", (v[1] + v[3]) / 2); put("box", JsonArray(v.map { JsonPrimitive(it) })); names.getOrNull(b.kind)?.let { put("name", it); put("classId", b.kind) } }) } } }
             "drop" -> { synchronized(pictures) { pictures.remove(id)?.let { kept -= it.px.size } }; JsonNull }
             "model" -> { if (models.size >= MODELS) throw No("最多同时开 $MODELS 个模型。用完的先 await m.close()，加载写在循环外面"); val m = out.models(); step("model.open", buildJsonObject { put("path", real(o.text("path"))) }); val (f, size) = file ?: throw No("模型文件没有打开"); file = null
                 val got = f.use { m.open(it, size, o.text("use"), o.int("threads", 0)) }; models[got.id] = got

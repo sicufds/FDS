@@ -566,10 +566,42 @@ print("训练包在 " + p.path)
 ```
 
 - 每个框写 box 或 left、top、right、bottom，再写 name（哪一类）。只有一类时不用写 name。
-- 框从哪来都行：f.find 找颜色、f.match 找图案、已经有的模型 m.detect，或者让用户点。框错了，模型就学错。
+- 框从哪来都行：f.find 找颜色、f.match 找图案、已经有的模型 m.detect，或者用手指框（下面有）。框错了，模型就学错。
 - 一张里什么都没有，写 set.add(f, [])。放一些这样的图，模型不容易乱认。
 - 隔一会儿存一张，别连着存几乎一样的。每一类最好有几百张，亮的暗的、大的小的都要有。
 - 同一个文件夹下次可以接着攒，最多 5000 张。classes 的顺序不能变，新的加在后面。
+
+颜色和图案都找不出来的东西，用手指框。画面会停住，拖一下就是一个框，点一下框就去掉：
+
+```
+const names = ["猫", "狗"]
+const set = await vision.dataset("/sdcard/Download/我的训练图", { classes: names })
+const cam = await watch()
+for (let i = 0; i < 20; i++) {
+  await sleep(3)
+  const f = await cam.next()
+  const boxes = await f.mark(names)
+  if (boxes) await set.add(f, boxes)
+}
+```
+
+点「跳过这张」得到 null。先让模型认一遍、自己只改错的，会快很多：f.mark(names, { boxes: 已经有的框 })。框的时候 AI 和插件都碰不到屏幕。
+
+攒完翻一遍，错的改掉或挑掉：
+
+```
+const names = ["猫", "狗"]
+const set = await vision.dataset("/sdcard/Download/我的训练图", { classes: names })
+for (const t of await set.list()) {
+  const one = await set.read(t.number)
+  const boxes = await one.picture.mark(names, { boxes: one.boxes })
+  if (boxes) await set.fix(one, boxes)
+  else await set.remove(t.number)
+  await one.picture.drop()
+}
+```
+
+上面这样写，点「跳过这张」就是不要它了。挑掉的图会挪到文件夹里的 removed，打包时不算，不会真的删。
 
 第二步，把训练包 fds-yolo.zip 上传到 Kaggle，运行里面的 train.py。每一步写在包里的「说明.txt」。
 
@@ -583,7 +615,24 @@ print("训练包在 " + p.path)
 
 觉得慢，换一种算法再试：model("位置", { use: "xnnpack" })，或者 { use: "nnapi" }，后面这个会用手机的 AI 芯片。哪种快要看手机和模型，有的模型换了反而更慢。
 
-## 19. 做自己的界面
+## 19. 记住东西
+
+插件每次运行都从头开始。想让它记住设置、最好成绩，用 store：
+
+```
+const best = await store.get("最好成绩", 0)
+print("上次最好是 " + best)
+const now = Number(await input("这次多少分？"))
+if (now > best) await store.set("最好成绩", now)
+```
+
+- await store.get("名字", 没有时用什么)：取出来。
+- await store.set("名字", 值)：存起来。数字、文字、清单都行。
+- await store.remove("名字")：去掉。await store.keys()：都存了哪些。
+
+不用任何权限，只有这个插件自己看得到。更新插件时会留着，删掉插件就一起没了，分享给别人时不会带过去。加起来最多 25 万字，大的内容用 fds file write 存成文件。不要存密码。
+
+## 20. 做自己的界面
 
 点「浮窗」运行的插件，可以在浮窗里放自己的按钮、开关和滑块，不用一直弹窗问：
 
@@ -647,7 +696,7 @@ ui.on("fire", "up", async () => {
 
 界面只认你的手，手机里的智能体点不到。有界面时 print 的内容不显示在浮窗里，回到插件页能看到。
 
-## 20. 用 FDS 的其他工具
+## 21. 用 FDS 的其他工具
 
 命令里没有的能力，可以直接用工具。先在「设置」里打开「更多能力」，再查有什么：
 
@@ -665,11 +714,11 @@ await fds.tool("clipboard.write", { text: "你好" })
 
 能不能真的做，由你给这个插件的信任级别决定，该弹窗的照样弹窗。t.args 里写着每个工具要什么参数，t.open 是 false 表示还没在「设置」里打开。
 
-## 21. 自动启动
+## 22. 自动启动
 
 在插件页的「使用」里点「自动启动」，选几个应用。以后打开这些应用，插件就自己开始，离开时停下。这一项只有你能设，分享给别人时不会带过去。
 
-## 22. 全部写法
+## 23. 全部写法
 
 - print(内容)：显示，可以用逗号写好几个。
 - await fds("命令")：执行命令，得到文字。
@@ -695,12 +744,15 @@ await fds.tool("clipboard.write", { text: "你好" })
 - await m.detect(画面)：找东西，得到 items，每个有 x、y、box、classId、score。
 - const tr = await vision.tracker()：跨帧记住谁是谁；await tr.update(画面, 找到的东西)；await tr.reset()；await tr.close()。
 - const set = await vision.dataset("文件夹", { classes: ["名字"] })：攒训练图；await set.add(画面, [{ box, name }])；await set.pack()；set.count。
+- await set.list()；await set.read(第几张)，得到 { number, picture, boxes }；await set.fix(读出来的那张, 新的框)；await set.remove(第几张)。
+- await f.mark(["名字"], { boxes })：请你用手指在这一帧上框，得到框的清单，跳过时是 null。
+- await store.get("名字", 默认值)、store.set("名字", 值)、store.remove("名字")、store.keys()：下次运行还在。
 - const ui = await panel([…])：在浮窗里显示界面；ui.on("id", 函数)、ui.on("id", "down" 或 "up", 函数)、ui.value、ui.set、await ui.next()、ui.close()。
 - await fds.tools("词")：查有哪些工具；await fds.tool("工具", { 参数 })：用一个工具。
 
 其余就是普通的 JavaScript，网上的教程都适用。不能用的有：网页专用的东西（document、window）、fetch、setTimeout、import。
 
-## 23. 插件不能做什么
+## 24. 插件不能做什么
 
 - 付款、银行类应用、密码和验证码。
 - 看或点微信、淘宝这类公开说过不接受 AI 操作的应用。它们默认在全局禁令里，用户自己解除后才行。

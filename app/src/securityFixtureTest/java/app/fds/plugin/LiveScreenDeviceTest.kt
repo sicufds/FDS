@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.fds.CageRuntime
 import app.fds.FdsApp
 import app.fds.Principals
+import app.fds.core.kernel.SelfGuard
 import app.fds.core.cage.Ban
 import app.fds.core.cage.Cage
 import app.fds.core.cage.CageNetworkPolicy.Level
@@ -140,6 +141,33 @@ class LiveScreenDeviceTest {
             until("the system asks", 20_000) { LiveScreen.ask != null && ui.windows.isNotEmpty() && ui.rootInActiveWindow?.packageName?.toString() == "com.android.systemui" }; assertTrue("$asked", true !in asked); assertTrue(lines().isEmpty()); app.runner.cancel(); wait(); sh("input keyevent 4")
             Plugins.remove(ctx, p.id); assertFalse(LiveShare.on(ctx, p.id))
         } finally { LiveShare.turn = turn; LiveShare.can = can; sh("cmd window user-rotation free"); sh("appops set " + ctx.packageName + " PROJECT_MEDIA allow") }
+    }
+
+    /** 用手指在停住的画面上框，框的位置对得上屏幕；框的时候别的都不能动；跳过得到空；存的东西下次还在。 */
+    @Test fun aPersonDrawsABoxAndNotesStay() {
+        paint(Color.RED); val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T)); val (w, h) = LiveScreen.size(ctx)
+        fun find(v: View, ok: (View) -> Boolean): View? = if (ok(v)) v else (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it), ok) } }
+        fun press(name: String) { val v = find(PluginMark.showing!!) { it is android.widget.TextView && it.text == name && it.isShown }!!; val at = IntArray(2); v.getLocationOnScreen(at); sh("input tap ${at[0] + v.width / 2} ${at[1] + v.height / 2}") }
+        fun shown() { until("the picture to draw on") { PluginMark.showing?.let { it.isLaidOut } == true }; Thread.sleep(700) }
+        val end = start(p, """
+            const cam = await watch({scale: 1})
+            const f = await cam.next()
+            const got = await f.mark(["甲", "乙"])
+            print("drawn " + got.length + " " + got[0].name + " " + got[0].box)
+            print("skipped " + (await f.mark(["甲"], {boxes: got})))
+            await store.set("记", {n: 7})
+            print("kept " + (await store.get("记")).n + " " + (await store.get("没有", "空")) + " " + (await store.keys()))
+            await cam.stop()
+        """.trimIndent())
+        shown(); assertTrue("nobody else may act", SelfGuard.active()); press("乙"); Thread.sleep(300)
+        val sheet = find(PluginMark.showing!!) { it.javaClass.simpleName == "Sheet" }!!; val at = IntArray(2); sheet.getLocationOnScreen(at); val k = minOf(sheet.width.toFloat() / w, sheet.height.toFloat() / h); val ox = at[0] + (sheet.width - w * k) / 2; val oy = at[1] + (sheet.height - h * k) / 2
+        fun x(v: Int) = (ox + v * k).toInt()
+        fun y(v: Int) = (oy + v * k).toInt()
+        sh("input swipe ${x(w / 4)} ${y(h / 4)} ${x(w * 3 / 4)} ${y(h / 2)} 400"); Thread.sleep(400); press("框好了")
+        until("first answer") { lines().any { it.startsWith("drawn") } }; shown(); press("跳过这张"); assertEquals("${lines()}", "插件运行完成", end()); val out = lines()
+        val b = out.first { it.startsWith("drawn") }.also { assertTrue(it, it.startsWith("drawn 1 乙 ")) }.substringAfterLast(' ').split(',').map { it.toInt() }; for ((v, want) in b zip listOf(w / 4, h / 4, w * 3 / 4, h / 2)) assertTrue("$b", kotlin.math.abs(v - want) <= 8)
+        assertTrue("$out", "skipped null" in out && "kept 7 空 记" in out); assertNull(PluginMark.showing); assertEquals("插件运行完成", start(p, "print((await store.get('记')).n)")()); assertEquals(listOf("7"), lines())
+        Plugins.remove(ctx, p.id); assertFalse(java.io.File(ctx.filesDir, "plugins/${p.id}").exists())
     }
 
     /** 快速滑动：起点、终点、时长都准，滑完就返回，不等着看画面。 */

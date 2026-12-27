@@ -26,6 +26,8 @@ class LiveDeskTest {
         override fun step(tool: String, args: JsonObject): Pair<Boolean, String> { steps.add("$tool $args"); return answer(tool, args) }
         override fun give(name: String, data: ByteArray) { given[name] = data }
         override fun say(text: String) {}
+        var marked: (List<Marks.Box>) -> List<Marks.Box>? = { it }
+        override fun mark(f: Frame, names: List<String>, start: List<Marks.Box>) = marked(start)
         override fun <T> within(block: () -> T): T = block()
     }
     private val hands = Hands(); private val desk = LiveDesk("local:plugin:x", hands)
@@ -44,6 +46,13 @@ class LiveDeskTest {
         val p = ok("""{"op":"pixels","id":$pic,"area":[0,0,80,40],"width":2,"height":1}""").jsonObject
         assertEquals(listOf(255, 0, 0, 255, 0, 0, 255, 255), hands.given.getValue(p.getValue("data").jsonPrimitive.content).map { it.toInt() and 255 })
         ok("""{"op":"drop","id":$id}"""); assertTrue(no("""{"op":"color","id":$id,"x":0,"y":0}""").contains("cut"))
+    }
+
+    @Test fun boxesDrawnByHandComeBackInScreenPixels() {
+        hands.marked = { s -> s + Marks.Box(20f, 0f, 40f, 10f, 1) }; val r = ok("""{"op":"mark","id":$pic,"names":["甲","乙"],"boxes":[{"box":[10,20,30,40],"name":"甲"}]}""").jsonArray.map { it.jsonObject }
+        assertEquals("[10,20,30,40]", r[0].getValue("box").toString()); assertEquals("甲", r[0].getValue("name").jsonPrimitive.content); assertEquals("[40,0,80,20]", r[1].getValue("box").toString()); assertEquals("乙", r[1].getValue("name").jsonPrimitive.content); assertEquals(60, r[1].getValue("x").jsonPrimitive.int)
+        assertEquals(null, ok("""{"op":"mark","id":$pic,"names":[]}""").jsonArray[0].jsonObject["name"]); hands.marked = { null }; assertEquals("null", ok("""{"op":"mark","id":$pic,"names":[]}""").toString())
+        assertTrue(no("""{"op":"mark","id":$pic,"names":["甲","甲"]}""").contains("不能重复")); assertTrue(no("""{"op":"mark","id":$pic,"names":["甲"],"boxes":[{"box":[1,1,5,5],"name":"丙"}]}""").contains("丙"))
     }
 
     @Test fun mistakesAreExplained() {

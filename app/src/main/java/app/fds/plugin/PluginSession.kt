@@ -32,6 +32,8 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
         fun hands(tell: (String) -> Unit) {}
         /** 直接用一个工具。list：只查有哪些。 */
         fun tool(ask: JsonArray, list: Boolean): Pair<Boolean, String> = false to "这里不能用工具"
+        /** 插件自己存的东西：[做什么, 名字, 值]。 */
+        fun store(ask: JsonArray): Pair<Boolean, String> = false to "这里不能存东西"
         /** 浮窗里的界面。用户动了哪一样，就用 tell 告诉它；可以来自别的线程。 */
         fun panel(ask: JsonObject, tell: (String, JsonPrimitive) -> Unit): Pair<Boolean, String> = false to "这里不能显示界面"
     }
@@ -70,7 +72,7 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
                             host.ask((a[0] as JsonPrimitive).content.take(200), (a[1] as JsonArray).map { (it as JsonPrimitive).content.take(40) }.take(4)) })
                         "live" -> { val a = Json.parseToJsonElement(text) as JsonObject; val op = (a["op"] as? JsonPrimitive)?.contentOrNull
                             if (op == "hold" || op == "observe") lively = true
-                            val slow = when (op) { "next" -> "eyes"; "go", "stay" -> "fingers${((a["hand"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0) % 10}"; else -> if (op?.startsWith("visionTrack") == true) "tracks" else if (op?.startsWith("visionSet") == true) "photos" else null }
+                            val slow = when (op) { "next" -> "eyes"; "mark" -> "person"; "go", "stay" -> "fingers${((a["hand"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0) % 10}"; else -> if (op?.startsWith("visionTrack") == true) "tracks" else if (op?.startsWith("visionSet") == true) "photos" else null }
                             if (op == "visionBatchRun" || op == "visionDetect") {
                                 // 最多一个在算、一个在等。再多就当场说忙，不越排越长
                                 val at = System.nanoTime()
@@ -79,6 +81,7 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
                             } else if (slow == null) reply(o, host.live(a)) else lane(slow).execute { try { reply(o, try { host.live(a) } catch (e: Exception) { false to "运行环境出错：" + (e.message ?: e.javaClass.simpleName).take(200) }) } catch (_: Exception) { } } }
                         "tool" -> reply(o, host.tool(Json.parseToJsonElement(text) as JsonArray, false))
                         "tools" -> reply(o, host.tool(JsonArray(listOf(JsonPrimitive(text))), true))
+                        "store" -> reply(o, host.store(Json.parseToJsonElement(text) as JsonArray))
                         "panel" -> { val a = Json.parseToJsonElement(text) as JsonObject; val op = (a["op"] as? JsonPrimitive)?.contentOrNull
                             // 从界面线程来的：脚本正忙时送不进去，不能让界面等它
                             val r = host.panel(a) { id, v -> try { clock.value.execute { try { engine.eval("__event(${JsonPrimitive(id)},$v)") } catch (_: Exception) { } } } catch (_: java.util.concurrent.RejectedExecutionException) { } }

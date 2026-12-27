@@ -94,7 +94,7 @@ class VisionModelTest {
         fun add(s: Int, id: Int, b: String) = act("visionSetAdd", """{"set":$s,"id":$id,"boxes":$b}""").jsonObject
         shots[1] = VisionSession.Shot(Frame(200, 100, IntArray(20_000), 2f, 100, 40), 3, 0); pictures[2] = Frame(10, 10, IntArray(100)); val s = open("a", """["船","飞机"]""").getValue("id").jsonPrimitive.int; val d = File(home, "a")
         // 超出画面的裁掉，完全在外面的不要
-        assertEquals("""{"count":1,"boxes":2}""", add(s, 1, """[{"box":[200,90,300,140],"name":"飞机"},{"box":[0,0,140,60],"classId":0},{"box":[0,0,90,30],"classId":0}]""").toString())
+        assertEquals("""{"count":1,"boxes":2,"number":1}""", add(s, 1, """[{"box":[200,90,300,140],"name":"飞机"},{"box":[0,0,140,60],"classId":0},{"box":[0,0,90,30],"classId":0}]""").toString())
         assertEquals("1 0.375000 0.375000 0.250000 0.250000\n0 0.050000 0.050000 0.100000 0.100000\n", File(d, "labels/000001.txt").readText()); assertEquals(3L, File(d, "images/000001.jpg").length())
         for (b in listOf("""[{"box":[1,1,9,9]}]""", """[{"box":[1,1,9,9],"name":"车"}]""", """[{"box":[1,1,9,9],"classId":2}]""", """[{"box":[9,1,1,9],"classId":0}]""", "7")) assertEquals(b, "ARG", bad("visionSetAdd", """{"set":$s,"id":1,"boxes":$b}"""))
         assertEquals("ARG", bad("visionSetPack", """{"set":$s}""")); repeat(59) { add(s, 2, "[]") }
