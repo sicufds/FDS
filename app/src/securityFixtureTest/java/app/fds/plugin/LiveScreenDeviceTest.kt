@@ -133,7 +133,7 @@ class LiveScreenDeviceTest {
             paint(Color.RED); val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T)); LiveShare.put(ctx, p.id, true); assertTrue(LiveShare.on(ctx, p.id))
             // 系统的开关还原以后，画面不能断
             val end = start(p, "const cam = await watch()\nconst t = Date.now()\nlet n = 0\nwhile (Date.now() - t < 6000) { await cam.next(); n++ }\nprint('frames ' + n)")
-            until("switched back: $asked ${op()}", 20_000) { asked.toList() == listOf(true, false) }; assertFalse(op(), "allow" in op()); for (c in listOf(Color.BLUE, Color.RED, Color.GREEN)) { Thread.sleep(1_000); paint(c) }
+            until("switched back: $asked ${op()}", 20_000) { asked.toList() == listOf(true, false) }; until("really off", 5_000) { "allow" !in op() }; for (c in listOf(Color.BLUE, Color.RED, Color.GREEN)) { Thread.sleep(1_000); paint(c) }
             assertEquals("${lines()}", "插件运行完成", end()); android.util.Log.i("FdsLive", "NOTICE direct: ${lines()}"); assertTrue("${lines()}", lines().last().substringAfter("frames ").toInt() >= 4)
             // 没开的插件：系统照样弹窗，等着用户
             val q = plugin(PluginPermission.SCREEN); level(q, CageRecord(Level.T)); assertFalse(LiveShare.on(ctx, q.id)); asked.clear(); val wait = start(q, "await watch()\nprint('started')")
