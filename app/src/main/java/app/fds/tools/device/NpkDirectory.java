@@ -29,7 +29,7 @@ final class NpkDirectory {
                 !entry.isEmpty() && (!query.isEmpty() || !ApkResourceReader.isInnerConfig(entry)))
             throw new IllegalArgumentException("Invalid NPK request");
         try (ApkAssetSlice a = ApkAssetSlice.open(apk, archive)) {
-            return inspect(a, query.toLowerCase(Locale.ROOT), entry, offset, limit, configsOnly);
+            return inspect(a, query.replace('\\', '/').toLowerCase(Locale.ROOT), entry, offset, limit, configsOnly);
         } catch (ApkAssetSlice.LimitException e) {
             return stop("budget_exceeded", "");
         }
@@ -103,6 +103,7 @@ final class NpkDirectory {
                 if (entry.isEmpty()) {
                     page.add(path, row * RECORD, rows, start);
                 } else if (entry.equals(path)) {
+                    // Both a/b and a\b may exist. Never pick an arbitrary source row.
                     if (selected >= 0) duplicate = true;
                     selected = row * RECORD;
                 }
@@ -161,7 +162,7 @@ final class NpkDirectory {
         private int i, buffered;
         private long at;
         int valid, empty, overlong, invalidUtf8, unsafe, missing, firstBad = -1;
-        int backslash, control;
+        int backslash, control, normalized;
         Names(ApkAssetSlice a, long at, long end) {
             this.source = a; this.at = at; this.end = end;
         }
@@ -189,15 +190,23 @@ final class NpkDirectory {
                 overlong++;
             } else {
                 try {
-                    String value = decoder.decode(ByteBuffer.wrap(path,0,length)).toString();
+                    // Only normalize separators in the inner NXFN name. No file-system
+                    // resolution or dot-segment cleanup. Validate the entire result first.
+                    String raw = decoder.decode(ByteBuffer.wrap(path,0,length)).toString();
+                    boolean windows = raw.indexOf('\\') >= 0;
+                    String value = windows ? raw.replace('\\', '/') : raw;
                     if (value.length() > 512) overlong++;
                     else if (!ApkResourceReader.safeName(value)) {
                         unsafe++;
-                        if (value.indexOf('\\') >= 0) backslash++;
+                        if (windows) backslash++;
                         for (int k = 0; k < value.length(); k++) {
                             if (Character.isISOControl(value.charAt(k))) { control++; break; }
                         }
-                    } else { valid++; return value; }
+                    } else {
+                        if (windows) normalized++;
+                        valid++;
+                        return value;
+                    }
                 } catch (CharacterCodingException e) {
                     invalidUtf8++;
                 }
@@ -220,7 +229,7 @@ final class NpkDirectory {
         String summary(int count, boolean mapped) {
             int skipped = count - valid;
             String value = ",\"valid_names\":" + valid + ",\"skipped_names\":" + skipped +
-                    ",\"mapping_verified\":" + mapped;
+                    ",\"normalized_names\":" + normalized + ",\"mapping_verified\":" + mapped;
             if (skipped == 0) return value;
             return value + ",\"first_bad_name\":" + firstBad + ",\"skipped_by_reason\":{\"empty\":" + empty +
                     ",\"overlong\":" + overlong + ",\"invalid_utf8\":" + invalidUtf8 +

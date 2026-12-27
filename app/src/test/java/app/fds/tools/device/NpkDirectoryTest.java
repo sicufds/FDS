@@ -162,6 +162,38 @@ public final class NpkDirectoryTest {
         blocked(pack(same, new Item("", utf(MARK), 0), same), NAME);
     }
 
+    @Test public void normalizeOnlySafeInnerNames() throws Exception {
+        String first = "config/铁雨/Stage06/a.txt", last = "config/铁雨/Stage06/b.txt";
+        String[] unsafe = {"..\\hidden.txt", "a\\..\\hidden.txt", "\\hidden.txt",
+                "C:\\hidden.txt", "a\\\\hidden.txt", "a/\\hidden.txt", "\\\\server\\hidden.txt",
+                "a\\hid\nden.txt", "/hidden.txt"};
+        Item[] items = new Item[unsafe.length + 4];
+        items[0] = new Item(first.replace('/', '\\'), utf("前"), 0);
+        for (int i = 0; i < unsafe.length; i++) items[i + 1] = new Item(unsafe[i], utf(MARK), 0);
+        items[items.length - 3] = new Item("config\\铁雨\\Stage06\\unknown.txt", utf(MARK), 99);
+        items[items.length - 2] = new Item("plain.txt", utf("other"), 0);
+        items[items.length - 1] = new Item("config/铁雨\\Stage06/b.txt", utf("后"), 1);
+        byte[] raw = pack(items);
+        String all = call(raw, ZipEntry.STORED, "", "", 0, 60);
+        check(all.contains("\"status\":\"partial\"") && all.contains("\"valid_names\":4,")
+                && all.contains("\"normalized_names\":3") && all.contains("\"with_backslash\":8"), all);
+        check(all.split("\"path\":", -1).length == 5 && !all.contains("\\") && !all.contains("hidden")
+                && all.contains("config/铁雨/Stage06/unknown.txt") && !all.contains(MARK), all);
+        for (String q : new String[]{"铁雨/stage06/", "铁雨\\STAGE06\\"}) {
+            String a = call(raw, ZipEntry.STORED, q, "", 0, 1, true);
+            String b = call(raw, ZipEntry.STORED, q, "", 1, 1, true);
+            check(a.contains(first) && !a.contains(last) && next(a) == 1, a);
+            check(b.contains(last) && next(b) == -1 && b.contains("\"normalized_names\":3"), b);
+        }
+        check(call(raw, ZipEntry.STORED, "", first, 0, 1).contains("\"text\":\"前\""), first);
+        check(call(raw, ZipEntry.DEFLATED, "", last, 0, 1).contains("\"text\":\"后\""), last);
+        blocked(raw, items[0].path);
+        blocked(raw, "config/铁雨/Stage06/unknown.txt");
+        blocked(raw, "hidden.txt");
+        for (String path : unsafe) blocked(raw, path.replace('\\', '/'));
+        blocked(pack(items[0], new Item(first, utf(MARK), 0)), first);
+    }
+
     @Test public void distinguishNamesAndTextCandidates() throws Exception {
         byte[] raw = pack(new Item("avatar.bin",utf("other"),0),
                 new Item(NAME,utf("test"),0), new Item("bad.txt",utf("bad"),0),

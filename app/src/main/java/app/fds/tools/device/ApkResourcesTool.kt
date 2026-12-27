@@ -16,8 +16,8 @@ internal class ApkResourcesTool(context: Context) : Tool {
     private val ctx = context.applicationContext
 
     override val descriptor = ToolDescriptor(
-        id = "device.apk_resources", version = 3, name = "查看安装包公开资源",
-        description = "传 package 查询 assets 和 res/raw。可传 archive 指向公开 .npk，只查 NXPK 明文目录。configs_only=true 可只列配置候选。partial 会保留可验证的名称并报告跳过原因，mapping_verified=false 时只列名称。query 按名称筛选（NPK 可用 | 分隔最多 12 个词，任一命中），改传 entry 读小型文字配置（有 archive 时填包内完整路径）。翻页、分包、archive 和 entry 都带回 revision。用 next_offset 翻页。",
+        id = "device.apk_resources", version = 4, name = "查看安装包公开资源",
+        description = "传 package 查询 assets 和 res/raw。可传 archive 指向公开 .npk，只查 NXPK 明文目录，包内路径统一以 / 分隔，读取时照抄返回的 path。configs_only=true 可只列配置候选。partial 会保留可验证的名称并报告跳过原因，mapping_verified=false 时只列名称。query 按名称筛选（NPK 可用 | 分隔最多 12 个词，任一命中），改传 entry 读小型文字配置（有 archive 时填包内完整路径）。翻页、分包、archive 和 entry 都带回 revision。用 next_offset 翻页。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
