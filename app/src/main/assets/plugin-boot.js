@@ -55,7 +55,17 @@ fix(p,l){return eye('visionSetFix',{set:this.id,number:p&&p.number,id:ref(p&&p.p
 remove(n){return eye('visionSetRemove',{set:this.id,number:n}).then(r=>{this.count=r.count})}
 async train(o={}){const{on,...r}=o;if(on!==undefined&&typeof on!=='function')throw new Error('on 要写成函数，比如 on: p => print(p.percent)');await eye('visionSetTrain',{set:this.id,options:{...r,quiet:!!on||!!r.quiet}});for(;;){const p=await eye('visionSetWatch',{});if(p.done){delete p.done;return p}if(on)await on(p)}}
 pack(){return eye('visionSetPack',{set:this.id})}}
-const vision={tracker:(o={})=>eye('visionTrackOpen',{options:o}).then(r=>new Tracker(r)),dataset:(p,o={})=>eye('visionSetOpen',{path:str(p),classes:typeof o.classes==='string'?[o.classes]:o.classes}).then(r=>new Dataset(r)),info:()=>eye('visionInfo',{}),batch:(o={})=>eye('visionBatchOpen',{templates:Array.isArray(o.templates)?o.templates.map(t=>t&&typeof t==='object'?{...t,data:nums(t.data)}:t):o.templates}).then(r=>new Batch(r))};
+const loc=v=>{if(v instanceof Promise)throw new Error('文件'+LOST);return v&&typeof v==='object'&&v.path!==undefined?str(v.path):str(v)};
+class Picked{constructor(o){Object.assign(this,o)}
+save(to){return ask('fileKeep',{path:this.path,to:str(to)})}
+text(){return ask('fileText',{path:this.path})}}
+const file={
+zip:(to,l)=>{if(l instanceof Promise)throw new Error('要放进去的东西'+LOST);return ask('filePack',{to:str(to),items:(Array.isArray(l)?l:[l]).map(v=>v&&typeof v==='object'&&!(v instanceof Picked)&&v.text!==undefined?{name:v.name,text:str(v.text)}:{path:loc(v),name:v&&typeof v==='object'&&!(v instanceof Promise)?v.name:undefined})})},
+unzip:(p,to)=>ask('fileUnpack',{path:loc(p),to:to===undefined?undefined:str(to)}).then(r=>({...r,files:r.files.map(f=>({name:f[0],size:f[1],path:r.path+'/'+f[0]}))})),
+pick:(o={})=>{const w=typeof o==='string'?{type:o}:o;return ask('filePick',{type:w.type,many:!!w.many}).then(l=>{const r=l.map(v=>new Picked(v));return w.many?r:r[0]||null})},
+share:l=>ask('fileShare',{paths:(Array.isArray(l)?l:[l]).map(loc)}).then(()=>undefined),
+text:p=>ask('fileText',{path:loc(p)})};
+const vision={motion:(a,b,o={})=>{const old=ref(a),id=ref(b);if(old===undefined||id===undefined)throw new Error('motion 写成 vision.motion(旧画面, 新画面)');return eye('visionMotion',{old,id,area:box(o.area),skip:Array.isArray(o.skip)?o.skip.map(box):undefined})},tracker:(o={})=>eye('visionTrackOpen',{options:o}).then(r=>new Tracker(r)),dataset:(p,o={})=>eye('visionSetOpen',{path:str(p),classes:typeof o.classes==='string'?[o.classes]:o.classes}).then(r=>new Dataset(r)),info:()=>eye('visionInfo',{}),batch:(o={})=>eye('visionBatchOpen',{templates:Array.isArray(o.templates)?o.templates.map(t=>t&&typeof t==='object'?{...t,data:nums(t.data)}:t):o.templates}).then(r=>new Batch(r))};
 const pt=v=>{if(v instanceof Promise)throw new Error('位置'+LOST);if(Array.isArray(v))return[v[0],v[1]].map(Number);if(v&&typeof v==='object')return[Number(v.x),Number(v.y)];throw new Error('位置写成 [横, 竖]')};
 const many=v=>Array.isArray(v)&&typeof v[0]==='object';
 const where=a=>{const v=a.shift();if(many(v))return v.map(pt);if(v&&typeof v==='object')return[pt(v)];return[[Number(v),Number(a.shift())]]};
@@ -98,7 +108,7 @@ const cam={next:()=>ask('next').then(o=>new Picture(o)),stop:()=>ask('close')};
 const note=(...a)=>call('store',JSON.stringify(a)).then(JSON.parse);
 const store={get:(k,none)=>note('get',str(k)).then(v=>v===null?none:v),set:(k,v)=>{if(v instanceof Promise)throw new Error('要存的值'+LOST);return note('set',str(k),v===undefined?null:v).then(()=>undefined)},remove:k=>note('set',str(k),null).then(()=>undefined),keys:()=>note('keys')};
 const screen={size:()=>ask('size')};
-const api={fds,panel,screen,store,vision,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:str(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:str(p)}).then(o=>new Picture(o)),
+const api={fds,panel,screen,store,vision,file,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:loc(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:loc(p)}).then(o=>new Picture(o)),
 tap:(x,y)=>{if(x&&typeof x==='object'){y=x.y;x=x.x}return call('fds','screen tap '+Math.round(x)+','+Math.round(y)+' --quick')},
 swipe:(...a)=>{const p=[];while(p.length<4&&a.length){const v=a.shift();if(v&&typeof v==='object')p.push(v.x,v.y);else p.push(v)}const n=p.map(v=>Math.round(v));return call('fds','screen swipe '+n[0]+','+n[1]+' '+n[2]+','+n[3]+' --quick'+(a[0]===undefined?'':' --ms '+Math.round(a[0])))},
 hold,touch,

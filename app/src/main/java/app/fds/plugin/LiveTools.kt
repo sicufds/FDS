@@ -81,6 +81,18 @@ internal class TouchTool(private val c: Context) : Tool {
     }
 }
 
+/** 读成一张图。说明可以直接给用户看。 */
+internal fun readPicture(f: File): Frame {
+    if (f.length() > 20L * 1024 * 1024) throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片超过 20 MB")
+    val raw = f.readBytes(); val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(raw, 0, raw.size, o)
+    if (o.outWidth <= 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "认不出这种图片")
+    if (o.outWidth.toLong() * o.outHeight > 16_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片太大，最多 1600 万像素")
+    val b = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inPremultiplied = false }) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "认不出这种图片")
+    val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+    for (i in px.indices) px[i] = Frame.flip(px[i]) or (px[i] and (255 shl 24))
+    return Frame(b.width, b.height, px, PngScale.read(raw)).also { b.recycle() }
+}
+
 /** 从手机文件里读一张图，给插件拿去在画面里找。 */
 internal class PictureReadTool(private val c: Context) : Tool {
     override val descriptor = ToolDescriptor(id = "fs.picture_read", version = 1, name = "读取图片", description = "插件读一张图片，用来在画面里找它。", inputSchema = path(),
@@ -89,14 +101,7 @@ internal class PictureReadTool(private val c: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val d = desk(); val f = FsGuard.resolveRead(c, arguments.text("path"))
         if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "文件不存在，或者这是文件夹")
-        if (f.length() > 20L * 1024 * 1024) throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片超过 20 MB")
-        val raw = f.readBytes(); val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(raw, 0, raw.size, o)
-        if (o.outWidth <= 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "认不出这种图片")
-        if (o.outWidth.toLong() * o.outHeight > 16_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片太大，最多 1600 万像素")
-        val b = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inPremultiplied = false }) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "认不出这种图片")
-        val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
-        for (i in px.indices) px[i] = Frame.flip(px[i]) or (px[i] and (255 shl 24))
-        return buildJsonObject { put("picture", d.keep(Frame(b.width, b.height, px, PngScale.read(raw)))); b.recycle() }
+        return buildJsonObject { put("picture", d.keep(readPicture(f))) }
     }
 }
 
@@ -115,6 +120,31 @@ internal class PictureWriteTool(private val c: Context) : Tool {
         f.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "文件夹建不了" } }
         java.nio.file.Files.newOutputStream(f.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE).use { it.write(png) }
         return buildJsonObject { put("written", f.name) }
+    }
+}
+
+/** 插件的几件文件活：压缩、解压、存下用户刚选的文件、读文字。这里只管问用户和核对路径，活在 [PluginFiles] 里做。 */
+internal class FilesTool(private val c: Context, id: String, name: String, private val says: (from: String, to: String, more: String) -> String, reads: Boolean, private val needs: List<String>) : Tool {
+    override val descriptor = ToolDescriptor(id = id, version = 1, name = name, description = "插件用的：$name。",
+        inputSchema = buildJsonObject { put("type", "object"); put("properties", buildJsonObject {
+            put("paths", buildJsonObject { put("type", "array"); put("maxItems", 200); put("items", buildJsonObject { put("type", "string") }) }); for (k in listOf("to", "title")) put(k, buildJsonObject { put("type", "string"); put("maxLength", 300) }) })
+            put("required", buildJsonArray { needs.forEach { add(JsonPrimitive(it)) } }); put("additionalProperties", false) },
+        risk = if (reads) RiskLevel.LOW else RiskLevel.MEDIUM, requiredCapabilities = emptySet(), approval = ApprovalMode.NEVER, timeoutMs = 300_000, readOnly = reads)
+    private fun paths(a: JsonObject) = (a["paths"] as? kotlinx.serialization.json.JsonArray).orEmpty().map { (it as JsonPrimitive).content }
+    override fun describeAction(arguments: JsonObject) = says(paths(arguments).joinToString("、"), arguments.text("to"), arguments.text("title"))
+    override fun execute(arguments: JsonObject): JsonObject {
+        val from = paths(arguments).map { FsGuard.resolve(c, it).also { f -> if (!f.exists()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这个文件：$it") } }
+        val to = if ("to" in needs) FsGuard.resolve(c, arguments.text("to")) else null
+        try { desk().files.go(from, to) } catch (e: IllegalStateException) { throw ToolException(ErrorCodes.EXECUTION_FAILED, e.message.orEmpty()) } catch (_: java.io.IOException) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件没有读写成功，手机空间可能不够") }
+        return buildJsonObject { put("ok", true) }
+    }
+    companion object {
+        private fun also(from: String, more: String) = listOf(from, more).filter { it.isNotEmpty() }.joinToString("，")
+        fun all(c: Context) = listOf(
+            FilesTool(c, "fs.pack", "压缩文件", { f, t, m -> "压缩成 $t：" + also(f, m) }, false, listOf("to")),
+            FilesTool(c, "fs.unpack", "解压文件", { f, t, m -> "解压到 $t 里的一个新文件夹：" + f.ifEmpty { "你刚选的 $m" } }, false, listOf("to")),
+            FilesTool(c, "fs.keep", "存下选的文件", { _, t, m -> "把你刚选的 $m 存进 $t" }, false, listOf("to")),
+            FilesTool(c, "fs.text_read", "读取文字", { f, _, _ -> "读取文件：$f" }, true, listOf("paths")))
     }
 }
 

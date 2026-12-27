@@ -10,6 +10,7 @@ import app.fds.Principals
 import app.fds.core.cage.Cage
 import app.fds.core.cage.CageNetworkPolicy.Level
 import app.fds.core.cage.CageRecord
+import app.fds.tools.files.FsShareTool
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -53,6 +54,42 @@ class ModelDeviceTest {
         inst.runOnMainSync { PluginConsole.begin(p.id) }; val done = CountDownLatch(1); var said = ""
         assertTrue(app.runner.startPlugin(PluginRun(p, code)) { said = it; done.countDown() }); assertTrue("no answer", done.await(wait, TimeUnit.SECONDS)); inst.waitForIdleSync(); Thread.sleep(200)
         return said to PluginConsole.lines.toList()
+    }
+
+    /** 打包、用户挑、导入、马上用、分享。系统的选择器和分享面板用固定的回答代替，其余都是真的。 */
+    @Test fun aPlanIsPackedPickedImportedAndShared() {
+        val at = "/sdcard/Download/fds_model_test"
+        val (said, out) = run(plugin(PluginPermission.MODEL, PluginPermission.FILES), """
+            const r = await file.zip("$at/方案", ["$at/find.onnx", {path: "$at/a.png", name: "图/甲.png"}, {name: "设置.json", text: {speed: 5}}])
+            print(r.path + " " + r.count)
+        """.trimIndent()); assertEquals("$out", "插件运行完成", said); assertEquals(listOf("$at/方案.zip 3"), out)
+        fun answer(result: Int, data: android.content.Intent?) = inst.addMonitor(android.content.IntentFilter(android.content.Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(android.content.Intent.CATEGORY_OPENABLE); addDataType("*/*"); addDataType("image/*") }, android.app.Instrumentation.ActivityResult(result, data), true)
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", File(dir, "方案.zip"))
+        var m = answer(android.app.Activity.RESULT_OK, android.content.Intent().setData(uri)); val p = plugin(PluginPermission.MODEL, PluginPermission.FILES)
+        val (said2, out2) = try { run(p, """
+            const p = await file.pick("zip")
+            print(p.name + " " + p.path.startsWith("picked:"))
+            const r = await file.unzip(p, "$at/导入")
+            print(r.path + " " + r.files.map(f => f.name).sort().join())
+            print(JSON.parse(await file.text(r.path + "/设置.json")).speed)
+            const g = await picture(r.path + "/图/甲.png")
+            print(g.width)
+            print((await model(r.path + "/find.onnx")).inputs.length > 0)
+            print(await p.save("$at/存"))
+            try { await file.unzip("$at/bad.onnx", "$at/导入") } catch (e) { print("bad " + e.message) }
+            try { await file.pick("image").then(async i => print("img " + (await picture(i)).width)) } catch (e) { print("img " + e.message) }
+            try { await file.share("$at/a.png") } catch (e) { print("share " + e.message) }
+        """.trimIndent()) } finally { inst.removeMonitor(m) }
+        assertEquals("$out2", "插件运行完成", said2); assertEquals("$out2", 2, m.hits)
+        for (x in listOf("方案.zip true", "$at/导入/方案 图/甲.png,设置.json,find.onnx", "5", "64", "true", "$at/存/方案.zip")) assertTrue("$x · $out2", x in out2)
+        assertTrue("$out2", out2.any { it.startsWith("bad ") && "压缩包" in it } && out2.any { it.startsWith("img ") && "图" in it } && out2.any { it.startsWith("share ") && "更多能力" in it }); assertEquals(1, File(dir, "导入").list()!!.size); assertFalse(File(ctx.cacheDir, "picked").exists())
+        // 没有选就关掉：是 null，不是出错
+        m = answer(android.app.Activity.RESULT_CANCELED, null); val (_, out3) = try { run(p, "print(await file.pick('any'))\nprint((await file.pick({many: true})).length)") } finally { inst.removeMonitor(m) }; assertEquals(listOf("null", "0"), out3)
+        // 没写明「手机文件」的，选择器都不会打开
+        val (said4, _) = run(plugin(PluginPermission.MODEL), "await file.pick('any')"); assertTrue(said4, "手机文件" in said4 || PluginConsole.result?.message.orEmpty().contains("手机文件"))
+        // 分享：打开的是系统面板，几个文件一起
+        val tool = FsShareTool(ctx); val w = inst.addMonitor(android.content.IntentFilter(android.content.Intent.ACTION_CHOOSER), android.app.Instrumentation.ActivityResult(0, null), true)
+        try { tool.execute(kotlinx.serialization.json.buildJsonObject { put("paths", kotlinx.serialization.json.JsonArray(listOf("$at/a.png", "$at/方案.zip").map { kotlinx.serialization.json.JsonPrimitive(it) })) }); assertEquals(1, w.hits) } finally { inst.removeMonitor(w) }
     }
 
     /** 攒图、在这台设备上练、马上用，全程不出设备。红方块是要找的，绿圆是干扰。 */

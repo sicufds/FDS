@@ -459,24 +459,30 @@ class FsRestoreTool(private val context: Context) : Tool {
 class FsShareTool(private val context: Context) : Tool {
     override val descriptor = d(
         "fs.share", "分享文件",
-        "打开系统分享面板并附上这个文件（比如把更新包发到网盘）。AI 不会自动发出，由用户自己选目标并按发送。",
-        schema(buildJsonObject { put("path", str(300)) }, listOf("path")), false, RiskLevel.LOW, false
+        "打开系统分享面板并附上这个文件（比如把更新包发到网盘）。几个一起分享时不写 path，写 paths 清单。AI 不会自动发出，由用户自己选目标并按发送。",
+        schema(buildJsonObject { put("path", str(300)); put("paths", buildJsonObject { put("type", "array"); put("maxItems", 50); put("items", str(300)) }) }, emptyList()), false, RiskLevel.LOW, false
     )
 
-    override fun describeAction(arguments: JsonObject) = "分享文件：" + (arg(arguments, "path") ?: "")
+    override fun describeAction(arguments: JsonObject) = "分享文件：" + paths(arguments).joinToString("、")
+
+    private fun paths(a: JsonObject) = listOfNotNull(arg(a, "path")) + (a["paths"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 
     override fun execute(arguments: JsonObject): JsonObject {
-        val f = FsGuard.resolve(context, arg(arguments, "path"))
-        if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "文件不存在")
+        val files = paths(arguments).map { FsGuard.resolve(context, it) }
+        if (files.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "缺少路径")
+        files.firstOrNull { !it.isFile }?.let { throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "文件不存在，或者这是文件夹：${it.name}") }
         val app = context.applicationContext
-        val uri = try {
-            FileProvider.getUriForFile(app, app.packageName + ".fileprovider", f)
+        val uris = try {
+            files.map { FileProvider.getUriForFile(app, app.packageName + ".fileprovider", it) }
         } catch (e: Exception) {
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "无法生成分享链接")
         }
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "*/*"
-            putExtra(Intent.EXTRA_STREAM, uri)
+        // 类型写准，能接收的应用才会出现；几种混在一起就写成通用的
+        val types = files.map { android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.extension.lowercase()) ?: "*/*" }.toSet()
+        val send = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+            type = types.singleOrNull() ?: "*/*"
+            if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris[0]) else putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            clipData = android.content.ClipData.newRawUri(null, uris[0]).also { c -> uris.drop(1).forEach { c.addItem(android.content.ClipData.Item(it)) } }
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(send, "分享").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

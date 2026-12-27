@@ -198,6 +198,13 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- 插件请用户选文件：打开系统的选择器 -->
+        <activity
+            android:name=".plugin.PickActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver
             android:name=".OwnerReceiver"
             android:exported="true"

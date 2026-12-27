@@ -57,13 +57,14 @@ internal class VisionSession(private val host: Host) {
 
     /** queued：脚本发来的时刻，算排队用。不认识的返回空。 */
     fun act(op: String, o: JsonObject, queued: Long = System.nanoTime()): JsonElement? = when (op) {
-        "visionInfo" -> buildJsonObject { put("version", 1); put("features", buildJsonArray { for (f in listOf("batch", "detect", "track", "dataset", "train")) add(JsonPrimitive(f)) }); put("heads", JsonArray(listOf("class", "objectness", "xyxy").map { JsonPrimitive(it) })); put("module", "unknown")
+        "visionInfo" -> buildJsonObject { put("version", 1); put("features", buildJsonArray { for (f in listOf("batch", "detect", "track", "dataset", "train", "motion")) add(JsonPrimitive(f)) }); put("heads", JsonArray(listOf("class", "objectness", "xyxy").map { JsonPrimitive(it) })); put("module", "unknown")
             put("limits", buildJsonObject { put("jobs", VisionBatch.JOBS); put("samples", VisionBatch.SAMPLES); put("items", VisionBatch.HITS); put("templates", VisionBatch.TEMPLATES) }) }
         "visionBatchOpen" -> { val t = VisionBatch.templates(o["templates"])
             synchronized(batches) { if (batches.size >= OPEN) throw VisionError("LIMIT", "最多同时开 $OPEN 个。用完的先 await batch.close()"); val n = host.id(); batches[n] = Batch(t); buildJsonObject { put("id", n) } } }
         "visionBatchClose" -> { batches.remove(num(o, "batch"))?.shut = true; JsonNull }
         "visionBatchRun" -> run(o, queued)
         "visionDetect" -> detect(o, queued)
+        "visionMotion" -> motion(o)
         "visionTrackOpen" -> { val t = VisionTracks(o["options"]); if (tracks.size >= OPEN) throw VisionError("LIMIT", "最多同时开 $OPEN 个。用完的先 await tr.close()"); val n = host.id(); tracks[n] = Trail(t); buildJsonObject { put("id", n) } }
         "visionTrackReset" -> { trail(o).t.reset(); JsonNull }
         "visionTrackClose" -> { tracks.remove(num(o, "tracker")); JsonNull }
@@ -123,6 +124,16 @@ internal class VisionSession(private val host: Host) {
 
     private fun trail(o: JsonObject) = tracks[num(o, "tracker")] ?: throw VisionError("CLOSED", "这个 tracker 已经关掉了")
     private fun set(o: JsonObject) = sets[num(o, "set")] ?: throw VisionError("CLOSED", "这个 dataset 不能用了")
+
+    /** 旧的一帧到新的一帧，画面整体挪了多少。只是拿两张图来比，不管现在屏幕上是什么。 */
+    private fun motion(o: JsonObject): JsonElement {
+        fun pic(k: String) = num(o, k).let { host.shot(it)?.frame ?: host.picture(it) } ?: throw VisionError("EXPIRED", "有一帧太旧，已经丢掉了。旧的那一帧先用 cut 剪下来留着")
+        val skip = (o["skip"] as? JsonArray).orEmpty().also { if (it.size > 20) VisionBatch.arg("skip 最多写 20 块") }.map { LiveDesk.area(it) ?: VisionBatch.arg("skip 写成 [[左, 上, 右, 下], …]") }
+        val from = System.nanoTime(); val r = VisionMotion.find(pic("old"), pic("id"), LiveDesk.area(o["area"]), skip) { host.stopped }; val best = r.moves.firstOrNull()
+        fun two(v: Double) = Math.round(v * 100) / 100.0
+        return buildJsonObject { put("found", best != null && best.share >= .3); put("dx", two(best?.dx ?: 0.0)); put("dy", two(best?.dy ?: 0.0)); put("score", two(best?.share ?: 0.0)); put("points", r.blocks)
+            put("others", buildJsonArray { for (m in r.moves.drop(1)) add(buildJsonObject { put("dx", two(m.dx)); put("dy", two(m.dy)); put("score", two(m.share)) }) }); put("ms", Math.round((System.nanoTime() - from) / 1e5) / 10.0) }
+    }
 
     private fun detect(o: JsonObject, queued: Long): JsonElement {
         val from = System.nanoTime(); val m = host.model(num(o, "model")) ?: throw VisionError("MODEL_CLOSED", "模型已经关闭")

@@ -55,6 +55,9 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
             override fun say(text: String) = PluginConsole.line(text)
             override fun mark(f: Frame, names: List<String>, start: List<Marks.Box>): List<Marks.Box>? { refuse("screen.watch", JsonObject(emptyMap()))?.let { throw IllegalStateException(it) }
                 return PluginMark.ask(app.fds.tools.screen.FdsAccessibilityService.instance ?: throw IllegalStateException("无障碍服务没有打开，不能请你标框"), "插件「${plugin.manifest.title}」请你帮忙", f, names, start, over) }
+            /** 用户亲手选的才给，所以不再弹窗；但要写明用文件，被停用的插件也不能弹选择器。 */
+            override fun pick(mime: String, many: Boolean, into: java.io.File): List<java.io.File> { refuse("fs.keep", JsonObject(emptyMap()))?.let { throw IllegalStateException(it) }; pause()
+                loop.pluginVerdict("user.ask").let { if (it.verdict == app.fds.core.cage.CageGate.Verdict.DENY) throw IllegalStateException(it.reason) }; return PluginPick.open(c, mime, many, into, over) }
             override fun <T> within(block: () -> T): T = loop.pluginScope(block)
         })
         LiveDesk.now = desk; val book = Plugins.store(c, plugin.id)

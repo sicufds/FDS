@@ -539,10 +539,32 @@ while (true) {
 
 - state 是 "observed"（这一帧看到了）或 "coasting"（被挡住了，位置是推算的）。
 - vx、vy：每秒走多少像素。写 tr.update(f, d, { predictMs: 100 })，predictedCenter 就是 100 毫秒后大概在哪。
-- 画面自己在动时，用 shift: [横, 竖] 告诉它背景挪了多少。
+- 画面自己在动时，用 shift: [横, 竖] 告诉它背景挪了多少。这个数可以用下面的 vision.motion 算。
 - vision.tracker({ matchPx: 60, maxLostMs: 280 })：一帧里最多挪多远还算同一个；看不到多久就忘掉它。
 
 不用模型也行：f.find 找到的色块可以直接交给它，tr.update(f, await f.find("#ff3b30"))。
+
+### 画面挪了多少
+
+手指滑一下，画面跟着挪了多少？拿前后两帧来比：
+
+```
+const cam = await watch()
+const a = await cam.next()
+const old = await a.cut([0, 0, a.width, a.height])
+await swipe(540, 1200, 640, 1200, 100)
+await sleep(0.3)
+const m = await vision.motion(old, await cam.next())
+if (m.found) print("往右 " + m.dx + "，往下 " + m.dy)
+await old.drop()
+```
+
+- dx、dy 是画面里的东西往右、往下挪了几个屏幕像素，有小数。往左、往上是负数。
+- score 是有多少小块这么认为，0 到 1。不到 0.3 时 found 是 false，这个结果不要用。
+- others 是另外几种挪法：有的东西跟着动、有的不动时，看它就知道。
+- 固定不动的按钮、小地图占的地方多时，写 { skip: [[左, 上, 右, 下], …] } 把它们跳过；只比一块写 { area: [左, 上, 右, 下] }。
+- 量几次取中间的数更稳。画面放大、缩小或者转了角度时不准。
+- 旧的那一帧要先用 cut 剪下来：画面只留最近几帧。
 
 ### 练一个自己的模型
 
@@ -657,7 +679,46 @@ if (now > best) await store.set("最好成绩", now)
 
 不用任何权限，只有这个插件自己看得到。更新插件时会留着，删掉插件就一起没了，分享给别人时不会带过去。加起来最多 25 万字，大的内容用 fds file write 存成文件。不要存密码。
 
-## 20. 做自己的界面
+## 20. 打包、导入和分享
+
+一套东西常常有好几个文件：模型、图片、设置。先在「设置」里打开「手机文件」。
+
+打成一个压缩包。可以放文件、整个文件夹，也可以直接写文字：
+
+```
+const r = await file.zip("/sdcard/Download/我的方案.zip", [
+  "/sdcard/Download/图标.onnx",
+  "/sdcard/Pictures/图标",
+  { name: "设置.json", text: { 速度: 5 } }
+])
+print("存在 " + r.path + "，一共 " + r.count + " 个文件")
+```
+
+让用户挑一个压缩包，一步导入：
+
+```
+const zip = await file.pick("zip")
+if (zip) {
+  const r = await file.unzip(zip, "/sdcard/Download/方案")
+  print("解到了 " + r.path)
+  const set = r.files.find(f => f.name === "设置.json")
+  if (set) print(JSON.parse(await file.text(set)).速度)
+}
+```
+
+- file.zip(存在哪, 放什么)：得到 { path, size, count }。已经有同名的，会改叫「我的方案 (1).zip」，不盖掉旧的。想换个名字放进去，写 { path: "位置", name: "新名字" }。
+- file.unzip(压缩包, 解到哪个文件夹)：在那个文件夹里新建一个，得到 { path, count, files }，files 里每个有 name、path、size。不会动已有的文件。
+- file.pick("image")：打开系统的选择器，让用户自己挑。还可以写 "model"（.onnx）、"zip"、"any"。只要某几种就写 file.pick({ type: [".json", ".txt"] })。一次挑几个写 file.pick({ type: "image", many: true })，得到清单，最多 20 个。
+- 没有挑就关掉的，得到 null；写了 many 的得到空清单。
+- 挑好的文件可以直接用：await picture(p)、await model(p)、await file.unzip(p, …)、await p.text()。它只在这次运行里有效，下次还要用就 await p.save("/sdcard/Download/方案")，得到存好的位置。
+- file.text(位置)：读一个文字文件，最多 20 万字。
+- file.share("位置")：打开系统的分享面板，几个一起分享就写成清单。发给谁、发不发由用户按。要在「设置」里再打开「更多能力」。
+
+用户亲手挑的文件不会再弹窗问。写进手机、读手机里的文件，按这个插件的信任级别来。选文件的时候，智能体和插件都不能点屏幕。
+
+压缩包最多 5000 个文件、2 GB。设了密码的解不开。别人给的压缩包里只取文件，里面的代码不会运行。
+
+## 21. 做自己的界面
 
 点「浮窗」运行的插件，可以在浮窗里放自己的按钮、开关和滑块，不用一直弹窗问：
 
@@ -721,7 +782,7 @@ ui.on("fire", "up", async () => {
 
 界面只认你的手，手机里的智能体点不到。有界面时 print 的内容不显示在浮窗里，回到插件页能看到。
 
-## 21. 用 FDS 的其他工具
+## 22. 用 FDS 的其他工具
 
 命令里没有的能力，可以直接用工具。先在「设置」里打开「更多能力」，再查有什么：
 
@@ -739,11 +800,11 @@ await fds.tool("clipboard.write", { text: "你好" })
 
 能不能真的做，由你给这个插件的信任级别决定，该弹窗的照样弹窗。t.args 里写着每个工具要什么参数，t.open 是 false 表示还没在「设置」里打开。
 
-## 22. 自动启动
+## 23. 自动启动
 
 在插件页的「使用」里点「自动启动」，选几个应用。以后打开这些应用，插件就自己开始，离开时停下。这一项只有你能设，分享给别人时不会带过去。
 
-## 23. 全部写法
+## 24. 全部写法
 
 - print(内容)：显示，可以用逗号写好几个。
 - await fds("命令")：执行命令，得到文字。
@@ -768,16 +829,18 @@ await fds.tool("clipboard.write", { text: "你好" })
 - await model("位置")：打开一个模型；await m.run(画面)：运行；await m.close()：关掉。
 - await m.detect(画面)：找东西，得到 items，每个有 x、y、box、classId、score。
 - const tr = await vision.tracker()：跨帧记住谁是谁；await tr.update(画面, 找到的东西)；await tr.reset()；await tr.close()。
+- await vision.motion(旧画面, 新画面, { area, skip })：画面挪了多少，得到 { found, dx, dy, score, others }。
 - const set = await vision.dataset("文件夹", { classes: ["名字"] })：攒训练图；await set.add(画面, [{ box, name }])；await set.train()，得到 { path, hit, all, extra, … }；await set.pack()；set.count。
 - await set.list()；await set.read(第几张)，得到 { number, picture, boxes }；await set.fix(读出来的那张, 新的框)；await set.remove(第几张)。
 - await f.mark(["名字"], { boxes })：请你用手指在这一帧上框，得到框的清单，跳过时是 null。
+- await file.zip(存在哪, 放什么)；await file.unzip(压缩包, 文件夹)；await file.pick("image")；await p.save(文件夹)；await file.text(位置)；await file.share(位置)。
 - await store.get("名字", 默认值)、store.set("名字", 值)、store.remove("名字")、store.keys()：下次运行还在。
 - const ui = await panel([…])：在浮窗里显示界面；ui.on("id", 函数)、ui.on("id", "down" 或 "up", 函数)、ui.value、ui.set、await ui.next()、ui.close()。
 - await fds.tools("词")：查有哪些工具；await fds.tool("工具", { 参数 })：用一个工具。
 
 其余就是普通的 JavaScript，网上的教程都适用。不能用的有：网页专用的东西（document、window）、fetch、setTimeout、import。
 
-## 24. 插件不能做什么
+## 25. 插件不能做什么
 
 - 付款、银行类应用、密码和验证码。
 - 看或点微信、淘宝这类公开说过不接受 AI 操作的应用。它们默认在全局禁令里，用户自己解除后才行。

@@ -72,7 +72,7 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
                             host.ask((a[0] as JsonPrimitive).content.take(200), (a[1] as JsonArray).map { (it as JsonPrimitive).content.take(40) }.take(4)) })
                         "live" -> { val a = Json.parseToJsonElement(text) as JsonObject; val op = (a["op"] as? JsonPrimitive)?.contentOrNull
                             if (op == "hold" || op == "observe") lively = true
-                            val slow = when (op) { "next" -> "eyes"; "mark" -> "person"; "go", "stay" -> "fingers${((a["hand"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0) % 10}"; else -> if (op?.startsWith("visionTrack") == true) "tracks" else if (op?.startsWith("visionSet") == true) "photos" else null }
+                            val slow = when (op) { "next" -> "eyes"; "mark", "filePick" -> "person"; "visionMotion" -> "motion"; "go", "stay" -> "fingers${((a["hand"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0) % 10}"; else -> if (op?.startsWith("visionTrack") == true) "tracks" else if (op?.startsWith("visionSet") == true) "photos" else if (op?.startsWith("file") == true) "files" else null }
                             if (op == "visionBatchRun" || op == "visionDetect") {
                                 // 最多一个在算、一个在等。再多就当场说忙，不越排越长
                                 val at = System.nanoTime()

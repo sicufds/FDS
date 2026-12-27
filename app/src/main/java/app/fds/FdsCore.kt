@@ -267,6 +267,7 @@ class FdsCore(context: Context) {
         registerForPlugins(app.fds.plugin.PictureWriteTool(context))
         registerForPlugins(app.fds.plugin.DatasetOpenTool(context))
         registerForPlugins(app.fds.plugin.ModelOpenTool(context))
+        app.fds.plugin.FilesTool.all(context).forEach(::registerForPlugins)
         register(MemorySaveTool(memory))
         register(MemoryForgetTool(memory))
         register(app.fds.tools.memory.MemoryRecallTool(episodes))

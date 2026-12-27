@@ -45,6 +45,8 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         val context: android.content.Context? get() = null
         /** 请用户在这一帧上标框。返回空 = 跳过。 */
         fun mark(f: Frame, names: List<String>, start: List<Marks.Box>): List<Marks.Box>? = throw IllegalStateException("这里不能标框")
+        /** 请用户在系统的选择器里选文件，复制进 into。返回空 = 没有选。 */
+        fun pick(mime: String, many: Boolean, into: java.io.File): List<java.io.File> = throw IllegalStateException("这里不能选文件")
         /** 运行模型的模块；没下载时抛出说明。 */
         fun models(): ModelRunner = throw IllegalStateException(ModelRunner.MISSING)
     }
@@ -84,6 +86,13 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         override fun encode(f: Frame): ByteArray { val b = android.graphics.Bitmap.createBitmap(IntArray(f.w * f.h) { Frame.flip(f.px[it]) or (255 shl 24) }, f.w, f.h, android.graphics.Bitmap.Config.ARGB_8888)
             try { return java.io.ByteArrayOutputStream().also { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray() } finally { b.recycle() } }
     })
+    val files = PluginFiles(object : PluginFiles.Host {
+        override val stopped get() = out.stopped
+        override fun step(tool: String, args: JsonObject) = this@LiveDesk.step(tool, args)
+        override fun pick(mime: String, many: Boolean, into: java.io.File) = out.pick(mime, many, into)
+        override fun cache() = (out.context ?: throw No("这里不能用")).cacheDir
+        override fun real(path: String) = LiveDesk.real(path)
+    })
     /** 训练时关着屏幕也接着算。 */
     @Volatile private var lock: android.os.PowerManager.WakeLock? = null
     private val pictures = HashMap<Int, Frame>(); private var kept = 0L
@@ -105,10 +114,11 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     @Volatile private var folder: java.io.File? = null
     fun folder(f: java.io.File) { folder = f }
 
-    fun close() { letGo("插件已经结束"); quit(); vision.close(); guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
+    fun close() { letGo("插件已经结束"); quit(); vision.close(); files.close(); guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
 
-    fun run(o: JsonObject, queued: Long = System.nanoTime()): Pair<Boolean, String> = try { true to (o.text("op").takeIf { it.startsWith("vision") }?.let { vision.act(it, o, queued) } ?: act(o)).toString() } catch (e: No) { false to e.message.orEmpty() }
+    fun run(o: JsonObject, queued: Long = System.nanoTime()): Pair<Boolean, String> = try { true to (o.text("op").takeIf { it.startsWith("vision") }?.let { vision.act(it, o, queued) } ?: o.text("op").takeIf { it.startsWith("file") }?.let { files.act(it, o) } ?: act(o)).toString() } catch (e: No) { false to e.message.orEmpty() }
         catch (e: IllegalArgumentException) { false to (e.message ?: "写法不对") } catch (e: IllegalStateException) { false to (e.message ?: "没有成功") }
+        catch (e: app.fds.core.tool.ToolException) { false to e.message } catch (_: java.io.IOException) { false to "文件没有读写成功，手机空间可能不够" }
 
     private fun act(o: JsonObject): JsonElement {
         val id = o.int("id")
@@ -158,7 +168,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
                 spot(System.nanoTime()) { h.glide(to, times) } }
             "cost" -> { val h = finger(o); buildJsonObject { h.cost().forEach { (k, v) -> put(k, Math.round(v * 10) / 10.0) } } }
             "up" -> { fingers[o.int("hand")]?.release(); JsonNull }
-            "load" -> about(step("fs.picture_read", buildJsonObject { put("path", real(o.text("path"))) }).int("picture"))
+            "load" -> about(files.mine(o.text("path"))?.let { keep(readPicture(it)) } ?: step("fs.picture_read", buildJsonObject { put("path", real(o.text("path"))) }).int("picture"))
             "save" -> { val k = if (picture(id) != null) id else keep(shot()); step("fs.picture_write", buildJsonObject { put("path", real(o.text("path"))); put("picture", k.toString()) }); JsonNull }
             "mark" -> { val f = shot(); val names = (o["names"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim().orEmpty() }.orEmpty(); if (names.size > VisionSet.KINDS || names.any { it.length !in 1..40 } || names.toSet().size != names.size) throw No("名字写成 [\"猫\", \"狗\"]，每个 1 到 40 个字，不能重复")
                 val start = (o["boxes"] as? JsonArray).orEmpty().take(Marks.MAX).mapIndexed { i, x -> val who = "第 ${i + 1} 个框"; val b = x as? JsonObject ?: throw No("$who 要写成 { box, name }"); val v = VisionTracks.box(b, who).map { it.toFloat() }; val n = b.text("name")
@@ -167,7 +177,8 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
                 val got = out.mark(f, names, start); if (got == null) JsonNull else buildJsonArray { for (b in got) { val v = listOf(f.ox + b.l * f.scale, f.oy + b.t * f.scale, f.ox + b.r * f.scale, f.oy + b.b * f.scale).map { Math.round(it) }
                     add(buildJsonObject { put("x", (v[0] + v[2]) / 2); put("y", (v[1] + v[3]) / 2); put("box", JsonArray(v.map { JsonPrimitive(it) })); names.getOrNull(b.kind)?.let { put("name", it); put("classId", b.kind) } }) } } }
             "drop" -> { synchronized(pictures) { pictures.remove(id)?.let { kept -= it.px.size } }; JsonNull }
-            "model" -> { if (models.size >= MODELS) throw No("最多同时开 $MODELS 个模型。用完的先 await m.close()，加载写在循环外面"); val m = out.models(); step("model.open", buildJsonObject { put("path", real(o.text("path"))) }); val (f, size) = file ?: throw No("模型文件没有打开"); file = null
+            "model" -> { if (models.size >= MODELS) throw No("最多同时开 $MODELS 个模型。用完的先 await m.close()，加载写在循环外面"); val m = out.models(); val own = files.mine(o.text("path"))
+                if (own != null) handOver(android.os.ParcelFileDescriptor.open(own, android.os.ParcelFileDescriptor.MODE_READ_ONLY), own.length()) else step("model.open", buildJsonObject { put("path", real(o.text("path"))) }); val (f, size) = file ?: throw No("模型文件没有打开"); file = null
                 val got = f.use { m.open(it, size, o.text("use"), o.int("threads", 0)) }; models[got.id] = got
                 buildJsonObject { put("id", got.id); put("inputs", specs(got.inputs)); put("outputs", specs(got.outputs)) } }
             "run" -> { val m = models[o.int("model")] ?: throw No("模型已经关闭")
