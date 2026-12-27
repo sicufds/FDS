@@ -93,9 +93,12 @@ class PluginFreeDeviceTest {
         val a = titled("甲插件", "while (true) { print('甲'); await sleep(0.2) }", Level.Z); val b = titled("乙插件", "while (true) { print('乙'); await sleep(0.2) }", Level.Z)
         begin(a); begin(b); until("both") { size(a) > 1 && size(b) > 1 }; inst.runOnMainSync { assertNull(PluginFloatService.open(ctx, a.id)) }
         until("the other is listed") { text("乙插件") != null && text("甲插件") != null }; Thread.sleep(600)
-        press(text("乙插件")!!); until("switched") { text("其他正在运行的") != null && shown().filterIsInstance<TextView>().any { it.text.toString() == "乙" } }; Thread.sleep(500)
-        // 名单里那一个「停止」在下面大按钮之外：停的是甲
-        press(shown().filterIsInstance<TextView>().last { it.text.toString() == "停止" }); until("first stopped") { !out(a).running }; assertTrue(out(b).running)
+        press(text("乙插件")!!); until("switched") { text("其他正在运行的") != null && shown().filterIsInstance<TextView>().any { it.text.toString() == "乙" } }
+        // 名单里那一个「停止」在下面大按钮之外：停的是甲。输出还在变多时卡片会长高，等按钮停在一个地方再点
+        fun stop() = shown().filterIsInstance<TextView>().last { it.text.toString() == "停止" }
+        fun at() = IntArray(2).also { stop().getLocationOnScreen(it) }.toList()
+        until("the output fills the card") { size(b) > 12 }; var spot = at(); until("the button stays put") { Thread.sleep(700); val now = at(); (now == spot).also { spot = now } }
+        press(stop()); until("first stopped · button $spot now ${at()} size ${ctx.resources.displayMetrics.heightPixels}") { !out(a).running }; assertTrue(out(b).running)
     }
 
     /** 两个插件都要点屏幕：排队轮流，谁也不会插进另一个的动作里。 */

@@ -52,7 +52,9 @@ internal object PluginUse {
 /** 智能体启动的插件：是谁启动的，结果有没有回到它手里。 */
 internal object PluginAi {
     /** who：启动它的智能体（主体编号）。task：当时那个任务。seen：开始时通知和个人信息交出去过几次，结束时没变就说明输出里没有。 */
-    class Start(val id: String, val title: String, val who: String, val task: Any?, val seen: Long) { @Volatile var told = false }
+    class Start(val id: String, val title: String, val who: String, val task: Any?, val seen: Long) { @Volatile var told = false
+        /** 它正在等结果：刚好这时跑完的，由它拿走，不再写进对话。 */
+        @Volatile var waiting = true }
     private val starts = ConcurrentHashMap<String, Start>()
     private val ui by lazy { Handler(Looper.getMainLooper()) }
     private const val LINES = 60; private const val CHARS = 6_000
@@ -77,7 +79,7 @@ internal object PluginAi {
         val app = c.applicationContext as FdsApp; val s = Start(p.id, p.manifest.title, who, app.runner.taskToken, NotificationDelivery.delivered.get())
         var why: String? = "没能开始，请再试一次。"; val done = CountDownLatch(1)
         val code = Plugins.code(c, p.id)
-        val job = Runnable { try { val old = starts.put(p.id, s); why = PluginFloat.run(c, p, code, s) { ended(app, s) }; if (why != null) { if (old == null) starts.remove(p.id, s) else starts[p.id] = old } } finally { done.countDown() } }
+        val job = Runnable { try { val old = starts.put(p.id, s); why = if (s.task != null && (app.runner.stopping || app.runner.taskToken !== s.task)) "任务已经停止，没有运行。" else PluginFloat.run(c, p, code, s) { ended(app, s) }; if (why != null) { if (old == null) starts.remove(p.id, s) else starts[p.id] = old } } finally { done.countDown() } }
         ui.post(job)
         if (!done.await(10, TimeUnit.SECONDS)) { ui.removeCallbacks(job); return "手机这会儿太忙，没能开始。" }
         // 用户要看得见它在跑，也要能随手停。一下子就跑完的不用
@@ -92,7 +94,7 @@ internal object PluginAi {
         // 输出和结果都是排队到界面线程上写的，这时已经写完
         val con = PluginConsole.of(s.id); val r = con.result; val lines = tail(con.lines.toList()); val clear = NotificationDelivery.delivered.get() == s.seen
         if (r != null && r != PluginSession.STOPPED) Thread({
-            while (s.task != null && app.runner.taskToken === s.task) Thread.sleep(300)
+            while (s.waiting || s.task != null && app.runner.taskToken === s.task) Thread.sleep(300)
             if (!s.told) { s.told = true; try { post(app, s, r, lines, clear) } catch (_: Exception) { } }
         }, "fds-plugin-result").start()
     } }
@@ -159,6 +161,7 @@ internal class PluginTool private constructor(context: Context, private val op: 
         val con = PluginConsole.of(p.id); val s = PluginAi.of(p.id)?.takeIf { it.who == who }
         // 用户自己点的运行，只说在不在跑，输出不拿走
         if (s == null) return NotificationFrame.markClear(buildJsonObject { put("plugin", title); put("state", if (con.running) "正在运行" else "没有在运行"); put("note", "这次不是你启动的，输出没有交给你。用户可以在插件页里看。") })
+        s.waiting = true; try {
         val end = System.nanoTime() + wait * 1_000_000_000L
         while (con.running && System.nanoTime() < end) Thread.sleep(150)
         val r = con.result; val over = !con.running && r != null; val lines = con.lines.toList()
@@ -171,6 +174,7 @@ internal class PluginTool private constructor(context: Context, private val op: 
         }
         if (over) s.told = true
         return if (NotificationDelivery.delivered.get() == s.seen) NotificationFrame.markClear(out) else out
+        } finally { s.waiting = false }
     }
 
     companion object {
