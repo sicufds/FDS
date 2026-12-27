@@ -154,7 +154,7 @@ class LiveScreenDeviceTest {
             const f = await cam.next()
             const got = await f.mark(["甲", "乙"])
             print("drawn " + got.length + " " + got[0].name + " " + got[0].box)
-            print("skipped " + (await f.mark(["甲"], {boxes: got})))
+            print("skipped " + (await f.mark(["甲", "乙"], {boxes: got})))
             await store.set("记", {n: 7})
             print("kept " + (await store.get("记")).n + " " + (await store.get("没有", "空")) + " " + (await store.keys()))
             await cam.stop()
