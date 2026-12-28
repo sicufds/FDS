@@ -68,11 +68,11 @@ internal class ShellTouch(private val i: DataInputStream, private val o: DataOut
 
     /** 一直到连接断开。 */
     fun serve() {
-        val list = ProcessBuilder("getevent", "-pl").redirectErrorStream(true).start().let { p -> p.outputStream.close(); p.inputStream.readBytes().decodeToString().also { p.waitFor() } }
-        val devs = ArrayList<Dev>()
+        val devs = ArrayList<Dev>(); val shut = ArrayList<String>()
         try {
-            for (p in TouchMath.panels(list)) try { devs.add(Dev(p, open(p.path))) } catch (e: Exception) { System.err.println("$e") }
-            if (devs.isEmpty()) { joined(false, "这台手机不让读触摸屏"); return }
+            val list = ProcessBuilder("getevent", "-pl").redirectErrorStream(true).start().let { p -> p.outputStream.close(); p.inputStream.readBytes().decodeToString().also { p.waitFor() } }
+            for (p in TouchMath.panels(list)) try { devs.add(Dev(p, open(p.path))) } catch (e: Exception) { shut.add(e.message ?: e.javaClass.simpleName) }
+            if (devs.isEmpty()) { joined(false, TouchMath.why(list, shut).take(300)); return }
             joined(false, ""); heard = System.nanoTime()
             Thread({ listen() }, "fds-touch-in").apply { isDaemon = true; start() }
             val buf = ByteBuffer.allocateDirect(24 * 64).order(ByteOrder.nativeOrder())

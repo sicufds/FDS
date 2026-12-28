@@ -33,6 +33,20 @@ add device 3: /dev/input/event1
     @Test fun findsTheTouchScreenOnly() { assertEquals(listOf(TouchMath.Panel("/dev/input/event2", 0, 10799, 0, 23999, 3)), TouchMath.panels(list))
         assertEquals("有的手机不写明是触摸屏", 1, TouchMath.panels(list.replace("INPUT_PROP_DIRECT", "<none>")).size); assertTrue("触摸板不算", TouchMath.panels(list.replace("INPUT_PROP_DIRECT", "INPUT_PROP_POINTER")).isEmpty()); assertTrue(TouchMath.panels("").isEmpty()) }
 
+    @Test fun aScreenMarkedAsBothIsStillAScreen() = assertEquals(1, TouchMath.panels(list.replace("    INPUT_PROP_DIRECT", "    INPUT_PROP_POINTER\n    INPUT_PROP_DIRECT")).size)
+
+    @Test fun saysWhyNoScreenCouldBeRead() {
+        val no = "could not open /dev/input/event2, Permission denied\n"
+        TouchMath.why(no + no, emptyList()).let { assertTrue(it, "不让" in it && "被拒绝 2 个" in it) }
+        TouchMath.why("", emptyList()).let { assertTrue(it, "能看到 0 个" in it) }
+        TouchMath.why(list, listOf("open failed: EACCES (Permission denied)")).let { assertTrue(it, "认出了" in it && "EACCES" in it) }
+        TouchMath.why(list.replace("ABS_MT_SLOT ", "ABS_X "), emptyList()).let { assertTrue(it, "touchpanel 缺 ABS_MT_SLOT" in it && "认不出" in it) }
+        TouchMath.why(list.replace("INPUT_PROP_DIRECT", "INPUT_PROP_POINTER"), emptyList()).let { assertTrue(it, "触摸板" in it) }
+        TouchMath.why(list.replace("ABS_MT_", "ABS_"), emptyList()).let { assertTrue(it, "gpio-keys" in it && "没有找到" in it) }
+        // 传回去的那条线最多 1000 字节
+        assertTrue(TouchMath.why(list.replace("ABS_MT_SLOT ", "ABS_X ").repeat(9), emptyList()).take(300).toByteArray().size <= 1000)
+    }
+
     @Test fun rawPlacesBecomeScreenPlacesHoweverThePhoneIsTurned() {
         val p = TouchMath.Panel("x", 0, 10799, 0, 23999); fun at(turn: Int) = p.at(2700, 18000, 1080, 2400, turn).let { Math.round(it.x) to Math.round(it.y) }
         assertEquals(270 to 1800, at(0)); assertEquals(1800 to 809, at(1)); assertEquals(809 to 599, at(2)); assertEquals(599 to 270, at(3))

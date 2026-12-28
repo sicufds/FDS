@@ -13,13 +13,27 @@ internal object TouchMath {
         }
     }
 
-    /** 从 getevent -pl 的输出里挑出触摸屏：能分清几根手指的。触摸板不算；有写明「直接按在屏幕上」的，就只要那些。 */
-    fun panels(text: String): List<Panel> = text.split(Regex("(?m)^add device ")).drop(1).filter { "INPUT_PROP_POINTER" !in it }.let { l -> l.filter { "INPUT_PROP_DIRECT" in it && "ABS_MT_SLOT" in it }.ifEmpty { l } }.mapNotNull { d ->
+    private fun devices(text: String) = text.split(Regex("(?m)^add device ")).drop(1)
+    /** 从 getevent -pl 的输出里挑出触摸屏：能分清几根手指的。触摸板不算（写了「直接按在屏幕上」的除外，有的触摸屏两样都写）；有写明的，就只要那些。 */
+    fun panels(text: String): List<Panel> = devices(text).filter { "INPUT_PROP_DIRECT" in it || "INPUT_PROP_POINTER" !in it }.let { l -> l.filter { "INPUT_PROP_DIRECT" in it && "ABS_MT_SLOT" in it }.ifEmpty { l } }.mapNotNull { d ->
         val path = Regex("^\\d+: (/dev/input/event\\d+)").find(d)?.groupValues?.get(1) ?: return@mapNotNull null
         fun range(n: String) = Regex("$n\\s*: value -?\\d+, min (-?\\d+), max (-?\\d+)").find(d)?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }?.takeIf { it.second > it.first }
         if (range("ABS_MT_SLOT") == null || !Regex("ABS_MT_TRACKING_ID").containsMatchIn(d)) return@mapNotNull null
         val x = range("ABS_MT_POSITION_X") ?: return@mapNotNull null; val y = range("ABS_MT_POSITION_Y") ?: return@mapNotNull null
         Panel(path, x.first, x.second, y.first, y.second, Regex("ABS_MT_SLOT\\s*: value (\\d+)").find(d)?.groupValues?.get(1)?.toInt() ?: 0)
+    }
+
+    /** 一块触摸屏都没用上时，说清是哪一种原因：系统拒绝，还是认不出写法。text 是 getevent -pl 的输出，shut 是认出了但打不开的报错。 */
+    fun why(text: String, shut: List<String>): String {
+        val all = devices(text); val refused = Regex("(?m)^could not open ").findAll(text).count(); val touch = all.filter { "ABS_MT_POSITION_X" in it }
+        fun name(d: String) = Regex("name:\\s*\"([^\"]*)\"").find(d)?.groupValues?.get(1).orEmpty().ifEmpty { "没有名字" }.take(30)
+        return when {
+            shut.isNotEmpty() -> "认出了触摸屏，但系统不让高级权限打开它（${shut.first().take(80)}）"
+            touch.isNotEmpty() -> "有触摸屏，但 FDS 认不出它的写法，请把这句话发给开发者：" + touch.take(3).joinToString("；") { d ->
+                name(d) + " 缺 " + listOf("ABS_MT_SLOT", "ABS_MT_TRACKING_ID", "ABS_MT_POSITION_Y").filter { it !in d }.joinToString("、").ifEmpty { "范围" } + (if ("INPUT_PROP_POINTER" in d) "，标成了触摸板" else "") }
+            refused > 0 || all.isEmpty() -> "这台手机的系统不让高级权限读触摸屏（能看到 ${all.size} 个输入设备，被拒绝 $refused 个）"
+            else -> "没有找到触摸屏，只看到：" + all.take(6).joinToString("、", transform = ::name)
+        }
     }
 
     /** 一块触摸屏上现在有哪些手指。喂原始事件，凑成完整一帧时返回 true。 */
