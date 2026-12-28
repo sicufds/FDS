@@ -29,8 +29,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun LauncherSection() {
     val c = LocalContext.current
-    var state by remember { mutableStateOf(BuiltInShell.State.OFF) }; var said by remember { mutableStateOf("") }; var problem by remember { mutableStateOf("") }; var usb by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { while (true) { usb = BuiltInShell.usbDebugging(c); state = withContext(Dispatchers.IO) { BuiltInShell.state() }; problem = BuiltInShell.problem; delay(1000) } }
+    var state by remember { mutableStateOf(BuiltInShell.State.OFF) }; var said by remember { mutableStateOf("") }; var problem by remember { mutableStateOf("") }; var usb by remember { mutableStateOf(true) }; var lost by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { while (true) { usb = BuiltInShell.usbDebugging(c); state = withContext(Dispatchers.IO) { BuiltInShell.state() }; problem = BuiltInShell.problem; lost = BuiltInShell.lost(); delay(1000) } }
     fun open(action: String) = try { c.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { said = "打不开系统设置，请手动去找" }
     fun go(a: String) { problem = ""; BuiltInShell.problem = ""
         said = if (!c.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) "先允许 FDS 发通知：配对码要在通知里填" else LauncherService.go(c, a) ?: ""
@@ -47,6 +47,7 @@ internal fun LauncherSection() {
             }
             BuiltInShell.State.OFF -> {
                 Text("当前状态：已配对，没有运行")
+                if (lost.isNotEmpty()) Text(lost, style = small)
                 Text("连上 Wi-Fi，打开「无线调试」，再点启动。启动后可以关掉无线调试，但「USB 调试」要一直开着（不用插线），两个都关掉服务就会停。", style = small, color = dim)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { go(LauncherService.START) }) { Text("启动") }; OutlinedButton(onClick = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }) { Text("打开开发者选项") } }
                 FlowRow { TextButton(onClick = { go(LauncherService.PAIR) }) { Text("重新配对") }; Forget { said = it } }

@@ -35,7 +35,30 @@ object BuiltInShell {
         internal set
 
     /** 应用启动时调用：配对过就开门，等还在运行的服务连回来。 */
-    fun init(c: Context) { app = c.applicationContext; if (supported) Thread({ try { load()?.takeIf { it.paired }?.let(::open) } catch (_: Exception) { } }, "fds-launcher").apply { isDaemon = true; start() } }
+    fun init(c: Context) { app = c.applicationContext; if (supported) Thread({ try { load()?.takeIf { it.paired }?.let(::open) } catch (_: Exception) { }; watch() }, "fds-launcher").apply { isDaemon = true; start() } }
+
+    // ---- 它是什么时候、为什么断的 ----
+    private val prefs get() = app.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
+    /** 上一次没让它停、它却断了的说明，给页面看；空 = 没有。 */
+    fun lost(): String = if (!supported) "" else prefs.getString("launcher_lost", null).orEmpty()
+    internal fun lostText(at: String, reopened: Boolean, usb: Boolean): String = (if (reopened) "上次最后连着是 $at。之后 FDS 被关掉过，重新打开后服务没有连回来" else "上次在 $at 断开。当时 FDS 一直开着，是系统结束了这个服务") +
+        if (usb) "。" else "。「USB 调试」现在没有打开，这是常见的原因。"
+    /** 隔一会儿看一眼。断开满一分钟还没连回来，才算断了。 */
+    private val watching = java.util.concurrent.atomic.AtomicBoolean()
+    private fun watch() {
+        if (!watching.compareAndSet(false, true)) return
+        var seen = prefs.getLong("launcher_seen", 0L); var reopened = seen > 0; var off = 0L; var wrote = 0L
+        while (true) { try {
+            val now = System.currentTimeMillis()
+            if (ready()) { if (seen == 0L || now - wrote > 300_000) { prefs.edit().putLong("launcher_seen", now).remove("launcher_lost").apply(); wrote = now }; seen = now; off = 0; reopened = false }
+            else if (prefs.getLong("launcher_seen", 0L) == 0L) { seen = 0; off = 0 }
+            else if (off == 0L) off = now
+            else if (now - off >= 60_000) {
+                val at = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(seen))
+                prefs.edit().remove("launcher_seen").putString("launcher_lost", lostText(at, reopened, usbDebugging(app))).apply(); seen = 0; off = 0; reopened = false
+            }
+        } catch (_: Exception) { }; Thread.sleep(20_000) }
+    }
 
     private fun load(): Saved? = saved ?: KeyVault(app).load(SLOT)?.split('|')?.takeIf { it.size == 4 }?.let { Saved(it[0], Base64.getDecoder().decode(it[1]), it[2].toInt(), it[3] == "true") }?.also { saved = it }
     private fun keep(s: Saved) { KeyVault(app).save(s.text(), SLOT); saved = s }
@@ -140,7 +163,7 @@ object BuiltInShell {
     fun ping(): Boolean = try { run("id -u", 3_000).let { it.first == 0 && it.second.trim() in setOf("0", "2000") } } catch (_: Exception) { false }
 
     fun stop() { if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) Thread { halt() }.apply { start(); join(1_500) } else halt() }
-    private fun halt() { val l = live ?: return; lock.acquire(); try { l.o.writeInt(ShellWire.STOP); l.o.flush() } catch (_: Exception) { } finally { drop(l); lock.release() } }
+    private fun halt() { prefs.edit().remove("launcher_seen").remove("launcher_lost").apply(); val l = live ?: return; lock.acquire(); try { l.o.writeInt(ShellWire.STOP); l.o.flush() } catch (_: Exception) { } finally { drop(l); lock.release() } }
     /** 停掉服务并删除本机的钥匙。系统「已配对的设备」里那一条要用户自己删。 */
     @Synchronized fun forget() { stop(); try { door?.close() } catch (_: Exception) { }; door = null; KeyVault(app).clear(SLOT); saved = null; problem = "" }
 }

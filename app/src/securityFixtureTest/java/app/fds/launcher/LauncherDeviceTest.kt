@@ -208,6 +208,11 @@ class LauncherDeviceTest {
 
         // 界面上每秒都会问一次，不能碰网络
         inst.runOnMainSync { repeat(3) { assertTrue(BuiltInShell.ready()); assertEquals(BuiltInShell.State.READY, BuiltInShell.state()) } }; Thread.sleep(300); assertTrue(BuiltInShell.ready())
+        // FDS 那头断开（像被系统关掉）：服务还活着，自己连回来，不用重新启动
+        val pid = sh("pidof fds_launcher"); val live = BuiltInShell::class.java.getDeclaredField("live").apply { isAccessible = true }.get(BuiltInShell)!!
+        live.javaClass.declaredFields.first { it.type == java.net.Socket::class.java }.apply { isAccessible = true }.let { (it.get(live) as java.net.Socket).close() }
+        until("it comes back by itself") { BuiltInShell.ping() }; assertEquals(pid, sh("pidof fds_launcher"))
+
         ownScreen(); twoHands()
 
         // 关掉无线调试以后还在不在：各家不一样，只记下来

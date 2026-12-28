@@ -30,19 +30,40 @@ internal object ShellWire {
 
 /**
  * 以系统 shell 身份运行的服务（app_process 直接启动，不在 FDS 的进程里）。
- * 它不监听端口，只去连 FDS；先让 FDS 证明自己有口令，再证明自己。FDS 不在时隔一会儿再连，半小时连不上就退出。
+ * 它不监听端口，只去连 FDS；先让 FDS 证明自己有口令，再证明自己。断开以后隔一会儿再连，见 [again]。
  * 执行什么由 FDS 决定，这里不判断权限，也不接受别人的命令。
  */
 internal object ShellMain {
-    private const val GIVE_UP = 30 * 60_000L
+    /** STOP：FDS 让它停。MET：连上过，后来断了。MISSED：没连上。 */
+    enum class Once { STOP, MET, MISSED }
+
+    /**
+     * 断开以后隔多久再连，gone 是断开了多久；空 = 不等了。
+     * FDS 半夜被系统关掉、早上才打开很常见，所以会一直等；FDS 更新或卸载了（installed 为假）只等半小时，免得留下没人管的服务。
+     */
+    fun again(gone: Long, installed: Boolean): Long? = when {
+        gone < 60_000 -> 2_000
+        gone < 30 * 60_000 -> 15_000
+        installed && gone < 3 * 86_400_000L -> 30_000
+        else -> null
+    }
+
+    /** 时间从断开那一刻算起，不是从上一次有命令算起：连着但闲了一夜，断开后也要照样去连。 */
+    fun keep(now: () -> Long, sleep: (Long) -> Unit, installed: () -> Boolean, once: () -> Once) {
+        var last = now()
+        while (true) {
+            when (once()) { Once.STOP -> return; Once.MET -> last = now(); Once.MISSED -> {} }
+            sleep(again(now() - last, installed()) ?: return)
+        }
+    }
 
     @JvmStatic fun main(args: Array<String>) {
         val port = args[0].toInt(); val key = java.util.Base64.getDecoder().decode(System.getenv("FDS_T") ?: return)
-        var last = now()
-        while (now() - last < GIVE_UP) {
-            val asked = try { Socket(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port).use { serve(it, key) { last = now() } } } catch (_: Exception) { false } finally { ShellScreens.closeAll() }
-            if (asked) break
-            Thread.sleep(if (now() - last < 60_000) 2_000 else 15_000)
+        val apk = java.io.File(System.getenv("CLASSPATH").orEmpty())
+        keep(::now, Thread::sleep, apk::exists) {
+            var met = false
+            val asked = try { Socket(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port).use { serve(it, key) { met = true } } } catch (_: Exception) { false } finally { ShellScreens.closeAll() }
+            if (asked) Once.STOP else if (met) Once.MET else Once.MISSED
         }
         System.exit(0)
     }
