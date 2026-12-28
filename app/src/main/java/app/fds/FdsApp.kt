@@ -60,6 +60,7 @@ class FdsApp : Application() {
         } catch (e: Throwable) { }
         try { GptChan.sync(getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)) } catch (e: Throwable) { }
         try { Sched.rescheduleAll(this) } catch (e: Throwable) { }
+        try { Later.rearm(this) } catch (e: Throwable) { }
         try { Workspaces.activeAgent = Workspaces.agentOfCharacter(Characters.activeId(getSharedPreferences("fds_prefs", Context.MODE_PRIVATE))) } catch (e: Throwable) { }
         // 1.9.193：陪伴去掉了，顺手取消以前定下的「主动找你」闹钟、关掉开关
         try { getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit().putBoolean("companion_on", false).apply() } catch (e: Throwable) { }

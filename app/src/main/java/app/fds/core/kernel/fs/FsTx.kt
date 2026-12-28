@@ -285,7 +285,7 @@ object FsTx {
         dst.parentFile?.mkdirs()
         if (src.renameTo(dst)) return
         val before = stamp(src)
-        src.copyRecursively(dst)
+        try { src.copyRecursively(dst) } catch (e: Exception) { dst.deleteRecursively(); throw e }
         if (stamp(dst) != before) { dst.deleteRecursively(); throw IllegalStateException("复制后核对不一致，源文件没动") }
         if (!src.deleteRecursively()) throw IllegalStateException("已复制，但删不掉源文件")
     }

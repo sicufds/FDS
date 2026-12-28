@@ -33,4 +33,9 @@ class GitHubLogicTest {
         assertTrue(d.endsWith("line 100"))
         assertTrue(!d.contains("line 1\n"))
     }
+
+    @Test fun scriptsKeepTheirMode() {
+        val tree = kotlinx.serialization.json.Json.parseToJsonElement("""{"tree":[{"path":"gradlew","mode":"100755","type":"blob"},{"path":"a","mode":"040000","type":"tree"},{"path":"a/b.kt","mode":"100644","type":"blob"}]}""") as kotlinx.serialization.json.JsonObject
+        assertEquals(mapOf("gradlew" to "100755", "a/b.kt" to "100644"), app.fds.tools.dev.GitHub.modes(tree))
+    }
 }

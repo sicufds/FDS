@@ -27,12 +27,12 @@ object Examples {
     @Synchronized
     fun add(c: Context, agent: String, q: String, a: String) {
         val list = all(c, agent).filterNot { it.q == q && it.a == a } + Ex(System.currentTimeMillis(), q.take(MAX_Q), a.take(MAX_A))
-        file(c, agent).writeText(encode(list.takeLast(MAX)))
+        SafeWrite.text(file(c, agent), encode(list.takeLast(MAX)))
     }
 
     @Synchronized
     fun remove(c: Context, agent: String, time: Long) {
-        file(c, agent).writeText(encode(all(c, agent).filterNot { it.time == time }))
+        SafeWrite.text(file(c, agent), encode(all(c, agent).filterNot { it.time == time }))
     }
 
     fun has(c: Context, agent: String, q: String, a: String) = all(c, agent).any { it.q == q.take(MAX_Q) && it.a == a.take(MAX_A) }

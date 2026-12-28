@@ -231,20 +231,6 @@ class RelayService : Service() {
         return true to "已授予限时信任 $h。范围内的操作不再弹窗。"
     }
 
-    /** 按你在 FDS 里的开关加载能力；读屏、点击、打字对 Claude 连接默认开（每个动作你都能在弹窗里拒绝）。 */
-    private fun loadSwitches(core: app.fds.FdsCore) {
-        val p = getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-        core.screenReadAllowed = true
-        core.touchAllowed = true
-        core.typingAllowed = true
-        core.settingsAllowed = p.getBoolean("allow_settings", false)
-        core.clipboardAllowed = p.getBoolean("allow_clipboard", false)
-        core.notificationsAllowed = p.getBoolean("allow_notif", false)
-        core.screenImageAllowed = p.getBoolean("allow_ocr", false)
-        core.shizukuAllowed = p.getBoolean("allow_shizuku", false)
-        try { app.fds.tools.screen.ScreenPrivacy.load(p) } catch (e: Exception) { }
-    }
-
     /** 弹窗关掉后，等前台回到原来的应用再动手（不然读到的是 FDS 自己的弹窗）。 */
     private fun waitPopupGone() {
         val self = packageName
@@ -314,7 +300,7 @@ class RelayService : Service() {
         val carry = after == NotificationDelivery.After.ASK
         val fdsTool = core.registry.get(mapped.toolId)?.takeIf { !core.registry.pluginOnly(mapped.toolId) }
             ?: return false to "没有这个工具：${mapped.toolId}（用 fds_tools 查有哪些）"
-        loadSwitches(core)
+        try { ScreenPrivacy.load(prefs) } catch (e: Exception) { }
         val d = fdsTool.descriptor
         val described = try { CageRuntime.calledBy(principal, lease) { fdsTool.describeAction(mapped.args) } } catch (e: Exception) { mapped.toolId }
         // 参数里可能带着通知内容时，日志和通知栏只写工具名；确认弹窗里仍显示完整内容

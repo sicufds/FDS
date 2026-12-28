@@ -545,9 +545,6 @@ class RequestCoordinator(
         var stopEpoch = 0L
             private set
 
-        /** 所有协调器里正在执行的工具数（升级前等静止用）。 */
-        fun activeCount(): Int = synchronized(all) { all.toList() }.sumOf { it.running.size }
-
         /** 只停这一个插件：它正在跑的工具、等着的审批。别人不受影响。 */
         internal fun cancelRole(role: String) { for (c in synchronized(all) { all.toList() }) try { c.cancelLane(role) } catch (e: Throwable) { } }
         private val NO_HANDS = setOf("screen.watch", "screen.touch", "user.help", "playbook")
@@ -565,11 +562,6 @@ class RequestCoordinator(
     /** Called by the approval UI after the user taps Deny. */
     fun deny(requestId: String): ToolResult {
         if (external.get() != null || requestId.startsWith("relay-v3:") || scopedId(requestId)) return authorizationDenied(requestId)
-        return denyInternal(requestId)
-    }
-
-    internal fun denyScoped(requestId: String): ToolResult {
-        if (external.get() != null || !scopedId(requestId)) return authorizationDenied(requestId)
         return denyInternal(requestId)
     }
 

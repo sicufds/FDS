@@ -54,7 +54,7 @@ object Projects {
     /** 只改置顶 / 归档，不算“更新过”。 */
     fun saveFlags(c: Context, p: Project) {
         val d = dir(c, p); d.mkdirs()
-        File(d, "project.json").writeText(toJson(p))
+        SafeWrite.text(File(d, "project.json"), toJson(p))
     }
 
     class Player(val name: String, val role: String, val note: String)
@@ -203,7 +203,7 @@ object Projects {
     fun save(c: Context, p: Project) {
         p.updated = System.currentTimeMillis()
         val d = dir(c, p); d.mkdirs()
-        File(d, "project.json").writeText(toJson(p))
+        SafeWrite.text(File(d, "project.json"), toJson(p))
     }
 
     fun create(c: Context, title: String, goal: String, steps: List<Step>, kind: String = "general"): Project {
@@ -424,7 +424,7 @@ object Projects {
     fun saveSnapshot(c: Context, p: Project, label: String): String {
         val l = safe(label)
         val o = JSONObject().put("label", label.take(40)).put("t", System.currentTimeMillis()).put("state", p.state).put("brief", p.brief).put("next", p.next)
-        File(savesDir(c, p), "$l.json").writeText(o.toString())
+        SafeWrite.text(File(savesDir(c, p), "$l.json"), o.toString())
         return l
     }
 

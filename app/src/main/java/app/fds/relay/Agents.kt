@@ -1,13 +1,8 @@
 package app.fds.relay
 
-import android.content.Context
-import app.fds.AgentGrants
 
 /** 还分不出 Claude 和 GPT 之前，所有外部连接算同一个身份。 */
 const val AGENT_EXTERNAL = "外部 AI"
-
-internal fun grantHas(c: Context, agent: String, tool: String) = AgentGrants.has(c, agent, tool)
-internal fun grantAdd(c: Context, agent: String, tool: String) = AgentGrants.add(c, agent, tool)
 
 /**
  * 哪些工具可以勾「以后都允许」。逐个工具写明，不按名字里的关键词猜：

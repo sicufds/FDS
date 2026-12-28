@@ -135,7 +135,7 @@ class EpisodeStore(
 
     private fun save() {
         try {
-            file.writeText(JsonArray(items.map { e ->
+            SafeWrite.text(file, JsonArray(items.map { e ->
                 buildJsonObject { put("t", e.t); put("k", e.kind); put("x", e.text); put("h", e.hits); put("g", e.tags.joinToString(",")) }
             }).toString())
         } catch (e: Exception) { }

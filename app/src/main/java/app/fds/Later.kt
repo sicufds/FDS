@@ -102,9 +102,10 @@ object Later {
         try { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.at, pending(c, item.id)) } catch (e: Exception) { }
     }
 
-    /** 开机、更新后重新定好闹钟。 */
+    /** 开机、更新、FDS 重新打开后重新定好闹钟：被强行停止时，系统会把闹钟一起删掉。已经过点的一分钟后补上。 */
     fun rearm(c: Context) {
-        for (i in list(c)) arm(c, i)
+        val soon = System.currentTimeMillis() + 60_000L
+        for (i in list(c)) arm(c, if (i.at >= soon) i else Item(i.id, soon, i.note, i.goal, i.tries, i.far))
     }
 
     @Synchronized

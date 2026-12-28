@@ -746,7 +746,7 @@ fun HomeScreen(
                                 val confirm = rememberConfirm()
                                 var undoMsg by remember(u) { mutableStateOf("") }
                                 var undoTick by remember(u) { mutableStateOf(0) }
-                                val undoIds = remember(u, undoTick) { UndoLog.taskEntries(context).map { it.id }.toSet() }
+                                val undoIds = remember(u, undoTick) { UndoLog.taskSet(context) }
                                 val undoN = undoIds.size
                                 fun resumeTask(id: String? = null, name: String? = null) {
                                     if (app.fds.Checkpoint.load(prefs) != u) {

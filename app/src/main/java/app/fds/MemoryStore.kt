@@ -87,7 +87,7 @@ class MemoryStore(
             if (kind == Kind.FACT) {
                 // 1.9.45：说的是同一件事（大部分字一样）就用新的替换旧的，不再新旧两条互相矛盾
                 val nt = EpisodeStore.tokens(text)
-                val old = if (nt.size >= 3) entries.filter { it.kind == Kind.FACT && (source == "user" || it.source == "ai") }.maxByOrNull { e ->
+                val old = if (nt.size >= 3) entries.filter { it.kind == Kind.FACT && (source == "user" || it.source == "ai") && about(it.text) == about(text) }.maxByOrNull { e ->
                     val et = EpisodeStore.tokens(e.text); val inter = nt.count { it in et }.toDouble()
                     if (et.isEmpty()) 0.0 else inter / (nt.size + et.size - inter)
                 }?.takeIf { e -> val et = EpisodeStore.tokens(e.text); val inter = nt.count { it in et }.toDouble(); et.isNotEmpty() && inter / (nt.size + et.size - inter) >= 0.6 } else null
@@ -213,6 +213,10 @@ class MemoryStore(
         const val MAX_FACTS = 200
         const val AI_MAX_PER_WINDOW = 5
         const val AI_WINDOW_MS = 10L * 60 * 1000
+
+        private val ABOUT = Regex("(周|星期|礼拜)[一二三四五六日天末]|早上|上午|中午|下午|傍晚|晚上|[一二三四五六七八九十]+月|妈|爸|爷爷|奶奶|外公|外婆|姥姥|姥爷|哥|姐|弟|妹|儿子|女儿|老婆|老公|妻子|丈夫|女朋友|男朋友|女友|男友")
+        /** 说的是谁、哪一天。这些不一样就是两件事：「妈妈对花生过敏」不能被「爸爸对花生过敏」顶掉。 */
+        internal fun about(text: String): Set<String> = ABOUT.findAll(text).map { it.value.replace("星期", "周").replace("礼拜", "周") }.toSet()
 
         /** A simple screen against passwords, codes and card-like numbers. Not a guarantee. */
         fun looksSensitive(text: String): Boolean {

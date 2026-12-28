@@ -89,14 +89,14 @@ object Playbook {
 
     @Synchronized
     fun save(c: Context, tip: Tip) {
-        file(c).writeText(toJson(upsert(load(c), tip)))
+        SafeWrite.text(file(c), toJson(upsert(load(c), tip)))
     }
 
     @Synchronized
     fun delete(c: Context, app: String, goal: String): Int {
         val before = load(c)
         val after = remove(before, app, goal)
-        file(c).writeText(toJson(after))
+        SafeWrite.text(file(c), toJson(after))
         return before.size - after.size
     }
 }

@@ -38,6 +38,9 @@ object Lines {
     fun isTrouble(answer: String): Boolean =
         (NO_KEY + NO_LOCAL + FAIL_NET + FAIL_GENERIC + TIMEOUT).any { answer.startsWith(it) }
 
+    /** 停下时说的话。 */
+    fun isStopped(answer: String): Boolean = STOPPED.any { answer.startsWith(it) }
+
     /** 把程序产生的生硬提示换成露米的话；其它回答原样返回。 */
     fun dress(a: String): String = when {
         a == "已停止" -> pick(STOPPED)

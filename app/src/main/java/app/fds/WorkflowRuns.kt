@@ -73,9 +73,13 @@ object WorkflowRuns {
     /** 任务的最后一句回复是不是“停了/出错了”这类。 */
     fun isFailureAnswer(answer: String): Boolean {
         val t = answer.trim()
-        return t.isEmpty() || t == "已停止" || t.startsWith("出错了") || t.startsWith("连接 AI 失败") ||
-            t.startsWith("已有任务在运行") || t.startsWith("网页 AI 没有回复")
+        // 到这里的可能是原话，也可能是已经换成露米口吻的话（Lines.dress），两种都要认得
+        return t.isEmpty() || t == "已停止" || FAILED.any { t.startsWith(it) } || HALTED.containsMatchIn(t) || Lines.isTrouble(t) || Lines.isStopped(t)
     }
+    /** FDS 自己给出的「没做成」。改这些话的时候这里也要改。 */
+    private val FAILED = listOf("出错了", "连接 AI 失败", "已有任务在运行", "网页 AI 没有回复", "已停止。", "已停止：", "任务已停止", "任务授权不可用", "任务中途结束", "正在安装更新，",
+        "已取消：", "好的，先不做", "这次没做成", "执行到一半出错了", "这份方案没有做完", "你没有批准这份", "没能拿到执行授权", "清单在批准后变了", "（AI 没有返回内容）")
+    private val HALTED = Regex("^(已经做了.{1,20}，你选择不继续|做了 \\d+ 条后停下)")
 
     /** 存成文件的内容：标题、时间、每一步结果、汇总。 */
     fun reportText(r: WfRun, whenText: String): String {
@@ -139,7 +143,7 @@ object WorkflowRuns {
     }
 
     private fun save(c: Context, r: WfRun) {
-        try { file(c).writeText(toJson(r)) } catch (e: Exception) { }
+        try { SafeWrite.text(file(c), toJson(r)) } catch (e: Exception) { }
     }
 
     fun clear(c: Context) = synchronized(lock) {

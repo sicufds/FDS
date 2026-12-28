@@ -59,7 +59,7 @@ internal class PluginLanes(private val core: FdsCore, private val approver: Appr
         log.add(LogTasks.PLUGIN_START + title + (by?.let { "（" + (app.fds.OnBehalf.name(core.appContext, it.who) ?: "智能体") + "启动）" } ?: ""))
         Thread({
             try {
-                prepare(); UpgradeHint.begin(subject); try { UndoLog.markTask(core.appContext, subject) } catch (_: Throwable) { }
+                prepare(); UpgradeHint.begin(subject); try { UndoLog.markTask(core.appContext, subject, plugin = true) } catch (_: Throwable) { }
                 // 身份、弹窗上的名字和执行线程都绑在这个插件上，跑完就解开
                 val out = Workspaces.withAgent(role) { run.go(core.appContext, loop, { approver.askFresh("screen.watch", it) }) { lane.stopped } }
                 lane.finish(if (out.ok) "插件运行完成" else if (out == PluginSession.STOPPED) "已停止" else "插件出错" + (if (out.line > 0) "（第 ${out.line} 行）" else "") + "：" + out.message)

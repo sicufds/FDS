@@ -62,7 +62,7 @@ object Groups {
         val list = (messages(c, id) + m).takeLast(400)
         val a = JSONArray()
         for (x in list) a.put(JSONObject().put("t", x.time).put("f", x.from).put("x", x.text))
-        file(c, id).writeText(a.toString())
+        SafeWrite.text(file(c, id), a.toString())
     }
 
     /** 谁该回答：按 @ 的顺序；没 @ 就是第一个成员。names = 角色 id → 名字。 */

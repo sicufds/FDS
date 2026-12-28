@@ -38,6 +38,8 @@ internal object GitHub {
     private const val API = "https://api.github.com"
     private const val MAX_FILE = 2_000_000L
     private const val MAX_REPO = 80_000_000L
+    /** 再大就读不进内存了，当作没改。 */
+    private const val MAX_PUSH = 40_000_000L
 
     class Resp(val code: Int, val text: String)
 
@@ -220,15 +222,20 @@ internal object GitHub {
     fun obj(e: JsonElement): JsonObject = e as? JsonObject ?: JsonObject(emptyMap())
     fun str(o: JsonObject?, k: String): String = (o?.get(k) as? JsonPrimitive)?.contentOrNull ?: ""
 
+    /** 哪个令牌对应哪个用户名：换了令牌就重新问。 */
     @Volatile
-    private var login: String? = null
+    private var login: Pair<String, String>? = null
 
     fun whoami(token: String): String {
-        login?.let { return it }
+        login?.takeIf { it.first == token }?.let { return it.second }
         val l = str(obj(json(call(token, "GET", "/user"))), "login")
-        login = l
+        login = token to l
         return l
     }
+
+    /** 仓库里每个文件的类型：能直接运行的脚本（100755）提交后还得能运行。 */
+    internal fun modes(tree: JsonObject): Map<String, String> = (tree["tree"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        .filter { str(it, "type") == "blob" }.associate { str(it, "path") to str(it, "mode") }
 
     private val REPO = Regex("""[A-Za-z0-9_.-]{1,100}(/[A-Za-z0-9_.-]{1,100})?""")
 
@@ -252,7 +259,7 @@ internal object GitHub {
             put("repo", m.repo); put("branch", m.branch); put("base", m.base)
             put("files", buildJsonObject { for ((k, v) in m.files) put(k, v) })
         }
-        metaFile(ctx, m.repo).also { it.parentFile?.mkdirs() }.writeText(o.toString())
+        app.fds.SafeWrite.text(metaFile(ctx, m.repo), o.toString())
     }
 
     fun loadMeta(ctx: Context, repo: String): Meta? = try {
@@ -281,8 +288,11 @@ internal object GitHub {
         val root = dir(ctx, m.repo)
         val now = HashMap<String, String>()
         if (root.isDirectory) for (f in root.walkTopDown()) {
-            if (!f.isFile || f.length() > MAX_FILE) continue
-            now[f.relativeTo(root).path.replace('\\', '/')] = blobSha(f.readBytes())
+            if (!f.isFile) continue
+            val rel = f.relativeTo(root).path.replace('\\', '/')
+            // 新加的大文件不提交；原来就有的改大了照样算改动。漏掉它会被当成「已删除」，一推送就从 GitHub 上删掉了
+            if (f.length() > MAX_FILE && rel !in m.files) continue
+            now[rel] = if (f.length() > MAX_PUSH) m.files.getValue(rel) else blobSha(f.readBytes())
         }
         val changed = now.filter { (k, v) -> m.files[k] != null && m.files[k] != v }.keys.sorted()
         val added = now.keys.filter { it !in m.files }.sorted()
@@ -386,6 +396,7 @@ internal object GitHub {
         }
         val baseTree = str(obj(json(call(token, "GET", "/repos/$repo/git/commits/$head")))["tree"] as? JsonObject, "sha")
         val root = dir(ctx, repo)
+        val mode = if (ch.changed.isEmpty()) emptyMap() else modes(obj(json(call(token, "GET", "/repos/$repo/git/trees/$baseTree?recursive=1"))))
         val newShas = HashMap<String, String>()
         val entries = buildJsonArray {
             for (p in ch.changed + ch.added) {
@@ -394,7 +405,7 @@ internal object GitHub {
                     put("content", Base64.encodeToString(bytes, Base64.NO_WRAP)); put("encoding", "base64")
                 })))
                 newShas[p] = blobSha(bytes)
-                add(buildJsonObject { put("path", p); put("mode", "100644"); put("type", "blob"); put("sha", str(blob, "sha")) })
+                add(buildJsonObject { put("path", p); put("mode", mode[p]?.ifEmpty { null } ?: "100644"); put("type", "blob"); put("sha", str(blob, "sha")) })
             }
             for (p in ch.deleted) add(buildJsonObject { put("path", p); put("mode", "100644"); put("type", "blob"); put("sha", JsonNull) })
         }

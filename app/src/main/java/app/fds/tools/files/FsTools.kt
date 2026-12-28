@@ -334,13 +334,15 @@ class FsWriteTool(private val context: Context) : Tool {
     }
 }
 
-internal fun moveToRecycle(context: Context, f: File, copyOnly: Boolean = false) {
+/** 返回它在回收站里的位置。 */
+internal fun moveToRecycle(context: Context, f: File, copyOnly: Boolean = false): File {
     FsGuard.checkSize(f)
     val rel = f.path.removePrefix(FsGuard.root().canonicalPath).trimStart('/')
-    synchronized(app.fds.update.JournalScan) {
+    return synchronized(app.fds.update.JournalScan) {
         val dest = app.fds.RecycleBudget.destination(FsGuard.recycleDir(context), f, rel, app.fds.StorageUsage.RECYCLE_CAP)
         check(f.copyRecursively(dest, overwrite = false)) { "回收站备份失败" }
         if (!copyOnly) check(f.deleteRecursively()) { "文件未完全移入回收站，请核对" }
+        dest
     }
 }
 
@@ -390,8 +392,7 @@ class FsMoveTool(private val context: Context) : Tool {
             dst.parentFile?.mkdirs()
             if (!src.renameTo(dst)) {
                 FsGuard.checkSize(src)
-                src.copyRecursively(dst, overwrite = false)
-                src.deleteRecursively()
+                app.fds.core.kernel.fs.FsTx.moveSafely(src, dst)
             }
         }
         return buildJsonObject { put("moved", dst.name) }
@@ -412,7 +413,8 @@ class FsDeleteTool(private val context: Context) : Tool {
         val f = FsGuard.resolve(context, arg(arguments, "path"))
         FsGuard.requireNotRoot(f)
         if (!f.exists()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "不存在")
-        moveToRecycle(context, f)
+        val bin = moveToRecycle(context, f)
+        try { app.fds.UndoLog.recordDelete(context, f, bin) } catch (_: Exception) { }
         return buildJsonObject { put("moved_to_recycle", f.name); put("note", "30 天内可恢复") }
     }
 }

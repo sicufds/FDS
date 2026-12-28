@@ -67,4 +67,13 @@ class MemoryStoreTest {
         assertEquals(MemoryStore.AddResult.OK, store.addFactByAi("喜欢深色模式"))
         assertEquals(MemoryStore.AddResult.DUPLICATE, store.addFactByAi("喜欢深色模式"))
     }
+
+    @Test fun factsAboutDifferentPeopleOrDaysAreBothKept() {
+        val m = MemoryStore(java.io.File.createTempFile("facts", ".json").also { it.delete() })
+        m.addFactByUser("用户妈妈对花生过敏，不能吃花生酱"); m.addFactByUser("用户爸爸对花生过敏，不能吃花生酱")
+        m.addFactByUser("每周一早上提醒我开项目例会"); m.addFactByUser("每周二早上提醒我开项目例会")
+        assertEquals(4, m.facts().size)
+        // 同一件事换了说法，仍然用新的
+        m.addFactByUser("每星期二早上提醒我开项目例会"); assertEquals(4, m.facts().size)
+    }
 }

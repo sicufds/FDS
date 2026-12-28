@@ -450,15 +450,6 @@ class AgentLoop(
                     put("tool_call_id", callId)
                     put("content", resultText)
                 })
-                // 1.9.112：脚本自己做完并检查过了（打印了【交付】）：直接交给用户，省掉最后再问一次 AI
-                if (false /* 1.9.192：不再替 AI 交付，结果留在对话里由 AI 自己决定 */ && scriptFirst && calls.size == 1 && (nameToId[name] == "code.exec" || nameToId[name] == "code.phone" || nameToId[name] == "plan.run")) {
-                    val done = if (nameToId[name] == "plan.run") planAnswerOf(resultText) else deliveryOf(resultText)
-                    if (done != null) {
-                        onEvent("脚本一次做完并自查通过，直接交付（不再问 AI）")
-                        term("done", "脚本交付：问了 AI $asked 次，用了 " + recorded.size + " 次工具")
-                        return done + (if (resultText.contains("没能备份")) "\n\n⚠ 这次跑代码前没能备份，改动撤回不了。" else "")
-                    }
-                }
             }
         }
     }
@@ -1081,7 +1072,8 @@ class AgentLoop(
                     if (isTransient(e) && attempt < 4) {
                         val wait = 5L shl attempt
                         onEvent("服务商太忙，" + wait + " 秒后再问（" + (attempt + 1) + "/4）")
-                        try { Thread.sleep(wait * 1000) } catch (x: InterruptedException) { return "已停止" }
+                        val until = System.currentTimeMillis() + wait * 1000
+                        while (System.currentTimeMillis() < until) { if (isCancelled()) return "已停止"; try { Thread.sleep(100) } catch (x: InterruptedException) { return "已停止" } }
                         continue
                     }
                     onEvent("问 AI 没成功：" + (e.message ?: "").take(60)); stats("失败（请求失败）")

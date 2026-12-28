@@ -35,7 +35,7 @@ object BuiltInShell {
         internal set
 
     /** 应用启动时调用：配对过就开门，等还在运行的服务连回来。 */
-    fun init(c: Context) { app = c.applicationContext; if (supported) Thread({ try { load()?.takeIf { it.paired }?.let(::open) } catch (_: Exception) { }; watch() }, "fds-launcher").apply { isDaemon = true; start() } }
+    fun init(c: Context) { app = c.applicationContext; if (supported) Thread({ try { load()?.takeIf { it.paired }?.let(::reopen) } catch (_: Exception) { }; watch() }, "fds-launcher").apply { isDaemon = true; start() } }
 
     // ---- 它是什么时候、为什么断的 ----
     private val prefs get() = app.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
@@ -87,6 +87,7 @@ object BuiltInShell {
     internal fun start(port: Int) {
         if (ready() && ping()) return
         var s = load()?.takeIf { it.paired } ?: throw AdbLink.NotPaired()
+        prefs.edit().putBoolean("launcher_off", false).commit()
         s = open(s)
         val apk = app.applicationInfo.sourceDir; check(Regex("[\\w/=.~+-]+").matches(apk))
         // 口令走标准输入，不出现在命令行里。先离开无线调试的进程组：关掉无线调试时，系统会结束它带起来的一整组
@@ -101,11 +102,27 @@ object BuiltInShell {
         problem = ""
     }
 
+    /** FDS 重新打开时：还在运行的服务只认原来的端口，换了它就再也连不回来，所以被占着就先等一等。 */
+    private fun reopen(s: Saved) {
+        val end = System.nanoTime() + 180_000_000_000L
+        while (s.port != 0 && door == null && System.nanoTime() < end) {
+            val free = try { ServerSocket(s.port, 4, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))).close(); true } catch (_: java.io.IOException) { false }
+            if (free) break
+            Thread.sleep(2_000)
+        }
+        open(saved ?: s)
+    }
+    /** 新选的端口避开系统随手分给别人的那一段（32768 以上），不容易被占。 */
+    private fun fresh(here: InetAddress): ServerSocket {
+        repeat(20) { try { return ServerSocket(20_000 + SecureRandom().nextInt(12_000), 4, here) } catch (_: java.io.IOException) { } }
+        return ServerSocket(0, 4, here)
+    }
+
     /** 开门等服务来连。端口被别的应用占了就换一个。 */
     @Synchronized private fun open(s: Saved): Saved {
         if (door?.isClosed == false) return saved!!
         val here = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
-        val d = try { if (s.port == 0) throw java.io.IOException() else ServerSocket(s.port, 4, here) } catch (_: java.io.IOException) { ServerSocket(0, 4, here) }
+        val d = try { if (s.port == 0) throw java.io.IOException() else ServerSocket(s.port, 4, here) } catch (_: java.io.IOException) { fresh(here) }
         door = d; val now = if (d.localPort == s.port) s else Saved(s.identity, s.token, d.localPort, s.paired).also(::keep)
         Thread({ while (!d.isClosed) { val c = try { d.accept() } catch (_: java.io.IOException) { break }; try { meet(c, now.token) } catch (_: Exception) { try { c.close() } catch (_: Exception) { } } } }, "fds-launcher-door").apply { isDaemon = true; start() }
         return now
@@ -122,6 +139,8 @@ object BuiltInShell {
         val right = ShellWire.hex(ShellWire.mac(key, "service", theirs, mine))
         if (uid !in setOf(0, 2000) || !MessageDigest.isEqual(proof.toByteArray(), right.toByteArray())) { c.close(); return }
         o.writeInt(1); o.flush(); c.soTimeout = 0
+        // 用户按停止时它正好断着：连回来就让它结束，不能又自己开起来
+        if (prefs.getBoolean("launcher_off", false)) { if (hello == ShellWire.VERSION) { o.writeInt(ShellWire.STOP); o.flush() }; c.close(); return }
         if (hello == TouchWire.HELLO) { TouchLink.meet(c, i, o); return }
         val old = live; live = Live(c, i, o); try { old?.s?.close() } catch (_: Exception) { }
     }
@@ -163,7 +182,7 @@ object BuiltInShell {
     fun ping(): Boolean = try { run("id -u", 3_000).let { it.first == 0 && it.second.trim() in setOf("0", "2000") } } catch (_: Exception) { false }
 
     fun stop() { if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) Thread { halt() }.apply { start(); join(1_500) } else halt() }
-    private fun halt() { prefs.edit().remove("launcher_seen").remove("launcher_lost").apply(); val l = live ?: return; lock.acquire(); try { l.o.writeInt(ShellWire.STOP); l.o.flush() } catch (_: Exception) { } finally { drop(l); lock.release() } }
+    private fun halt() { prefs.edit().remove("launcher_seen").remove("launcher_lost").putBoolean("launcher_off", true).commit(); val l = live ?: return; lock.acquire(); try { l.o.writeInt(ShellWire.STOP); l.o.flush() } catch (_: Exception) { } finally { drop(l); lock.release() } }
     /** 停掉服务并删除本机的钥匙。系统「已配对的设备」里那一条要用户自己删。 */
     @Synchronized fun forget() { stop(); try { door?.close() } catch (_: Exception) { }; door = null; KeyVault(app).clear(SLOT); saved = null; problem = "" }
 }

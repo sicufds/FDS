@@ -58,7 +58,7 @@ class IconLabelStore(private val file: File) {
         }
         try {
             file.parentFile?.mkdirs()
-            file.writeText(root.toString())
+            app.fds.SafeWrite.text(file, root.toString())
         } catch (e: Exception) {
             // best effort
         }

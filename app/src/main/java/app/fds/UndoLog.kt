@@ -161,6 +161,7 @@ object UndoLog {
      * 备份过程出错（写不进去等）→ 拒绝；用户自己关了备份或超过他设的上限 → 照样执行，但记下「这次撤回不了」。
      */
     fun captureStrict(ctx: Context, toolId: String, a: JsonObject): String? {
+        lastSkip = ""   // 上一次没备份的原因不能算到这一次头上
         // 1.9.167：撤回 V2——Python 由沙箱写前钩子逐个文件备份（UndoStore），不再拍整个文件夹。JS 保持原样。
         if (toolId == "code.exec" && isPython(a)) return null
         if (toolId == "code.exec") return try { synchronized(lock) { snapshotWs(ctx, "code.exec") }; null } catch (e: Throwable) {
@@ -229,7 +230,7 @@ object UndoLog {
 
     /** 移动或改名。先记下从哪到哪再动手；没动成就把这条记录去掉。撤回时移回原处。 */
     internal fun recordMove(ctx: Context, src: File, dst: File, tool: String = "fs.move", move: () -> Unit) = synchronized(lock) {
-        fun rel(f: File) = f.absolutePath.removePrefix("/storage/emulated/0/")
+        fun rel(f: File) = if (inBin(ctx, f)) "回收站" else f.absolutePath.removePrefix("/storage/emulated/0/")
         val list = readIndex(ctx); val id = nextId(ctx, list)
         list.add(Entry(id, System.currentTimeMillis(), tool, dst.absolutePath, rel(src) + " → " + rel(dst), false, false, id, from = src.absolutePath, by = Doer.now))
         retain(ctx, list, emptySet())
@@ -249,12 +250,23 @@ object UndoLog {
         retain(ctx, list, emptySet())
     }
 
+    /** 删除（进回收站）之后记一条：撤回就是从回收站放回原处。没记上也不要紧，回收站里还能恢复。 */
+    internal fun recordDelete(ctx: Context, f: File, bin: File) = synchronized(lock) {
+        val list = readIndex(ctx); val id = nextId(ctx, list)
+        list.add(Entry(id, System.currentTimeMillis(), "fs.delete", bin.absolutePath, f.absolutePath.removePrefix("/storage/emulated/0/"), false, false, id, from = f.absolutePath, by = Doer.now))
+        retain(ctx, list, emptySet())
+    }
+    private fun inBin(ctx: Context, f: File) = f.absoluteFile.parentFile == FsGuard.recycleDir(ctx).absoluteFile
+
     private fun undoMove(ctx: Context, e: Entry): String {
         val now = File(e.path); val old = File(checkNotNull(e.from))
-        if (runCatching { FsGuard.resolve(ctx, e.path) != now || FsGuard.resolve(ctx, old.path) != old }.getOrDefault(true)) return "权限已变化，没有撤回"
+        fun mine(f: File) = inBin(ctx, f) || FsGuard.resolve(ctx, f.path) == f
+        if (runCatching { !mine(now) || !mine(old) }.getOrDefault(true)) return "权限已变化，没有撤回"
+        // 用户已经自己从回收站恢复了：算撤回过，不能让它挡住同一个任务里别的改动
+        if (e.tool == "fs.delete" && !now.exists() && old.exists()) { val l = readIndex(ctx); l.firstOrNull { it.id == e.id }?.undone = true; save(ctx, l); return "已经在原处：" + e.shown }
         if (!now.exists()) return "没有撤回：" + e.shown.substringAfter(" → ") + " 已经不在了"
         if (old.exists()) return "没有撤回：原来的位置已经有同名文件"
-        try { recordMove(ctx, now, old, "undo") { old.parentFile?.mkdirs(); check(now.renameTo(old)) } }
+        try { recordMove(ctx, now, old, "undo") { app.fds.core.kernel.fs.FsTx.moveSafely(now, old) } }
         catch (_: Exception) { return "没有撤回：移不回原来的位置" }
         val after = readIndex(ctx); after.firstOrNull { it.id == e.id }?.undone = true
         save(ctx, after)
@@ -420,7 +432,8 @@ object UndoLog {
         } catch (x: Throwable) { return "无法保存撤回前的状态，未执行撤回" }
         val msgs = ArrayList<String>()
         val list = readIndex(ctx)
-        for (m in members) {
+        // 中途停下时，已经恢复的也要记上
+        try { for (m in members) {
             val f = File(m.path)
             val snap = bakDir(ctx, m.id)
             if (snap.isDirectory) {
@@ -432,7 +445,7 @@ object UndoLog {
                 val b = bak(ctx, m.id)
                 if (!b.isFile) { msgs.add("备份已被清理：" + m.shown); continue }
                 f.parentFile?.mkdirs()
-                b.copyTo(f, overwrite = true)
+                putBack(b, f)
                 msgs.add("已恢复：" + m.shown)
             } else {
                 if (!matchesCreated(ctx, m)) return "新建文件已变化或权限失效，未撤回"
@@ -440,40 +453,72 @@ object UndoLog {
                 msgs.add("已删掉 AI 新建的：" + m.shown)
             }
             list.firstOrNull { it.id == m.id }?.undone = true
-        }
-        save(ctx, list)
+        } } finally { save(ctx, list) }
         msgs.joinToString("；")
     }
 
-    private const val KEY_TASK = "undo_task_start"
-
-    /** 新任务开始时记下时间和是谁在做，给「撤回上个任务的全部改动」用。 */
-    fun markTask(ctx: Context, by: String) {
-        ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit().putLong(KEY_TASK, System.currentTimeMillis()).putString(KEY_TASK + "_by", by).apply()
+    /** 把备份放回去：先在旁边写好再替换，写到一半断了，现在的文件还是完整的。 */
+    private fun putBack(b: File, f: File) {
+        val tmp = File(f.parentFile, ".undo-" + b.name + ".tmp")
+        try { b.copyTo(tmp, overwrite = true); check(tmp.length() == b.length()); if (!tmp.renameTo(f)) b.copyTo(f, overwrite = true) } finally { tmp.delete() }
     }
+
+    /** 清空全部撤回备份，返回释放的字节。 */
+    fun clearAll(ctx: Context): Long = synchronized(lock) { app.fds.tools.device.PythonUndo.store(ctx).clear() }
+
+    private const val KEY_TASK = "undo_task_start"
+    private const val KEY_PLUGIN = "undo_plugin_start"
+
+    /** 新任务开始时记下时间和是谁在做，给「撤回上个任务的全部改动」用。插件另记一份：它随时会跑，不能把智能体的任务顶掉。 */
+    fun markTask(ctx: Context, by: String, plugin: Boolean = false) { val k = if (plugin) KEY_PLUGIN else KEY_TASK
+        ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit().putLong(k, System.currentTimeMillis()).putString(k + "_by", by).apply()
+    }
+    private fun marked(ctx: Context, plugin: Boolean): Pair<Long, String>? { val k = if (plugin) KEY_PLUGIN else KEY_TASK
+        val p = ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE); val t = p.getLong(k, 0L); val by = p.getString(k + "_by", null)
+        return if (t <= 0L || by == null) null else t to by }
+
+    /** Python 改的一个文件。它的备份另存一处，见 [UndoStore]。 */
+    internal data class Py(val task: String, val path: String, val time: Long) { val key get() = task + "\n" + path }
+    /** 一个任务里能撤回的全部改动。确认时看到的和真正撤回的必须是同一份。 */
+    data class TaskSet(val ids: Set<Int>, val python: Set<String>) { val size get() = ids.size + python.size }
+    internal fun pythonOf(tasks: List<UndoStore.Task>, since: Long, by: String): List<Py> =
+        tasks.filter { t -> !t.undone && !t.remote && t.by == by && t.time >= since && listOf("phone:", "unverified-", UndoStore.UNDO).none { t.id.startsWith(it) } }
+            .flatMap { t -> t.changes.filter { !it.back && !it.path.endsWith("/_run.py") }.map { Py(t.id, it.path, t.time) } }   // _run.py 是它写的代码本身，不是改动
+    private fun taskPython(ctx: Context, plugin: Boolean): List<Py> = marked(ctx, plugin)?.let { (t, by) -> try { pythonOf(app.fds.tools.device.PythonUndo.store(ctx).tasks(), t, by) } catch (_: Exception) { emptyList() } }.orEmpty()
+    fun taskSet(ctx: Context, plugin: Boolean = false) = TaskSet(taskEntries(ctx, plugin).map { it.id }.toSet(), taskPython(ctx, plugin).map { it.key }.toSet())
+
     /** 只算这个任务自己改的：同一段时间里插件、别的智能体和外部 AI 也可能在改，不能算进来，更不能一起撤回。 */
     internal fun ofTask(list: List<Entry>, since: Long, by: String): List<Entry> = list.filter { it.time >= since && !it.undone && it.tool != "undo" && it.by == by }
 
-    fun taskEntries(ctx: Context): List<Entry> {
-        val p = ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-        val t = p.getLong(KEY_TASK, 0L); val by = p.getString(KEY_TASK + "_by", null)
-        if (t <= 0L || by == null) return emptyList()
-        return ofTask(load(ctx), t, by)
-    }
+    fun taskEntries(ctx: Context, plugin: Boolean = false): List<Entry> { val (t, by) = marked(ctx, plugin) ?: return emptyList(); return ofTask(load(ctx), t, by) }
 
     /** 把上个任务里的改动从新到旧全部撤回（同一个文件改了多次，最后会回到任务开始前的样子）。 */
     fun undoTask(ctx: Context): String = rollback(ctx, null).message
 
-    internal fun rollback(ctx: Context, expected: Set<Int>?): RollbackResult = synchronized(lock) {
+    internal fun rollback(ctx: Context, expected: TaskSet?, plugin: Boolean = false): RollbackResult = synchronized(lock) {
         try {
-            val entries = taskEntries(ctx).sortedByDescending { it.id }
+            val entries = taskEntries(ctx, plugin).sortedByDescending { it.id }
+            val python = taskPython(ctx, plugin); val total = entries.size + python.size
+            if (expected != null && expected != TaskSet(entries.map { it.id }.toSet(), python.map { it.key }.toSet())) return RollbackResult(false, "文件记录已变化，请重新核对后再撤回")
+            if (total == 0) return RollbackResult(false, "没有可撤回的改动")
+            val store = app.fds.tools.device.PythonUndo.store(ctx); val group = UndoStore.UNDO + java.util.UUID.randomUUID()
+            /** 返回空 = 撤回了，否则是原因。 */
+            fun back(p: Py): String? { val said = store.undo(p.task, p.path, group); return if (store.tasks().firstOrNull { it.id == p.task }?.changes?.any { it.path == p.path && it.back } == true) null else said }
+            // 先撤回 Python 最后改的；之后又被别的步骤改过的，等那一步撤回了再来
+            val left = python.filter { back(it) != null }
             val groups = entries.map { it.id to it.group }
-            TaskRollback.run(groups, expected ?: entries.map { it.id }.toSet()) { id, pending ->
+            if (entries.isNotEmpty()) TaskRollback.run(groups, entries.map { it.id }.toSet()) { id, pending ->
                 val message = undoGroup(ctx, id, pending)
                 val group = entries.first { it.id == id }.group
                 val saved = readIndex(ctx).filter { it.undone }.map { it.id }.toSet()
                 if (entries.all { it.group != group || it.id in saved }) null else message
+            }.let { if (!it.complete) return it }
+            fun real(p: String) = try { File(p).canonicalPath } catch (_: Exception) { p }
+            val bad = left.mapNotNull { p ->
+                // Python 动手之前，这个任务已经备份过更早的样子，刚才已经恢复到那一份
+                if (entries.any { it.time <= p.time && real(it.path) == real(p.path) }) { store.settle(p.task, p.path); null } else back(p)
             }
+            if (bad.isEmpty()) RollbackResult(true, "已撤回 $total 处改动") else RollbackResult(false, "已确认撤回 ${total - bad.size} 处，剩余 ${bad.size} 处需核对。" + bad.first())
         } catch (e: Exception) {
             RollbackResult(false, "撤回中断，请核对文件：" + (e.message ?: "无法读取备份"))
         }
@@ -482,6 +527,7 @@ object UndoLog {
     fun verb(e: Entry): String = when {
         e.tool == "code.exec" -> "跑代码前的样子"
         e.tool == "undo" -> "撤回前的样子"
+        e.tool == "fs.delete" -> "删除"
         e.from != null -> "移动/改名"
         !e.existed -> "新建"
         e.tool == "code.rm" -> "删除"
@@ -506,7 +552,7 @@ object UndoLog {
 class UndoTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "undo", version = 1, name = "撤回改动",
-        description = "AI 改、写、删、移动文件前 FDS 都自动备份了。action=list 列出最近的改动（编号、时间、动了哪个文件）；restore 按 id 撤回一条（恢复成改之前；是新建的就删掉）；restore_task 把上个任务的改动全部撤回。改坏了、用户说“改回去”时用。",
+        description = "AI 改、写、删、移动文件前 FDS 都自动备份了。action=list 列出最近的改动（编号、时间、动了哪个文件）；restore 按 id 撤回一条（恢复成改之前；是新建的就删掉）；restore_task 把上个任务的改动全部撤回（删除的、Python 改的也算）。改坏了、用户说“改回去”时用。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
@@ -564,15 +610,21 @@ fun UndoPanel() {
                 Text(if (lim == v) "✓$label" else label)
             }
         }
-        val taskIds = remember(tick) { UndoLog.taskEntries(context).map { it.id }.toSet() }
-        val taskN = taskIds.size
+        val taskSet = remember(tick) { UndoLog.taskSet(context) }
+        val taskN = taskSet.size
         if (taskN > 0) app.fds.Button(onClick = {
             confirm.ask("撤回上个任务的全部改动？", "共 $taskN 处。将恢复旧内容，并删除任务新建的文件。遇到失败会停止。") {
-                msg = UndoLog.rollback(context, taskIds).message; done(context, msg.take(60)); tick++
+                msg = UndoLog.rollback(context, taskSet).message; done(context, msg.take(60)); tick++
             }
         }) {
             Text("撤回上个任务的全部改动（$taskN 处）")
         }
+        val pluginSet = remember(tick) { UndoLog.taskSet(context, plugin = true) }
+        if (pluginSet.size > 0) TextButton(onClick = {
+            confirm.ask("撤回插件上次运行的全部改动？", "共 ${pluginSet.size} 处。将恢复旧内容，并删除插件新建的文件。遇到失败会停止。") {
+                msg = UndoLog.rollback(context, pluginSet, plugin = true).message; done(context, msg.take(60)); tick++
+            }
+        }) { Text("撤回插件上次运行的全部改动（${pluginSet.size} 处）") }
         if (list.isEmpty()) Text("还没有改动记录。", style = MaterialTheme.typography.bodySmall)
         Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             for (e in list) Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

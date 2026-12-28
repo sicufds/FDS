@@ -26,7 +26,4 @@ object OptionalFeatures {
         for (l in listeners) try { l(id, on) } catch (e: Throwable) { }
     }
 
-    /** 这个工具属于哪个可选功能；不属于任何可选功能返回 null。 */
-    fun featureOf(toolId: String): Feature? = ALL.firstOrNull { toolId in it.tools }
-
 }

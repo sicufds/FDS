@@ -266,6 +266,8 @@ class AgentRunner(
     @Volatile private var forceWeb = false
     /** 1.9.208：当前智能体指定的网页版网站（提供方存成 web:网站）；空就用全局选的。 */
     @Volatile private var forceSite: String? = null
+    /** 正在做的是后台定时任务，界面上没有它的对话。 */
+    val background get() = core.background
     /** 1.9.211：这次任务的 API 参数快照，建模型连接时传进去 */
     @Volatile private var taskApi: app.fds.core.ai.ApiParams.P = app.fds.core.ai.ApiParams.P()
     private fun webSite(def: String): String = forceSite ?: (prefs.getString("web_site", def) ?: def)
@@ -388,23 +390,12 @@ class AgentRunner(
         } finally { life.exit() }
     }
 
-    /** 用户在 FDS 里设的开关。每次开始任务、运行插件都重新读，不能沿用上一次留下的。 */
+    /** 用户在 FDS 里设的开关里，还要提前交给别处的。其余的由 FdsCore 用的时候现读。 */
     private fun loadSwitches() {
-        core.screenReadAllowed = prefs.getBoolean("allow_read", false)
-        core.typingAllowed = prefs.getBoolean("allow_type", false)
-        core.touchAllowed = prefs.getBoolean("allow_touch", false)
-        core.settingsAllowed = prefs.getBoolean("allow_settings", false)
-        core.clipboardAllowed = prefs.getBoolean("allow_clipboard", false)
-        core.notificationsAllowed = prefs.getBoolean("allow_notif", false)
-        core.screenImageAllowed = prefs.getBoolean("allow_ocr", false)
-        core.shizukuAllowed = prefs.getBoolean("allow_shizuku", false)
         app.fds.tools.shizuku.ShizukuShell.rootEnabled = prefs.getBoolean("root_ok", false)
     }
 
-    private fun startInner0(task: String, onEvent: (String) -> Unit, finish: (String) -> Unit): Boolean = run {
-        // 1.9.28：专注台的任务里，跑代码只问一次
-        true
-    } && startInner(
+    private fun startInner0(task: String, onEvent: (String) -> Unit, finish: (String) -> Unit): Boolean = startInner(
         task.also { if (!running) { currentGoal = it; lastResult = "" }; try { if (!running) { TaskConsole.begin(it); if (!it.startsWith(Checkpoint.RESUME_TAG)) AiTerminal.beginRun() } } catch (e: Exception) { } },
         { line -> try { TaskConsole.feed(line) } catch (e: Exception) { }; try { AiTerminal.event(line) } catch (e: Exception) { }; try { AssistantSignals.progress?.invoke(line) } catch (e: Exception) { }; onEvent(line) },
         finish
@@ -595,6 +586,7 @@ class AgentRunner(
         val steps = java.util.Collections.synchronizedList(ArrayList<String>())
         Usage.resetTask()
         liveBackends.clear()
+        app.fds.webai.WebBrainBackend.pendingImages = emptyList()   // 上次没发出去的图不能混进这一次
         fun mk(): ChatBackend = if (testModel != null) testModel() else if (webMode) {
             val sid = webSite("deepseek")
             val ses = app.fds.webai.WebAiManager.session(core.appContext, sid)
@@ -625,20 +617,19 @@ class AgentRunner(
             maxSeconds = secondsLimit(),
             isCancelled = { cancelRequested },
             // 1.9.112：脚本优先（闲聊、断点续做、专注台、出门不用）
-            scriptFirst = !fastChat && !task.startsWith(Checkpoint.RESUME_TAG) && !task.contains("【专注台】") && !false,
+            scriptFirst = !fastChat && !task.startsWith(Checkpoint.RESUME_TAG) && !task.contains("【专注台】"),
             // 1.9.122：技能库（学会的带参数计划），存在本机
             skillsLoad = { prefs.getString("skills_v1", null) },
             skillsSave = { prefs.edit().putString("skills_v1", it).apply() },
             // 1.9.129：运行时 v3（问一次要完整方案，本地执行验收）——和脚本优先同样的场合才用，可在设置里关掉
-            v3 = prefs.getBoolean("runtime_v3", true) && !fastChat && !task.startsWith(Checkpoint.RESUME_TAG) && !task.contains("【专注台】") && !false,
+            v3 = prefs.getBoolean("runtime_v3", true) && !fastChat && !task.startsWith(Checkpoint.RESUME_TAG) && !task.contains("【专注台】"),
             workspaceRoot = { try { app.fds.tools.device.CodeWorkspace.root(core.appContext) } catch (e: Throwable) { null } },
             programHost = app.fds.core.kernel.fs.FsProgram(core.appContext, h),   // 1.9.143：绑定本次运行自己的句柄，不读全局当前任务
             // 1.9.104：闲聊只发短提示词（人设 + 陪伴 + 底线），不发整套办事规则
             systemPrompt = if (fastChat) Prompts.chatLite(core.memory, core.persona, prefs) + Prompts.CHAT_ONLY_NOTE + (if (ChatBox.ready) Prompts.CHAT_BOX_NOTE else "") else Prompts.build(core.memory, core.persona, prefs, episodes = core.episodes, groups =
-                groupsFor(task) + (if (app.fds.tools.dev.DevMode.on(prefs) && !false) setOf("code") else emptySet())),
+                groupsFor(task) + (if (app.fds.tools.dev.DevMode.on(prefs)) setOf("code") else emptySet())),
             // “不用屏幕”的出门：主人在用手机或手机熄屏，连碰屏幕的工具都不给
-            hiddenTools = unusedTools() + setOf("fds.task", "fds.task_result") + (if (false /* 1.9.192：聊天快车道不再藏工具，用正则判断「是不是闲聊」常判错，判错了 AI 就说「没有工具」 */) emptySet<String>() else emptySet()) +
-                emptySet<String>() +
+            hiddenTools = unusedTools() + setOf("fds.task", "fds.task_result") +
                 // 1.9.18：专注台里只给读改代码、查资料的工具，碰不到屏幕、别的应用和手机文件
                 (if (task.contains("【专注台】")) core.registry.descriptors().map { it.id }.filter { !FocusBench.allowedTool(it) }.toSet() else emptySet()),
             onStep = { steps.add(it); checkpointStep(it) },
@@ -671,7 +662,7 @@ class AgentRunner(
             // ---- 工作模式：先想清楚、给用户看方案，确认后才动手 ----
             // 开发模式：把一句话包成“读懂→确认→改→提交→盯构建→修→交付”的固定流程，并且一定先给用户看方案
             // AI 出门玩：用户在设置里已经同意过，不走开发模式、不再弹方案确认
-            val outingTask = false || bench
+            val outingTask = bench
             val devOn = !chatOnly && app.fds.tools.dev.DevMode.on(prefs) && !task.startsWith(Checkpoint.RESUME_TAG) && !outingTask
             val baseTask = if (devOn) app.fds.tools.dev.DevMode.wrap(task, app.fds.tools.dev.DevMode.repo(prefs)) else task
             if (devOn) log.add("开发模式：目标仓库 " + app.fds.tools.dev.DevMode.repo(prefs).ifEmpty { "（未填，会先问你）" })
@@ -752,7 +743,7 @@ class AgentRunner(
             try { if (Team.enabled(prefs)) TaskConsole.setStage("执行（" + (if (webMode) "网页 AI" else provider.name) + "）") } catch (e: Exception) { }
             checkpointBegin(goalForCheckpoint, if (webMode) "网页 AI" else provider.name)
             val rawAnswer0 = try {
-                loop.run(runTask + (try { imageNote(task, onEvent) } catch (e: Throwable) { "" }), history, if (cancelRequested) null else recipe?.steps, focus = task)
+                loop.run(runTask + (try { imageNote(task, webMode, onEvent) } catch (e: Throwable) { "" }), history, if (cancelRequested) null else recipe?.steps, focus = task)
             } catch (e: Exception) {
                 "出错了，已停止"
             }
@@ -775,7 +766,8 @@ class AgentRunner(
             }
             if (rawAnswer.startsWith("连接 AI 失败") && !cancelRequested) {
                 // 自动接力：还有别的云端 AI 能用时，问你要不要换一个接着做（交接单是 FDS 自己记的进度，不依赖出问题的这个 AI）
-                val currentId = provider.id
+                // 连不上的是网页版时，默认那家用钥匙的照样能接手
+                val currentId = if (webMode) "" else provider.id
                 val others = Providers.ALL.filter { it.id != currentId && it.id != Providers.CUSTOM && core.keyVault.hasKey(Providers.slot(it.id)) }
                 val cp = if (loop.notificationSensitive) null else Checkpoint.load(prefs)
                 if (others.isNotEmpty() && cp != null) {
@@ -789,7 +781,7 @@ class AgentRunner(
                     } catch (e: Throwable) { null }
                     if (pick != null && pick in names) {
                         val target = if (pick == "本地模型") "local" else others.first { it.name == pick }.id
-                        log.add("自动接力：" + provider.name + " 连不上，换 " + pick + " 接着做")
+                        log.add("自动接力：" + (if (webMode) "网页 AI" else provider.name) + " 连不上，换 " + pick + " 接着做")
                         approver.reset()
                         liveBackends.clear()
                         running = false
@@ -843,18 +835,19 @@ class AgentRunner(
             // 1.9.71：这次动了文件就告诉用户能一键撤回
             // 1.9.101：跑代码前备份的是「整个工作区文件夹」，不能算成 1 个文件
             val entries = if (bench) emptyList() else try { UndoLog.taskEntries(core.appContext) } catch (e: Throwable) { emptyList() }
+            val python = if (bench) 0 else try { UndoLog.taskSet(core.appContext).python.size } catch (e: Throwable) { 0 }
             // 1.9.196：只算真正改到的用户文件：不算回收站、FDS 自己的内部文件，也不算外部 AI 在这期间的改动（以前一个文件会报成 11 个）
             val internal = listOfNotNull(
                 try { app.fds.tools.files.FsGuard.recycleDir(core.appContext).canonicalPath } catch (e: Throwable) { null },
                 try { core.appContext.filesDir.canonicalPath } catch (e: Throwable) { null })
-            val single = entries.filter { it.tool != "code.exec" && internal.none { d -> it.path.startsWith(d) } }.map { it.path }.distinct().size
-            val wsSnap = entries.any { it.tool == "code.exec" }
+            val single = entries.filter { it.tool != "code.exec" }.map { if (it.tool == "fs.delete") it.from ?: it.path else it.path }.filter { p -> internal.none { d -> p.startsWith(d) } }.distinct().size
+            val wsSnap = python > 0 || entries.any { it.tool == "code.exec" }
             val what = when {
                 single > 0 && wsSnap -> "$single 个文件，还跑代码改了工作区"
                 wsSnap -> "工作区里的文件（跑代码生成或修改）"
                 else -> "$single 个文件"
             }
-            val changed = entries.size
+            val changed = entries.size + python
             val undoNote = if (changed > 0) "\n\n（这次改动了 $what。想改回去：底部「记录」→ 撤回上个任务的全部改动。只能撤回文件，已经发出去的内容、在别的 App 里做的操作撤不回）" else ""
             // 1.9.99：AI 说做出了哪些文件，FDS 自己去看在不在
             val claimNote = if (bench) "" else try { ClaimCheck.note(core.appContext, answer) } catch (e: Throwable) { "" }
@@ -869,13 +862,13 @@ class AgentRunner(
      * 1.9.9：用户在对话里发了图。主力模型大多看不到图：接了看图模型就先让它看（照例先问用户），把描述交给主力；
      * 没接就明确告诉主力“你看不到这张图”，免得它编。
      */
-    private fun imageNote(task: String, onEvent: (String) -> Unit): String {
+    private fun imageNote(task: String, webMode: Boolean, onEvent: (String) -> Unit): String {
         val names = ChatView.attachedImages(task)
         if (names.isEmpty()) return ""
         val ctx = core.appContext
         val dir = app.fds.tools.files.Inbox.dir(ctx)
         // 1.9.31：用网页版时，图直接随消息发给网页 AI（DeepSeek、Kimi 等网页版自己能看图）
-        if (prefs.getString("ai_source", "cloud") == "web") {
+        if (webMode) {
             val fs = names.take(4).map { java.io.File(dir, it) }.filter { it.isFile }
             if (fs.isNotEmpty()) {
                 app.fds.webai.WebBrainBackend.pendingImages = fs
@@ -1472,42 +1465,54 @@ class AgentRunner(
         val lock = ScreenLock()
         var used = 0
         core.spawn.launcher = launcher@{ tasks ->
-            if (used + tasks.size > MAX_HELPERS) return@launcher "帮手名额用完了（每个任务最多 $MAX_HELPERS 个），请自己完成剩下的。"
-            used += tasks.size
+            synchronized(lock) {
+                if (used + tasks.size > MAX_HELPERS) return@launcher "帮手名额用完了（每个任务最多 $MAX_HELPERS 个），请自己完成剩下的。"
+                used += tasks.size
+            }
             val results = arrayOfNulls<String>(tasks.size)
+            val stops = tasks.map { HelperStop() }
             val threads = tasks.mapIndexed { i, pair ->
                 parent.launch {
                     results[i] = try {
-                        runHelper("帮手" + (i + 1) + "·" + pair.first, pair.second, makeBackend(), lock)
+                        runHelper("帮手" + (i + 1) + "·" + pair.first, pair.second, makeBackend(), lock, stops[i])
                     } catch (e: Throwable) {
                         "帮手出错：" + (e.message ?: e.javaClass.simpleName)
                     }
                 }
             }
-            for (t in threads) t.join(240_000)
-            tasks.indices.joinToString("\n\n") { "【" + tasks[it].first + "】" + (results[it] ?: "（超时，没有结果）") }
+            val end = System.currentTimeMillis() + 240_000
+            for (t in threads) t.join(maxOf(1L, end - System.currentTimeMillis()))
+            // 超时的当场停下，不能在主 AI 接着做的时候它还在后面动手
+            threads.forEachIndexed { i, t -> if (t.isAlive) stops[i].now() }
+            tasks.indices.joinToString("\n\n") { "【" + tasks[it].first + "】" + (results[it] ?: "（超时，已经停下，没有结果。它之前的动作可能已经生效）") }
         }
     }
 
     private fun grantScope(toolId: String, grants: Set<app.fds.core.cage.Grant>) =
         app.fds.core.cage.CageGate.describe(grants, toolId) { CageRuntime.appName(core.appContext, it) }
 
-    private fun runHelper(who: String, task: String, backend: ChatBackend, lock: ScreenLock): String {
+    /** 让一个帮手停下：不再开始新的一步，正在做的那一步也中断。 */
+    private class HelperStop { @Volatile var stopped = false; @Volatile var act: () -> Unit = {}
+        fun now() { stopped = true; try { act() } catch (_: Exception) { } } }
+
+    private fun runHelper(who: String, task: String, backend: ChatBackend, lock: ScreenLock, stop: HelperStop): String {
         val hit = if (prefs.getBoolean("sens_block", true)) app.fds.privacy.Router.sensitiveHit(prefs, task) else null
         if (hit != null) {
             log.add("［$who］任务含敏感词「$hit」，没有发给云端")
             return "这个任务含敏感词「$hit」，为保护隐私没有派给云端帮手，请你自己处理。"
         }
+        val steps = core.newCoordinator()
+        stop.act = { backend.abort(); steps.cancelAll() }
         val loop = AgentLoop(
             registry = core.registry,
-            coordinator = core.newCoordinator(),
+            coordinator = steps,
             backend = backend,
             askApproval = { id, summary -> synchronized(approvalLock) { approver.ask(id, "［$who］" + summary) } },
             askTask = { id, summary, grants -> synchronized(approvalLock) { approver.askTask(id, "［$who］" + summary, grantScope(id, grants)) } },
             onEvent = { line -> log.add("［$who］" + line) },
             maxSteps = stepLimit(),
             maxSeconds = secondsLimit(),
-            isCancelled = { cancelRequested },
+            isCancelled = { cancelRequested || stop.stopped },
             systemPrompt = Prompts.build(core.memory, core.persona, prefs, groups = groupsFor(task)) +
                 "\n\n【帮手模式】你是主 AI 派出的帮手「" + who + "」，只完成交给你的这一件事，把结果简短（不超过 300 字）交回。" +
                 "不要派新帮手。手机屏幕同一时间只有一个帮手能用，如果提示屏幕被占用，就先做别的部分并如实说明。",
@@ -1564,29 +1569,25 @@ class AgentRunner(
             provider.url
         }
         core.spawn.launcher = null
-        core.screenReadAllowed = false
-        core.typingAllowed = false
-        core.touchAllowed = false
-        core.settingsAllowed = false
-        core.clipboardAllowed = false
-        core.notificationsAllowed = false
-        core.screenImageAllowed = false
-        core.shizukuAllowed = false
+        // 用户随时能停：按停止时掐断正在等的回复，下一步不再开始
+        cancelRequested = false
+        val backend = if (testModel != null) testModel() else if (provider.openAiStyle) DeepSeekBackend(key, model, url, provider.id == "deepseek")
+            else AnthropicBackend(key, model, url)
         val loop = AgentLoop(
             registry = core.registry,
             coordinator = core.coordinator,
-            backend = if (testModel != null) testModel() else if (provider.openAiStyle) DeepSeekBackend(key, model, url, provider.id == "deepseek", taskApi)
-            else AnthropicBackend(key, model, url, taskApi),
+            backend = backend,
             askApproval = { _, _ -> false },
             onEvent = { line -> log.add(line) },
             maxSteps = 12,
-            isCancelled = { false },
+            isCancelled = { cancelRequested },
             systemPrompt = Prompts.build(core.memory, core.persona, null, groupsFor(task)) +
                 "\n\n【定时任务模式】这是用户预先设好的后台定时任务，现在没人在看屏幕。只做读取信息、计算、汇总这类事，" +
                 "给出简短结果（不超过 200 字）；不要操作手机，不要打开应用，需要用户批准的事一律不做。"
         )
-        running = true
-        try { onBegin() } catch (e: Throwable) { running = false; throw e }
+        liveBackends.clear(); liveBackends.add(backend)
+        core.background = true; running = true
+        try { onBegin() } catch (e: Throwable) { running = false; core.background = false; throw e }
         log.add("发给云端（" + provider.name + "）：定时任务 " + task.length + " 字（后台，只读）")
         try {
             val raw = try { loop.run(task, emptyList()) } catch (e: Exception) { "出错了，已停止" }
@@ -1594,7 +1595,8 @@ class AgentRunner(
             if (!loop.notificationSensitive) log.add("定时任务结果：" + answer)
             onDone(if (loop.notificationSensitive) "定时任务涉及通知，未转发内容" else if (WorkflowRuns.isFailureAnswer(answer)) answer else Lines.dress(answer))
         } finally {
-            running = false
+            liveBackends.remove(backend)
+            running = false; core.background = false
         }
         return null
     }

@@ -126,7 +126,7 @@ fun StorageCard() {
         text = { Text("清空后，AI 以前做的改动就不能再撤回了。以后的改动照常备份。") },
         confirmButton = { TextButton(onClick = {
             askUndoClear = false
-            job { val n = File(context.filesDir, "undo").let { d -> d.walkTopDown().filter { it.isFile }.sumOf { it.length() }.also { d.deleteRecursively() } }; "已清空撤回备份 " + StorageUsage.human(n) }
+            job { "已清空撤回备份 " + StorageUsage.human(UndoLog.clearAll(context)) }
         }) { Text("清空", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { askUndoClear = false }) { Text("取消") } }
     )
@@ -147,11 +147,11 @@ private fun V2Tasks(key: Int, onMsg: (String) -> Unit) {
     for (t in tasks) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { open = if (open == t.id) null else t.id }, modifier = Modifier.weight(1f)) {
-                Text(fmt.format(java.util.Date(t.time)) + " · 改了 " + t.changes.size + " 个文件", maxLines = 1)
+                Text(fmt.format(java.util.Date(t.time)) + (if (t.id.startsWith(UndoStore.UNDO)) " · 撤回前的样子，" else " · 改了 ") + t.changes.count { !it.back } + " 个文件", maxLines = 1)
             }
             TextButton(onClick = { confirm = t.id to null }) { Text("撤回整个") }
         }
-        if (open == t.id) for (c in t.changes) TextButton(onClick = { confirm = t.id to c.path }) {
+        if (open == t.id) for (c in t.changes.filter { !it.back }) TextButton(onClick = { confirm = t.id to c.path }) {
             Text(File(c.path).name + (if (c.hash == null) "（新建）" else "（" + StorageUsage.human(c.size) + "）"),
                 style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }

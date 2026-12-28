@@ -118,7 +118,7 @@ class UndoStoreTest {
             assertTrue(saved.renameTo(obj))
             store.undo("t")
             assertEquals("original", f.readText())
-            assertTrue(store.tasks().single().undone)
+            assertTrue(store.tasks().single { it.id == "t" }.undone)
         } finally {
             Files.deleteIfExists(alias.toPath())
             dir.deleteRecursively()
@@ -142,5 +142,57 @@ class UndoStoreTest {
             Files.deleteIfExists(objects.toPath())
             dir.deleteRecursively()
         }
+    }
+
+    /** 三个文件都由一次 Python 运行改过。 */
+    private fun ran(store: UndoStore, id: String, files: List<File>, text: String) {
+        val run = store.forPython(java.util.UUID.randomUUID().toString())
+        files.forEach { run.beforeChange(id, "Python", it) }; files.forEach { it.writeText(text) }
+        run.finishPython(id, files.map { it.path }.toSet())
+    }
+
+    @Test fun oneFileThenTheWholeTask() {
+        val ws = tmp().canonicalFile; val store = UndoStore(tmp())
+        val a = File(ws, "a").apply { writeText("a0") }; val b = File(ws, "b").apply { writeText("b0") }
+        ran(store, "t", listOf(a, b), "new")
+        store.undo("t", a.path); assertEquals("a0", a.readText()); assertEquals("new", b.readText())
+        assertFalse(store.tasks().single { it.id == "t" }.undone)
+        assertEquals("这个文件已经撤回过了", store.undo("t", a.path))
+        store.undo("t"); assertEquals("b0", b.readText()); assertTrue(store.tasks().single { it.id == "t" }.undone)
+    }
+
+    @Test fun undoCanBeUndone() {
+        val ws = tmp().canonicalFile; val store = UndoStore(tmp())
+        val a = File(ws, "a").apply { writeText("old") }; val made = File(ws, "made")
+        ran(store, "t", listOf(a, made), "new")
+        store.undo("t"); assertEquals("old", a.readText()); assertFalse(made.exists())
+        val again = store.tasks().single { it.id.startsWith(UndoStore.UNDO) }
+        store.undo(again.id); assertEquals("new", a.readText()); assertEquals("new", made.readText())
+    }
+
+    @Test fun editedLaterStillRefused() {
+        val ws = tmp().canonicalFile; val store = UndoStore(tmp()); val a = File(ws, "a").apply { writeText("old") }
+        ran(store, "t", listOf(a), "new"); a.writeText("mine")
+        store.undo("t"); assertEquals("mine", a.readText()); assertEquals(1, store.tasks().size)
+    }
+
+    @Test fun backsUpAgainAfterClearing() {
+        val ws = tmp().canonicalFile; val dir = tmp(); val store = UndoStore(dir); val a = File(ws, "a").apply { writeText("old") }
+        ran(store, "t", listOf(a), "new"); assertTrue(store.clear() > 0); assertTrue(store.tasks().isEmpty())
+        ran(store, "t2", listOf(a), "newer"); store.undo("t2"); assertEquals("new", a.readText())
+        // 整个文件夹被别的办法删掉也一样
+        dir.deleteRecursively(); ran(store, "t3", listOf(a), "x"); store.undo("t3"); assertEquals("new", a.readText())
+    }
+
+    @Test fun aFileUndoneAloneIsRecordedAfreshWhenChangedAgain() {
+        val ws = tmp().canonicalFile; val store = UndoStore(tmp()); val a = File(ws, "a").apply { writeText("old") }; val b = File(ws, "b").apply { writeText("b") }
+        ran(store, "t", listOf(a, b), "new"); store.undo("t", a.path); a.writeText("mine")
+        ran(store, "t", listOf(a), "again"); store.undo("t", a.path); assertEquals("mine", a.readText())
+    }
+
+    @Test fun pythonPartOfATask() {
+        fun t(id: String, time: Long, by: String?, back: Boolean = false, remote: Boolean = false) = UndoStore.Task(id, time, "", mutableListOf(UndoStore.Change("/w/$id", "h", 1, back = back)), remote = remote, by = by)
+        val all = listOf(t("in", 50, "local:a"), t("early", 5, "local:a"), t("other", 50, "local:b"), t("done", 50, "local:a", back = true), t("far", 50, "local:a", remote = true), t(UndoStore.UNDO + "1", 50, "local:a"), t("phone:x", 50, "local:a"), t("_run.py", 50, "local:a"))
+        assertEquals(listOf("/w/in"), UndoLog.pythonOf(all, 10, "local:a").map { it.path })
     }
 }

@@ -107,7 +107,8 @@ object Characters {
         if (s == DEFAULT_ID || s == activeId(prefs)) return false
         val dir = context.applicationContext.filesDir
         factsFile(dir, s).delete()
-        chatFile(dir, s).delete()
+        val chat = chatFile(dir, s)
+        for (f in listOf(chat, File(dir, chat.nameWithoutExtension + "-view.json"), EpisodeStore.file(dir, s))) { f.delete(); File(f.path + ".bak").delete() }
         personaPrefs(context, s).edit().clear().apply()
         try { context.applicationContext.deleteSharedPreferences("fds_persona_$s") } catch (e: Exception) { }
         Principals.remove(context, Principals.localId(s))

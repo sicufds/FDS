@@ -15,7 +15,8 @@ import java.security.MessageDigest
 class UndoStore private constructor(private val root: File, private val runId: String?) {
     constructor(root: File) : this(root, null)
     internal fun forPython(run: String) = UndoStore(root, run)
-    data class Change(val path: String, val hash: String?, val size: Long, var post: String? = null)   // hash = null 表示任务前不存在（新建）
+    data class Change(val path: String, val hash: String?, val size: Long, var post: String? = null,   // hash = null 表示任务前不存在（新建）
+        /** 这一处已经撤回。 */ var back: Boolean = false)
     data class Task(val id: String, val time: Long, val title: String, val changes: MutableList<Change>, var undone: Boolean = false,
         /** 1.9.203：外部 AI（中转/MCP）改的，不算在手机里智能体头上 */ val remote: Boolean = false,
         /** 谁改的，见 [Doer]。旧记录没有。 */ val by: String? = null)
@@ -30,11 +31,14 @@ class UndoStore private constructor(private val root: File, private val runId: S
     }
     private val objects: File get() = child("objects")
     private val index: File get() = child("tasks.json")
-    init {
-        val dir = objects
-        check(dir.mkdirs() || dir.isDirectory) { "撤回对象目录不可用" }
+    init { room() }
+    /** 用户可能刚清空过备份：每次要写之前都确认文件夹在。 */
+    private fun room() { val dir = objects; check(dir.isDirectory || dir.mkdirs() || dir.isDirectory) { "撤回对象目录不可用" } }
+    companion object {
+        private val lock = Any()
+        /** 撤回前存下的样子，编号都以它开头。 */
+        const val UNDO = "undo-"
     }
-    private companion object { val lock = Any() }
 
     fun tasks(): MutableList<Task> = synchronized(lock) { read() }
 
@@ -45,7 +49,7 @@ class UndoStore private constructor(private val root: File, private val runId: S
             val ch = o.getJSONArray("changes")
             Task(o.getString("id"), o.getLong("time"), o.optString("title"),
                 (0 until ch.length()).map { j -> ch.getJSONObject(j).let { c ->
-                    Change(c.getString("path"), if (c.isNull("hash")) null else c.getString("hash"), c.optLong("size"), if (c.has("post")) c.getString("post") else null) } }.toMutableList(),
+                    Change(c.getString("path"), if (c.isNull("hash")) null else c.getString("hash"), c.optLong("size"), if (c.has("post")) c.getString("post") else null, c.optBoolean("back")) } }.toMutableList(),
                 o.optBoolean("undone"), o.optBoolean("remote"), if (o.has("by")) o.getString("by") else null)
         }.toMutableList()
     }
@@ -53,7 +57,8 @@ class UndoStore private constructor(private val root: File, private val runId: S
     private fun write(list: List<Task>) {
         val arr = JSONArray()
         for (t in list) arr.put(JSONObject().put("id", t.id).put("time", t.time).put("title", t.title).put("undone", t.undone).put("remote", t.remote).put("by", t.by)
-            .put("changes", JSONArray().also { a -> for (c in t.changes) a.put(JSONObject().put("path", c.path).put("hash", c.hash ?: JSONObject.NULL).put("size", c.size).put("post", c.post)) }))
+            .put("changes", JSONArray().also { a -> for (c in t.changes) a.put(JSONObject().put("path", c.path).put("hash", c.hash ?: JSONObject.NULL).put("size", c.size).put("post", c.post).put("back", c.back)) }))
+        if (!anchor.isDirectory) room()
         val target = index
         val tmp = File.createTempFile("tasks-", ".tmp", anchor)
         try {
@@ -119,6 +124,7 @@ class UndoStore private constructor(private val root: File, private val runId: S
     }
 
     private fun capture(taskId: String, title: String, f: File, now: Long, pending: String?): Long = synchronized(lock) {
+        room()
         val list = read()
         // 已整组撤回后，编号可以复用，但时间、标题和备份必须属于新组。
         val previous = list.firstOrNull { it.id == taskId }
@@ -127,7 +133,8 @@ class UndoStore private constructor(private val root: File, private val runId: S
             Task(taskId, now, title, mutableListOf(), remote = RemoteCaller.active, by = Doer.now).also { list.add(it) }
         } else previous
         val path = f.absolutePath
-        val old = task.changes.firstOrNull { it.path == path }
+        // 已经单独撤回过的，按没改过重新记
+        val old = task.changes.firstOrNull { it.path == path }?.takeUnless { c -> c.back.also { if (it) task.changes.remove(c) } }
         if (old != null) {
             val post = old.post
             if (pending == null) return 0L
@@ -147,29 +154,29 @@ class UndoStore private constructor(private val root: File, private val runId: S
             }
         }
         var added = 0L
-        val change = if (f.isFile) {
-            val h = sha256(f)
-            val obj = objectFile(h)
-            check(!java.nio.file.Files.isSymbolicLink(obj.toPath())) { "备份对象是链接" }
-            if (!obj.isFile) {
-                val tmp = File.createTempFile("object-", ".tmp", objects)
-                try {
-                    tmp.outputStream().use { out ->
-                        f.inputStream().use { it.copyTo(out) }
-                        out.fd.sync()
-                    }
-                    check(tmp.length() == f.length()) { "备份不完整" }
-                    check(tmp.renameTo(obj)) { "备份写入失败" }
-                    added = obj.length()
-                } finally { tmp.delete() }
-            }
-            Change(path, h, f.length())
-        } else Change(path, null, 0L)
+        val change = if (f.isFile) saveObject(f).let { (h, n) -> added = n; Change(path, h, f.length()) } else Change(path, null, 0L)
         change.post = pending
         if (pending != null) check(validObject(change)) { "新备份核验失败" }
         task.changes.add(change)
         write(list)
         added
+    }
+
+    /** 存一份内容，返回指纹和新占用的字节。 */
+    private fun saveObject(f: File): Pair<String, Long> {
+        val h = sha256(f); val obj = objectFile(h)
+        check(!java.nio.file.Files.isSymbolicLink(obj.toPath())) { "备份对象是链接" }
+        if (obj.isFile) return h to 0L
+        val tmp = File.createTempFile("object-", ".tmp", objects)
+        try {
+            tmp.outputStream().use { out ->
+                f.inputStream().use { it.copyTo(out) }
+                out.fd.sync()
+            }
+            check(tmp.length() == f.length()) { "备份不完整" }
+            check(tmp.renameTo(obj)) { "备份写入失败" }
+        } finally { tmp.delete() }
+        return h to obj.length()
     }
 
     private fun stamp(f: File): String {
@@ -203,51 +210,75 @@ class UndoStore private constructor(private val root: File, private val runId: S
         write(list)
     }
 
-    /** 把一个任务（或其中一个文件）恢复到任务开始前。返回给人看的结果。 */
-    fun undo(taskId: String, onlyPath: String? = null): String = synchronized(lock) {
+    /**
+     * 把一个任务（或其中一个文件）恢复到任务开始前。返回给人看的结果。
+     * 动手前先把现在的样子存成 group 这一条，撤回本身也能再撤回；做到一半出错时，已经恢复的记下来，剩下的还能接着撤回。
+     */
+    fun undo(taskId: String, onlyPath: String? = null, group: String = UNDO + java.util.UUID.randomUUID()): String = synchronized(lock) {
         val list = read()
         val t = list.firstOrNull { it.id == taskId } ?: return "没有这个任务"
         if (taskId.startsWith("phone:")) return "请在手机文件原位操作中核对权限并撤回"
         if (t.undone) return "任务已撤回"
+        if (onlyPath != null && t.changes.any { it.path == onlyPath && it.back }) return "这个文件已经撤回过了"
         // 先核对整组选中的文件，避免改名两端只恢复一半。
-        val selected = t.changes.filter { onlyPath == null || it.path == onlyPath }
+        val selected = t.changes.filter { !it.back && (onlyPath == null || it.path == onlyPath) }
         for (c in selected) {
             val f = File(c.path)
             if (!runCatching { validObject(c) }.getOrDefault(false)) return "备份核验失败，未撤回：" + f.name
             if (c.post != null && runCatching { stamp(f) }.getOrNull() != c.post)
                 return "结果未核实或文件已变化，未撤回：" + f.name
         }
-        val msgs = ArrayList<String>()
-        for (c in t.changes) {
-            if (onlyPath != null && c.path != onlyPath) continue
-            val f = File(c.path)
-            if (c.hash == null) {
-                if (f.exists() && !f.delete()) return "删除失败：" + f.name
-                msgs.add("已删掉新建的 " + f.name)
-                continue
-            }
-            val obj = objectFile(c.hash)
-            if (!obj.isFile) return "备份已被清理：" + f.name
-            f.parentFile?.mkdirs()
-            if (c.post == null) {
-                obj.copyTo(f, overwrite = true)
-            } else {
-                // 不先截断原件。工作区内同目录暂存，核实内容和当前状态后替换。
-                val tmp = File.createTempFile(".undo-", ".tmp", f.parentFile)
-                try {
-                    tmp.outputStream().use { out ->
-                        obj.inputStream().use { it.copyTo(out) }
-                        out.fd.sync()
-                    }
-                    if (sha256(tmp) != c.hash || stamp(f) != c.post || !tmp.renameTo(f))
-                        return "恢复核验失败：" + f.name
-                } finally { tmp.delete() }
-            }
-            msgs.add("已恢复 " + f.name)
+        room()
+        val now = try { selected.associate { c -> val f = File(c.path); c.path to if (f.isFile) saveObject(f).let { Change(c.path, it.first, f.length()) } else Change(c.path, null, 0L) } }
+            catch (_: Exception) { return "没能保存撤回前的样子，没有撤回" }
+        val msgs = ArrayList<String>(); var stop: String? = null
+        for (c in selected) {
+            val why = try { restore(c) } catch (e: Exception) { "恢复失败：" + File(c.path).name }
+            if (why != null) { stop = why; break }
+            c.back = true
+            msgs.add((if (c.hash == null) "已删掉新建的 " else "已恢复 ") + File(c.path).name)
+            val again = list.firstOrNull { it.id == group } ?: Task(group, System.currentTimeMillis(), "撤回前的样子", mutableListOf(), remote = t.remote).also { list.add(it) }
+            // 恢复后的样子就是这一条的凭证；以前没有凭证的旧记录照旧不核对
+            if (again.changes.none { it.path == c.path }) again.changes.add(now.getValue(c.path).also { if (c.post != null) it.post = if (c.hash == null) "missing" else "file:" + c.hash })
         }
-        if (onlyPath == null) t.undone = true
+        if (t.changes.all { it.back }) t.undone = true
         write(list)
+        if (stop != null) return stop + if (msgs.isEmpty()) "" else "。另外 ${msgs.size} 个已经恢复"
         msgs.joinToString("；").ifEmpty { "没有要恢复的" }
+    }
+
+    /** 恢复一个文件。返回空 = 成功，否则是原因。 */
+    private fun restore(c: Change): String? {
+        val f = File(c.path)
+        if (c.hash == null) return if (f.exists() && !f.delete()) "删除失败：" + f.name else null
+        val obj = objectFile(c.hash)
+        if (!obj.isFile) return "备份已被清理：" + f.name
+        f.parentFile?.mkdirs()
+        if (c.post == null) { obj.copyTo(f, overwrite = true); return null }
+        // 不先截断原件。工作区内同目录暂存，核实内容和当前状态后替换。
+        val tmp = File.createTempFile(".undo-", ".tmp", f.parentFile)
+        try {
+            tmp.outputStream().use { out ->
+                obj.inputStream().use { it.copyTo(out) }
+                out.fd.sync()
+            }
+            return if (sha256(tmp) != c.hash || stamp(f) != c.post || !tmp.renameTo(f)) "恢复核验失败：" + f.name else null
+        } finally { tmp.delete() }
+    }
+
+    /** 这一处不用再撤回：更早的一份备份已经把文件恢复到任务开始前了。 */
+    internal fun settle(taskId: String, path: String) = synchronized(lock) {
+        val list = read(); val t = list.firstOrNull { it.id == taskId } ?: return@synchronized
+        t.changes.filter { it.path == path }.forEach { it.back = true }
+        if (t.changes.all { it.back }) t.undone = true
+        write(list)
+    }
+
+    /** 清空全部备份，返回释放的字节。文件夹留着，之后马上还能接着备份。 */
+    internal fun clear(): Long = synchronized(lock) {
+        val n = anchor.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        anchor.listFiles()?.forEach { it.deleteRecursively() }
+        room(); n
     }
 
     fun usedBytes(): Long = (objects.listFiles() ?: emptyArray()).filter { it.isFile }.sumOf { it.length() }

@@ -45,7 +45,7 @@ object Workflows {
         }
     }).toString()
 
-    private fun write(c: Context, list: List<Workflow>) { file(c).writeText(toJson(list)) }
+    private fun write(c: Context, list: List<Workflow>) { SafeWrite.text(file(c), toJson(list)) }
 
     /** 把用户一段文字拆成步骤：按行拆，去掉开头的编号和符号。 */
     fun splitSteps(text: String): List<String> =

@@ -90,7 +90,8 @@ object Sched {
         var id = 0
         edit(c) { l ->
             if (l.size >= MAX) l else {
-                id = (l.maxOfOrNull { it.id } ?: 0) + 1
+                // 工作流还记着的编号不能再用，不然删掉的那条会和新的混在一起
+                id = maxOf(l.maxOfOrNull { it.id } ?: 0, Workflows.load(c).maxOfOrNull { it.schedId } ?: 0) + 1
                 l + SchedTask(id, hour, minute, daily, text.trim().take(200), true).let { it.copy(at = nextTime(it)) }
             }
         }
@@ -256,6 +257,8 @@ class SchedReceiver : BroadcastReceiver() {
 /** 开机后重新安排所有定时任务（闹钟会在重启时丢失）。 */
 class SchedBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // 换了时区或改了时间：按新的当地时间重新定，不然早上八点会在别的钟点响
+        if (intent.action == Intent.ACTION_TIMEZONE_CHANGED || intent.action == Intent.ACTION_TIME_CHANGED) { try { Sched.rescheduleAll(context) } catch (e: Exception) { }; return }
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             try { Sched.rescheduleAll(context) } catch (e: Exception) { }
             try { app.fds.Later.rearm(context) } catch (e: Exception) { }
