@@ -68,6 +68,8 @@ import app.fds.SkinSwitch
 import app.fds.SkinTabs
 import app.fds.SkinText
 import app.fds.Type
+import app.fds.mcp.McpBook
+import app.fds.mcp.McpPage
 import app.fds.modules.ContentArchive
 import app.fds.modules.ModuleHost
 import app.fds.update.SensitiveConfirm
@@ -102,7 +104,7 @@ internal fun PluginsPage(onBack: () -> Unit) {
         if (list.isEmpty()) Text("还没有插件。插件是用代码写的小工具，可以自己写，也可以导入别人发来的 .fdsmod 文件。", Modifier.padding(top = 4.dp, bottom = 16.dp), style = Type.body)
         else SkinCard { list.forEachIndexed { n, p ->
             val running = p.id in PluginConsole.live
-            PluginRow(p.manifest.title, if (running) "正在运行" else if (p.id in blank) "还没有写代码" else p.manifest.summary.ifEmpty { if (p.mine) "我写的" else "别人写的，未经审核" }, n == 0,
+            PluginRow(p.manifest.title, if (running) "正在运行" else if (p.id in blank) "还没有写代码" else p.manifest.summary.ifEmpty { if (p.ai) "智能体写的" else if (p.mine) "我写的" else "别人写的，未经审核" }, n == 0,
                 if (running) "停止" else if (p.id in blank) "写代码" else if (p.outside) "浮窗" else "运行", !running && p.id !in blank, { open = Open(p.id) }) {
                 if (running) app.runner.plugins.stop(p.id) else if (p.outside && p.id !in blank) msg = PluginFloatService.open(c, p.id).orEmpty() else open = Open(p.id, run = p.id !in blank)
             }
@@ -111,6 +113,7 @@ internal fun PluginsPage(onBack: () -> Unit) {
         SkinCard { SkinLink("插件说明书", "从第一行代码开始，一步一步写", first = true) { guide = true } }
         SkinSection("其他") { SkinCard {
             SkinLink("资料扩展", "给 AI 参考的资料、范例和提示词", first = true) { side = "packs" }
+            SkinLink("外部服务", "连接 MCP 服务，它的工具 AI 可以直接用", remember(side) { McpBook.list(c).size.let { if (it == 0) "未连接" else "$it 个" } }) { side = "mcp" }
             SkinLink("本地推理", "不联网，在手机上运行 GGUF 模型", remember(side) { if (OptionalPackage.LLM.ready(c)) "已安装" else "未安装" }) { side = "local" }
             // 很少有人用到：有插件需要，或者已经装了，才出现
             if (list.any { PluginPermission.MODEL in it.manifest.permissions } || OptionalPackage.MODEL.installed(c)) ModuleLink(who = "有的插件") { side = "model" }
@@ -125,6 +128,7 @@ internal fun PluginsPage(onBack: () -> Unit) {
             SkinCard { LocalPluginCard() }
         }
         "model" -> ModelModulePage { side = "" }
+        "mcp" -> McpPage { side = "" }
     }
     incoming?.let { i -> InstallPage(i, { incoming = null }) { id, text -> incoming = null; msg = text; if (id != null) open = Open(id) } }
 }
@@ -342,16 +346,22 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
             "use" -> {
                 val about = p.manifest.summary.ifEmpty { if (edit.text.isBlank()) "还没有写代码，先到「代码」里写。" else if (mine) "" else "在别的应用里用，点「浮窗」；在这里试，点「运行」，结果显示在下面。" }
                 if (about.isNotEmpty()) { Text(about, style = Type.body); Spacer(Modifier.height(14.dp)) }
+                val menu by androidx.compose.runtime.produceState<PluginTools.Menu?>(null, id, saved) { value = withContext(Dispatchers.IO) { PluginTools.of(c, p) } }
                 SkinCard { SkinLink("信任级别", "决定哪些步骤要先问你", remember(level, version) { CageAccess.summary(c, p.subject) }, first = true) { level = true }
                     SkinLink("自动启动", "打开你选的应用时，它自己开始", remember(auto, version) { PluginAuto.get(c, p.id)?.let { "${it.apps.size} 个应用" } ?: "关" }) { auto = true }
-                    SkinSwitch("允许 AI 运行", "在对话里说「运行${p.manifest.title}」，手机里的智能体就能启动它。它仍然只用自己的权限", ai) { on ->
+                    SkinSwitch("允许 AI 运行", "在对话里说「运行${p.manifest.title}」，手机里的智能体就能启动它" + (if (menu?.tools.isNullOrEmpty()) "" else "，也能用它准备的工具") + "。它仍然只用自己的权限", ai) { on ->
                         if (!on) { PluginAllow.put(c, p.id, false); ai = false }
-                        else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "允许 AI 运行「${p.manifest.title}」", "以后手机里的智能体可以启动和停止它，并看到它这次运行的输出。插件按自己的信任级别做事，该问你的照样问；启动它的智能体被禁止做的，它也做不了。接在外面的 AI 不能启动。",
+                        else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "允许 AI 运行「${p.manifest.title}」", "以后手机里的智能体可以启动和停止它、用它准备的工具，并看到它这次运行的输出。插件按自己的信任级别做事，该问你的照样问；启动它的智能体被禁止做的，它也做不了。接在外面的 AI 不能启动。",
                             { PluginAllow.put(c, p.id, true); "" }) { ai = PluginAllow.on(c, p.id); note = it } }
                     if (PluginPermission.SCREEN in p.manifest.permissions) SkinSwitch("直接看屏幕", if (direct && !LiveShare.ready()) "高级权限没有在运行，系统还是会问。到「设置 → 工具与扩展 → 高级权限」启动" else "开始看屏幕时，系统不再弹「共享屏幕」", direct) { on ->
                         if (!on) { LiveShare.put(c, p.id, false); direct = false }
                         else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "让「${p.manifest.title}」直接看屏幕", "以后它一运行就能开始看，看的是整个屏幕，不能只共享一个应用。FDS 仍然只把你允许的应用交给它，它在看的时候通知栏会一直显示。要用到高级权限。",
                             { LiveShare.put(c, p.id, true); "" }) { direct = LiveShare.on(c, p.id); note = it } } }
+                menu?.let { m ->
+                    if (m.tools.isNotEmpty()) SkinSection("给 AI 的工具", if (ai) "在对话里直接说要做的事，智能体会自己选用。" else "打开「允许 AI 运行」后，智能体才能用。") { SkinCard { m.tools.forEachIndexed { n, t -> if (n > 0) SkinLine()
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { Text(t.name, style = Type.bodyStrong); Text(t.about, Modifier.padding(top = 2.dp), style = Type.small, color = Color(s.muted)) } } } }
+                    else if (m.error.isNotEmpty()) { Spacer(Modifier.height(12.dp)); Text("给 AI 的工具读不出来：${m.error}", style = Type.small, color = Color(s.blocked)) }
+                }
                 if (mine) Output(out, if (fault != null && fault.line > 0) ({ tab = "code" }) else null, { fetch = true }) { tab = "about" }
             }
             "code" -> {

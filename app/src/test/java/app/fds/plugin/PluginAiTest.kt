@@ -50,7 +50,7 @@ class PluginAiTest {
     }
     @Test fun onlyAgentsOnThisPhoneCanStartOne() {
         for (id in PluginTool.IDS) {
-            for (l in listOf(Level.Z, Level.G, Level.T)) { assertEquals("$id $l", CageGate.Verdict.DIRECT, gate(id, true, l).verdict); assertEquals("外面的 AI 和插件自己都不行", CageGate.Verdict.DENY, gate(id, false, l).verdict) }
+            for (l in listOf(Level.Z, Level.G, Level.T)) { assertEquals("$id $l", if (id == "plugin.make") CageGate.Verdict.ASK else CageGate.Verdict.DIRECT, gate(id, true, l).verdict); assertEquals("外面的 AI 和插件自己都不行", CageGate.Verdict.DENY, gate(id, false, l).verdict) }
             assertEquals(CageGate.Verdict.DENY, gate(id, true, Level.CHAT).verdict)
             assertNotNull(PluginManifest("x", "x", "", 1, PluginPermission.values().toSet(), emptySet()).refuse(id, buildJsonObject { }))
             assertEquals("plugin", ToolGroups.groupOf(id)?.id)
@@ -61,7 +61,7 @@ class PluginAiTest {
     }
 
     @Test fun outputIsHeldBackWhenNotificationsWereRead() {
-        for (id in listOf("plugin.run", "plugin.result")) { val e = ToolEffects.of(id) { "" }!!
+        for (id in listOf("plugin.run", "plugin.result", "plugin.call")) { val e = ToolEffects.of(id) { "" }!!
             assertTrue(ToolEffects.delivery(id, e, Recipient.OWN_CLOUD_MODEL).isNotEmpty()); assertTrue(ToolEffects.delivery(id, e, Recipient.OWN_CLOUD_MODEL, notificationVisible = false).isEmpty()) }
         val out = ToolEffects.withheld("plugin.run", JsonObject(mapOf("plugin" to JsonPrimitive("甲"), "state" to JsonPrimitive("运行完成"), "output" to JsonPrimitive("秘密"))))
         assertEquals("运行完成", (out["state"] as JsonPrimitive).content); assertFalse("秘密" in out.toString())

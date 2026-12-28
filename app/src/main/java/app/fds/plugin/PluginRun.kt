@@ -20,7 +20,7 @@ import kotlinx.serialization.json.put
  * 插件的一次运行。由 [PluginLanes] 单独开一条线来跑，几个插件可以同时跑，各有各的画面、手指、模型、输出和停止。
  * 用户在本机点「运行」、打开用户选好的应用，或手机里的智能体按用户的话启动（见 [PluginAi]，要用户先在插件页打开「允许 AI 运行」）才会开始。
  */
-internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) : ChatBackend {
+internal class PluginRun(val plugin: Plugins.Plugin, private val code: String, private val call: PluginSession.Call? = null) : ChatBackend {
     @Volatile private var engine: PluginSandbox? = null
     @Volatile private var aborted = false
     @Volatile private var models: () -> Unit = {}
@@ -97,8 +97,9 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String) :
                     "set" -> { console.panel.set(ask); true to "" }
                     else -> { console.panel.close(); true to "" }
                 } } catch (e: PluginPanel.Bad) { false to e.message.orEmpty() } catch (e: IllegalArgumentException) { false to e.message.orEmpty() }
-            }).run(code)
+            }).run(code, call)
         } catch (e: Exception) { if (over()) PluginSession.STOPPED else PluginSession.Outcome(false, e.message ?: "运行环境出错") } finally { try { book.flush() } catch (_: Exception) { }; engine?.close(); console.panel.close(); desk.close(); if (runner.isInitialized()) runner.value.close(); LiveDesk.remove(desk) }
+        if (call == null && out.ok) PluginTools.known(c, plugin).takeIf { it.isNotEmpty() }?.let { l -> console.line("它给 AI 准备了 ${l.size} 个工具：${l.joinToString("、") { it.name }}。打开「允许 AI 运行」后，在对话里直接说要做的事。") }
         console.end(out)
         return out
     }

@@ -307,7 +307,7 @@ internal object PluginFloat {
         if (code.isBlank()) return "这个插件还没有写代码。"
         if (PluginPermission.MODEL in p.manifest.permissions && !OptionalPackage.MODEL.ready(c)) return "它要用「${ModelRunner.NAME}」，请先在 FDS 的插件页里下载。"
         val out = PluginConsole.of(p.id); out.begin(); if (by == null) PluginAi.forget(p.id); var last = ""
-        if (app.runner.startPlugin(PluginRun(p, code), by) { last = it; ended() }) { PluginUse.note(c, p.id); return null }
+        if (app.runner.startPlugin(PluginRun(p, code, by?.call), by) { last = it; ended() }) { PluginUse.note(c, p.id); return null }
         out.refuse(last); return last
     }
 

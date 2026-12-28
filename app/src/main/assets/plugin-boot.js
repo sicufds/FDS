@@ -1,6 +1,6 @@
 (function(){'use strict';
-const q=[],wait={};let wake=null,n=0,open=0,ended=null;
-const send=m=>{q.push(m);if(wake){const w=wake;wake=null;w(JSON.stringify(q.splice(0)))}};
+const q=[],wait={};let wake=null,n=0,open=0,ended=null,mute=false;
+const send=m=>{if(mute)return;q.push(m);if(wake){const w=wake;wake=null;w(JSON.stringify(q.splice(0)))}};
 const end=()=>{if(ended&&open===0){const e=ended;ended=null;send(e)}};
 const LOST='（这里少了 await）';
 const str=v=>{if(v instanceof Promise)return LOST;if(typeof v==='string')return v;if(v instanceof Error)return v.message;try{const s=JSON.stringify(v);return s===undefined?String(v):s.length<100?s:JSON.stringify(v,null,2)}catch(e){return String(v)}};
@@ -108,7 +108,13 @@ const cam={next:()=>ask('next').then(o=>new Picture(o)),stop:()=>ask('close')};
 const note=(...a)=>call('store',JSON.stringify(a)).then(JSON.parse);
 const store={get:(k,none)=>note('get',str(k)).then(v=>v===null?none:v),set:(k,v)=>{if(v instanceof Promise)throw new Error('要存的值'+LOST);return note('set',str(k),v===undefined?null:v).then(()=>undefined)},remove:k=>note('set',str(k),null).then(()=>undefined),keys:()=>note('keys')};
 const screen={size:()=>ask('size')};
-const api={fds,panel,screen,store,vision,file,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:loc(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:loc(p)}).then(o=>new Picture(o)),
+const made={},menu=[];let oops=null;
+const tool=(...a)=>{try{add(...a)}catch(e){oops=oops||e;throw e}};
+const add=(name,o,run)=>{if(typeof o==='function'){run=o;o={}}o=o||{};run=run||o.run;name=str(name);
+if(typeof run!=='function')throw new Error('tool 要写成 tool("名字", { about, args }, async a => { … })，最后一个是函数');
+if(Object.prototype.hasOwnProperty.call(made,name))throw new Error('有两个工具都叫 '+name);made[name]=run;menu.push({name,about:o.about===undefined?'':str(o.about),args:o.args||{}})};
+tool.called=null;
+const api={fds,tool,panel,screen,store,vision,file,watch:(o={})=>ask('open',{scale:o.scale}).then(()=>cam),model:(p,o={})=>ask('model',{path:loc(p),use:o.use,threads:o.threads}).then(o=>new Model(o)),picture:p=>ask('load',{path:loc(p)}).then(o=>new Picture(o)),
 tap:(x,y)=>{if(x&&typeof x==='object'){y=x.y;x=x.x}return call('fds','screen tap '+Math.round(x)+','+Math.round(y)+' --quick')},
 swipe:(...a)=>{const p=[];while(p.length<4&&a.length){const v=a.shift();if(v&&typeof v==='object')p.push(v.x,v.y);else p.push(v)}const n=p.map(v=>Math.round(v));return call('fds','screen swipe '+n[0]+','+n[1]+' '+n[2]+','+n[3]+' --quick'+(a[0]===undefined?'':' --ms '+Math.round(a[0])))},
 hold,touch,
@@ -132,6 +138,8 @@ if(p.f[id]){if(!p.busy[id])fire(p,id);else if(!press)p.again[id]=true}
 else{const e={id,value};if(p.w.length)p.w.shift()(e);else{p.past.push(e);if(p.past.length>100)p.past.shift()}}return''});
 hide('__hand',m=>{const t=eyes[m.watch];if(!t)return'';const e={kind:m.kind,id:m.id,x:m.x,y:m.y,timestamp:m.timestamp};t.fingers=t.fingers.filter(v=>v.id!==e.id);if(e.kind==='down')t.fingers.push({id:e.id,x:e.x,y:e.y});
 const f=t.f[e.kind];if(f)t.line=t.line.then(()=>f(e)).catch(bad);else if(t.w.length)t.w.shift()(e);else{t.past.push(e);if(t.past.length>100)t.past.shift()}return''});
+hide('__call',(main,name,args)=>{tool.called=name;main().then(()=>{const f=Object.prototype.hasOwnProperty.call(made,name)?made[name]:null;if(!f)throw new Error('插件里没有叫 '+name+' 的工具');return f(args)}).then(v=>{const s=JSON.stringify(v===undefined?null:v);ended={kind:'done',text:s===undefined?'null':s};end()}).catch(bad);return''});
+hide('__menu',async main=>{mute=true;let bug=null;try{main().catch(e=>{bug=e})}catch(e){bug=e}for(let i=0;i<50;i++)await null;if(oops){bug=oops;menu.length=0}return JSON.stringify({tools:menu,error:bug?(bug instanceof Error?bug.name+': '+bug.message:str(bug)):'',stack:bug instanceof Error?String(bug.stack):''})});
 hide('__go',main=>{main().then(()=>{ended={kind:'done'};end()},bad);return''});
 })();''
 //# sourceURL=fds-boot

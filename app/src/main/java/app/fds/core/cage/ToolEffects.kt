@@ -74,6 +74,8 @@ internal object ToolEffects {
         put("fs.open", Cls.D2, Cls.C1)
         put("ws.import", Cls.D2, Cls.D1, holds = setOf(Holds.FILE))
         put("ws.export undo files.undo_last image.edit", Cls.D2, Cls.D1)
+        // 游戏资源：读手机或工作区里的包和贴图，结果是新文件，不改原件
+        put(app.fds.tools.game.Game.IDS.joinToString(" "), Cls.D2, Cls.D1, holds = setOf(Holds.FILE))
         put("media", Cls.D2, Cls.D1, Cls.C1, delegates = true)
         // E 联网
         put("web.fetch web.search video.understand", Cls.E1, net = GET, holds = setOf(Holds.WEB))
@@ -94,8 +96,12 @@ internal object ToolEffects {
         put("remote.run", Cls.E2, net = SEND, holds = Holds.values().toSet(), delegates = true)
         put("remote.list", Cls.A)
         // 插件用自己的身份，每一步按它自己的级别再判断；能不能由智能体启动，看用户给这个插件的开关，见 plugin/PluginAi。输出里可能有它读到的任何东西
-        put("plugin.run plugin.result", Cls.A, holds = Holds.values().toSet(), delegates = true)
-        put("plugin.list plugin.stop", Cls.A)
+        put("plugin.run plugin.result plugin.call", Cls.A, holds = Holds.values().toSet(), delegates = true)
+        put("plugin.list plugin.stop plugin.guide", Cls.A)
+        // 留下一个新插件并允许手机里的智能体用它：每次都要用户当场同意，见 Remember.ONCE
+        put("plugin.make", Cls.D1)
+        // 外部 MCP 服务：参数交给那个网站，用的可能是用户自己的令牌
+        put("mcp.call", Cls.E2, Cls.E1, Cls.D1, net = SEND, holds = setOf(Holds.WEB), userAccount = true)
         // F 开发
         put("gh.diff", Cls.F, Cls.D1, holds = setOf(Holds.FILE))
         put("gh.whoami gh.runs gh.run_log", Cls.F, Cls.E1, net = GET, holds = setOf(Holds.WEB), userAccount = true)
@@ -170,6 +176,9 @@ internal object ToolEffects {
             "image.edit", "image.view", "vision.look", "vision.detect" ->
                 if (arg("path").let { it.startsWith("files/") && ".." !in it } && arg("out").let { it.isEmpty() || (it.startsWith("files/") && ".." !in it) })
                     e.copy(main = if (id.startsWith("image.")) Cls.D1 else e.main, classes = e.classes - Cls.D2) else e
+            // 来源和去处都在工作区时不涉及手机文件；replace、like 只能写工作区路径，由工具自己拦
+            in app.fds.tools.game.Game.IDS -> if (app.fds.tools.game.Game.inWorkspace(arg("path")) && arg("out").let { it.isEmpty() || app.fds.tools.game.Game.inWorkspace(it) })
+                e.copy(main = Cls.D1, classes = setOf(Cls.D1)) else e
             "display.own" -> if (arg("action") == "open") e else ToolEffect(Cls.A, setOf(Cls.A))
             // 打开通知栏之后读屏就能看到通知
             "screen.nav" -> if (arg("action").trim().lowercase() == "notifications")
@@ -180,7 +189,7 @@ internal object ToolEffects {
 
     /** 只有画面里真的露出通知（通知栏、横幅、锁屏通知）时才含通知内容的工具。 */
     internal val ONLY_IF_VISIBLE = setOf("screen.read", "screen.elements", "screen.read_image", "screen.capture", "screen.wait_for", "screen.wait_text",
-        "fds.task_result", "remote.run", "plugin.run", "plugin.result")
+        "fds.task_result", "remote.run", "plugin.run", "plugin.result", "plugin.call")
 
     /** 自己不产出屏幕内容，里面每一步都单独经过交付检查。 */
     private val CHECKED_PER_STEP = setOf("plan.run", "code.phone")

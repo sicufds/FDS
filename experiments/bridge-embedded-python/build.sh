@@ -64,6 +64,10 @@ if [[ "${1:-}" == --android || "${1:-}" == --android-package ]]; then
             cp "$tmp/$abi/libfds_embed_python.so" "$package_dir/jniLibs/$abi/"
         done
         cp "$upstream/LICENSE" "$package_dir/assets/licenses/MicroPython-LICENSE.txt"
+        # 贴图编解码组件（libktx）放进同一个生成目录，一起打进正式包
+        bash "$here/../ktx-codec/build.sh" android "$package_dir/jniLibs/arm64-v8a"
+        mv "$package_dir/jniLibs/arm64-v8a/licenses/libktx-LICENSES.txt" "$package_dir/assets/licenses/"
+        rmdir "$package_dir/jniLibs/arm64-v8a/licenses"
         printf 'PASS prepared test-only APK inputs and license\n'
     fi
 fi

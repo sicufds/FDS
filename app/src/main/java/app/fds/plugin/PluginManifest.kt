@@ -48,7 +48,7 @@ data class PluginManifest(val id: String, val title: String, val summary: String
             tool == "model.open" -> need(PluginPermission.MODEL)
             tool == "device.apk_resources" -> need(PluginPermission.APPS) ?: need(PluginPermission.FILES)
             tool == "device.open_app" || tool == "device.list_apps" -> need(PluginPermission.APPS)
-            tool.startsWith("fs.") && tool != "fs.share" || tool in FILE_TOOLS -> need(PluginPermission.FILES)
+            tool.startsWith("fs.") && tool != "fs.share" || tool in FILE_TOOLS || tool in app.fds.tools.game.Game.IDS -> need(PluginPermission.FILES)
             tool == "web.fetch" && PluginPermission.TOOLS !in permissions -> {
                 val host = host((args["url"] as? JsonPrimitive)?.contentOrNull.orEmpty())
                 when {
@@ -66,7 +66,7 @@ data class PluginManifest(val id: String, val title: String, val summary: String
         const val MAX_CODE = 200_000
         const val MAX_SITES = 20
         /** 派活、约定以后的任务、指挥另一台手机、运行别的插件：后续步骤用的是手机里智能体的身份，不是插件自己的。 */
-        private val OTHERS = setOf("agent.spawn", "fds.task", "fds.task_result", "schedule.add", "schedule.remove", "task.later", "workflow", "project", "playbook", "remote.run", "remote.list", "plugin.list", "plugin.run", "plugin.result", "plugin.stop")
+        private val OTHERS = setOf("agent.spawn", "fds.task", "fds.task_result", "schedule.add", "schedule.remove", "task.later", "workflow", "project", "playbook", "remote.run", "remote.list", "mcp.call") + PluginTool.IDS
         private val ASKING = setOf("perm.request", "trust.request", "workspace.request")
         /** 要和插件的画面、手指配合着用，有自己的写法。 */
         val PAIRED = mapOf("screen.watch" to "watch()", "screen.hold" to "hold()", "screen.touch" to "touch.observe()", "fs.picture_read" to "picture()", "fs.picture_write" to "save()", "fs.dataset_open" to "vision.dataset()", "fs.pack" to "file.zip()", "fs.unpack" to "file.unzip()", "fs.keep" to "file.pick()", "fs.text_read" to "file.text()", "model.open" to "model()")

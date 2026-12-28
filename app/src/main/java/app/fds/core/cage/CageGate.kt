@@ -130,7 +130,7 @@ internal object CageTarget {
                 is JsonPrimitive -> listOfNotNull(v.takeIf { it.isString }?.content)
                 is JsonArray -> v.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: "\u0000" }
                 else -> emptyList()
-            } }.filter { it.isNotBlank() }
+            } }.filter { it.isNotBlank() && !(id in app.fds.tools.game.Game.IDS && app.fds.tools.game.Game.inWorkspace(it)) }   // 一头在手机、一头在工作区时，只有手机那头算手机文件夹
             if (raw.isEmpty()) unknown.add(Kind.FOLDER) else raw.forEach { r -> add(Kind.FOLDER, folder(r)?.takeIf { f -> f.none { it.isISOControl() } }) }
         }
         if (id.startsWith("gh.") || id == "dev.ship") {
@@ -140,6 +140,7 @@ internal object CageTarget {
         if (e.network.any { it == Effect.NETWORK } && id != "remote.run") when {
             id.startsWith("gh.") || id == "dev.ship" -> add(Kind.SITE, "github.com")
             id == "web.search" -> add(Kind.SITE, "cn.bing.com")
+            id == "mcp.call" -> add(Kind.SITE, app.fds.mcp.McpBook.host(s("server"))?.let { normal(Kind.SITE, it) })
             args.containsKey("url") -> { val h = host(s("url")); if (h != null || Cls.E2 in e.classes || id.startsWith("web.")) add(Kind.SITE, h) }
             else -> unknown.add(Kind.SITE)
         }
@@ -259,6 +260,7 @@ internal object CageGate {
         val e = q.effect ?: return deny("这个工具还没有归入权限类别，不能使用。")
         if (q.id.startsWith("remote.") && !q.local) return deny("只有手机里的智能体能让另一台手机干活。")
         if (q.id.startsWith("plugin.") && !q.local) return deny("只有手机里的智能体能运行插件。")
+        if (q.id == "mcp.call" && !q.local) return deny("只有手机里的智能体能用用户接进来的外部服务。")
         if (Cls.FORBIDDEN in e.classes) return deny("任何级别都不提供这个操作。")
 
         banned(q.id, e, q.targets, r.bans)?.let { return deny(it) }

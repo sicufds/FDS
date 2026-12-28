@@ -18,8 +18,8 @@ internal object Plugins {
     const val ROLE = "plugin:"
     const val MAX = 50
 
-    /** mine：在这台手机上写的，可以改；否则是导入的，只能看。author：作者钥匙的指纹。 */
-    data class Plugin(val manifest: PluginManifest, val mine: Boolean, val author: String) {
+    /** mine：在这台手机上写的，可以改；否则是导入的，只能看。author：作者钥匙的指纹。ai：手机里的智能体写的，用户同意过才留下来。 */
+    data class Plugin(val manifest: PluginManifest, val mine: Boolean, val author: String, val ai: Boolean = false) {
         val id: String get() = manifest.id
         val role: String get() = ROLE + manifest.id
         val subject: String get() = Principals.localId(role)
@@ -48,7 +48,7 @@ internal object Plugins {
         val o = JSONObject(File(d, "meta.json").readText())
         fun list(k: String) = o.getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } }
         Plugin(PluginManifest(o.getString("id"), o.getString("title"), o.getString("summary"), o.getInt("version"),
-            list("permissions").mapNotNull(PluginPermission::of).toSet(), list("sites").toSet()), o.getBoolean("mine"), o.getString("author")).takeIf { it.id == d.name }
+            list("permissions").mapNotNull(PluginPermission::of).toSet(), list("sites").toSet()), o.getBoolean("mine"), o.getString("author"), o.optBoolean("ai")).takeIf { it.id == d.name }
     } catch (_: Exception) { null }
 
     private fun write(c: Context, p: Plugin, code: String?) {
@@ -57,7 +57,7 @@ internal object Plugins {
         if (code != null) put("main.js", code)
         val m = p.manifest
         put("meta.json", JSONObject().put("id", m.id).put("title", m.title).put("summary", m.summary).put("version", m.version)
-            .put("permissions", JSONArray(m.permissions.map { it.key })).put("sites", JSONArray(m.sites.sorted())).put("mine", p.mine).put("author", p.author).toString())
+            .put("permissions", JSONArray(m.permissions.map { it.key })).put("sites", JSONArray(m.sites.sorted())).put("mine", p.mine).put("author", p.author).put("ai", p.ai).toString())
         changes.value++
     }
 
@@ -70,6 +70,18 @@ internal object Plugins {
         do { id = ModuleKeyPolicy.phoneId(key, "p" + java.util.UUID.randomUUID().toString().replace("-", "").take(10)) } while (dir(c, id).exists())
         val p = Plugin(PluginManifest(id, title.trim().take(48), "", 0, emptySet(), emptySet()), true, key.fingerprint)
         write(c, p, ""); fresh(c, p.subject); return p
+    }
+
+    /**
+     * 智能体写的插件：用户在弹窗里同意之后才调用。old 空 = 新的；只能改智能体自己写的那些。
+     * 代码换了，用户以前给的信任级别就不算数，退回 Z：什么都能申请，每一步重新问。
+     */
+    @Synchronized fun keep(c: Context, old: Plugin?, title: String, about: String, permissions: Set<PluginPermission>, sites: Set<String>, code: String): Plugin {
+        require(code.isNotBlank() && code.length <= PluginManifest.MAX_CODE) { "代码是空的或太长" }
+        val base = if (old == null) create(c, title) else requireNotNull(get(c, old.id)) { "插件已经不在了" }.also { check(it.mine && it.ai) { "这个插件不是智能体写的，不能改" } }
+        val p = base.copy(ai = true, manifest = base.manifest.copy(title = title.trim().take(48), summary = about.trim().take(240), permissions = permissions, sites = sites))
+        PluginAllow.put(c, p.id, false); PluginAuto.put(c, p.id, null); LiveShare.put(c, p.id, false); fresh(c, p.subject)
+        write(c, p, code); PluginAllow.put(c, p.id, true); return p
     }
 
     @Synchronized fun saveCode(c: Context, id: String, code: String) {
@@ -120,7 +132,7 @@ internal object Plugins {
         val p = get(c, id)
         dir(c, id).deleteRecursively()
         if (p != null) Principals.remove(c, p.subject)
-        PluginAuto.put(c, id, null); LiveShare.put(c, id, false); PluginAllow.put(c, id, false); PluginAi.forget(id); PluginConsole.forget(id)
+        PluginAuto.put(c, id, null); LiveShare.put(c, id, false); PluginAllow.put(c, id, false); PluginAi.forget(id); PluginTools.forget(id); PluginConsole.forget(id)
         changes.value++
     }
 

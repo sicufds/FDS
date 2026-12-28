@@ -19,14 +19,16 @@ internal object Remember {
         "shizuku.force_stop", "shizuku.set_radio", "sms.compose", "phone.dial",
         // 标记「这是 AI 的账号」会改变社交防护的判断，属于调整权限
         "social.mark",
+        // 留下一段以后会一直能用的代码
+        "plugin.make",
         // 用登录过的账号把手机里的文件交给网站，或者把网站的文件存进手机
         "browser.upload", "browser.download",
         "debug.echo", "debug.needs_approval"
     )
     /** 按网站记：只对这一个网站长期允许；上传文件单独算。 */
-    val SITE = setOf("web.call", "browser.open", "browser.read", "browser.shot", "browser.click", "browser.type", "browser.go")
+    val SITE = setOf("web.call", "mcp.call", "browser.open", "browser.read", "browser.shot", "browser.click", "browser.type", "browser.go")
     val TOOL = setOf(
-        "agent.spawn", "ai_app.ask", "alarm.set", "app.find", "browser.close", "calc.eval", "calendar.add_event", "calendar.query",
+        "agent.spawn", "ai_app.ask", "alarm.set", "app.find", "archive.extract", "archive.inspect", "archive.rebuild", "browser.close", "calc.eval", "calendar.add_event", "calendar.query",
         "clipboard.read", "clipboard.write", "code.check", "code.edit", "code.exec", "code.grep", "code.js", "code.ls",
         "code.lua", "code.phone", "code.read", "code.run", "code.symbol", "code.write", "compute.python", "contacts.find",
         "dev.ship", "device.get_info", "device.list_apps", "device.open_app", "device.open_app_info", "device.open_link",
@@ -37,13 +39,13 @@ internal object Remember {
         "gh.create_repo", "gh.diff", "gh.dispatch", "gh.pull", "gh.push", "gh.run_log", "gh.runs", "gh.whoami",
         "image.edit", "image.gen", "image.view", "inbox.list", "inbox.read", "maps.search", "media", "media.control", "memory.forget",
         "memory.recall", "memory.save", "methods", "model.open", "notes.read", "notes.write", "notifications.read", "perm.request",
-        "plan.run", "playbook", "plugin.list", "plugin.result", "plugin.run", "plugin.stop", "project", "remote.list", "remote.run", "root.settings_get", "schedule.add", "schedule.list", "screen.back", "screen.capture",
+        "plan.run", "playbook", "plugin.call", "plugin.guide", "plugin.list", "plugin.result", "plugin.run", "plugin.stop", "project", "remote.list", "remote.run", "root.settings_get", "schedule.add", "schedule.list", "screen.back", "screen.capture",
         "screen.elements", "screen.hold", "screen.label_icon", "screen.long_press", "screen.nav", "screen.read", "screen.read_image",
         "screen.scroll", "screen.swipe", "screen.tap", "screen.tap_keys", "screen.tap_point", "screen.touch", "screen.type_text", "screen.watch",
         "screen.wait", "screen.wait_for", "screen.wait_text", "settings.set_brightness", "settings.set_dnd",
         "settings.set_volume", "share.text", "shizuku.list_packages", "social.inbox", "social.me",
         "social.open", "social.post", "social.reply", "spec.list", "spec.read", "spec.save", "system.look",
-        "store.search", "task.later", "task.steps", "timer.set", "trust.request", "ui.preview", "undo", "user.ask", "user.help", "video.understand",
+        "store.search", "task.later", "task.steps", "texture.convert", "texture.info", "timer.set", "trust.request", "ui.preview", "undo", "user.ask", "user.help", "video.understand",
         "vision.detect", "vision.look", "web.ask_ai", "web.ask_result", "web.download", "web.fetch", "web.search",
         "webtool.create", "workflow", "workspace.request", "ws.export", "ws.import", "ws.zip"
     )

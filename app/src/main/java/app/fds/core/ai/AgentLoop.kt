@@ -109,8 +109,13 @@ class AgentLoop(
     /** Role is captured before execution, never inferred from a model's request. */
     private val rolePin: app.fds.Principals.LocalPin? = app.fds.Principals.pinCurrent(),
     /** 仅对话时唯一能用的：隔离环境里的 Python。没有就只能聊天。 */
-    private val chatBox: app.fds.ChatBox.Runner? = null
+    private val chatBox: app.fds.ChatBox.Runner? = null,
+    /** 用户自己添加的工具（插件、外部服务）。执行时改写成 plugin.call 或 mcp.call，权限按那两个判断。 */
+    private val own: () -> List<app.fds.plugin.OwnTools.Entry> = { emptyList() }
 ) {
+    private fun owned() = try { own().filter { it.to !in hiddenNow() } } catch (_: Exception) { emptyList() }
+    /** 智能体看得到的全部工具。 */
+    private fun offered(): List<app.fds.core.tool.ToolDescriptor> = registry.descriptors() + owned().map { it.descriptor }
     private val notificationGuard by lazy { app.fds.core.cage.NotificationDelivery.local(rolePin, backend) }
     internal val notificationSensitive: Boolean get() = notificationGuard.sensitive
     private fun saveSafeSkill(value: String) {
@@ -128,7 +133,7 @@ class AgentLoop(
     private fun hiddenNow(): Set<String> = if (reopened.isEmpty()) hiddenTools else hiddenTools - reopened
 
     private val nameToId: Map<String, String>
-        get() = registry.descriptors().filter { it.id !in hiddenNow() }.associate { apiName(it.id) to it.id } + (MORE_NAME to MORE_ID) + (HELP_NAME to HELP_ID) + (SEARCH_NAME to SEARCH_ID) +
+        get() = offered().filter { it.id !in hiddenNow() }.associate { apiName(it.id) to it.id } + (MORE_NAME to MORE_ID) + (HELP_NAME to HELP_ID) + (SEARCH_NAME to SEARCH_ID) +
             (if (commandsOn()) mapOf(COMMAND_ID to COMMAND_ID) else emptyMap())
 
     /** 已经打开的工具组（见 ToolGroups）。没打开的组，工具说明不发给 AI，省 token。 */
@@ -217,6 +222,7 @@ class AgentLoop(
         unlocked.addAll(ToolGroups.pick((focus ?: goal) + " " + history.filter { roleOf(it) == "user" }.takeLast(2).joinToString(" ") { textOf(it).take(300) }, { groupCost(it) }))
         // 网页的事：浏览器一定带上，点手机屏幕的那一大组不带，免得它顺手去开应用
         if (road == ToolGroups.Road.WEB) { unlocked.remove("screen"); unlocked.add("browser") }
+        if (owned().size in 1..app.fds.plugin.OwnTools.ALWAYS) unlocked.add(app.fds.plugin.OwnTools.GROUP)
         var tools = buildTools()
         term("task", "开始：" + goal.substringBefore("\n\n（这是聊天，不是任务").take(600))
         term("sys", "提示词 " + systemPrompt.length + " 字 · 工具 " + tools.size + " 个（说明 " + tools.toString().length + " 字）· 已打开工具组：" + (if (unlocked.isEmpty()) "无" else unlocked.joinToString("、")))
@@ -578,7 +584,7 @@ class AgentLoop(
     private fun toolHelp(names: List<String>): String {
         val out = names.take(6).map { n ->
             val id = nameToId[n.trim()] ?: n.trim()
-            val d = registry.descriptors().firstOrNull { it.id == id && it.id !in hiddenNow() }
+            val d = offered().firstOrNull { it.id == id && it.id !in hiddenNow() }
             if (d == null) "$n：没有这个工具"
             else apiName(d.id) + "：" + d.description + "\n参数：" + d.inputSchema.toString().take(1500)
         }
@@ -600,7 +606,7 @@ class AgentLoop(
     }
 
     private fun searchTools(query: String): String {
-        val ds = registry.descriptors().filter { it.id !in hiddenNow() }
+        val ds = offered().filter { it.id !in hiddenNow() }
         val hits = ToolSearch.rank(query, ds.map { Triple(it.id, it.name, it.description) }, 5)
         for (id in hits) ToolGroups.groupOf(id)?.let { if (it.id != ToolGroups.LEGACY) unlocked.add(it.id) }
         return buildJsonObject {
@@ -634,7 +640,7 @@ class AgentLoop(
         val g = ToolGroups.byId(id.trim())
             ?: return failure("unknown_group", "没有这个组。可用：" + ToolGroups.ALL.joinToString("、") { it.id })
         unlocked.add(g.id)
-        val lines = registry.descriptors().filter { it.id !in hiddenNow() && ToolGroups.groupOf(it.id)?.id == g.id }.map { d ->
+        val lines = offered().filter { it.id !in hiddenNow() && ToolGroups.groupOf(it.id)?.id == g.id }.map { d ->
             val params = (d.inputSchema["properties"] as? JsonObject)?.keys?.joinToString(",") ?: ""
             apiName(d.id) + "(" + params + ") — " + d.description.take(120)
         }
@@ -786,6 +792,10 @@ class AgentLoop(
             return failure("invalid_arguments", "arguments must be a JSON object")
         }
 
+        if (toolId.startsWith(app.fds.plugin.OwnTools.PREFIX)) {
+            val e = owned().firstOrNull { it.id == toolId } ?: return failure("unknown_tool", "这个工具已经被用户关掉或删除了，不要再用。")
+            val (id, args) = e.route(parsed); return execute(id, apiName, args.toString(), inner = true, raw = raw)
+        }
         // 1.9.53：统一工具（file.* / memory）改写成原来的工具再执行
         if (toolId in Unified.IDS) {
             val routed = try { Unified.route(toolId, parsed) } catch (e: app.fds.core.tool.ToolException) {
@@ -965,9 +975,9 @@ class AgentLoop(
     var v3Stats: String = ""
         private set
 
-    private fun v3Known(): Set<String> = registry.descriptors().filter { it.id !in hiddenNow() }.map { it.id }.toSet()
+    private fun v3Known(): Set<String> = offered().filter { it.id !in hiddenNow() }.map { it.id }.toSet()
 
-    private fun v3Catalog(): List<String> = registry.descriptors()
+    private fun v3Catalog(): List<String> = offered()
         .filter { d -> d.id !in hiddenNow() && d.id != "plan.run" && d.id != "code.exec" && (ToolGroups.groupOf(d.id)?.id?.let { it in unlocked } ?: true) }
         .sortedBy { if (it.id in FULL_PLAN) -2 else ToolGroups.order(it.id) }
         .map { d ->
@@ -976,7 +986,7 @@ class AgentLoop(
         }
 
     private fun worldActing(ids: Collection<String>): List<String> = ids.filter { id ->
-        val d = registry.descriptors().firstOrNull { it.id == id }
+        val d = offered().firstOrNull { it.id == id }
         d != null && !d.readOnly && id !in app.fds.core.runtime.Contract.SCRIPT_BASE
     }
 
@@ -1371,11 +1381,12 @@ class AgentLoop(
     }
 
     /** 1.9.115：一个工具包全部工具说明的字数（预选时算预算用）。 */
-    private fun groupCost(gid: String): Int = registry.descriptors().filter { it.id !in hiddenNow() && ToolGroups.groupOf(it.id)?.id == gid }
+    private fun groupCost(gid: String): Int = offered().filter { it.id !in hiddenNow() && ToolGroups.groupOf(it.id)?.id == gid }
         .sumOf { 60 + shortDesc(it.description).length + compactSchema(it.inputSchema).toString().length }
 
     private fun buildTools(): JsonArray {
-        val visible = registry.descriptors().filter { d ->
+        val all = offered()
+        val visible = all.filter { d ->
             d.id !in hiddenNow() && (ToolGroups.groupOf(d.id)?.id?.let { it in unlocked } ?: true)
         }.sortedBy { ToolGroups.order(it.id) }  // 1.9.115：核心在前、包按固定顺序在后，中途开包只加在末尾，前面的缓存不失效
         val list = visible.map { d ->
@@ -1390,7 +1401,7 @@ class AgentLoop(
         }.toMutableList()
         // 还有没打开、并且这次真的有可用工具的组，才放“打开更多工具”
         val locked = ToolGroups.ALL.filter { g ->
-            g.id !in unlocked && registry.descriptors().any { it.id !in hiddenNow() && ToolGroups.groupOf(it.id)?.id == g.id }
+            g.id !in unlocked && all.any { it.id !in hiddenNow() && ToolGroups.groupOf(it.id)?.id == g.id }
         }
         if (locked.isNotEmpty()) list.add(buildMoreTool(locked))
         list.add(buildHelpTool())

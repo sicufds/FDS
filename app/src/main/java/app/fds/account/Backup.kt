@@ -36,7 +36,7 @@ object Backup {
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private val SKIP_PREFIX = listOf("allow_", "root_", "files_", "trust_taps", "local_", "care_next", "lock_", "ball", "ai_source",
         // 哪些插件能由 AI 运行、能直接看屏幕，能不能被别的手机控制：也是权限，换手机后重新开
-        "plugin_ai", "plugin_share", "link_host", "app_white", "launcher_", "undo_")
+        "plugin_ai", "plugin_share", "mcp_", "link_host", "app_white", "launcher_", "undo_")
 
     fun newCode(): String {
         val r = SecureRandom()

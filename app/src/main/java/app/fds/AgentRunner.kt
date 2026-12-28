@@ -639,7 +639,9 @@ class AgentRunner(
             lastTalk = if (Bench.isBench(task)) null else try { conversation.lastTime() } catch (e: Throwable) { null },
             agenda = { if (Bench.isBench(task) || chatOnly) emptyList() else TimeSense.agenda(core.appContext) },
             rolePin = taskRole,
-            chatBox = if (chatOnly && ChatBox.ready) ChatBox.Runner { code, stopped -> ChatBox.run(core.appContext, code, stopped) } else null
+            chatBox = if (chatOnly && ChatBox.ready) ChatBox.Runner { code, stopped -> ChatBox.run(core.appContext, code, stopped) } else null,
+            // 别的手机派来的活不能用
+            own = { if (chatOnly || far || task.contains("【专注台】")) emptyList() else app.fds.plugin.OwnTools.now(core.appContext) }
         )
         if (chatOnly) core.spawn.launcher = null else setupHelpers { mk() }
         supplements.clear()

@@ -26,6 +26,16 @@
 
 执行路径：`PluginRun` → `AgentLoop.pluginCommand` → `AgentLoop.execute` → 权限核心。没有第二条路。
 
+## 给 AI 准备工具（1.9.340，创始人 2026-12-28 要求）
+
+- 写法是 `tool("名字", { about, args }, async a => 结果)`。清单不进安装包的说明文件，每次从代码里读（`PluginSession.menu`）：代码走一遍，但它发出的请求一律不送出来，什么也不会发生。所以签名管着代码，也就管着清单，`.fdsmod` 的格式没有变。
+- 智能体看到的是 `own_名字`，执行时改写成 `plugin.call`（`OwnTools`）。加多少工具都不会多出没归类的能力，权限规则和 `plugin.run` 一样，见 FDS-CAGE.md 13.25。
+- 智能体自己做工具：`plugin.guide` 看写法、检查代码，`plugin.make` 留下来。做出来的是普通插件，用户能看、能改、能删，也能分享。
+
+## 游戏资源
+
+解包、转贴图、重新打包：见 [GAME-ASSETS.md](GAME-ASSETS.md)。要写明「手机文件」权限。
+
 ## 看画面
 
 `watch()` 走系统的录屏通道（MediaProjection），代码在 `LiveScreen`、`LiveDesk`、`Frame`。

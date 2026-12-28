@@ -820,8 +820,37 @@ await fds.tool("clipboard.write", { text: "你好" })
 - 插件还是用自己的权限，该问的照样问。启动它的智能体被禁止做的事，插件也做不了。
 - 这一项只有你能打开，默认是关的，分享给别人时不会带过去。
 
-## 25. 全部写法
+## 25. 给 AI 准备工具
 
+上一节是让 AI 把整个插件跑一遍。还可以把插件里的一件事做成工具：AI 自己决定什么时候用，把参数填好，再拿到结果。
+
+```
+tool("count_files", {
+  about: "数一个文件夹里有多少个文件",
+  args: { folder: "文件夹的位置，如 /sdcard/Download" }
+}, async a => {
+  const list = await fds.json("file ls " + quote(a.folder))
+  return { count: list.filter(f => !f.dir).length }
+})
+```
+
+打开「允许 AI 运行」以后，在对话里说「下载文件夹里有多少文件」，它就会用这个工具。
+
+- 名字只能是小写英文字母、数字和下划线。about 用中文写，说清楚做什么、什么时候用，AI 靠它来选。
+- args 里每一项写一句说明，就是一定要给的文字。要别的，写成 { about: "说明", type: "integer", optional: true }。type 可以是 string 文字、number 数字、integer 整数、boolean 是或否、object 对象、array 文字清单。写 options: ["甲", "乙"] 就只能从里面选。
+- 函数返回的东西交给 AI，文字、数字、清单都行。做不成就 throw new Error("原因")，AI 会看到原因。
+- tool(…) 写在代码最前面，在第一个 await 之前。一个插件最多 20 个。
+- AI 每用一次，代码就从头跑一遍，变量不会留下来，要留的用 store。
+- 你自己点「运行」时，工具不会执行。只想在自己点运行时做的事，写在 if (!tool.called) { … } 里面。
+- 写得对不对，看插件页「使用」里的「给 AI 的工具」。
+
+不想自己写，也可以在对话里说「做一个工具，用来……」。智能体写好后会弹窗，写明它能申请什么、连哪些网站，你同意了才留下来。它从「每一步都问你」开始，用顺手了再到「信任级别」里调。
+
+别人已经用 MCP 做好的服务，不用写插件：在「插件与扩展」的「外部服务」里填上地址，它的工具 AI 就能直接用。
+
+## 26. 全部写法
+
+- tool("名字", { about, args }, async a => 结果)：给 AI 准备一个工具；tool.called：这次是 AI 在用哪个工具，自己点运行时是 null。
 - print(内容)：显示，可以用逗号写好几个。
 - await fds("命令")：执行命令，得到文字。
 - await fds.json("命令")：执行命令，得到清单。
@@ -856,7 +885,7 @@ await fds.tool("clipboard.write", { text: "你好" })
 
 其余就是普通的 JavaScript，网上的教程都适用。不能用的有：网页专用的东西（document、window）、fetch、setTimeout、import。
 
-## 26. 插件不能做什么
+## 27. 插件不能做什么
 
 - 付款、银行类应用、密码和验证码。
 - 看或点微信、淘宝这类公开说过不接受 AI 操作的应用。它们默认在全局禁令里，用户自己解除后才行。

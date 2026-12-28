@@ -37,8 +37,10 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
         /** 浮窗里的界面。用户动了哪一样，就用 tell 告诉它；可以来自别的线程。 */
         fun panel(ask: JsonObject, tell: (String, JsonPrimitive) -> Unit): Pair<Boolean, String> = false to "这里不能显示界面"
     }
-    /** line：代码里出错的那一行，从 1 数起；0 = 说不准。 */
-    data class Outcome(val ok: Boolean, val message: String = "", val line: Int = 0)
+    /** line：代码里出错的那一行，从 1 数起；0 = 说不准。value：工具交回来的结果，一段 JSON；没有用工具就是空。 */
+    data class Outcome(val ok: Boolean, val message: String = "", val line: Int = 0, val value: String? = null)
+    /** 只用它里面的一个工具：工具名和已经核对过的参数。 */
+    data class Call(val tool: String, val args: JsonObject)
 
     /** 正在算和等着算的批量看图。 */
     private val looking = java.util.concurrent.atomic.AtomicInteger()
@@ -50,13 +52,13 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
     private val lanes = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ExecutorService>()
     private fun lane(name: String) = lanes.getOrPut(name) { java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "fds-plugin-$name").apply { isDaemon = true } } }
 
-    fun run(code: String): Outcome {
+    fun run(code: String, call: Call? = null): Outcome {
         try {
             host.hands { json -> try { clock.value.execute { try { engine.eval("__hand($json)") } catch (_: Exception) { } } } catch (_: java.util.concurrent.RejectedExecutionException) { } }
             engine.eval(boot)
             // 第一行前面加的字不换行，行号和用户看到的一致
-            try { engine.eval("globalThis.__main=async()=>{$code\n};''\n//# sourceURL=main.js") } catch (e: ScriptError) { return PluginErrors.syntax(e.message.orEmpty(), code) }
-            engine.eval("__go(__main)")
+            try { engine.eval(wrap(code)) } catch (e: ScriptError) { return PluginErrors.syntax(e.message.orEmpty(), code) }
+            engine.eval(if (call == null) "__go(__main)" else "__call(__main,${JsonPrimitive(call.tool)},${call.args})")
             while (true) {
                 if (host.stopped) return STOPPED
                 val batch = Json.parseToJsonElement(engine.eval("__next()")) as JsonArray
@@ -65,7 +67,7 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
                     val o = m as JsonObject; val text = (o["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                     when ((o["kind"] as? JsonPrimitive)?.contentOrNull) {
                         "print" -> host.print(text.take(MAX_PRINT))
-                        "done" -> return Outcome(true)
+                        "done" -> return Outcome(true, value = if (call == null) null else text.ifEmpty { "null" })
                         "fail" -> return PluginErrors.runtime(text, (o["stack"] as? JsonPrimitive)?.contentOrNull.orEmpty(), code)
                         "fds" -> reply(o, host.command(text))
                         "input" -> reply(o, (Json.parseToJsonElement(text) as JsonArray).let { a ->
@@ -106,6 +108,14 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
     }
 
     companion object {
+        private fun wrap(code: String) = "globalThis.__main=async()=>{$code\n};''\n//# sourceURL=main.js"
+
+        /** 只看插件声明了哪些工具：代码会从头走一遍，但它要做的每件事都不送出来，什么也不会发生。用完关掉环境。 */
+        internal fun menu(engine: Engine, boot: String, code: String): PluginTools.Menu = try {
+            engine.eval(boot)
+            try { engine.eval(wrap(code)); PluginTools.parse(engine.eval("__menu(__main)"), code) } catch (e: ScriptError) { PluginTools.Menu(emptyList(), PluginErrors.syntax(e.message.orEmpty(), code).let { (if (it.line > 0) "第 ${it.line} 行：" else "") + it.message }) }
+        } catch (e: Exception) { PluginTools.Menu(emptyList(), PluginErrors.explain(e.message.orEmpty())) } finally { try { engine.close() } catch (_: Exception) { } }
+
         val STOPPED = Outcome(false, "已停止")
         private const val MAX_PRINT = 20_000
         private const val MAX_REPLY = 300_000
