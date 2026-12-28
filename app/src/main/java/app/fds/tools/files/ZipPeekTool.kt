@@ -119,7 +119,7 @@ class ZipPeekTool(private val context: Context) : Tool {
                     val name = s(arguments, "entry").trimStart('/')
                     val e = z.getEntry(name) ?: all.firstOrNull { it.name.equals(name, true) }
                         ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "包里没有 $name（先用 list 看准确路径）")
-                    val text = z.getInputStream(e).use { it.readBytes() }.toString(Charsets.UTF_8)
+                    val text = DocText.decode(z.getInputStream(e).use { it.readBytes() })
                     app.fds.tools.device.Paging.page(text, n(arguments, "offset", 0), 6000)
                 }
                 "grep" -> {
@@ -132,7 +132,7 @@ class ZipPeekTool(private val context: Context) : Tool {
                         if (hits.size >= max) break
                         if (!ZipPeek.isText(e.name) || e.size > 1_000_000) continue
                         if (filter.isNotEmpty() && !e.name.lowercase().contains(filter)) continue
-                        val text = try { z.getInputStream(e).use { it.readBytes() }.toString(Charsets.UTF_8) } catch (x: Exception) { continue }
+                        val text = try { DocText.decode(z.getInputStream(e).use { it.readBytes() }) } catch (x: Exception) { continue }
                         for ((ln, line) in app.fds.tools.device.CodeSearch.matches(text, re, max - hits.size)) hits.add(e.name + ":" + ln + ": " + line)
                     }
                     buildJsonObject { put("count", hits.size); put("hits", JsonArray(hits.map { JsonPrimitive(it) })) }

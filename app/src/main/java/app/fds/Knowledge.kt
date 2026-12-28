@@ -61,7 +61,7 @@ object Knowledge {
         return try {
             val raw = (open() ?: return no("读不了这个文件")).use { readUpTo(it, stopped = stopped) } ?: return no("单份最大 2MB，这份太大了，可以拆成几份")
             // 1.9.212：Word / Excel / PPT 抽出文字存成 .txt（原文件不存）
-            val bytes = if (!office) raw else officeText(ext, raw).also { if (it.isBlank()) return no("这个文件里没读到文字") }.toByteArray()
+            val bytes = if (!office) app.fds.tools.files.DocText.decode(raw).toByteArray() else officeText(ext, raw).also { if (it.isBlank()) return no("这个文件里没读到文字") }.toByteArray()
             if (bytes.size > 2 * MAX_FILE) return no("里面的文字太多了，可以拆成几份")
             // 先完整写到一边，再换名放进来：写到一半断了，已有的资料不受影响
             val t = File.createTempFile("kb-", null, temp); tmp = t; t.writeBytes(bytes)
@@ -83,6 +83,8 @@ object Knowledge {
     val OFFICE_EXT = setOf("docx", "xlsx", "pptx")
     const val MAX_UNZIP = 20L * 1024 * 1024
 
+    private val ORDER_XML = setOf("xl/sharedStrings.xml", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "ppt/presentation.xml", "ppt/_rels/presentation.xml.rels")
+
     /** 从 Office 文件（zip）里抽文字。 */
     fun officeText(ext: String, bytes: ByteArray): String = try { officeTextRaw(ext, bytes) } catch (e: Exception) { "" }
 
@@ -93,7 +95,7 @@ object Knowledge {
             var total = 0L
             while (e != null) {
                 val n = e.name
-                val want = n == "word/document.xml" || n == "xl/sharedStrings.xml" ||
+                val want = n == "word/document.xml" || n in ORDER_XML ||
                     Regex("xl/worksheets/sheet\\d+\\.xml").matches(n) || Regex("ppt/slides/slide\\d+\\.xml").matches(n)
                 if (want) {
                     // 边读边累计：总量超过 20MB 就停（防压缩炸弹，不会先把整个条目读进内存）
@@ -111,15 +113,14 @@ object Knowledge {
                 e = z.nextEntry
             }
         }
-        fun num(s: String) = Regex("(\\d+)\\.xml$").find(s)?.groupValues?.get(1)?.toIntOrNull() ?: 0
         return when (ext) {
             "docx" -> entries["word/document.xml"]?.let { app.fds.tools.files.DocText.docxText(it) } ?: ""
-            "pptx" -> entries.filterKeys { it.startsWith("ppt/slides/") }.toSortedMap(compareBy { num(it) })
-                .values.mapIndexed { i, x -> "【第 " + (i + 1) + " 页】\n" + app.fds.tools.files.DocText.pptxSlideText(x) }.joinToString("\n\n")
+            "pptx" -> app.fds.tools.files.DocText.slides(entries.keys) { entries[it] }
+                .mapIndexed { i, n -> "【第 " + (i + 1) + " 页】\n" + app.fds.tools.files.DocText.pptxSlideText(entries[n].orEmpty()) }.joinToString("\n\n")
             "xlsx" -> {
                 val shared = entries["xl/sharedStrings.xml"]?.let { app.fds.tools.files.DocText.sharedStrings(it) } ?: emptyList()
-                entries.filterKeys { it.startsWith("xl/worksheets/") }.toSortedMap(compareBy { num(it) })
-                    .values.mapIndexed { i, x -> "【表 " + (i + 1) + "】\n" + app.fds.tools.files.DocText.sheetText(x, shared, 5000) }.joinToString("\n\n")
+                app.fds.tools.files.DocText.sheets(entries.keys) { entries[it] }
+                    .map { (name, n) -> "【" + name + "】\n" + app.fds.tools.files.DocText.sheetText(entries[n].orEmpty(), shared, 5000) }.joinToString("\n\n")
             }
             else -> ""
         }

@@ -146,7 +146,7 @@ class WebDownloadTool(context: Context) : Tool {
 
     override val descriptor = ToolDescriptor(
         id = "web.download", version = 1, name = "下载文件",
-        description = "把 https 链接的文件下载到手机「下载/FDS」文件夹。每次都会先告诉用户文件大小并征得同意，不限大小，由用户决定。" +
+        description = "把 https 链接的文件下载到手机「下载/FDS」文件夹。每次都会先征得用户同意，不限大小，下载完告诉你有多大。" +
             "下载 APK 后你不能代替用户安装，让用户自己点开安装。",
         inputSchema = buildJsonObject {
             put("type", "object")

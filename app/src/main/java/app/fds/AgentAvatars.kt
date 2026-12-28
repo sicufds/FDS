@@ -28,7 +28,7 @@ object AgentAvatars {
 
     /** 从相册选的图：居中裁成正方形，缩到 256px 存起来。 */
     fun set(c: Context, key: String, uri: Uri): Boolean = try {
-        val src = c.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }!!
+        val src = Upright.decode(c, uri)!!
         val side = minOf(src.width, src.height)
         val sq = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
         val out = Bitmap.createScaledBitmap(sq, SIZE, SIZE, true)

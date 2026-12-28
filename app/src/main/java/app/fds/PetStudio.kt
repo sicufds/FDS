@@ -77,7 +77,7 @@ object PetStudio {
                 var sample = 1
                 while (max(bounds.outWidth, bounds.outHeight) / sample > 1400) sample *= 2
                 val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                val bmp = c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: continue
+                val bmp = Upright.decode(c, uri, opts) ?: continue
                 val small = shrink(bmp, 1024)
                 File(refDir(c), "ref_$n.png").outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 n++

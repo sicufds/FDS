@@ -62,11 +62,7 @@ class DocReadTool(private val context: Context) : Tool {
         return z.getInputStream(e).use { it.readBytes() }.toString(Charsets.UTF_8)
     }
 
-    private fun numbered(z: ZipFile, dir: String): List<String> =
-        z.entries().asSequence().map { it.name }
-            .filter { it.startsWith(dir) && it.endsWith(".xml") }
-            .sortedBy { Regex("(\\d+)\\.xml$").find(it)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
-            .toList()
+    private fun names(z: ZipFile): Set<String> = z.entries().asSequence().map { it.name }.toSet()
 
     override fun execute(arguments: JsonObject): JsonObject {
         val f = FsGuard.resolveRead(context, docArg(arguments, "path"))
@@ -80,21 +76,17 @@ class DocReadTool(private val context: Context) : Tool {
                 DocText.docxText(zipText(z, "word/document.xml") ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "不是有效的 docx"))
             }
             "pptx" -> ZipFile(f).use { z ->
-                val slides = numbered(z, "ppt/slides/slide")
+                val slides = DocText.slides(names(z)) { zipText(z, it) }
                 if (slides.isEmpty()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "不是有效的 pptx")
                 slides.mapIndexed { i, n -> "【第 ${i + 1} 页】\n" + DocText.pptxSlideText(zipText(z, n) ?: "") }.joinToString("\n\n")
             }
             "xlsx" -> ZipFile(f).use { z ->
                 val shared = zipText(z, "xl/sharedStrings.xml")?.let { DocText.sharedStrings(it) } ?: emptyList()
-                val sheets = numbered(z, "xl/worksheets/sheet")
+                val sheets = DocText.sheets(names(z)) { zipText(z, it) }
                 if (sheets.isEmpty()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "不是有效的 xlsx")
-                val names = zipText(z, "xl/workbook.xml")?.let { wb ->
-                    Regex("<sheet\\b[^>]*?name=\"([^\"]*)\"").findAll(wb).map { DocText.unescape(it.groupValues[1]) }.toList()
-                } ?: emptyList()
                 val k = ((docNum(arguments, "sheet") ?: 1) - 1).coerceIn(0, sheets.size - 1)
-                extra = "第 ${k + 1}/${sheets.size} 张表" + (names.getOrNull(k)?.let { "「$it」" } ?: "") +
-                    (if (names.isNotEmpty()) "；所有表：" + names.joinToString("、") else "")
-                DocText.sheetText(zipText(z, sheets[k]) ?: "", shared)
+                extra = "第 ${k + 1}/${sheets.size} 张表" + "「" + sheets[k].first + "」；所有表：" + sheets.joinToString("、") { it.first }
+                DocText.sheetText(zipText(z, sheets[k].second) ?: "", shared)
             }
             // 在手机上逐页识别文字，扫描件也能读；一次 6 页，sheet 是起始页
             "pdf" -> {
@@ -111,7 +103,7 @@ class DocReadTool(private val context: Context) : Tool {
                 kind = "text"
                 val bytes = f.inputStream().use { it.readNBytes0(3_000_000) }
                 if (bytes.take(512).count { it.toInt() == 0 } > 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这不是文字文件")
-                String(bytes, Charsets.UTF_8)
+                DocText.decode(bytes)
             }
         }
         val query = docArg(arguments, "query")?.trim().orEmpty()
@@ -181,7 +173,7 @@ class ImageEditTool(private val context: Context) : Tool {
         // 解码时就缩小，避免大图占满内存
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
-        var bmp: Bitmap = BitmapFactory.decodeFile(src.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+        var bmp: Bitmap = app.fds.Upright.decode(src.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片解码失败")
 
         docArg(arguments, "crop")?.trim()?.takeIf { it.isNotEmpty() }?.let { c ->
@@ -209,7 +201,9 @@ class ImageEditTool(private val context: Context) : Tool {
             }
         }
 
-        val fmt = (docArg(arguments, "format")?.trim()?.lowercase()?.trimStart('.')?.ifEmpty { null } ?: src.extension.lowercase())
+        val fmt = (docArg(arguments, "format")?.trim()?.lowercase()?.trimStart('.')?.ifEmpty { null }
+            ?: docArg(arguments, "out")?.trim()?.substringAfterLast('.', "")?.lowercase()?.takeIf { it in setOf("jpg", "jpeg", "png", "webp") }   // out 写了 .png 就存成 png
+            ?: src.extension.lowercase())
             .let { if (it == "jpeg") "jpg" else it }
         val (compress, ext) = when (fmt) {
             "png" -> Bitmap.CompressFormat.PNG to "png"
@@ -240,6 +234,7 @@ class ImageEditTool(private val context: Context) : Tool {
             cv.drawBitmap(bmp, 0f, 0f, null)
             flat
         } else bmp
+        if (dest.exists()) moveToRecycle(context, dest, true)   // out 指到已有的文件：旧的先留一份在回收站
         dest.outputStream().use { toSave.compress(compress, q, it) }
         // 原图来自另一台手机时，新图也要登记；登记不了就不留
         try { app.fds.core.cage.RemotePictures.follow(context, src, dest) } catch (e: Exception) { dest.delete(); throw ToolException(ErrorCodes.EXECUTION_FAILED, "这张图来自另一台手机，新图没能登记来源，没有保存。") }

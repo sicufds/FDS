@@ -94,7 +94,7 @@ class CalcTool(private val context: Context) : Tool {
             throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "算式看不懂：" + expr)
         }
         if (v.isNaN() || v.isInfinite()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "结果无效（可能除以零）")
-        val text = if (v == Math.rint(v) && Math.abs(v) < 1e15) v.toLong().toString() else String.format("%.8f", v).trimEnd('0').trimEnd('.')
+        val text = if (v == Math.rint(v) && Math.abs(v) < 1e15) v.toLong().toString() else String.format(java.util.Locale.US, "%.8f", v).trimEnd('0').trimEnd('.')
         return buildJsonObject { put("result", text) }
     }
 

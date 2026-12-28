@@ -56,7 +56,7 @@ object ProjectFileOps {
     /** 把项目里的一个文件读成文字：文本直接读，Word/Excel/PPT 抽出文字，其它（图片、PDF……）返回 null。 */
     fun textOf(f: File): String? {
         val ext = f.extension.lowercase()
-        if (ext in TEXT_EXT) return if (ext == "html" || ext == "htm") htmlText(f.readText()) else f.readText()
+        if (ext in TEXT_EXT) return app.fds.tools.files.DocText.decode(f.readBytes()).let { if (ext == "html" || ext == "htm") htmlText(it) else it }
         if (ext == "zip") return zipText(f)
         if (ext == "epub") return epubText(f)
         if (ext !in setOf("docx", "xlsx", "pptx")) return null
@@ -67,11 +67,10 @@ object ProjectFileOps {
                     "docx" -> app.fds.tools.files.DocText.docxText(entry("word/document.xml") ?: "")
                     "xlsx" -> {
                         val shared = app.fds.tools.files.DocText.sharedStrings(entry("xl/sharedStrings.xml") ?: "")
-                        z.entries().toList().map { it.name }.filter { it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml") }.sorted()
-                            .joinToString("\n\n") { n -> "【" + n.substringAfterLast('/').removeSuffix(".xml") + "】\n" + app.fds.tools.files.DocText.sheetText(entry(n) ?: "", shared) }
+                        app.fds.tools.files.DocText.sheets(z.entries().toList().map { it.name }, ::entry)
+                            .joinToString("\n\n") { (name, n) -> "【" + name + "】\n" + app.fds.tools.files.DocText.sheetText(entry(n) ?: "", shared) }
                     }
-                    else -> z.entries().toList().map { it.name }.filter { it.startsWith("ppt/slides/slide") && it.endsWith(".xml") }
-                        .sortedBy { it.filter { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
+                    else -> app.fds.tools.files.DocText.slides(z.entries().toList().map { it.name }, ::entry)
                         .mapIndexed { i, n -> "【第 " + (i + 1) + " 页】\n" + app.fds.tools.files.DocText.pptxSlideText(entry(n) ?: "") }.joinToString("\n\n")
                 }
             }
@@ -97,7 +96,7 @@ object ProjectFileOps {
             if (shown >= 10) break
             val ext = e.name.substringAfterLast('.', "").lowercase()
             if (ext !in TEXT_EXT || e.size > 2_000_000) continue
-            val t = z.getInputStream(e).bufferedReader().readText()
+            val t = app.fds.tools.files.DocText.decode(z.getInputStream(e).use { it.readBytes() })
             sb.append("\n【").append(e.name).append("】\n").append(if (ext == "html" || ext == "htm") htmlText(t).take(3000) else t.take(3000)).append('\n')
             shown++
         }
@@ -138,10 +137,16 @@ object ProjectFileOps {
         android.graphics.BitmapFactory.decodeFile(f.path, opt)
         var sample = 1
         while (opt.outWidth / sample > 2400 || opt.outHeight / sample > 2400) sample *= 2
-        val bmp = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val bmp = Upright.decode(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
         val text = app.fds.tools.screen.ScreenOcr.recognize(bmp)?.text
         bmp.recycle()
         return text
+    }
+
+    /** 在后台复制（几十 MB 的文件会让界面卡住），好了回到界面线程说结果。 */
+    fun importInBackground(c: Context, dir: File, uris: List<Uri>, done: (List<String>, Int) -> Unit) {
+        val app = c.applicationContext; val ui = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread { val (ok, skipped) = importUris(app, dir, uris); ui.post { done(ok, skipped) } }.start()
     }
 
     /** 把用户选的文件复制进项目素材文件夹。返回（导进来的文件名, 没导进来的个数）。 */
@@ -149,13 +154,18 @@ object ProjectFileOps {
         val ok = mutableListOf<String>()
         var skipped = 0
         for (u in uris) {
+            var target: File? = null
             try {
                 val (name, size) = nameAndSize(c, u)
                 if (size > MAX_IMPORT) { skipped++; continue }
-                val target = File(dir, uniqueName(safeName(name)) { File(dir, it).exists() })
-                c.contentResolver.openInputStream(u)?.use { inp -> target.outputStream().use { inp.copyTo(it) } }
-                ok.add(target.name)
-            } catch (e: Exception) { skipped++ }
+                val to = File(dir, uniqueName(safeName(name)) { File(dir, it).exists() }); target = to
+                // 有的应用不报大小，边复制边数
+                c.contentResolver.openInputStream(u)!!.use { inp -> to.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024); var sum = 0L
+                    while (true) { val n = inp.read(buf); if (n < 0) break; sum += n; check(sum <= MAX_IMPORT); out.write(buf, 0, n) }
+                } }
+                ok.add(to.name)
+            } catch (e: Exception) { target?.delete(); skipped++ }   // 复制到一半的不留下
         }
         return ok to skipped
     }
@@ -188,10 +198,11 @@ fun ProjectFilesCard(p: Projects.Project) {
     var askDel by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        val (names, skipped) = ProjectFileOps.importUris(c, dir, uris)
-        val ok = names.size
-        msg = "导入了 $ok 个文件" + (if (skipped > 0) "，$skipped 个没导进来（太大或读不了，单个最大 50MB）" else "") + "。AI 工作时能读到它们。"
-        tick++
+        msg = "正在导入 " + uris.size + " 个文件…"
+        ProjectFileOps.importInBackground(c, dir, uris) { names, skipped ->
+            msg = "导入了 " + names.size + " 个文件" + (if (skipped > 0) "，$skipped 个没导进来（太大或读不了，单个最大 50MB）" else "") + "。AI 工作时能读到它们。"
+            tick++
+        }
     }
     FdsCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

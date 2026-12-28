@@ -106,4 +106,12 @@ class ProjectsLongTest {
         assertEquals(120, Projects.fromJson(Projects.toJson(p))!!.autoMinutes)
         assertEquals("general", Projects.kind("不存在").id)
     }
+
+    /** 清单换过以后，页面上的那一步要认得出来；认不出就不动。 */
+    @Test fun stepIsFoundInTheNewestList() {
+        val old = Projects.parseStep("设计|ai: 画页面"); val now = Projects.fromJson("""{"id":"1","steps":[{"title":"新的一步"},{"title":"画页面"}]}""")!!
+        org.junit.Assert.assertSame(now.steps[1], Projects.same(now, 0, old))
+        org.junit.Assert.assertSame(now.steps[1], Projects.same(now, 1, old))
+        org.junit.Assert.assertNull(Projects.same(now, 0, Projects.parseStep("ai: 删掉的一步")))
+    }
 }

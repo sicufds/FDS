@@ -469,7 +469,7 @@ class CodeRunTool(private val context: Context) : Tool {
             if (f.length() > 1_500_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件太大（超过 1.5MB），请先让代码只处理一部分，或换别的方式")
             val bytes = f.readBytes()
             if (bytes.take(512).count { it.toInt() == 0 } > 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这不是文字文件")
-            input = String(bytes, Charsets.UTF_8)
+            input = app.fds.tools.files.DocText.decode(bytes)
         }
         var target: File? = null
         if (outPath.isNotEmpty()) {

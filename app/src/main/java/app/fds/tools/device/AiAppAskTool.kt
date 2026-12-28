@@ -35,6 +35,7 @@ import kotlinx.serialization.json.put
  */
 class AiAppAskTool(private val context: Context) : Tool {
     private val appContext = context.applicationContext
+    @Volatile private var clipUsed = false
 
     override val descriptor = ToolDescriptor(
         id = "ai_app.ask",
@@ -243,7 +244,7 @@ class AiAppAskTool(private val context: Context) : Tool {
         // 剪贴板 + 粘贴
         try {
             val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("fds", task))
+            cm.setPrimaryClip(ClipData.newPlainText("fds", task)); clipUsed = true
         } catch (e: Exception) {
         }
         val target = focused ?: node
@@ -270,7 +271,10 @@ class AiAppAskTool(private val context: Context) : Tool {
         return node.guardedAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
+    /** 只清掉刚才为了粘贴放进去的那段；没用到剪贴板时，里面是用户自己复制的东西。 */
     private fun clearClip() {
+        if (!clipUsed) return
+        clipUsed = false
         try {
             val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("", ""))

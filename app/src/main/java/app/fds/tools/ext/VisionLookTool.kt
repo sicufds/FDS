@@ -112,7 +112,7 @@ object ExtModels {
         if (o.outWidth <= 0) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "这不是能打开的图片")
         var s = 1
         while (maxOf(o.outWidth, o.outHeight) / (s * 2) >= maxSide) s *= 2
-        val bmp0 = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })
+        val bmp0 = app.fds.Upright.decode(f.path, BitmapFactory.Options().apply { inSampleSize = s })
             ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "图片读不出来")
         val k = maxSide.toFloat() / maxOf(bmp0.width, bmp0.height)
         val bmp = if (k < 1f) Bitmap.createScaledBitmap(bmp0, (bmp0.width * k).toInt().coerceAtLeast(1), (bmp0.height * k).toInt().coerceAtLeast(1), true) else bmp0

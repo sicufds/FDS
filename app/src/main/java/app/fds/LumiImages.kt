@@ -70,9 +70,7 @@ object LumiImages {
             var sample = 1
             while (max(bounds.outWidth, bounds.outHeight) / sample > MAX_SIDE) sample *= 2
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bmp = context.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, opts)
-            } ?: return false
+            val bmp = Upright.decode(context, uri, opts) ?: return false
             val out = file(context, state)
             out.parentFile?.mkdirs()
             FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }

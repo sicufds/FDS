@@ -51,11 +51,20 @@ object Projects {
         return entries.sortedByDescending { it.t }.groupBy { f.format(java.util.Date(it.t)) }.toList()
     }
 
-    /** 只改置顶 / 归档，不算“更新过”。 */
-    fun saveFlags(c: Context, p: Project) {
-        val d = dir(c, p); d.mkdirs()
-        SafeWrite.text(File(d, "project.json"), toJson(p))
+    /**
+     * 在最新的内容上改一处再存。页面上拿着的 [p] 可能是几分钟前读的：直接存回去，会把 AI 这期间写的进展和步骤整个盖掉。
+     * touch = 算不算“更新过”（置顶、归档不算）。项目已经被删掉时返回空，不会又把它建出来。
+     */
+    fun edit(c: Context, p: Project, touch: Boolean = true, change: (Project) -> Unit): Project? = synchronized(this) {
+        val f = File(dir(c, p), "project.json"); val now = load(f) ?: return null
+        change(now)
+        if (touch) now.updated = System.currentTimeMillis()
+        SafeWrite.text(f, toJson(now))
+        now
     }
+
+    /** 纯逻辑：页面上的第 i 步在最新清单里是哪一步；清单换过、对不上了就是空。 */
+    fun same(now: Project, i: Int, s: Step): Step? = now.steps.getOrNull(i)?.takeIf { it.title == s.title } ?: now.steps.singleOrNull { it.title == s.title }
 
     class Player(val name: String, val role: String, val note: String)
 
@@ -106,7 +115,7 @@ object Projects {
             ),
             "# 世界观\n\n# 势力\n\n# 规则和数值\n\n# 角色\n\n# 底线（不能写的东西、不能推翻的设定）\n",
             "回合：0\n时间和地点：\n角色状态：\n势力关系：\n未解的线索 / 伏笔：\n已发生的关键事件：\n",
-            "每回合只推进一步，把选择留给我；判定按规则来，不偏衢主角；不能违反设定和底线；每回合最后更新状态。", "❖"),
+            "每回合只推进一步，把选择留给我；判定按规则来，不偏袒主角；不能违反设定和底线；每回合最后更新状态。", "❖"),
         Kind("history", "历史与国策推演", "选一个时代和国家：按史料模拟各派势力、议会表决和民众情绪，看一项项国策会怎样",
             listOf(
                 "起点|user: 定时代、国家、从哪年哪月开始，我扮演谁（政府、某个党、某个人）",

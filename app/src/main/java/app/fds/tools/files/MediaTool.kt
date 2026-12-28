@@ -175,8 +175,7 @@ class MediaTool(private val context: Context) : Tool {
             done.add(name)
         }
         if (done.isEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有可导入的文件")
-        project.notes = (project.notes + "\n素材：" + done.joinToString("、") + (if (label.isNotEmpty()) "（来自 $label）" else "")).trim()
-        Projects.save(context, project)
+        Projects.edit(context, project) { it.notes = (it.notes + "\n素材：" + done.joinToString("、") + (if (label.isNotEmpty()) "（来自 $label）" else "")).trim() }
         return buildJsonObject {
             put("imported", buildJsonArray { for (n in done) add(n) })
             put("project", project.title)

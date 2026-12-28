@@ -97,7 +97,7 @@ object Themes {
 
     /** 选的图缩到长边 1600 存起来（不动原图）。 */
     fun setImage(c: Context, uri: Uri): Boolean = try {
-        val src = c.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }!!
+        val src = Upright.decode(c, uri)!!
         val k = 1600f / maxOf(src.width, src.height)
         val out = if (k < 1f) Bitmap.createScaledBitmap(src, (src.width * k).toInt(), (src.height * k).toInt(), true) else src
         imageFile(c).outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 90, it) }

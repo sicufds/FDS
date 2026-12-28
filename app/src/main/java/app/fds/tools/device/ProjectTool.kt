@@ -61,7 +61,11 @@ class ProjectTool(private val context: Context) : Tool {
 
     override fun describeAction(arguments: JsonObject) = "项目工作台：" + arguments.str("action")
 
-    override fun execute(arguments: JsonObject): JsonObject {
+    // 读文件可能要认很久的字，不占锁；其余的读出来到存回去之间，不能让用户在页面上的改动插进来
+    override fun execute(arguments: JsonObject): JsonObject =
+        if (arguments.str("action") == "read_file") run(arguments) else synchronized(Projects) { run(arguments) }
+
+    private fun run(arguments: JsonObject): JsonObject {
         val action = arguments.str("action")
         fun need(key: String): Projects.Project =
             Projects.find(context, key) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "找不到这个项目，先用 action=list 看看有哪些。")

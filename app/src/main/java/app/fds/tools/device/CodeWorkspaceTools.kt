@@ -129,18 +129,6 @@ class CodeWriteTool(private val context: Context) : Tool {
         // 1.9.37：历史里缩短过的参数被模型照抄回来（会变成语法错误），直接拦下并说清楚
         if (content.contains("这一步已经做完，原文")) throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
             "content 里有「…（这一步已经做完，原文…省略）」，这是历史记录里的省略号，不是代码。请把完整的代码重新写出来（或先 code.read 读原文件）。")
-        // 1.9.37：贴图换色/翻转先推 tex.edit（弱模型自己写图像代码容易把马也染色、绕远路）。同一段再发一次就放行
-        val texLike = "PIL" in content && Regex("rgb_to_hsv|FLIP_LEFT_RIGHT|transpose\\(|recolor|染|换色|阵营色|purple|hue").containsMatchIn(content) &&
-            "fds_texedit" !in content && "fds_tex" !in content
-        // 每个任务只提醒一次（模型重发时常会改几个字，按内容判断会反复拦）
-        val taskKey = System.currentTimeMillis() / 600_000L  // 十分钟内只提醒一次
-        if (false && texLike && texNudged != taskKey) {  // 1.9.41：贴图不再是主线，不拦了
-            texNudged = taskKey
-            throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
-                "先别自己写图像代码：换阵营色、换某个颜色、翻转、叠部件用 tex.edit 一步做完（自动切帧、跳过马和皮肤、锁调色板、出对比图）。" +
-                "例：tex.edit {\"path\":\"files/xx.rwmod!单位文件夹/body.png\",\"cmds\":[{\"op\":\"阵营色\",\"color\":\"紫\"},{\"op\":\"翻转\"}]}。" +
-                "tex.edit 做不到的再自己写：把这段一字不改再发一次 code.write 就会放行。")
-        }
         val f = CodeWorkspace.resolve(context, path)
         val files = CodeWorkspace.all(context)
         val own = app.fds.Workspaces.currentIsExternal(context)   // 用户划给它的工作区：不设上限
@@ -162,8 +150,6 @@ class CodeWriteTool(private val context: Context) : Tool {
         }
     }
 }
-
-@Volatile private var texNudged = 0L
 
 class CodeListTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(

@@ -152,7 +152,7 @@ class InboxReadTool(private val context: Context) : Tool {
                 val head = f.inputStream().use { ins -> val b = ByteArray(16_000); val n = ins.read(b); if (n > 0) b.copyOf(n) else ByteArray(0) }
                 buildJsonObject {
                     put("name", Inbox.wsPath(f)); put("kind", kind)
-                    put("text", String(head, Charsets.UTF_8).take(6000))
+                    put("text", DocText.decode(head).take(6000))
                     put("truncated", f.length() > head.size || head.size > 6000)
                 }
             }
@@ -162,7 +162,7 @@ class InboxReadTool(private val context: Context) : Tool {
                 if (o.outWidth <= 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这张图片打不开")
                 var sample = 1
                 while (maxOf(o.outWidth, o.outHeight) / sample > 2200) sample *= 2
-                val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
+                val bmp = app.fds.Upright.decode(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
                     ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "这张图片打不开")
                 val t = try { ScreenOcr.recognize(bmp) } finally { bmp.recycle() }
                 val text = (t?.text ?: "").replace(Regex("""\d{12,}"""), "[长数字已隐藏]").take(6000)

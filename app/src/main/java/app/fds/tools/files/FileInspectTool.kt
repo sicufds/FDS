@@ -103,7 +103,7 @@ class FileInspectTool(private val context: Context) : Tool {
     private fun inspectText(f: File): JsonObject {
         var lines = 0L
         if (f.length() <= 20_000_000L) f.inputStream().buffered().use { ins -> var b = ins.read(); while (b >= 0) { if (b == 10) lines++; b = ins.read() } }
-        val text = String(readHead(f, 12_000), Charsets.UTF_8).take(6000)
+        val text = DocText.decode(readHead(f, 12_000)).take(6000)
         return buildJsonObject {
             base(f, "text")
             if (f.length() <= 20_000_000L) put("lines", lines)
@@ -239,7 +239,7 @@ class FileInspectTool(private val context: Context) : Tool {
                 put("entry", entry)
                 put("bytes", e.size)
                 if (text) {
-                    put("head", String(bytes, Charsets.UTF_8).take(6000))
+                    put("head", DocText.decode(bytes).take(6000))
                     put("truncated", e.size > bytes.size)
                 } else {
                     put("binary", true)

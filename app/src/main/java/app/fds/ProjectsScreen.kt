@@ -135,6 +135,14 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
         androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<android.net.Uri> -> if (uris.isNotEmpty()) attach = (attach + uris).distinct().take(20) }
     fun refresh() { projects = Projects.list(context); tick++ }
+    fun change(p: Projects.Project, what: (Projects.Project) -> Unit) { Projects.edit(context, p, change = what); refresh() }
+    /** 改其中一步；AI 刚好换过清单、找不到这一步了，就只刷新并说一声。 */
+    fun changeStep(p: Projects.Project, i: Int, s: Projects.Step, what: (Projects.Project, Projects.Step) -> Unit) {
+        var found = false
+        change(p) { now -> Projects.same(now, i, s)?.let { found = true; what(now, it) } }
+        if (!found) done(context, "步骤刚刚变过，已经换成最新的，请再点一次")
+    }
+    var editStep by remember { mutableStateOf<Projects.Step?>(null) }
     val open = projects.firstOrNull { it.id == openId }
     val fmt = remember { SimpleDateFormat("M-d HH:mm", Locale.CHINA) }
     androidx.activity.compose.BackHandler(open != null) { openId = null; showSpec = false; showState = false }
@@ -189,10 +197,13 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                     val p = try { Projects.create(context, Projects.titleFrom(g), g, emptyList(), kindSel) }
                         catch (e: IllegalStateException) { createErr = e.message ?: "建不了"; null }
                     if (p != null) {
-                        val names = ProjectFileOps.importUris(context, Projects.filesDir(context, p), attach).first
+                        val picked = attach
                         goalText = ""; attach = emptyList(); createErr = ""
-                        refresh(); openId = p.id
-                        onAsk(Projects.draftPrompt(p, names))
+                        ProjectFileOps.importInBackground(context, Projects.filesDir(context, p), picked) { names, skipped ->
+                            refresh(); openId = p.id
+                            if (skipped > 0) done(context, "$skipped 份资料没放进去（太大或读不了，单个最大 50MB）")
+                            onAsk(Projects.draftPrompt(p, names))
+                        }
                     }
                 }) { Text("让${PersonaStore.shown}起草项目") }
                 if (createErr.isNotEmpty()) Text(createErr, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -276,7 +287,7 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                 FdsCard {
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         for ((h, label) in listOf("ai" to "AI 主持，我们玩", "user" to "我是主持人（GM）")) {
-                            TextButton(onClick = { p.host = h; Projects.save(context, p); refresh() }) {
+                            TextButton(onClick = { change(p) { it.host = h } }) {
                                 Text((if (p.host == h) "✓ " else "") + label,
                                     color = if (p.host == h) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -340,7 +351,7 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     for ((m, label) in listOf(0 to "不自动", 30 to "30 分", 120 to "2 小时", 720 to "12 小时")) {
-                        TextButton(onClick = { p.autoMinutes = m; Projects.save(context, p); refresh() }) {
+                        TextButton(onClick = { change(p) { it.autoMinutes = m } }) {
                             Text((if (p.autoMinutes == m) "✓ " else "") + label,
                                 color = if (p.autoMinutes == m) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -379,31 +390,28 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                     label = { Text("结果 / 卡点（可不填）") }, modifier = Modifier.fillMaxWidth())
                 Row {
                     TextButton(onClick = {
-                        when (editing) {
-                            "title" -> p.title = editText.trim().take(40).ifEmpty { p.title }
-                            "goal" -> p.goal = editText.trim().take(2000)
-                            "brief" -> p.brief = editText.take(Projects.BRIEF_MAX)
-                            "next" -> p.next = editText.take(500)
-                            "spec" -> p.spec = editText
-                            "state" -> p.state = editText.take(Projects.STATE_MAX)
-                            "players" -> p.players = editText
-                            "secrets" -> p.secrets = editText.take(Projects.STATE_MAX)
-                            "group" -> p.group = editText.trim().take(60)
-                            else -> if (editing.startsWith("private:")) {
-                                val who = editing.removePrefix("private:")
-                                if (editText.isBlank()) p.privates.remove(who) else p.privates[who] = editText.take(6000)
-                            } else if (editing.startsWith("step:")) {
-                                val s = p.steps.getOrNull(editing.removePrefix("step:").toIntOrNull() ?: -1)
-                                if (s != null && editText.isNotBlank()) {
-                                    val t = editText.trim()
-                                    val bar = t.indexOf('|')
-                                    if (bar in 1..8) { s.phase = t.substring(0, bar).trim(); s.title = t.substring(bar + 1).trim().take(200) }
-                                    else { s.phase = ""; s.title = t.take(200) }
-                                    s.note = editNote.trim()
-                                }
+                        val key = editing; val step = editStep; editing = ""
+                        if (key.startsWith("step:")) { if (step != null && editText.isNotBlank()) changeStep(p, key.removePrefix("step:").toIntOrNull() ?: -1, step) { _, s ->
+                            val t = editText.trim()
+                            val bar = t.indexOf('|')
+                            if (bar in 1..8) { s.phase = t.substring(0, bar).trim(); s.title = t.substring(bar + 1).trim().take(200) }
+                            else { s.phase = ""; s.title = t.take(200) }
+                            s.note = editNote.trim()
+                        } } else change(p) { now -> when (key) {
+                            "title" -> now.title = editText.trim().take(40).ifEmpty { now.title }
+                            "goal" -> now.goal = editText.trim().take(2000)
+                            "brief" -> now.brief = editText.take(Projects.BRIEF_MAX)
+                            "next" -> now.next = editText.take(500)
+                            "spec" -> now.spec = editText
+                            "state" -> now.state = editText.take(Projects.STATE_MAX)
+                            "players" -> now.players = editText
+                            "secrets" -> now.secrets = editText.take(Projects.STATE_MAX)
+                            "group" -> now.group = editText.trim().take(60)
+                            else -> if (key.startsWith("private:")) {
+                                val who = key.removePrefix("private:")
+                                if (editText.isBlank()) now.privates.remove(who) else now.privates[who] = editText.take(6000)
                             }
-                        }
-                        Projects.save(context, p); editing = ""; refresh()
+                        } }
                     }) { Text("保存") }
                     TextButton(onClick = { editing = "" }) { Text("取消") }
                 }
@@ -415,21 +423,21 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text((i + 1).toString() + ". " + (if (s.phase.isNotBlank()) "〔" + s.phase + "〕" else "") + s.title + "  ✎", style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.fillMaxWidth().clickable {
-                                editing = "step:$i"; editText = (if (s.phase.isNotBlank()) s.phase + "|" else "") + s.title; editNote = s.note
+                                editing = "step:$i"; editStep = s; editText = (if (s.phase.isNotBlank()) s.phase + "|" else "") + s.title; editNote = s.note
                             })
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = {
-                                s.status = Projects.STATUS[(Projects.STATUS.indexOf(s.status) + 1) % Projects.STATUS.size]
-                                Projects.save(context, p); refresh()
+                                val to = Projects.STATUS[(Projects.STATUS.indexOf(s.status) + 1) % Projects.STATUS.size]
+                                changeStep(p, i, s) { _, x -> x.status = to }
                             }) { Text("【" + (Projects.STATUS_LABEL[s.status] ?: s.status) + "】") }
                             TextButton(onClick = {
                                 val order = Projects.WHO.keys.toList()
-                                s.who = order[(order.indexOf(s.who) + 1) % order.size]
-                                Projects.save(context, p); refresh()
+                                val to = order[(order.indexOf(s.who) + 1) % order.size]
+                                changeStep(p, i, s) { _, x -> x.who = to }
                             }) { Text(Projects.WHO[s.who] ?: s.who) }
-                            if (i > 0) TextButton(onClick = { if (Projects.move(p.steps, i, -1)) { Projects.save(context, p); refresh() } }) { Text("↑") }
-                            if (i < p.steps.size - 1) TextButton(onClick = { if (Projects.move(p.steps, i, 1)) { Projects.save(context, p); refresh() } }) { Text("↓") }
-                            TextButton(onClick = { p.steps.removeAt(i); Projects.save(context, p); refresh() }) { Text("删除") }
+                            if (i > 0) TextButton(onClick = { changeStep(p, i, s) { now, x -> Projects.move(now.steps, now.steps.indexOf(x), -1) } }) { Text("↑") }
+                            if (i < p.steps.size - 1) TextButton(onClick = { changeStep(p, i, s) { now, x -> Projects.move(now.steps, now.steps.indexOf(x), 1) } }) { Text("↓") }
+                            TextButton(onClick = { changeStep(p, i, s) { now, x -> now.steps.remove(x) } }) { Text("删除") }
                         }
                         if (s.note.isNotBlank()) Text("结果/卡点：" + s.note, style = MaterialTheme.typography.bodySmall)
                     }
@@ -439,8 +447,7 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                     label = { Text("加一步，比如：开发|ai: 做登录页") }, modifier = Modifier.fillMaxWidth()
                 )
                 TextButton(enabled = stepText.isNotBlank(), onClick = {
-                    p.steps.add(Projects.parseStep(stepText)); stepText = ""
-                    Projects.save(context, p); refresh()
+                    val step = Projects.parseStep(stepText); stepText = ""; change(p) { it.steps.add(step) }
                 }) { Text("添加步骤") }
             }
 
@@ -493,11 +500,11 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                                 Text(s.label, style = MaterialTheme.typography.bodyMedium)
                                 Text(fmt.format(Date(s.t)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            TextButton(onClick = { Projects.loadSnapshot(context, p, s.label); refresh() }) { Text("回到这里") }
+                            TextButton(onClick = { synchronized(Projects) { Projects.find(context, p.id)?.takeIf { it.id == p.id }?.let { Projects.loadSnapshot(context, it, s.label) } }; refresh() }) { Text("回到这里") }
                             TextButton(onClick = { Projects.fork(context, p, s.label, p.title + "·" + s.label)?.let { openId = it.id }; refresh() }) { Text("分出路线") }
                         }
                     }
-                    TextButton(onClick = { Projects.saveSnapshot(context, p, "手动存档" + (saves.size + 1)); refresh() }) { Text("现在存一个") }
+                    TextButton(onClick = { Projects.find(context, p.id)?.takeIf { it.id == p.id }?.let { Projects.saveSnapshot(context, it, "手动存档" + (saves.size + 1)) }; refresh() }) { Text("现在存一个") }
                 }
             }
             if (p.notes.isNotBlank()) {
@@ -512,10 +519,10 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                 if (p.secrets.isNotBlank()) TextButton(onClick = { copyText(context, Projects.exportTemplate(p, true)); copied = true }) { Text("连秘密一起复制") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
-                TextButton(onClick = { p.pinned = !p.pinned; Projects.saveFlags(context, p); refresh() }) { Text(if (p.pinned) "取消置顶" else "置顶") }
+                TextButton(onClick = { val to = !p.pinned; Projects.edit(context, p, touch = false) { it.pinned = to }; refresh() }) { Text(if (p.pinned) "取消置顶" else "置顶") }
                 TextButton(onClick = {
-                    p.archived = !p.archived; Projects.saveFlags(context, p)
-                    if (p.archived) openId = null
+                    val to = !p.archived; Projects.edit(context, p, touch = false) { it.archived = to }
+                    if (to) openId = null
                     refresh()
                 }) { Text(if (p.archived) "取消归档" else "归档（收起来，东西都在）") }
             }

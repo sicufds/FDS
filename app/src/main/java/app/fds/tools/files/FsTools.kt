@@ -276,7 +276,7 @@ class FsReadTool(private val context: Context) : Tool {
         if (f.length() > 5_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件太大，不读")
         val head = f.inputStream().use { it.readNBytes0(16000) }
         if (head.take(512).count { it.toInt() == 0 } > 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这不是文字文件")
-        return buildJsonObject { put("text", String(head, Charsets.UTF_8).take(4000)); put("bytes", f.length()) }
+        return buildJsonObject { put("text", DocText.decode(head).take(4000)); put("bytes", f.length()) }
     }
 
     private fun java.io.InputStream.readNBytes0(max: Int): ByteArray {
