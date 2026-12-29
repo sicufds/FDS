@@ -116,7 +116,7 @@ internal object PyBox {
     }
 
     /**
-     * 运行工作区里的一个 .py。返回的格式和旧的 PySandbox 一样：{ok, output, error, where, source_line}。
+     * 运行工作区里的一个 .py。返回格式：{ok, output, error, where, source_line}。
      * before：写工作区之前备份这个文件，不能备份就返回原因。
      */
     fun run(c: Context, root: File, main: String, timeoutMs: Long, cancelled: () -> Boolean, before: (String) -> String?): JSONObject {
@@ -172,7 +172,7 @@ internal object PyBox {
     /**
      * 一边跑一边调用手机工具的脚本（手机脚本、文件程序）。callTool 由调用方负责权限，和旧的运行方式一样。
      * 不能重跑：调用过的工具已经生效。所以文件是打开时才现拿，不靠猜。
-     * 还没开始就发现跑不了时抛出 [Unsupported]，由调用方改用旧的方式；开始以后出错就是出错。
+     * 还没开始就发现跑不了时抛出 [Unsupported]，由调用方说明原因，不换别的运行方式；开始以后出错就是出错。
      */
     fun runLive(c: Context, root: File, main: String, timeoutMs: Long, cancelled: () -> Boolean, callTool: (String, String) -> String, before: (String) -> String?): JSONObject {
         if (!maybe || waits == false) throw Unsupported()
@@ -181,7 +181,7 @@ internal object PyBox {
         val fonts = if ("font" in source.lowercase()) File("/system/fonts").listFiles().orEmpty().filter { it.isFile && it.canRead() }.associateBy { it.path } else emptyMap()
         var calls = 0
         fun bad(why: String) = JSONObject().put("ok", false).put("output", "").put("error", why + if (calls > 0) "。已做过的手机操作不会撤回" else "").put("where", "").put("source_line", "")
-        val s = try { start(app, k, end, cancelled, extra = extras(app, source)) } catch (e: JsBox.Trouble) { throw Unsupported() } catch (_: Cancelled) { return bad("已停止，文件未改动") }
+        val s = try { start(app, k, end, cancelled, extra = extras(app, source)) } catch (e: JsBox.Trouble) { return bad("Python 未能启动：" + e.message) } catch (_: Cancelled) { return bad("已停止，文件未改动") }
         try { return s.use {
             if (s.eval("String(__box.canWait())") != "true") { waits = false; throw Unsupported() }
             waits = true

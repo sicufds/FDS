@@ -78,13 +78,14 @@ def manifest(apk, analyzer, expected):
                     e.get(A + "value") in ("2", "0x00000002", "0x2")
                     for e in svc.findall("meta-data")), "worker protocol version")
 
-def abi_and_pin(apk, pin):
+def abi_and_pin(apk, pin, python):
     with zipfile.ZipFile(apk) as z:
         names = z.namelist()
         abis = {n.split("/")[1] for n in names
                 if n.startswith("lib/") and n.endswith(".so") and len(n.split("/")) >= 3}
         require(abis == {"arm64-v8a"}, "native ABI set is not exactly arm64-v8a")
-        require(any("libpython" in n for n in names if n.startswith("lib/arm64-v8a/")),
+        # 主应用只在系统隔离进程里跑 Python，不再带原生运行时；只有独立组件要有
+        require(not python or any("libpython" in n for n in names if n.startswith("lib/arm64-v8a/")),
                 "ARM64 Python native runtime missing")
         require(any(pin.encode("ascii") in z.read(n) for n in names
                     if re.fullmatch(r"classes\d*\.dex", n)), "public runtime pin absent in DEX")
@@ -106,7 +107,7 @@ def main():
     for apk, name in entries:
         signer(a.apksigner, apk, a.pin, a.forbidden_public_key_sha256)
         manifest(apk, a.apkanalyzer, name)
-        abi_and_pin(apk, a.pin)
+        abi_and_pin(apk, a.pin, name == WORKER)
         print(name, "PASS; SHA-256", hashlib.sha256(apk.read_bytes()).hexdigest())
 
 if __name__ == "__main__":

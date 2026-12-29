@@ -92,10 +92,6 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
         <service
-            android:name=".tools.device.PySandboxService"
-            android:process=":py"
-            android:exported="false" />
-        <service
             android:name=".core.isolation.LuaBoxService"
             android:process=":lua"
             android:isolatedProcess="true"

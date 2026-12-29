@@ -53,15 +53,29 @@ internal object Pack {
             put("formats", top(kinds)); put("compressions", top(zips)); if (bad.isNotEmpty()) put("unsupported", top(bad))
             val (z, r) = p.sums(); put("checksum", "存储：${z?.label ?: "未知"}；原始：${r?.label ?: "未知"}")
             put("matched", hit); put("entries", JsonArray(rows)); if (hit > from + rows.size) put("next_offset", from + rows.size)
-            if (hit > 0) put("hint", "看其中一个的内容加 entry（编号或文件名）；取出来用导出")
+            if (hit > 0) put("hint", "看其中一个的内容加 entry：写文件名，或 id:编号；取出使用 archive.extract")
         }
     }
 
-    private fun pick(p: Npk, one: String): Npk.Entry { val k = one.replace('\\', '/').trimStart('/')
-        return one.toIntOrNull()?.let { p.entries.getOrNull(it) } ?: p.entries.firstOrNull { it.key.equals(k, true) } ?: p.entries.filter { it.key.endsWith("/$k", true) }.singleOrNull() ?: throw Broken("包里没有「$one」（共 ${p.count} 个，编号从 0 开始）") }
+    /**
+     * 按编号或名字选一个。`id:3`、`name:00019560` 明确指定；不写前缀时先按名字，再按编号。
+     * 同一个写法既是某个文件的名字，又是另一个文件的编号时不替调用方猜，直接报出来。开头带 0 的数字不会是编号。
+     */
+    internal fun <T> choose(list: List<T>, one: String, id: (T) -> Int, key: (T) -> String): Pair<T, String> {
+        fun after(vararg pre: String) = pre.firstOrNull { one.startsWith(it, true) }?.let { one.substring(it.length).trim() }
+        fun number(s: String) = s.toIntOrNull()?.takeIf { it.toString() == s }?.let { n -> list.getOrNull(n)?.takeIf { id(it) == n } ?: list.firstOrNull { id(it) == n } }
+        fun named(s: String): T? { val k = s.replace('\\', '/').trimStart('/')
+            return list.firstOrNull { key(it).equals(k, true) } ?: list.filter { key(it).endsWith("/$k", true) }.singleOrNull() }
+        fun none(): Nothing = throw Broken("包里没有「$one」（共 ${list.size} 个，编号从 0 开始）")
+        after("id:", "编号:", "编号：")?.let { return (number(it) ?: none()) to "id" }
+        after("name:", "名称:", "名称：")?.let { return (named(it) ?: none()) to "name" }
+        val n = number(one); val k = named(one)
+        if (n != null && k != null && id(n) != id(k)) throw Broken("「$one」既是编号 ${id(n)}（名称 ${key(n)}），又是编号 ${id(k)} 的名称。请写 id:$one 或 name:$one 明确指定")
+        return if (k != null) k to "name" else (n ?: none()) to "id"
+    }
 
-    private fun entry(p: Npk, one: String, offset: Int): JsonObject { val e = pick(p, one); val d = p.data(e)
-        return buildJsonObject { put("supported", true); put("id", e.id); put("name", e.key); put("compression", e.zipName); content(d, d.size.toLong(), offset) } }
+    private fun entry(p: Npk, one: String, offset: Int): JsonObject { val (e, by) = choose(p.entries, one, { it.id }, { it.key }); val d = p.data(e)
+        return buildJsonObject { put("supported", true); put("id", e.id); put("name", e.key); put("matched_by", by); put("compression", e.zipName); content(d, d.size.toLong(), offset) } }
 
     /** 一段内容给 AI 看：文字分页给原文，贴图给参数，别的给格式名和开头的字节。 */
     fun JsonObjectBuilder.content(d: ByteArray, size: Long, offset: Int) {

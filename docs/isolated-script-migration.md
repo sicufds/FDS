@@ -12,15 +12,11 @@ Python 用 Pyodide（CPython 的 WebAssembly 版），放进 JavaScript 用的�
 
 手机脚本（code.phone）和文件程序（FsProgram）从 1.9.305 起也在这里（PyBox.runLive）：Python 用 WebAssembly 的 JSPI 停在原地等宿主回答。它们不能重跑（调用过的工具已经生效），所以文件在打开时才现拿；ws.import、ws.export 前后把两边的工作区对齐。每次工具调用仍由原来的回调处理，权限不变。WebView 没有 JSPI（137 以下）时，在脚本开始之前改用旧的 PySandboxService。贴图工具（fds_tex）是普通 Python 的库，1.9.302 起已经隔离。下文是此前的记录。
 
-## 当前实际边界
+## 当前实际边界（1.9.345 起）
 
-- PySandboxService 运行在 :py 进程，但 manifest 未声明 isolatedProcess；仍与宿主共享 UID。
-- PySandbox.kt 的 MSG_RUN 接受工作区路径、脚本入口和 bridge 开关。ScriptBridge 接受 tool + args 字符串，宿主回调调用对应处理器。现有 Python 审计钩子与调用确认属于纵深防御，不是 OS 权限隔离。
-- CodeWorkspaceTools.kt / CodeExecTool：普通工作区 Python。
-- PhoneScriptTool.kt / AgentLoop.kt：手机脚本通过 ScriptCapable 执行，子调用进入现有工具路径；screen.* 前缀及额外工具集合不是独立资源授权。
-- core/kernel/fs/FsProgram.kt：文件程序预演使用临时工作区，宿主支持受 FsGuard / FsTx 限制的文件系统回调，不能直接把原有路径接口迁入零信任 worker。
-- TexTools.kt、WorkExam.kt：同样使用旧 PySandbox，迁移必须验证功能兼容。
-- 旧路径保留，不声称已实现零信任。
+- 与 FDS 同一 UID 的 :py 进程（PySandboxService、Chaquopy）已从主应用删除。所有 Python 只经 PySandbox.kt → PyBox 在系统 WebView 的隔离进程里运行。
+- 系统 WebView 版本过低时明确提示更新，不改用别的运行方式。不得为兼容旧系统恢复同 UID 的进程。
+- security-python-worker 是独立的实验组件，仍使用 Chaquopy，不随主应用发布。
 
 ## 本轮运行时验收
 

@@ -55,7 +55,7 @@ internal object FdsScript {
 
     fun run(c: Context, job: Job, totalMs: Long, host: Host): JsonObject {
         val calls = java.util.concurrent.atomic.AtomicInteger()
-        val r = PySandbox.run(c, job.root, job.main, totalMs, { tool, args -> step(host, tool, args, calls) }, host::stopped, inlineSource = job.source, isolatedOnly = true)
+        val r = PySandbox.run(c, job.root, job.main, totalMs, { tool, args -> step(host, tool, args, calls) }, host::stopped, inlineSource = job.source)
         return result(r)
     }
 

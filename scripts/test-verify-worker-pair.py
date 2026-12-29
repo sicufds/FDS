@@ -109,13 +109,13 @@ class VerifierTest(unittest.TestCase):
                     if mixed:
                         z.writestr("lib/x86_64/libpython3.12.so", b"fixture")
             fixture("arm64-v8a", PIN)
-            v.abi_and_pin(apk, PIN)
+            v.abi_and_pin(apk, PIN, True)
             for abi, pin, mixed in (("x86_64", PIN, False),
                                     ("arm64-v8a", KEY, False),
                                     ("arm64-v8a", PIN, True)):
                 fixture(abi, pin, mixed)
                 with self.assertRaises(SystemExit):
-                    v.abi_and_pin(apk, PIN)
+                    v.abi_and_pin(apk, PIN, True)
 
 if __name__ == "__main__":
     unittest.main()

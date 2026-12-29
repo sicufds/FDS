@@ -117,6 +117,8 @@ class StorageDeviceTest {
     @Test fun interruptedPythonRetryPreservesManualEditAcrossProcessBoundary() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         assertEquals("app.fds.android.securitytest", ctx.packageName)
+        // 只在系统隔离进程里跑 Python；没有隔离环境的旧系统不运行
+        org.junit.Assume.assumeTrue(app.fds.core.isolation.PyBox.maybe)
         val ws = File(ctx.filesDir, "code_ws").canonicalFile
         val dir = File(ws, "retry-" + UUID.randomUUID())
         val task = checkNotNull(Grants.beginTask { Scope.of("file.read:*") })

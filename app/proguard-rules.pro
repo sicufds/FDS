@@ -7,7 +7,6 @@
 -keep class app.fds.** { *; }
 
 # 会被原生库（C++）按名字回调的 Java 类：整包保留
--keep class com.chaquo.python.** { *; }
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keep class org.nehuatl.** { *; }
 -keep class com.rnllama.** { *; }

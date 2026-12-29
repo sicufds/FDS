@@ -20,6 +20,13 @@ class AppDataPathTest {
         for (p in listOf("Android", "/sdcard/Android/data", "Android/system/com.a.b", "Android/data/../../x", "Android/data/com.a.b/../com.c.d/x", "Android/data/com a", "Android/data/\$(id).b/x")) assertThrows(p, ToolException::class.java) { AppDataPath.of(p) }
     }
 
+    @Test fun packsInsideAnInstalledAppUseTheSameToolAsFileRead() {
+        go("archive.inspect", """{"path":"安装包:com.a.b/assets/x.npk","entry":"id:3","limit":2}""")!!.let { (t, a) -> assertEquals("device.apk_asset", t); assertEquals(j("""{"package":"com.a.b","path":"assets/x.npk","entry":"id:3","limit":2}"""), a) }
+        go("archive.extract", """{"path":"安装包：com.a.b/assets/x.npk","ids":[1,2],"out":"files/x"}""")!!.let { (t, a) -> assertEquals("device.apk_asset", t); assertEquals(j("""{"package":"com.a.b","path":"assets/x.npk","ids":[1,2],"out":"files/x","save":true}"""), a) }
+        assertTrue("archive.extract" in bad("archive.rebuild", """{"path":"安装包:com.a.b/assets/x.npk"}""")); assertTrue("apk_resources" in bad("archive.inspect", """{"path":"安装包:com.a.b"}"""))
+        assertNull(go("archive.inspect", """{"path":"files/x.npk"}"""))
+    }
+
     @Test fun everydayToolsLeadToTheRightOne() {
         assertNull(go("fs.list", """{"path":"Download"}""")); assertNull(go("fs.copy", """{"from":"a","to":"b"}""")); assertNull(go("calc.eval", """{"expr":"1"}"""))
         go("fs.list", """{"path":"/sdcard/Android/data/com.a.b","offset":200}""")!!.let { (t, a) -> assertEquals("appdata.read", t); assertEquals(j("""{"action":"list","package":"com.a.b","area":"data","path":"","offset":200}"""), a) }

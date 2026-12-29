@@ -3,25 +3,6 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.chaquo.python")
-}
-
-// 内置 Python（用来让 AI 写、跑、测试 Python 代码）。手机上用 Python 3.12；打包机器用自带的 python3 下载第三方库。
-chaquopy {
-    sourceSets.getByName("main") {
-        srcDir(rootProject.file("shared/python").absolutePath)
-    }
-    defaultConfig {
-        version = "3.12"
-        // 打包机器上装哪个 python3 就用哪个（只用来下载和整理第三方库，不要求和手机上的 3.12 同一个小版本）
-        buildPython("python3")
-        // 处理常见文件格式：Excel、PDF、图片（都在手机上本地处理，不联网）
-        pip {
-            install("openpyxl")
-            install("pypdf")
-            install("Pillow")
-        }
-    }
 }
 
 // Explicit disposable security profile: separate package; ARM64 only by opt-in for private device testing.
@@ -89,8 +70,8 @@ android {
         // 最低版本暂定 Android 10（API 29），Phase 0 兼容性测试后再最终确定
         minSdk = 30
         targetSdk = 35
-        versionCode = 609
-        versionName = "1.9.344"
+        versionCode = 610
+        versionName = "1.9.345"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Phones are 64-bit ARM; leaving out the other CPU types keeps the text-recognition library from bloating the APK.
         ndk {
