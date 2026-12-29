@@ -35,7 +35,7 @@ class PluginFilesTest {
     @Test fun badZipsLeaveNothingBehind() {
         fun open(z: File) = no("fileUnpack") { put("path", z.path); put("to", "$home/back") }
         for (n in listOf("../跑出去.txt", "/绝对.txt", "a/../../b", "C:\\x.txt", "a\\..\\..\\b", "坏\n名")) assertTrue(n, open(zip("bad.zip", listOf("好.txt" to "1", n to "2"))).contains("不安全"))
-        assertTrue(open(zip("two.zip", listOf("a.txt" to "1", "A.TXT" to "2"))).contains("重名")); assertTrue(open(file("not.zip", "不是压缩包")).contains("打不开")); assertTrue(open(zip("none.zip", listOf("空/" to ""))).contains("空的"))
+        assertTrue(open(zip("two.zip", listOf("a.txt" to "1", "A.TXT" to "2"))).contains("重名")); assertTrue(open(file("not.zip", "不是压缩包")).contains("无法打开")); assertTrue(open(zip("none.zip", listOf("空/" to ""))).contains("空的"))
         assertTrue(File(home, "back").list().orEmpty().isEmpty()); assertFalse(File(home, "跑出去.txt").exists())
         val z = zip("ok.zip", listOf("a.txt" to "1")); stop = true; assertEquals("已停止", open(z)); assertTrue(File(home, "back").list().orEmpty().isEmpty()); stop = false
         // 中文 Windows 打的包，名字是 GBK
@@ -50,13 +50,13 @@ class PluginFilesTest {
         val u = act("fileUnpack") { put("path", path); put("to", "$home/back") }; assertEquals("$home/back/方案", u.s("path")); assertTrue("只问解到哪里", "paths" !in steps.last() && "方案.zip" in steps.last())
         assertEquals("$home/存/方案.zip", act("fileKeep") { put("path", path); put("to", "$home/存") }.jsonPrimitive.content); assertEquals("2", act("filePack") { put("to", "$home/b"); putJsonArray("items") { addJsonObject { put("path", path) }; addJsonObject { put("name", "n.txt"); put("text", "") } } }.s("count"))
         assertTrue(no("filePick") { put("type", "model") }.contains(".onnx")); assertTrue(no("filePick") { put("type", "视频") }.contains("image")); chosen = { emptyList() }; assertEquals("[]", act("filePick") { putJsonArray("type") { add(".JSON") } }.toString()); assertEquals("pick */* false", steps.last())
-        assertTrue(no("fileShare") { putJsonArray("paths") { add(path) } }.contains("save")); assertNull(f.mine("/sdcard/a")); assertTrue(no("fileText") { put("path", "picked:99/x") }.contains("再选一次")); f.close(); assertTrue(no("fileText") { put("path", path) }.contains("再选一次")); assertFalse(File(home, "picked").exists())
+        assertTrue(no("fileShare") { putJsonArray("paths") { add(path) } }.contains("save")); assertNull(f.mine("/sdcard/a")); assertTrue(no("fileText") { put("path", "picked:99/x") }.contains("重新选择")); f.close(); assertTrue(no("fileText") { put("path", path) }.contains("重新选择")); assertFalse(File(home, "picked").exists())
     }
 
     @Test fun sharingAndMistakes() {
         act("fileShare") { putJsonArray("paths") { add("/sdcard/a.zip") } }; act("fileShare") { putJsonArray("paths") { add("/sdcard/a"); add("/sdcard/b") } }; assertEquals(listOf("""fs.share {"path":"/sdcard/a.zip"}""", """fs.share {"paths":["/sdcard/a","/sdcard/b"]}"""), steps.takeLast(2))
         fun pack(vararg n: String) = no("filePack") { put("to", "$home/a.zip"); putJsonArray("items") { n.forEach { addJsonObject { put("name", it); put("text", "1") } } } }
-        assertTrue(pack("a", "A").contains("都叫")); assertTrue(pack("../a").contains("不能当文件名")); assertTrue(pack().contains("1 到 200")); assertTrue(no("filePack") { put("to", "$home/a.zip"); putJsonArray("items") { addJsonObject { put("text", "1") } } }.contains("name")); assertFalse(File(home, "a.zip").exists())
+        assertTrue(pack("a", "A").contains("同名项")); assertTrue(pack("../a").contains("不能当文件名")); assertTrue(pack().contains("1 到 200")); assertTrue(no("filePack") { put("to", "$home/a.zip"); putJsonArray("items") { addJsonObject { put("text", "1") } } }.contains("name")); assertFalse(File(home, "a.zip").exists())
         assertEquals("文件_a_.txt", PluginPick.clean("文件/a?.txt")); assertEquals("文件", PluginPick.clean("..")); assertEquals("htaccess", PluginPick.clean(".htaccess")); assertTrue(PluginPick.clean("长".repeat(300) + ".onnx").let { it.endsWith(".onnx") && it.toByteArray().size < 170 })
         val m = PluginManifest("x", "a", "b", 1, setOf(PluginPermission.FILES), emptySet()); for (t in listOf("fs.pack", "fs.unpack", "fs.keep", "fs.text_read")) { assertNull(m.refuse(t, JsonObject(emptyMap()))); assertNotNull(m.copy(permissions = emptySet()).refuse(t, JsonObject(emptyMap()))) }
     }

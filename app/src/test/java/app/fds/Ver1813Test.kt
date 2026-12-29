@@ -16,7 +16,7 @@ class Ver1813Test {
         assertTrue(shown.contains("📎 设定.docx、表.xlsx"))
         assertFalse(shown.contains("inbox.read"))
         assertEquals("", ChatView.attachNote(emptyList()))
-        assertTrue(ChatView.userText("【AI 出门玩】现在是你自己的自由时间").startsWith("（交给她的任务"))
+        assertTrue(ChatView.userText("【AI 出门玩】现在是你自己的自由时间").startsWith("（移交的任务"))
         assertTrue(ChatView.userText("啊".repeat(500)).length <= 401)
         assertTrue(ChatView.isProactive("（九条霜月 主动来找你，发了一条消息）"))
         assertFalse(ChatView.isProactive("今天好累"))

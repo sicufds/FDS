@@ -72,13 +72,13 @@ class PyTreeTest {
     @Test fun someoneElsesWorkIsNotOverwritten() {
         val root = tmp.newFolder("ws"); put(root, "a.txt", "1"); val t = PyTree.scan(root); val w = { p: String -> change("""{"size":1,"list":[{"k":"write","p":"$p","at":0,"n":1}]}""") }
         put(root, "a.txt", "别人写的"); put(root, "b.txt", "别人新建的")
-        refused("被他人改过") { PyTree.apply(t, w("a.txt"), byteArrayOf(65)) { null } }; refused("被他人新建") { PyTree.apply(t, w("b.txt"), byteArrayOf(65)) { null } }
+        refused("被其他操作修改") { PyTree.apply(t, w("a.txt"), byteArrayOf(65)) { null } }; refused("被其他操作创建") { PyTree.apply(t, w("b.txt"), byteArrayOf(65)) { null } }
         assertEquals(listOf("a.txt=别人写的", "b.txt=别人新建的"), files(root))
     }
 
     @Test fun aLyingSandboxCannotEscape() {
-        for (p in listOf("../x", "/etc/x", "a/../../x", "a//b", ".", "a/.git/config", "a\\nb", "a\\\\b")) refused("不能用") { PyTree.parse("""{"size":1,"list":[{"k":"write","p":"$p","at":0,"n":1}]}""") }
-        refused("对不上") { PyTree.parse("""{"size":1,"list":[{"k":"write","p":"a","at":0,"n":9}]}""") }; refused("超过") { PyTree.parse("""{"size":99999999999,"list":[]}""") }
-        val t = PyTree.scan(tmp.newFolder("ws")); refused("对不上") { PyTree.apply(t, change("""{"size":0,"list":[{"k":"move","p":"a","from":"别处"}]}"""), ByteArray(0)) { null } }
+        for (p in listOf("../x", "/etc/x", "a/../../x", "a//b", ".", "a/.git/config", "a\\nb", "a\\\\b")) refused("无效") { PyTree.parse("""{"size":1,"list":[{"k":"write","p":"$p","at":0,"n":1}]}""") }
+        refused("不一致") { PyTree.parse("""{"size":1,"list":[{"k":"write","p":"a","at":0,"n":9}]}""") }; refused("超过") { PyTree.parse("""{"size":99999999999,"list":[]}""") }
+        val t = PyTree.scan(tmp.newFolder("ws")); refused("不一致") { PyTree.apply(t, change("""{"size":0,"list":[{"k":"move","p":"a","from":"别处"}]}"""), ByteArray(0)) { null } }
     }
 }

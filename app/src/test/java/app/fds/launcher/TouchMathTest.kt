@@ -40,9 +40,9 @@ add device 3: /dev/input/event1
         TouchMath.why(no + no, emptyList()).let { assertTrue(it, "不让" in it && "被拒绝 2 个" in it) }
         TouchMath.why("", emptyList()).let { assertTrue(it, "能看到 0 个" in it) }
         TouchMath.why(list, listOf("open failed: EACCES (Permission denied)")).let { assertTrue(it, "认出了" in it && "EACCES" in it) }
-        TouchMath.why(list.replace("ABS_MT_SLOT ", "ABS_X "), emptyList()).let { assertTrue(it, "touchpanel 缺 ABS_MT_SLOT" in it && "认不出" in it) }
+        TouchMath.why(list.replace("ABS_MT_SLOT ", "ABS_X "), emptyList()).let { assertTrue(it, "touchpanel 缺 ABS_MT_SLOT" in it && "无法识别" in it) }
         TouchMath.why(list.replace("INPUT_PROP_DIRECT", "INPUT_PROP_POINTER"), emptyList()).let { assertTrue(it, "触摸板" in it) }
-        TouchMath.why(list.replace("ABS_MT_", "ABS_"), emptyList()).let { assertTrue(it, "gpio-keys" in it && "没有找到" in it) }
+        TouchMath.why(list.replace("ABS_MT_", "ABS_"), emptyList()).let { assertTrue(it, "gpio-keys" in it && "未找到" in it) }
         // 传回去的那条线最多 1000 字节
         assertTrue(TouchMath.why(list.replace("ABS_MT_SLOT ", "ABS_X ").repeat(9), emptyList()).take(300).toByteArray().size <= 1000)
     }

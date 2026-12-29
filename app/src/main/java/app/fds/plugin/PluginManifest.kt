@@ -38,7 +38,7 @@ data class PluginManifest(val id: String, val title: String, val summary: String
      * 始终不给的只有两类：换成别的智能体的身份去做事，和自己给自己要权限。
      */
     fun refuse(tool: String, args: JsonObject): String? {
-        fun need(p: PluginPermission) = if (p in permissions) null else "这个插件没有申请「${p.label}」权限。写插件的人要在「设置」里勾上，再运行。"
+        fun need(p: PluginPermission) = if (p in permissions) null else "该插件未申请「${p.label}」权限。请由插件作者在「设置」中开启后运行。"
         return when {
             tool in OTHERS -> "这项能力会用其他智能体的身份做事，插件不能用。"
             tool in ASKING -> "插件不能自行申请权限。级别由用户在插件页的「信任级别」中调整。"
@@ -54,7 +54,7 @@ data class PluginManifest(val id: String, val title: String, val summary: String
                 when {
                     host == null -> "网址格式不对。"
                     sites.any { host == it || host.endsWith(".$it") } -> null
-                    else -> "这个插件没有申请访问 $host。写插件的人要在「设置」的「联网的网站」里加上它，再运行。"
+                    else -> "该插件未申请访问 $host。请由插件作者在「设置」的「可访问的网站」中添加后运行。"
                 }
             }
             tool !in app.fds.core.cage.ToolEffects.ids -> "FDS 没有名为 $tool 的工具。可用 await fds.tools(\"词\") 查询。"

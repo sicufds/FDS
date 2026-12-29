@@ -8,7 +8,7 @@ import org.junit.Test
 class WebBrainNoticeTest {
     @Test fun stopAndErrorRepliesAreNotices() {
         assertTrue(WebBrainBackend.isNotice("已停止"))
-        assertTrue(WebBrainBackend.isNotice(" 出错了，已停止 "))
+        assertTrue(WebBrainBackend.isNotice(" 发生错误，已停止 "))
         assertTrue(WebBrainBackend.isNotice("连接 AI 失败：超时"))
         assertTrue(WebBrainBackend.isNotice(""))
     }

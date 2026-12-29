@@ -820,7 +820,7 @@ fun LookPicker() {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for ((id, label) in listOf("paper" to "浅色", "night" to "深色", "system" to "跟随系统")) {
                 TextButton(onClick = { Look.set(c, id) }) {
-                    Text((if (Look.mode == id) "✦ " else "") + label,
+                    Text((if (Look.mode == id) "✓ " else "") + label,
                         color = if (Look.mode == id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

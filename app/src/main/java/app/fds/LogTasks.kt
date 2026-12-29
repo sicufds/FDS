@@ -21,10 +21,10 @@ object LogTasks {
         // 1.9.114：任务在「AI 回复 / 本次用量」那一行就结束了；后面外部连接的零散记录不算进用时（以前 24 秒的任务会显示 106 分钟）
         val end: String get() = (if (plugin.isNotEmpty()) closing ?: entries.lastOrNull() else entries.lastOrNull { it.text.startsWith("AI 回复：") || it.text.startsWith("本次用量") } ?: entries.lastOrNull())?.stamp ?: ""
         val seconds: Long get() = span(start, end)
-        val asks: Int get() = entries.count { it.text.contains("次问 AI：") }
+        val asks: Int get() = entries.count { it.text.contains("次请求 AI：") || it.text.contains("次问 AI：") }
         val calls: Int get() = entries.count { it.text.contains("AI 请求：") }
-        val fails: Int get() = entries.count { it.text.contains(" → 失败") || it.text.contains(" → 等待超时") || it.text.contains(" → 已拒绝") }
-        val approvals: Int get() = (entries.count { it.text.contains("等待你批准：") } - entries.count { it.text.startsWith("已自动同意") }).coerceAtLeast(0)
+        val fails: Int get() = entries.count { it.text.contains(" → 失败") || it.text.contains(" → 等待超时") || it.text.contains(" → 没等到") || it.text.contains(" → 已拒绝") }
+        val approvals: Int get() = (entries.count { it.text.contains("等待批准：") || it.text.contains("等待你批准：") } - entries.count { it.text.startsWith("已自动同意") }).coerceAtLeast(0)
         val result: String get() = if (plugin.isNotEmpty()) closing?.text?.removePrefix("「$plugin」$PLUGIN_END")?.trim() ?: "" else entries.lastOrNull { it.text.startsWith("AI 回复：") }?.text?.removePrefix("AI 回复：")?.trim() ?: ""
         val usage: String get() = entries.lastOrNull { it.text.startsWith("本次用量") }?.text?.trim() ?: ""
     }

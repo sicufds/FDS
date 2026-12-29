@@ -32,8 +32,8 @@ class TensorsTest {
     }
 
     @Test fun shapesThatAreNotPicturesAreExplained() {
-        no("不是一张图") { Tensors.picture(two, Spec("x", "float32", longArrayOf(1, 10)), Tensors.Look()) }
-        no("颜色排在哪一维") { Tensors.picture(two, Spec("x", "float32", longArrayOf(1, 7, 8, 9)), Tensors.Look()) }
+        no("不是图像") { Tensors.picture(two, Spec("x", "float32", longArrayOf(1, 10)), Tensors.Look()) }
+        no("颜色所在维度") { Tensors.picture(two, Spec("x", "float32", longArrayOf(1, 7, 8, 9)), Tensors.Look()) }
         no("暂不支持") { Tensors.picture(two, Spec("x", "string", longArrayOf(1, 3, 1, 2)), Tensors.Look()) }
         no("要 6 个数") { Tensors.numbers(Spec("x", "float32", longArrayOf(1, 6)), ByteArray(20), longArrayOf(1, 6)) }
         no("要的形状是") { Tensors.numbers(Spec("x", "float32", longArrayOf(1, 6)), ByteArray(24), longArrayOf(2, 3)) }

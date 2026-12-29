@@ -118,7 +118,7 @@ class PluginToolsTest {
     @Test fun theGuideItGetsIsTrue() {
         val example = PluginMaker.HOW.lines().single { it.startsWith("tool(") }; assertEquals(listOf("word_count"), menu(example).tools.map { it.name }); assertEquals("""{"count":2}""", use(example, "word_count", """{"text":"你好"}""").value)
         val book = File("src/main/assets/plugin-guide.md").readText()
-        assertTrue("连续看画面" in PluginMaker.section(book, "画面")!!.lines().first()); assertTrue(PluginMaker.section(book, "压缩包")!!.isNotEmpty()); assertNull(PluginMaker.section(book, "没有的词呀")); assertTrue(PluginMaker.titles(book).size > 20)
+        assertTrue("连续读取画面" in PluginMaker.section(book, "画面")!!.lines().first()); assertTrue(PluginMaker.section(book, "压缩包")!!.isNotEmpty()); assertNull(PluginMaker.section(book, "没有的词呀")); assertTrue(PluginMaker.titles(book).size > 20)
         // 说明书里声明工具的例子都要能读出来
         val shown = GuidePart.parse(book).filter { it.kind == GuidePart.Kind.CODE && PluginTools.mentions(it.text) }; assertTrue(shown.isNotEmpty()); for (g in shown) menu(g.text).let { assertEquals(g.text, "", it.error); assertTrue(it.tools.isNotEmpty()) }
     }

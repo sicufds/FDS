@@ -40,6 +40,6 @@ class TaskChangesTest {
 
     @Test fun summaryCountsDistinctFiles() {
         val s = TaskChanges.summary(listOf(t("a", 1, n = 2), t("b", 2, n = 2)))
-        assert(s.startsWith("这次改了 2 个文件")) { s }
+        assert(s.startsWith("本次改动 2 个文件")) { s }
     }
 }

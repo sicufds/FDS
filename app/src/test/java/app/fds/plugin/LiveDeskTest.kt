@@ -58,7 +58,7 @@ class LiveDeskTest {
     @Test fun mistakesAreExplained() {
         assertTrue(no("""{"op":"find","id":$pic,"color":"红色"}""").contains("#ff3b30")); assertTrue(no("""{"op":"find","id":$pic,"color":"#fff","area":[1,2]}""").contains("四个数字"))
         assertTrue(no("""{"op":"find","id":$pic,"color":"#fff","area":[9,0,3,5]}""").contains("右边要比左边大")); assertTrue(no("""{"op":"next"}""").contains("watch()"))
-        assertTrue(no("""{"op":"match","id":$pic}""").contains("不见了")); assertTrue(no("""{"op":"cut","id":$pic}""").contains("剪哪一块")); assertTrue(no("""{"op":"cut","id":$pic,"area":[900,900,950,950]}""").contains("外面"))
+        assertTrue(no("""{"op":"match","id":$pic}""").contains("已不存在")); assertTrue(no("""{"op":"cut","id":$pic}""").contains("截取区域")); assertTrue(no("""{"op":"cut","id":$pic,"area":[900,900,950,950]}""").contains("外面"))
         assertEquals("您未同意共享屏幕。", no("""{"op":"open"}""")); assertTrue(no("""{"op":"open","scale":20}""").contains("1 到 8")); assertTrue(no("""{"op":"pixels","id":$pic,"width":9000,"height":9000}""").contains("400 万"))
         repeat(499) { desk.keep(Frame(1, 1, IntArray(1))) }; assertTrue(no("""{"op":"cut","id":$pic,"area":[0,0,10,10]}""").contains("drop"))
     }

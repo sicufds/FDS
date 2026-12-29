@@ -74,7 +74,7 @@ object ChatView {
     fun attachNote(names: List<String>): String =
         if (names.isEmpty()) "" else "\n（附件在收集箱（输入筐）：" + names.joinToString("、") + "。先用 inbox.read 读）"
 
-    fun isProactive(task: String) = task.startsWith("（") && task.contains("主动发起")
+    fun isProactive(task: String) = task.startsWith("（") && task.contains("主动来找你")
 
     /** 1.9.11：“过程”那一行的字。 */
     fun processLabel(steps: Int, said: Int): String =

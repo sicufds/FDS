@@ -25,10 +25,10 @@ class Ver180Test {
         assertEquals(listOf("https://b", "https://a"), CloudAccount.order(bases, "https://b"))
         assertEquals(bases, CloudAccount.order(bases, "https://gone"))
         assertEquals(bases, CloudAccount.order(bases, null))
-        assertTrue(CloudAccount.explain(null).contains("连不上"))
-        assertTrue(CloudAccount.explain(CloudAccount.Reply(429, "{\"error\":\"rate_limited\"}")).contains("过多次"))
+        assertTrue(CloudAccount.explain(null).contains("无法连接"))
+        assertTrue(CloudAccount.explain(CloudAccount.Reply(429, "{\"error\":\"rate_limited\"}")).contains("次数过多"))
         assertTrue(CloudAccount.explain(CloudAccount.Reply(403, "{\"error\":\"not_human\"}")).contains("人机验证"))
-        assertTrue(CloudAccount.explain(CloudAccount.Reply(401, "{}")).contains("恢复码不对"))
+        assertTrue(CloudAccount.explain(CloudAccount.Reply(401, "{}")).contains("恢复码错误"))
         assertTrue(CloudAccount.Reply(404, "").reached)
         assertFalse(CloudAccount.Reply(502, "").reached)
     }

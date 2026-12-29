@@ -127,8 +127,8 @@ class CodeWriteTool(private val context: Context) : Tool {
         val path = wsArg(arguments, "path").orEmpty()
         val content = wsArg(arguments, "content") ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "content 不能为空")
         // 1.9.37：历史里缩短过的参数被模型照抄回来（会变成语法错误），直接拦下并说清楚
-        if (content.contains("这一步已做完，原文")) throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
-            "content 里有「…（这一步已做完，原文…省略）」，这是历史记录中的省略号，不是代码。请把完整的代码重新写出来（或先 code.read 读原文件）。")
+        if (content.contains("这一步已经做完，原文")) throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
+            "content 里有「…（这一步已经做完，原文…省略）」，这是历史记录中的省略号，不是代码。请把完整的代码重新写出来（或先 code.read 读原文件）。")
         val f = CodeWorkspace.resolve(context, path)
         val files = CodeWorkspace.all(context)
         val own = app.fds.Workspaces.currentIsExternal(context)   // 用户划给它的工作区：不设上限
@@ -367,7 +367,7 @@ internal class CodeExecTool(private val context: Context) : Tool, FdsScript.Runn
         if (mainName.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "main 和 code 至少给一个")
         val inline = wsArg(arguments, "code")?.takeIf { it.isNotBlank() }
         inline?.let { src ->
-            if (src.contains("这一步已做完，原文")) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "code 里有历史记录的省略号，请写完整代码")
+            if (src.contains("这一步已经做完，原文")) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "code 里有历史记录的省略号，请写完整代码")
             if (!mainName.endsWith(".py")) {
                 val f = CodeWorkspace.resolve(context, mainName); f.parentFile?.mkdirs(); f.writeText(src)
             }

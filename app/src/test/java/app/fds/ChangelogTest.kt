@@ -62,7 +62,7 @@ class CrashTextTest {
     @Test fun keepsCauseAndVersion() {
         val e = RuntimeException("外层", IllegalStateException("里面出错"))
         val t = CrashText.of(e, "1.4.4")
-        assertTrue(t.startsWith("FDS 1.4.4 闪退"))
+        assertTrue(t.startsWith("FDS 1.4.4 异常退出"))
         assertTrue(t.contains("java.lang.RuntimeException: 外层"))
         assertTrue(t.contains("原因：java.lang.IllegalStateException: 里面出错"))
         assertTrue(t.length <= 4000)

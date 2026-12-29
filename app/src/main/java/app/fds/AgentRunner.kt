@@ -667,7 +667,7 @@ class AgentRunner(
             val outingTask = bench
             val devOn = !chatOnly && app.fds.tools.dev.DevMode.on(prefs) && !task.startsWith(Checkpoint.RESUME_TAG) && !outingTask
             val baseTask = if (devOn) app.fds.tools.dev.DevMode.wrap(task, app.fds.tools.dev.DevMode.repo(prefs)) else task
-            if (devOn) log.add("开发模式：目标仓库 " + app.fds.tools.dev.DevMode.repo(prefs).ifEmpty { "（未填，会先问你）" })
+            if (devOn) log.add("开发模式：目标仓库 " + app.fds.tools.dev.DevMode.repo(prefs).ifEmpty { "（未填写，将先询问）" })
             var runTask = baseTask
             // 配方：同样的话做成功过，先照上次的步骤做；这时不再做方案、不开议会、不派团队（体检、出门玩、接着做、开发模式不用配方）
             val plainTask = !bench && !outingTask && !task.startsWith(Checkpoint.RESUME_TAG) && !devOn
@@ -683,7 +683,7 @@ class AgentRunner(
             // 你自己已经写好了步骤：不再开方案和议会，直接照着做
             val stepsGiven = !devOn && plainTask && recipe == null && TaskShape.stepsGiven(task)
             if (stepsGiven && (prefs.getBoolean("work_mode", false) || prefs.getBoolean(app.fds.team.Council.PREF_ON, false)))
-                log.add("你已写好了步骤：跳过方案和议会，直接照着做")
+                log.add("任务已包含具体步骤：跳过方案和议会，直接执行")
             if (((prefs.getBoolean("work_mode", false) && !outingTask) || devOn) && recipe == null && !stepsGiven && !chatMode) {
                 val plan = try { workPlan(baseTask, history, { mk() }, onEvent) } catch (e: Throwable) { "" }
                 if (plan == null) {

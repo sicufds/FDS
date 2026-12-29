@@ -17,7 +17,7 @@ android {
         versionName = "1.0"
     }
 
-    // 正式签名钥匙来自仓库 Secrets（不存在仓库里）。没配置时用 Android 临时测试签名。
+    // 正式签名密钥来自仓库 Secrets（不存在仓库里）。没配置时用 Android 临时测试签名。
     val ks = rootProject.file("release.keystore")
     val ksPass = System.getenv("APP_KS_PASS")
     if (ks.exists() && !ksPass.isNullOrEmpty()) {

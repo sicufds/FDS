@@ -71,8 +71,8 @@ object AiTerminal {
     }
 
     fun skipEvent(line: String): Boolean =
-        line.startsWith("AI 请求：") || line.startsWith("等待你批准：") || line.startsWith("脚本第 ") ||
-            line.startsWith("收到你的补充：") || (line.contains(" → ") && !line.startsWith("AI "))
+        line.startsWith("AI 请求：") || line.startsWith("等待批准：") || line.startsWith("脚本第 ") ||
+            line.startsWith("已收到补充内容：") || (line.contains(" → ") && !line.startsWith("AI "))
 
     fun clear() = synchronized(lock) { lines.clear(); version++ }
 

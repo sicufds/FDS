@@ -14,7 +14,7 @@ class TaskConsoleTest {
         var s = TaskConsole.snapshot()
         assertEquals("整理下载文件夹", s.goal)
         assertEquals("fs.list", s.current!!.tool)
-        TaskConsole.feed("等待你批准：移动 3 个文件")
+        TaskConsole.feed("等待批准：移动 3 个文件")
         s = TaskConsole.snapshot()
         assertNotNull(s.pending)
         TaskConsole.feed("fs.move → 失败（target_not_allowed）：不能动")

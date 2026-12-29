@@ -180,16 +180,16 @@ internal object BrowserCheck {
             Thread.sleep(3_000); assertTrue("still there", part(0xe08020) > 35)
             fun hint(t: String): Boolean { val q = ArrayDeque(ui.windows.mapNotNull { it.root }); while (q.isNotEmpty()) { val n = q.removeFirst(); if (n.hintText?.toString()?.contains(t) == true) return true; for (i in 0 until n.childCount) n.getChild(i)?.let(q::add) }; return false }
             onMain { p.web.evaluateJavascript("document.getElementById('p').focus()") { } }; wait("dots for a password", 8_000) { hint("填密码") }
-            onMain { p.web.evaluateJavascript("document.getElementById('t').focus()") { } }; wait("plain again", 8_000) { hint("再在这里打字") }
+            onMain { p.web.evaluateJavascript("document.getElementById('t').focus()") { } }; wait("plain again", 8_000) { hint("点击网页输入框") }
             // 键盘出来：打字的框整个在键盘上面，网页还看得见
             fun all() = sequence { val q = ArrayDeque(ui.windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNull { it.root }); while (q.isNotEmpty()) { val n = q.removeFirst(); yield(n); for (i in 0 until n.childCount) n.getChild(i)?.let(q::add) } }
-            fun typed() = all().firstOrNull { it.hintText?.toString()?.contains("再在这里打字") == true }?.let { android.graphics.Rect().also(it::getBoundsInScreen) }
+            fun typed() = all().firstOrNull { it.hintText?.toString()?.contains("点击网页输入框") == true }?.let { android.graphics.Rect().also(it::getBoundsInScreen) }
             val low = typed()!!; val t0 = android.os.SystemClock.uptimeMillis(); for ((a, d) in listOf(0 to 0L, 1 to 60L)) { val e = MotionEvent.obtain(t0, t0 + d, a, low.exactCenterX(), low.exactCenterY(), 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }; assertTrue(ui.injectInputEvent(e, true)); e.recycle(); Thread.sleep(60) }
             wait("the buttons make room for the keyboard", 15_000) { all().none { it.text?.toString() == "前往" } }; Thread.sleep(800)
             val keys = ui.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { android.graphics.Rect().also(it::getBoundsInScreen) }; val up = typed()!!; note("browser: field $low -> $up, keyboard $keys, page ${box()}")
             assertTrue("moved up", up.bottom < low.bottom - 50); assertTrue("above the keyboard", keys == null || up.bottom <= keys.top + 2 || keys.top == 0); assertTrue("page still there", box()!!.height() > 60)
             // 网页框里原有的字拿到下面来，能删能改；删光了也算；密码不拿下来，按删除键删
-            fun edit() = all().firstOrNull { it.hintText?.toString()?.let { h -> "再在这里打字" in h || "填密码" in h } == true }
+            fun edit() = all().firstOrNull { it.hintText?.toString()?.let { h -> "点击网页输入框" in h || "输入密码" in h } == true }
             fun shown() = edit()?.let { if (it.isShowingHintText) "" else it.text?.toString().orEmpty() }
             fun inPage(id: String) = p.js("JSON.stringify({v:document.getElementById('$id').value})").str("v")
             fun write(t: String) { assertTrue(edit()!!.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t) })); Thread.sleep(300); assertTrue(all().first { it.text?.toString() == "填进去" }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) }

@@ -268,7 +268,7 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                     onAsk(if (long) Projects.continuePrompt(p) else
                         "继续项目《" + p.title + "》：先用 project 工具 action=read 看清单，从第一个没完成的步骤开始做，每做完一步就用 action=step 更新状态和结果，" +
                             "中间产生的文字素材用 save_file 存进项目文件夹。遇到需要我亲自做的步骤、要付费或要登录的地方就停下来告诉我。")
-                }) { Text("✦ 由${PersonaStore.shown}继续") }
+                }) { Text("由${PersonaStore.shown}继续") }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     TextButton(onClick = { editing = "title"; editText = p.title }) { Text("修改标题") }
                     TextButton(onClick = { editing = "goal"; editText = p.goal }) { Text("修改目标") }
@@ -309,7 +309,7 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                                 if (pl.note.isNotBlank()) Text(pl.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(onClick = { editing = "private:" + pl.name; editText = p.privates[pl.name] ?: "" }) {
-                                Text(if (p.privates[pl.name].isNullOrBlank()) "独有信息" else "独有信息 ✦")
+                                Text(if (p.privates[pl.name].isNullOrBlank()) "独有信息" else "独有信息（已填写）")
                             }
                         }
                     }
@@ -327,12 +327,12 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                         TextButton(enabled = canAsk, onClick = { onAsk(Projects.reportPrompt(p)) }) { Text("生成玩家战报") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (p.group.isNotBlank()) TextButton(enabled = canAsk, onClick = { onAsk(Projects.groupRoundPrompt(p)) }) { Text("✦ 读取群消息并结算") }
+                        if (p.group.isNotBlank()) TextButton(enabled = canAsk, onClick = { onAsk(Projects.groupRoundPrompt(p)) }) { Text("读取群消息并结算") }
                         if (ps.isNotEmpty()) TextButton(enabled = canAsk, onClick = { onAsk(Projects.privatesPrompt(p)) }) { Text("生成玩家私信") }
                     }
                     OutlinedTextField(value = roundText, onValueChange = { roundText = it.take(4000) }, minLines = 2,
                         label = { Text("本回合玩家行动（可从群聊中粘贴）") }, modifier = Modifier.fillMaxWidth())
-                    TextButton(enabled = canAsk && roundText.isNotBlank(), onClick = { onAsk(Projects.roundPrompt(p, roundText.trim())); roundText = "" }) { Text("✦ 结算本回合") }
+                    TextButton(enabled = canAsk && roundText.isNotBlank(), onClick = { onAsk(Projects.roundPrompt(p, roundText.trim())); roundText = "" }) { Text("结算本回合") }
                 }
             }
 

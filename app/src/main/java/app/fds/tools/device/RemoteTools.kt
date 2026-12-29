@@ -25,7 +25,7 @@ import kotlinx.serialization.json.*
 private fun admitted(c: Context) {
     val who = CageRuntime.caller()?.subject; val app = c.applicationContext as? FdsApp
     if (RemoteCaller.active || who == null || !who.startsWith("local:") || Plugins.isRole(who.removePrefix("local:")) || app?.runner?.running != true || app.runner.far)
-        throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "只有你本人在这台手机上发起的任务，才能让另一台手机干活。外部 AI 要控制那台手机，请直接和它配对。")
+        throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "只有你本人在这台手机上发起的任务，才能控制另一台手机。外部 AI 要控制那台手机，请直接和它配对。")
 }
 
 class RemoteListTool(private val context: Context) : Tool {
@@ -65,7 +65,7 @@ class RemoteRunTool(private val context: Context) : Tool {
             catch (e: LinkClient.Offline) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "「${row.name}」：" + e.message) } finally { Devices.restLater() }
         val marks = RemoteMarks.read(r.holds); val hidden = marks.any { it in RemoteMarks.PRIVATE }
         val saved = if (r.ok && r.image != null) try { save(row, r, marks) } catch (_: Exception) { "" } else null
-        val text = r.text + when (saved) { null -> ""; "" -> "\n有一张图片，但未能登记来源，未保存。"; else -> "\n图片存在这台手机的工作区：$saved" }
+        val text = r.text + when (saved) { null -> ""; "" -> "\n有一张图片，但未能登记来源，未保存。"; else -> "\n图片已保存到本机工作区：$saved" }
         // 明确没做成、原因里也没有隐私的，照普通失败报。没做完、说不清的要带上状态；带隐私的要先经过交付检查，不能走报错这条路
         if (!r.ok && !r.unsure && !hidden) throw ToolException(ErrorCodes.EXECUTION_FAILED, "「${row.name}」：" + text)
         return buildJsonObject { put("text", if (r.ok) text else "「${row.name}」：$text"); put("device", row.name); put("state", r.state); if (r.partial) put("partial", true)

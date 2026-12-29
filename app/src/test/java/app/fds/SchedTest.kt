@@ -11,9 +11,9 @@ class SchedTest {
     @Test fun aTaskCutOffHalfwayIsKeptAndNotRepeated() {
         val now = System.currentTimeMillis()
         val once = Sched.afterRestart(t(false, now - 5000, begun = now - 4000), now)
-        assertFalse(once.enabled); assertEquals(0L, once.begun); assertTrue(once.said, "做到一半" in once.said); assertEquals(0L, Sched.ring(once, now))
+        assertFalse(once.enabled); assertEquals(0L, once.begun); assertTrue(once.said, "执行过程中" in once.said); assertEquals(0L, Sched.ring(once, now))
         val daily = Sched.afterRestart(t(true, now - 5000, begun = now - 4000), now)
-        assertTrue(daily.enabled); assertTrue(daily.at > now); assertEquals(daily.at, Sched.ring(daily, now)); assertTrue("做到一半" in daily.said)
+        assertTrue(daily.enabled); assertTrue(daily.at > now); assertEquals(daily.at, Sched.ring(daily, now)); assertTrue("执行过程中" in daily.said)
         // 再启动一次，不会再报一遍，也不会变
         assertEquals(once, Sched.afterRestart(once, now)); assertEquals(daily.said, Sched.afterRestart(daily, now).said)
     }
@@ -23,9 +23,9 @@ class SchedTest {
         // 开机晚了两小时：都补上，一分钟后开始
         for (d in listOf(true, false)) { val a = Sched.afterRestart(t(d, now - 2 * hour), now); assertEquals(t(d, now - 2 * hour), a); assertEquals(now + 60_000, Sched.ring(a, now)) }
         // 每天的晚太久就等明天；只做一次的多等一阵，再晚就停着等用户决定
-        val daily = Sched.afterRestart(t(true, now - 4 * hour), now); assertTrue(daily.at > now && daily.enabled && "错过" in daily.said)
+        val daily = Sched.afterRestart(t(true, now - 4 * hour), now); assertTrue(daily.at > now && daily.enabled && "未执行" in daily.said)
         assertTrue(Sched.afterRestart(t(false, now - 4 * hour), now).said.isEmpty())
-        val once = Sched.afterRestart(t(false, now - 13 * hour), now); assertFalse(once.enabled); assertTrue("错过" in once.said)
+        val once = Sched.afterRestart(t(false, now - 13 * hour), now); assertFalse(once.enabled); assertTrue("未执行" in once.said)
         assertFalse(Sched.tooLate(t(true, 0), now))
         // 马上就到的不会被算成明天；旧版本的记录补上时间；停着的不动
         assertEquals(now + 3000, Sched.afterRestart(t(false, now + 3000), now).at); assertTrue(Sched.afterRestart(t(true, 0), now).at > now)

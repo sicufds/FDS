@@ -35,7 +35,7 @@ internal object AppDataCheck {
             write.execute(a("action" to "move", "path" to "files/deep/er/big.bin", "to" to "files/sub/moved.bin")); assertEquals("换了", sh("cat $home/files/sub/moved.bin")); write.execute(a("action" to "mkdir", "path" to "files/new"))
             assertTrue("同名" in why { write.execute(a("action" to "mkdir", "path" to "files/new")) }); assertTrue("没有这个" in why { read.execute(a("action" to "read", "path" to "files/none")) })
             delete.execute(a("path" to "files/sub")).let { assertEquals("换了", CodeWorkspace.resolve(c, (it["backup"] as JsonPrimitive).content + "/moved.bin").readText()) }; assertEquals("", sh("ls $home/files/sub"))
-            assertTrue("整个" in why { delete.execute(a("path" to "")) }); assertTrue(why { read.execute(JsonObject(mapOf("action" to JsonPrimitive("list"), "package" to JsonPrimitive(c.packageName)))) }.contains("FDS 自己")); assertTrue("银行" in why { read.execute(JsonObject(mapOf("action" to JsonPrimitive("list"), "package" to JsonPrimitive("com.eg.android.AlipayGphone")))) })
+            assertTrue("整个" in why { delete.execute(a("path" to "")) }); assertTrue(why { read.execute(JsonObject(mapOf("action" to JsonPrimitive("list"), "package" to JsonPrimitive(c.packageName)))) }.contains("FDS 自身")); assertTrue("银行" in why { read.execute(JsonObject(mapOf("action" to JsonPrimitive("list"), "package" to JsonPrimitive("com.eg.android.AlipayGphone")))) })
             assertTrue("交接用的文件夹都删了", File(FsGuard.root(), "Download").list().orEmpty().none { it.startsWith(".fds-swap") }); note("appdata: ok")
         } finally { sh("rm -r $home"); made.forEach { it.deleteRecursively() }; prefs.edit().apply { if (old == null) remove("files_mode") else putString("files_mode", old) }.commit() }
     }

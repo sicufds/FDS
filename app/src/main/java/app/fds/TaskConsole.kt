@@ -127,8 +127,8 @@ object TaskConsole {
                     current = it
                     add(it)
                 }
-                line.startsWith("等待你批准：") -> {
-                    val it = Item(now, "wait", current?.tool ?: "", line.removePrefix("等待你批准：").take(200))
+                line.startsWith("等待批准：") -> {
+                    val it = Item(now, "wait", current?.tool ?: "", line.removePrefix("等待批准：").take(200))
                     pending = it
                     add(it)
                 }

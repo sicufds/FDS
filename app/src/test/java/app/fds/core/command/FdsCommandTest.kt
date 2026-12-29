@@ -149,7 +149,7 @@ class FdsCommandTest {
     }
 
     @Test fun existingFolderIsFineButAFileInTheWayIsNot() {
-        val p = Phone(); assertTrue(good(p, "fds file mkdir -p /sdcard/Download/命令测试").contains("已经有了"))
+        val p = Phone(); assertTrue(good(p, "fds file mkdir -p /sdcard/Download/命令测试").contains("文件夹已存在"))
         assertTrue(bad(p, "fds file mkdir /sdcard/Download/命令测试/会议.txt").contains("同名文件"))
     }
 

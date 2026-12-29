@@ -26,8 +26,8 @@ class Ver179Test {
     @Test
     fun doneLineReadsWell() {
         assertEquals("", doneLine(0, 0, 5000))
-        assertEquals("用时 12 秒 · 问了 AI 1 次 · 没动手机", doneLine(1, 0, 12_400))
-        assertEquals("用时 1 分 05 秒 · 问了 AI 3 次 · 用了 4 次工具", doneLine(3, 4, 65_000))
+        assertEquals("用时 12 秒 · AI 请求 1 次 · 未操作手机", doneLine(1, 0, 12_400))
+        assertEquals("用时 1 分 05 秒 · AI 请求 3 次 · 工具调用 4 次", doneLine(3, 4, 65_000))
     }
 
     @Test

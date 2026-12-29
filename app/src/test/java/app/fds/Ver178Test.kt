@@ -18,7 +18,7 @@ class Ver178Test {
         AiTerminal.add("ok", "   ")
         AiTerminal.event("AI 请求：screen.tap {}")
         AiTerminal.event("screen.tap → 成功")
-        AiTerminal.event("等待你批准：点 7")
+        AiTerminal.event("等待批准：点 7")
         AiTerminal.event("交给「研究」角色（X）先查资料")
         val all = AiTerminal.all()
         assertEquals(3, all.size)

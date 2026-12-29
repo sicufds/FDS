@@ -60,8 +60,8 @@ class WorkflowRunsTest {
     }
 
     @Test fun everyWayOfNotFinishingIsAFailure() {
-        for (s in listOf("已停止。已完成的步骤已保留，发送「继续」可从断点恢复。", "已停止：这个智能体的权限刚刚变了", "这次没做成：连不上 AI 服务", "已经做了 20 步，你选择不继续（或没有回答）。",
-            "已经做了很久，你选择不继续（或没有回答）。", "做了 3 条后停下：你按了停止（已做的可以撤回）。", "已取消：这句话含敏感内容", Lines.dress("连接 AI 失败：连不上网"), Lines.dress("连接 AI 失败：余额不足"), Lines.dress("已停止"), Lines.noKey()))
+        for (s in listOf("已停止。已完成的步骤已保留，发送「继续」可从断点恢复。", "已停止：这个智能体的权限刚刚变了", "本次未完成：无法连接 AI 服务", "已执行 20 步，您选择不继续或未回答。",
+            "已执行较长时间，您选择不继续或未回答。", "已完成 3 条，随后停止：用户已停止（已完成的部分可撤回）。", "已取消：本条内容含敏感词", Lines.dress("连接 AI 失败：连不上网"), Lines.dress("连接 AI 失败：余额不足"), Lines.dress("已停止"), Lines.noKey()))
             assertEquals(s, true, WorkflowRuns.isFailureAnswer(s))
         for (s in listOf("已停止音乐播放，闹钟也关了。", "做了 3 条总结，都存好了。", "这次整理了 12 个文件。")) assertEquals(s, false, WorkflowRuns.isFailureAnswer(s))
     }

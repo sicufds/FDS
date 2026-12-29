@@ -240,7 +240,7 @@ class FsTxTest {
     @Test fun cardComesFromManifestAndFingerprintBindsIt() {
         val a = m(organize)
         val card = FsTx.card(a)
-        assertTrue(card.contains("放进回收站") && card.contains("Download/b.jpg"))
+        assertTrue(card.contains("移入回收站") && card.contains("Download/b.jpg"))
         assertTrue(card.contains("移动 3 个"))
         assertNotEquals(a.fingerprint, m(organize.replace("b.jpg", "c.pdf")).fingerprint)
         assertEquals(64, a.fingerprint.length)

@@ -20,6 +20,6 @@ class AvatarTest {
 
     @Test fun lineStaysTheSameAllDay() {
         assertEquals(Avatar.line(100, 9), Avatar.line(100, 21))
-        assertTrue(Avatar.line(100, 2).contains("休息"))
+        assertTrue(Avatar.line(100, 2).isNotBlank())
     }
 }

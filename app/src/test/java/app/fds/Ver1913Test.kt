@@ -12,7 +12,7 @@ class Ver1913Test {
     @Test
     fun stepsBecomePlainReports() {
         val w = AutoReport.line("code.write", buildJsonObject { put("path", "files/demo/main.py") })!!
-        assertEquals("正在写 main.py", w.second)
+        assertEquals("正在编写 main.py", w.second)
         assertTrue(AutoReport.line("web.search", buildJsonObject { put("query", "汇率") })!!.second.contains("汇率"))
         assertNull(AutoReport.line("screen.tap", buildJsonObject { }))
         // 写两个不同文件是两类，运行是另一类

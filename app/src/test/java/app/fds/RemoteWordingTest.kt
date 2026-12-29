@@ -20,7 +20,7 @@ class RemoteWordingTest {
         private fun c(a: JsonObject) = a["command"]!!.jsonPrimitive.content
         override fun describeAction(arguments: JsonObject) = "在另一台上执行：" + c(arguments)
         override fun problem(arguments: JsonObject) = FdsCommand({ _, _ -> false to "" }).problem(c(arguments))
-        override fun execute(arguments: JsonObject): JsonObject { ran.add(c(arguments)); if (fail) throw ToolException(ErrorCodes.EXECUTION_FAILED, "「备用机」：和那台手机断开了"); return buildJsonObject { put("text", "已回到桌面") } }
+        override fun execute(arguments: JsonObject): JsonObject { ran.add(c(arguments)); if (fail) throw ToolException(ErrorCodes.EXECUTION_FAILED, "「备用机」：与对方手机的连接已断开"); return buildJsonObject { put("text", "已回到桌面") } }
     }
 
     private class Got(val seen: List<String>, val asked: List<String>, val ran: List<String>, val out: String)
@@ -47,7 +47,7 @@ class RemoteWordingTest {
 
     @Test fun anUncertainStepStopsWithPlainWords() {
         val r = go(true, "fds screen home", "fds screen home")
-        assertEquals("不确定的不能重做", 1, r.ran.size); assertTrue(r.out, "和那台手机断开了" in r.out && "停在第 1 步" in r.out); assertFalse(r.out, "{" in r.out || "failed_step" in r.out)
+        assertEquals("不确定的不能重做", 1, r.ran.size); assertTrue(r.out, "与对方手机的连接已断开" in r.out && "停在第 1 步" in r.out); assertFalse(r.out, "{" in r.out || "failed_step" in r.out)
     }
 
     @Test fun adbHabitsAreUnderstood() {

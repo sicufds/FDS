@@ -52,7 +52,7 @@ class LinkFlowTest {
         /** 中转站断开。 */
         fun cut() { up = false; host.offline(); relay.submit { wires.values.forEach { it.second("连接断开") }; wires.clear() }.get() }
         val dialer = object : LinkClient.Dialer { override fun dial(path: String, tag: String?, got: (ByteArray) -> Unit, gone: (String) -> Unit): LinkClient.Wire {
-            if (!up) throw LinkClient.Offline("那台手机不在线")
+            if (!up) throw LinkClient.Offline("对方手机不在线")
             val pair = path.startsWith("/link-pair/"); if (pair) { if (path.substringAfterLast('/') != slot) throw LinkClient.Offline("配对码不对"); slot = "" }
             else if (LinkCode.tagHash(java.util.Base64.getUrlDecoder().decode(tag)) !in tags) throw LinkClient.Offline("未配对")
             val sid = LinkCode.encode(random(16)); wires[sid] = got to gone; host.frame(LinkFrame.pack(LinkFrame.OPEN, sid, byteArrayOf(if (pair) LinkFrame.PAIR else LinkFrame.DAILY)))
@@ -144,7 +144,7 @@ class LinkFlowTest {
         val w = World().apply { boot() }; val id = w.pair(); w.call(id); val before = w.runs.get()
         val busy = CountDownLatch(1); val go = CountDownLatch(1); w.act = { _, _, _ -> busy.countDown(); go.await(8, TimeUnit.SECONDS); LinkHost.Done(true, "") }
         val first = Thread { w.call(id) }.apply { start() }; assertTrue(busy.await(5, TimeUnit.SECONDS))
-        val r = w.call(id, limit = 300); assertEquals("CANCELLED", r.state); assertFalse(r.partial); assertTrue(r.text, "没有执行" in r.text)
+        val r = w.call(id, limit = 300); assertEquals("CANCELLED", r.state); assertFalse(r.partial); assertTrue(r.text, "未执行" in r.text)
         go.countDown(); first.join(8_000); Thread.sleep(200); assertEquals(before + 1, w.runs.get())
     }
 
@@ -215,7 +215,7 @@ class LinkFlowTest {
         assertTrue(closed.await(2,TimeUnit.SECONDS))
         reply(w.pinB)
         assertEquals(LinkClient.Phase.FAILED,j.phase)
-        assertTrue(j.problem.contains("没有回应"))
+        assertTrue(j.problem.contains("未响应"))
         assertTrue(w.a.rows.isEmpty())
         val k=client.Joining("x",w.pinA,random,{clock}) {_,_->error("unexpected save")}
         k.dial("ABCDEFGH")

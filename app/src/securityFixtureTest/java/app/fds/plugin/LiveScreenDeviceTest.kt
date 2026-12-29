@@ -364,7 +364,7 @@ class LiveScreenDeviceTest {
             assertEquals(listOf(0), acts()); assertTrue("jump $jump", jump < 60); assertTrue("worst $worst", worst < 60)
             // 走到一半停下
             h.glide(listOf(p(40, 40)), listOf(2_000)); Thread.sleep(300); val r = System.nanoTime(); h.release("插件已停止"); val off = (System.nanoTime() - r) / 1e6; Thread.sleep(200)
-            assertEquals(listOf(0, 1), acts()); assertTrue("released after $off ms", off < 100); assertTrue(runCatching { h.glide(listOf(p(50, 50)), listOf(100)) }.exceptionOrNull()!!.message!!.contains("手指已经松开：插件已经停止"))
+            assertEquals(listOf(0, 1), acts()); assertTrue("released after $off ms", off < 100); assertTrue(runCatching { h.glide(listOf(p(50, 50)), listOf(100)) }.exceptionOrNull()!!.message!!.contains("手指已松开：插件已停止"))
             // move 让路线作废；走完之后 3 秒没动静才松开
             seen.clear(); val k = HeldFingers.press(s, listOf(p(40, 40)), null) { null }; k.glide(listOf(p(240, 40)), listOf(2_000)); Thread.sleep(200); k.go(listOf(listOf(p(60, 160))), 100); Thread.sleep(400)
             // 100 毫秒走 120 像素。安卓把移动交给应用前会按速度往前预测最多 8 毫秒，所以收到的最后一点最多超出 9.6 像素；松开时给的是准的
@@ -403,7 +403,7 @@ class LiveScreenDeviceTest {
             sh("am start -W -a android.settings.SETTINGS"); assertEquals("插件运行完成", gone()); assertTrue("${lines()}", lines().last().contains("手指已松开")); assertNull(HeldFingers.now)
             // 禁止的应用、没申请权限
             dial(); level(p, CageRecord(Level.T, bans = setOf(Ban(Ban.ALL, Kind.APP, dialer)))); start(p, move)().let { assertFalse("banned $dialer, in front ${CageRuntime.visibleApps()}: $it ${lines()}", it == "插件运行完成" || "down" in lines()) }
-            assertTrue(start(plugin(), move)().contains("没有申请「屏幕」权限"))
+            assertTrue(start(plugin(), move)().contains("未申请「屏幕」权限"))
         } finally { prefs.edit().putBoolean("allow_touch", had).commit() }
     }
 
@@ -471,7 +471,7 @@ class LiveScreenDeviceTest {
         dial(); until("dialer again") { lines().last().startsWith("t ") }
         app.runner.stopAll(); until("stopped") { !app.runner.plugins.busy }; assertNull(LiveDesk.of(p.subject))
         // 没写明要用屏幕；写明了但用户禁止；都不行
-        assertTrue(start(plugin(), "await watch()")().contains("没有申请「屏幕」权限"))
+        assertTrue(start(plugin(), "await watch()")().contains("未申请「屏幕」权限"))
         level(p, CageRecord(Level.T, bans = setOf(Ban(Ban.ALL, Kind.APP, dialer)))); start(p, loop)().let { assertFalse(it, it == "插件运行完成"); assertFalse("${lines()}", "first" in lines()) }
         level(p, CageRecord(Level.CHAT)); start(p, loop)().let { assertFalse(it, it == "插件运行完成") }
     }

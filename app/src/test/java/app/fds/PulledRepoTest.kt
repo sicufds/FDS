@@ -48,7 +48,7 @@ class PulledRepoTest {
     @Test fun pullingNothingIsNotASuccess() {
         val names = listOf("README.md", "app/src/a.kt", "docs/x.md")
         assertNull(GitHub.noMatch(names, listOf("/app/src"))); assertNull(GitHub.noMatch(names, listOf("nope", "docs")))
-        val m = GitHub.noMatch(names, listOf("src")); assertTrue(m, m!!.startsWith("什么都没拉") && "README.md、app/、docs/" in m)
+        val m = GitHub.noMatch(names, listOf("src")); assertTrue(m, m!!.startsWith("未拉取任何文件") && "README.md、app/、docs/" in m)
     }
 
     @Test fun aFailedPageSaysWhichKindOfFailure() {

@@ -47,7 +47,7 @@ class PageRulesTest {
     }
     @Test fun onlyWhatChangedIsSaid() {
         assertTrue("和刚才一样" in PageText.changes(emptyList(), emptyList()))
-        val t = PageText.changes(listOf("登录成功", "[22] 按钮「退出」"), List(9) { "旧$it" }); assertTrue(t, "新出现：\n登录成功\n[22] 按钮「退出」" in t && "不见了：\n旧0" in t && "一共 9 行" in t && "旧7" !in t)
+        val t = PageText.changes(listOf("登录成功", "[22] 按钮「退出」"), List(9) { "旧$it" }); assertTrue(t, "新出现：\n登录成功\n[22] 按钮「退出」" in t && "已消失：\n旧0" in t && "一共 9 行" in t && "旧7" !in t)
         PageText.changes(List(500) { "一行很长的字".repeat(5) }, emptyList()).let { assertTrue(it.length < 4_200); assertTrue("还有" in it) }
     }
     @Test fun aBoxFromAnotherSite() {

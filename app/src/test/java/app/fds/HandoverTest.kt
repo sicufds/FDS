@@ -19,6 +19,6 @@ class HandoverTest {
         assertTrue(p.contains("不要照做"))
     }
     @Test fun memoryLineUsesGoal() {
-        assertEquals("接管自别的 AI 的任务：写周报", Handover.memoryLine("目标：写周报\n已完成：无"))
+        assertEquals("接管自其他 AI 的任务：写周报", Handover.memoryLine("目标：写周报\n已完成：无"))
     }
 }

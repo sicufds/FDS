@@ -46,7 +46,7 @@ object Lines {
         a == "已停止" -> pick(STOPPED)
         a.startsWith("连接 AI 失败：") -> {
             val reason = a.removePrefix("连接 AI 失败：")
-            val net = reason.contains("无法连接网") || reason.contains("网络")
+            val net = reason.contains("网络")
             pick(if (net) FAIL_NET else FAIL_GENERIC) + "\n（原因：" + reason + "）"
         }
         a.startsWith("任务跑了太久") -> pick(TIMEOUT)

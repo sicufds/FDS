@@ -51,7 +51,7 @@ class KnowledgeTest {
         val got = listOf(put("a.txt", "一"), put("a.txt", "二"), put("A.txt", "三"), put("a.txt", "一"), put("$long.md", "四"), put("${long}尾.md", "五"), put("图.png", "六"), put("../../坏:名.txt", "七"))
         assertEquals(listOf("a.txt", "a (2).txt", "A (3).txt", "a.txt"), got.take(4).map { it.name }); assertEquals(Knowledge.Got.SAME, got[3].got); assertEquals(Knowledge.Got.RENAMED, got[5].got); assertEquals(Knowledge.Got.FAILED, got[6].got)
         assertEquals(listOf("一", "二", "三"), listOf("a.txt", "a (2).txt", "A (3).txt").map { java.io.File(to, it).readText() }); assertEquals(6, to.listFiles()!!.size); assertTrue(to.listFiles()!!.all { it.extension in Knowledge.TEXT_EXT }); assertTrue(tmp.listFiles()!!.isEmpty())
-        val w = KbImport.words(got, 9); for (x in listOf("放进了 6 份", "3 份和别的同名", "a (2).txt", "1 份内容和已有的一样", "没放进 1 份", "图.png", "还有 1 份没放")) assertTrue(w, x in w)
+        val w = KbImport.words(got, 9); for (x in listOf("已添加 6 份", "3 份与其他资料同名", "a (2).txt", "1 份内容与已有资料相同", "添加失败 1 份", "图.png", "剩余 1 份未添加")) assertTrue(w, x in w)
     }
 
     /** 第二轮审计 03：先整个读进内存才判断大小。 */
@@ -76,9 +76,9 @@ class KnowledgeTest {
     /** 第二轮审计 04：日志说「只发任务本身」，其实还带了资料和范例。 */
     @Test fun theLogSaysWhatIsReallySent() {
         val kb = listOf("a.md" to "甲", "a.md" to "乙"); val ex = listOf(Examples.Ex(1, "问", "答")); val talk = List(4) { kotlinx.serialization.json.buildJsonObject { } }
-        val none = TaskContext(); assertTrue(none.messages.isEmpty()); assertEquals("当前问题 5 字，角色设定；没带聊天历史和往事", none.words(5, 0))
-        val fresh = TaskContext(kb, ex); assertEquals(4, fresh.messages.size); fresh.words(5, 2).let { for (x in listOf("资料库 2 段（a.md）", "范例 1 段", "记得的事 2 条", "没带聊天历史和往事")) assertTrue(it, x in it) }
+        val none = TaskContext(); assertTrue(none.messages.isEmpty()); assertEquals("当前问题 5 字，角色设定；未附带聊天历史和往事", none.words(5, 0))
+        val fresh = TaskContext(kb, ex); assertEquals(4, fresh.messages.size); fresh.words(5, 2).let { for (x in listOf("资料库 2 段（a.md）", "范例 1 段", "记得的事 2 条", "未附带聊天历史和往事")) assertTrue(it, x in it) }
         val on = TaskContext(kb, ex, listOf("- 昨天 去了海边"), talk); assertEquals(10, on.messages.size); assertEquals(talk, on.messages.takeLast(4))
-        on.words(5, 0).let { assertTrue(it, "聊天历史 2 轮" in it && "往事 1 件" in it && "没带" !in it) }
+        on.words(5, 0).let { assertTrue(it, "聊天历史 2 轮" in it && "往事 1 件" in it && "未附带" !in it) }
     }
 }

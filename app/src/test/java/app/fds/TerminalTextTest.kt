@@ -13,5 +13,5 @@ class TerminalTextTest {
     }
     @Test fun longIsCut() = assertTrue(TerminalText.how("x".repeat(500)).length <= 201)
     @Test fun failureShowsReason() =
-        assertEquals("没成功：没有权限", TerminalText.outcome(ToolResult.Failure("r", "c", "没有权限")))
+        assertEquals("未成功：没有权限", TerminalText.outcome(ToolResult.Failure("r", "c", "没有权限")))
 }

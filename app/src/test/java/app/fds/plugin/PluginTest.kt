@@ -63,7 +63,7 @@ class PluginTest {
         val m = Author().manifest(sites = setOf("example.com")); val none = buildJsonObject { }
         fun url(u: String) = m.refuse("web.fetch", buildJsonObject { put("url", u) })
         assertNull(m.refuse("fs.list", none)); assertNull(m.refuse("doc.read", none)); assertNull(m.refuse("undo", none))
-        for (t in listOf("screen.read", "screen.tap", "device.open_app", "device.list_apps")) assertTrue(t, m.refuse(t, none)!!.contains("没有申请"))
+        for (t in listOf("screen.read", "screen.tap", "device.open_app", "device.list_apps")) assertTrue(t, m.refuse(t, none)!!.contains("未申请"))
         // 别的工具要写明「更多能力」；没有这个工具的照实说
         val ids = ToolEffects.ids; val more = m.copy(permissions = setOf(PluginPermission.TOOLS))
         val index = "device.apk_resources"
@@ -71,7 +71,7 @@ class PluginTest {
         assertNotNull(more.refuse(index, none))
         assertNotNull(m.copy(permissions = setOf(PluginPermission.APPS)).refuse(index, none))
         assertNull(m.copy(permissions = setOf(PluginPermission.APPS, PluginPermission.FILES)).refuse(index, none))
-        for (t in listOf("web.ask_ai", "web.download", "notifications.read", "code.exec", "system.run", "clipboard.read", "fs.share")) { assertTrue(t, t in ids && m.refuse(t, none)!!.contains("没有申请「更多能力」")); assertNull(t, more.refuse(t, none)) }
+        for (t in listOf("web.ask_ai", "web.download", "notifications.read", "code.exec", "system.run", "clipboard.read", "fs.share")) { assertTrue(t, t in ids && m.refuse(t, none)!!.contains("未申请「更多能力」")); assertNull(t, more.refuse(t, none)) }
         assertNotNull(more.refuse("brand.new", none)); assertNotNull("更多能力不包括文件", more.refuse("fs.list", none)); assertNull(more.refuse("web.fetch", buildJsonObject { put("url", "https://evil.net") }))
         // 换别人的身份做事、给自己要权限，写明了也不行
         val all = m.copy(permissions = PluginPermission.values().toSet())
@@ -140,7 +140,7 @@ class PluginTest {
         val l = panel("""[{"type":"text","text":"你好","size":"big","color":"#ff0000"},{"type":"row","items":[{"type":"button","id":"a","text":"开始","main":true},{"type":"switch","id":"b","value":true}]},{"type":"slider","id":"c","min":0,"max":1,"value":0.333},{"type":"choice","id":"d","options":["快","慢"],"value":"慢"}]""")
         assertEquals(4, l.size); assertTrue(l[1].items[0].main); assertEquals("true", l[1].items[1].value.content); assertEquals("0.33", PluginPanel.show(l[2].value.content.toDouble())); assertEquals("慢", l[3].value.content)
         fun bad(json: String, why: String) { val e = assertThrows(Exception::class.java) { panel(json) }; assertTrue("$why · ${e.message}", why in e.message!!) }
-        bad("[]", "空的"); bad("[1]", "清单"); bad("""[{"type":"web"}]""", "没有「web」"); bad("""[{"type":"button"}]""", "要写 id"); bad("""[{"type":"text","id":"a"},{"type":"button","id":"a"}]""", "两次")
+        bad("[]", "空的"); bad("[1]", "清单"); bad("""[{"type":"web"}]""", "不支持「web」"); bad("""[{"type":"button"}]""", "必须写明 id"); bad("""[{"type":"text","id":"a"},{"type":"button","id":"a"}]""", "两次")
         bad("""[{"type":"slider","id":"a","min":5,"max":5}]""", "min"); bad("""[{"type":"choice","id":"a","options":["x"]}]""", "2 到 8"); bad("""[{"type":"row","items":[{"type":"row","items":[]}]}]""", "不能再放"); bad("""[{"type":"text","color":"红"}]""", "颜色")
         bad((1..41).joinToString(",", "[", "]") { """{"type":"text"}""" }, "40")
         assertEquals(7.5, PluginPanel.snap(7.4, 0.0, 10.0, 2.5), 0.0); assertEquals(9.0, PluginPanel.snap(99.0, 0.0, 10.0, 3.0), 0.0); assertEquals("0.1", PluginPanel.show(0.1)); assertEquals("20", PluginPanel.show(20.0))
@@ -158,7 +158,7 @@ class PluginTest {
         PluginErrors.syntax("SyntaxError: Invalid or unexpected token\nprint(“你好”)", code).let { assertEquals(2, it.line); assertTrue(it.message, "中文符号「“」" in it.message) }
         PluginErrors.syntax("Uncaught SyntaxError: missing ) after argument list\nglobalThis.__main=async()=>{print(1", "print(1\nprint(2)").let { assertEquals(1, it.line); assertTrue(it.message, "右括号" in it.message) }
         assertEquals(3, PluginErrors.syntax("SyntaxError: Unexpected end of input", "if (a) {\nprint(1)\n").line)
-        PluginErrors.runtime("ReferenceError: prnt is not defined", "ReferenceError: prnt is not defined\n at globalThis.__main (main.js:2:1)\n at fds-boot:18:20", code).let { assertEquals(2, it.line); assertTrue(it.message, "没有叫 prnt 的东西" in it.message && "原文" in it.message) }
+        PluginErrors.runtime("ReferenceError: prnt is not defined", "ReferenceError: prnt is not defined\n at globalThis.__main (main.js:2:1)\n at fds-boot:18:20", code).let { assertEquals(2, it.line); assertTrue(it.message, "未定义 prnt" in it.message && "原文" in it.message) }
         // 命令失败时，说明原样给出，不套模板
         assertEquals("文件不存在", PluginErrors.runtime("文件不存在", "at a (main.js:3:9)", code).message)
         assertEquals(0, PluginErrors.runtime("x", "at fds-boot:1:1", code).line)

@@ -270,7 +270,7 @@ class AgentLoop(
             messages.add(message("user", if (replayFailedAt < 0)
                 "【FDS 配方】上面这些步骤是 FDS 照你上次做成功的办法自动做的。FDS 已经替你读了一次屏幕（最后一个工具结果），不用再读。屏幕上已经有答案（哪怕是预览的结果）就直接回答；只差最后一两步（比如还没按等号）就只补这一两步。绝对不要从头重做。"
             else "【FDS 配方】FDS 照上次的办法做到第 " + (replayFailedAt + 1) + " 步时没成（见上），可能是应用改版或屏幕不一样了。先看一眼屏幕，从这里接着把任务做完。"))
-            onEvent(if (replayFailedAt < 0) "配方做完了，让 AI 看一眼结果" else "配方第 " + (replayFailedAt + 1) + " 步对不上，交给 AI 接着做")
+            onEvent(if (replayFailedAt < 0) "配方执行完成，由 AI 核对结果" else "配方第 " + (replayFailedAt + 1) + " 步不匹配，由 AI 继续")
         }
         var skillRan = false
         // 1.9.122：本地技能库命中就不问 AI，直接按学会的计划做；没做成再交给 AI 从现场接着做
@@ -356,7 +356,7 @@ class AgentLoop(
                     term("ask", "第 " + (asked + 1) + " 次请求 AI：" + messages.size + " 条消息、" + tools.size + " 个工具" + (if (attempt > 0) "（重试第 $attempt 次）" else ""))
                     reply = notificationGuard.sending { backend.complete(JsonArray(messages), tools) }
                     asked++
-                    try { app.fds.Usage.stepLine(asked, before, app.fds.Usage.snapshot()).let { onEvent(if (it.isNotEmpty()) it else "第 " + asked + " 次问 AI：服务方没有给用量数据（网页版、本地模型常见）") } } catch (x: Throwable) { }
+                    try { app.fds.Usage.stepLine(asked, before, app.fds.Usage.snapshot()).let { onEvent(if (it.isNotEmpty()) it else "第 " + asked + " 次请求 AI：服务方未提供用量数据（网页版、本地模型常见）") } } catch (x: Throwable) { }
                     try { app.fds.TaskConsole.setWait(null); app.fds.TaskConsole.clearProblem() } catch (x: Throwable) { }
                     break
                 } catch (e: Exception) {
@@ -373,7 +373,7 @@ class AgentLoop(
                     if (busy) maxTry = 5
                     if (attempt >= maxTry || !isTransient(e)) break
                     val waitSec = if (busy) minOf(30, 5 * (attempt + 1)) else (attempt + 1) * 2
-                    try { app.fds.TaskConsole.setProblem((if (busy) "AI 服务商这会儿太忙（" else "连接不稳（") + explainFailure(e) + "），" + waitSec + " 秒后自动重试第 " + (attempt + 1) + " 次") } catch (x: Throwable) { }
+                    try { app.fds.TaskConsole.setProblem((if (busy) "AI 服务商繁忙（" else "连接不稳定（") + explainFailure(e) + "），" + waitSec + " 秒后自动重试第 " + (attempt + 1) + " 次") } catch (x: Throwable) { }
                     onEvent((if (busy) "服务商繁忙，" else "连接不稳，") + waitSec + " 秒后自动重试（" + (attempt + 1) + "/" + maxTry + "）")
                     // 1.9.26：重试前等待时也随时能停（每 0.1 秒看一次有没有按停止）
                     val until = System.currentTimeMillis() + waitSec * 1000L
@@ -1368,16 +1368,16 @@ class AgentLoop(
 
     /** 把失败原因翻成人话；网络类的错误明确说是网络问题。 */
     private fun explainFailure(e: Exception?): String = when {
-        e is java.net.UnknownHostException || e is java.net.ConnectException -> "手机现在连不上网，请检查网络或 Wi-Fi 后再试。"
-        e is java.net.SocketTimeoutException -> "等 AI 回复等太久了，网络可能太慢，稍后再试。"
+        e is java.net.UnknownHostException || e is java.net.ConnectException -> "网络不可用，请检查网络或 Wi-Fi 后重试。"
+        e is java.net.SocketTimeoutException -> "AI 响应超时，网络可能较慢，请稍后重试。"
         else -> e?.message ?: "未知错误"
     }
 
     private fun humanOutcome(result: ToolResult): String = when (result) {
         is ToolResult.Success -> "完成"
-        is ToolResult.Failure -> "没成功（" + result.message.take(40) + "）"
-        is ToolResult.PendingApproval -> "等待你批准"
-        is ToolResult.Denied -> "你拒绝了"
+        is ToolResult.Failure -> "未成功（" + result.message.take(40) + "）"
+        is ToolResult.PendingApproval -> "等待批准"
+        is ToolResult.Denied -> "用户已拒绝"
     }
 
     /** 1.9.115：一个工具包全部工具说明的字数（预选时算预算用）。 */
@@ -1563,7 +1563,7 @@ class AgentLoop(
                 result.data.containsKey("met") -> {
                     val met = (result.data["met"] as? JsonPrimitive)?.contentOrNull == "true"
                     val sec = (result.data["waited_seconds"] as? JsonPrimitive)?.contentOrNull ?: "?"
-                    if (met) "等到了（等了 $sec 秒）" else "没等到：等了 $sec 秒，目标还没出现（超时）"
+                    if (met) "已出现（等待 $sec 秒）" else "等待超时：$sec 秒内目标未出现"
                 }
                 result.data.containsKey("texts") ->
                     "成功：读到 " + (result.data["texts"] as? JsonArray)?.size + " 条文字，" +

@@ -93,8 +93,8 @@ class PluginDeviceTest {
         assertEquals("插件运行完成", go(p, "if (!(await fds('help')).includes('fds file ls')) throw new Error('no help')"))
         level(p, Level.T)
         // 没有写明要用的，级别再高也不行
-        go(p, "await fds('app list')").let { assertTrue(it, "没有申请「打开应用」权限" in it && "第 1 行" in it) }
-        go(p, "await fds('web get https://example.com')").let { assertTrue(it, "没有申请访问 example.com" in it) }
+        go(p, "await fds('app list')").let { assertTrue(it, "未申请「打开应用」权限" in it && "第 1 行" in it) }
+        go(p, "await fds('web get https://example.com')").let { assertTrue(it, "未申请访问 example.com" in it) }
         Plugins.saveAbout(ctx, p.id) { it.copy(permissions = setOf(PluginPermission.APPS)) }; val q = Plugins.get(ctx, p.id)!!
         assertEquals("插件运行完成", go(q, "const l = await fds.json('app list'); if (!l.length || !l[0].package) throw new Error(JSON.stringify(l))"))
         // 写明了，但用户把它降到仅对话：一样不行

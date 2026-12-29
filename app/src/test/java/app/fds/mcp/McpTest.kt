@@ -39,7 +39,7 @@ class McpTest {
         assertTrue("令牌" in fail(Triple(401, "", "")).message!!); assertTrue("/mcp" in fail(Triple(404, "text/html", "")).message!!); assertTrue("不是 JSON" in fail(Triple(200, "text/html", "<html>")).message!!); assertTrue("没有跟过去" in fail(Triple(302, "", "")).message!!)
         assertTrue("版本" in fail(Triple(200, "application/json", """{"id":{ID},"result":{"protocolVersion":"1999-01-01"}}""")).message!!)
         assertTrue(fail(hello, Triple(404, "", "")).lost); assertFalse("别的错不能自动重来", fail(hello, Triple(500, "", "")).lost)
-        assertTrue("坏了" in fail(hello, Triple(200, "application/json", """{"id":{ID},"error":{"code":-1,"message":"坏了"}}""")).message!!); assertTrue("没有给出答复" in fail(hello, Triple(200, "text/event-stream", "data: {}\n\n")).message!!)
+        assertTrue("坏了" in fail(hello, Triple(200, "application/json", """{"id":{ID},"error":{"code":-1,"message":"坏了"}}""")).message!!); assertTrue("未返回结果" in fail(hello, Triple(200, "text/event-stream", "data: {}\n\n")).message!!)
     }
 
     @Test fun moneyAndPasswordsAreOff() {

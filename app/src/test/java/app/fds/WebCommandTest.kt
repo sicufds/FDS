@@ -93,7 +93,7 @@ class WebCommandTest {
     @Test fun mixingBothWaysRunsNeither() {
         val both = "<tool_call>{\"name\":\"file_read\",\"arguments\":{\"path\":\"a\"}}</tool_call>\n```fds\nfds screen read\n```"
         val p = Page(both, "```fds\nfds screen read\n```"); val r = WebBrainBackend(p).complete(messages(user), tools("fds", "file_read"))
-        assertEquals(listOf("fds"), r.calls().map { it.first }); assertTrue(p.heard[1].contains("都没有执行"))
+        assertEquals(listOf("fds"), r.calls().map { it.first }); assertTrue(p.heard[1].contains("都未执行"))
         // 三次都说不清：一条都不执行
         val stuck = Page(both, both, both); assertTrue(WebBrainBackend(stuck).complete(messages(user), tools("fds", "file_read")).calls().isEmpty())
     }

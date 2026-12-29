@@ -33,7 +33,7 @@ object Usage {
         val o = after.second - before.second
         val c = after.third - before.third
         if (i + o <= 0L) return ""
-        return "第 " + k + " 次问 AI：输入 " + n(i) + (if (c > 0) "（全价 " + n((i - c).coerceAtLeast(0)) + "）" else "") + " · 输出 " + n(o)
+        return "第 " + k + " 次请求 AI：输入 " + n(i) + (if (c > 0) "（全价 " + n((i - c).coerceAtLeast(0)) + "）" else "") + " · 输出 " + n(o)
     }
 
     /** 本次任务一共用了多少 token（输入 + 输出）。 */

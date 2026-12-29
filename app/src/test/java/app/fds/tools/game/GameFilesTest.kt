@@ -68,10 +68,10 @@ class GameFilesTest {
     @Test fun saysWhatItIsWhenItCannotRead() {
         fun why(b: ByteArray): String = try { Npk.open(tmp().also { it.writeBytes(b) }).close(); "" } catch (e: Unsupported) { e.message!! } catch (e: Broken) { e.message!! }
         assertTrue("EXPK" in why("EXPK".toByteArray() + ByteArray(60))); assertTrue("NeoplePack" in why("NeoplePack_Bill\u0000".toByteArray() + ByteArray(60)))
-        assertTrue("file.inspect" in why("PK\u0003\u0004".toByteArray() + ByteArray(60))); assertTrue("认不出" in why(noise(64))); assertTrue("太短" in why("NXPK".toByteArray()))
-        val good = pack(some).readBytes(); assertTrue("没下载完" in why(good.copyOf(good.size / 2)))
+        assertTrue("file.inspect" in why("PK\u0003\u0004".toByteArray() + ByteArray(60))); assertTrue("无法识别" in why(noise(64))); assertTrue("过短" in why("NXPK".toByteArray()))
+        val good = pack(some).readBytes(); assertTrue("未下载完整" in why(good.copyOf(good.size / 2)))
         // 目录被加密：数字全部对不上
-        val at = ByteBuffer.wrap(good).order(ByteOrder.LITTLE_ENDIAN).getInt(20); assertTrue("可能加密" in why(good.copyOf().also { for (i in at until it.size) it[i] = (it[i].toInt() xor 0x5A).toByte() }))
+        val at = ByteBuffer.wrap(good).order(ByteOrder.LITTLE_ENDIAN).getInt(20); assertTrue("可能已加密" in why(good.copyOf().also { for (i in at until it.size) it[i] = (it[i].toInt() xor 0x5A).toByte() }))
     }
 
     @Test fun rebuildChangesOnlyWhatWasAsked() {
