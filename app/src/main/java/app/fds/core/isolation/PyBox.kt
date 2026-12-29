@@ -29,7 +29,13 @@ internal object PyBox {
     /** 这台手机的系统组件太旧，跑不了。 */
     class Unsupported : Exception()
 
-    private const val HEAP = 512L * 1024 * 1024
+    /** 一次运行最多用多少内存（MB）。用户在 Python 工作台里选，智能体只能看到，改不了。运行环境是 32 位的，最多 4 GB。 */
+    val MEMORY = listOf(512, 1024, 2048, 4096)
+    private const val MEMORY_KEY = "python_memory_mb"
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
+    fun memory(c: Context): Int = try { prefs(c).getInt(MEMORY_KEY, MEMORY[0]).takeIf { it in MEMORY } ?: MEMORY[0] } catch (_: ClassCastException) { MEMORY[0] }
+    fun setMemory(c: Context, mb: Int) { if (mb in MEMORY) prefs(c).edit().putInt(MEMORY_KEY, mb).apply() }
+    fun memoryText(mb: Int) = if (mb < 1024) "$mb MB" else "${mb / 1024} GB"
     private const val START_MS = 25_000L
     /** 还没有存下启动好的内存时，第一次要从头编译，慢的手机上超过 25 秒。 */
     private const val COLD_MS = 45_000L
@@ -87,7 +93,7 @@ internal object PyBox {
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
     private fun start(c: Context, k: Kit, end: Long, cancelled: () -> Boolean, make: Boolean = false, extra: ByteArray? = null, demand: Set<String> = emptySet()): Session {
-        val lease = JsBox.open(c, HEAP)
+        val memory = if (make) MEMORY[0] else memory(c); val lease = JsBox.open(c, memory * 1048576L)
         if (NEEDED.any { !lease.box.isFeatureSupported(it) }) { able = false; lease.close(); throw Unsupported() }
         able = true
         val s = Session(lease, end, cancelled)
@@ -105,7 +111,7 @@ internal object PyBox {
             if (!snapshot) s.give("quick.py", asset(c, "quick.py")); if (make) s.give("warm.py", asset(c, "warm.py"))
             val limit = if (snapshot) START_MS else COLD_MS
             s.eval(String(asset(c, "box.js")) + "\n;0", limit)
-            val t = s.eval("__box.start(${JSONObject().put("libs", JSONArray(libs)).put("info", k.info).put("make", make).put("snapshot", snapshot)}).then(JSON.stringify)", limit)
+            val t = s.eval("__box.start(${JSONObject().put("libs", JSONArray(libs)).put("info", k.info).put("memory", memory).put("make", make).put("snapshot", snapshot)}).then(JSON.stringify)", limit)
             Log.i("FdsPython", "started $t snapshot=$snapshot")
             return s
         } catch (_: TimeoutException) { s.close(); if (!make) ready(c, k); throw JsBox.Trouble("Python 没有按时启动。FDS 正在后台准备，过一分钟再试会快很多") }

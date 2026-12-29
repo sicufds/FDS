@@ -64,7 +64,7 @@ internal object PyTaskTools {
         buildJsonObject { put("api_version", 1); put("enabled", PyBox.maybe && PyBox.interactive != false); if (!PyBox.maybe || PyBox.interactive == false) put("reason", app.fds.tools.device.PySandbox.TOO_OLD_LIVE)
             put("runtime", "CPython 3.14.2（WebAssembly）"); put("abi", "wasm32"); put("device_abi", Build.SUPPORTED_ABIS.firstOrNull().orEmpty()); put("isolation", "系统 WebView 的隔离进程：无网络、无手机文件、无 FDS 权限，只能读写任务登记的输入和输出")
             put("libraries", buildJsonArray { listOf("标准库（含 sqlite3、zipfile、lzma、bz2、compression.zstd）", "Pillow 12.2.0", "openpyxl 3.1.5", "pypdf 7.4.2", "NumPy 2.4.6", "lz4 4.4.5", "msgpack 1.1.2", "protobuf 7.34.1", "construct 2.10.70").forEach { add(it) } })
-            put("limits", buildJsonObject { put("concurrent", 1); put("queue", PyTasks.QUEUE); put("wall_ms_default", PyTasks.WALL); put("wall_ms_max", PyTasks.WALL_MAX); put("output_bytes_default", PyTasks.QUOTA); put("output_bytes_max", PyTasks.QUOTA_MAX); put("memory_bytes", 512L shl 20); put("result_bytes", 65536); put("log_bytes", 1 shl 20); put("keep_days", 7) })
+            put("limits", buildJsonObject { put("concurrent", 1); put("queue", PyTasks.QUEUE); put("wall_ms_default", PyTasks.WALL); put("wall_ms_max", PyTasks.WALL_MAX); put("output_bytes_default", PyTasks.QUOTA); put("output_bytes_max", PyTasks.QUOTA_MAX); put("memory_bytes", PyBox.memory(c).toLong() shl 20); put("result_bytes", 65536); put("log_bytes", 1 shl 20); put("keep_days", 7) })
             put("script_api", "import fds；fds.open_input(别名)、fds.stat、fds.copy_input、fds.iter_entries、fds.open_entry(别名, by_id= 或 by_name=)、fds.open_output(文件名)、fds.progress(done, total, stage)、fds.cancelled()、fds.checkpoint(数据)、fds.load_checkpoint()、fds.result(数据)") }
     }
 

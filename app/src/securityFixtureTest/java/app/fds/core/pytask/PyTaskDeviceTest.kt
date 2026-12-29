@@ -86,6 +86,7 @@ class PyTaskDeviceTest {
 
     @Test fun runawayMemoryFailsAndFdsSurvives() {
         val x = wait(start("a = []\nwhile True: a.append(bytearray(20_000_000))")); assertEquals("out_of_memory", x.fault!!.code); assertTrue(x.ranMs(0) < 60_000); assertEquals(PyState.SUCCEEDED, wait(start("print(1)")).state)
+        try { val big = "a = bytearray(700_000_000)\nprint(len(a))"; assertEquals("out_of_memory", wait(start(big)).fault!!.code); PyBox.setMemory(ctx, 1024); val y = wait(start(big)); assertEquals(y.fault?.message, PyState.SUCCEEDED, y.state) } finally { PyBox.setMemory(ctx, 512) }
     }
 
     @Test fun outputsLandInTheWorkspaceAndErrorsShowTheLine() {

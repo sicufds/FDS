@@ -89,6 +89,11 @@ internal fun PyWorkbench(onBack: () -> Unit) {
         else SkinCard { list.forEachIndexed { n, t -> SkinLink(t.title, line(t), if (t.owner == ME) "" else who(c, t.owner), first = n == 0) { open = t.id } } }
         if (list.isNotEmpty()) Text("已结束的任务保留 7 天，最多 ${PyTaskStore.MOST} 个。生成的文件不会自动删除。", Modifier.padding(top = 10.dp), style = Type.small, color = Color(LocalSkin.current.muted))
         SkinSection("运行环境") { SkinCard { SkinItem("Python 3.14.2", "标准库、NumPy、Pillow、openpyxl、pypdf、lz4、msgpack、protobuf、construct", "", true) { } } }
+        val all = remember { android.app.ActivityManager.MemoryInfo().also { c.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }.totalMem }; var memory by remember { mutableIntStateOf(PyBox.memory(c)) }
+        SkinSection("内存上限", "单次运行最多使用的内存，对智能体运行的 Python 代码同样有效，下次运行时生效。") {
+            app.fds.SkinChips(PyBox.MEMORY.map { it to PyBox.memoryText(it) }, memory) { PyBox.setMemory(c, it); memory = PyBox.memory(c) }
+            Text("本机内存共 ${bytes(all)}。" + if (memory * 1048576L > all / 4) "当前上限较高，内存不足时系统可能关闭其他应用或中断任务。" else "", Modifier.padding(top = 8.dp), style = Type.small, color = Color(if (memory * 1048576L > all / 4) LocalSkin.current.blocked else LocalSkin.current.muted))
+        }
     }
     open?.let { id -> TaskPage(id, { open = null; again++ }) { fresh = it; open = null } }
     fresh?.let { EditPage(it, { fresh = null }) { id -> fresh = null; open = id } }
