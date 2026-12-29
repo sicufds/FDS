@@ -21,9 +21,9 @@ import java.util.zip.ZipFile
  */
 internal class ApkAssetTool(context: Context) : Tool {
     private val c = context.applicationContext; private val apks = ApkResourcesTool(c)
-    override val descriptor = with(Game) { tool("device.apk_asset", "读安装包里的资源", "读已安装应用安装包里的一个公开资源（assets/…、res/raw/…），多大都行。先用 device.apk_resources 查有哪些。" +
-        "是 .npk 资源包时：默认列出里面的资源，format 按格式、query 按文件名筛，offset/limit 翻页，entry 写编号或文件名看那一个的内容。别的文件直接给内容，offset 接着读。" +
-        "save=true 取到工作区：资源包用 ids、format 或 query 说明取哪些，一次最多 500 个，png=true 时贴图另放一张 PNG；别的文件整个取出。out 是工作区文件夹。加密的内容不解密。",
+    override val descriptor = with(Game) { tool("device.apk_asset", "读安装包中的资源", "读已安装应用安装包中的一个公开资源（assets/…、res/raw/…），多大都行。先用 device.apk_resources 查有哪些。" +
+        "是 .npk 资源包时：默认列出里面的资源，format 按格式、query 按文件名筛，offset/limit 翻页，entry 写编号或文件名看那一个的内容。其他文件直接给内容，offset 接着读。" +
+        "save=true 取到工作区：资源包用 ids、format 或 query 说明取哪些，一次最多 500 个，png=true 时贴图另放一张 PNG；其他文件整个取出。out 是工作区文件夹。加密的内容不解密。",
         RiskLevel.MEDIUM, false, listOf("package", "path")) { str("package", 255); str("path", 512); str("entry"); str("format", 20); str("query", 100); int("offset"); int("limit"); ids("ids"); bool("save"); bool("png"); str("out") } }
         .copy(requiredCapabilities = setOf(Capability.LAUNCH_APPS), approval = ApprovalMode.ALWAYS)
 
@@ -32,7 +32,7 @@ internal class ApkAssetTool(context: Context) : Tool {
 
     override fun problem(arguments: JsonObject): String? = when {
         !isValidPackageName(Game.s(arguments, "package")) -> "package 要写包名，如 com.example.game"
-        !open(Game.s(arguments, "path")) -> "path 写安装包里的位置，以 assets/ 或 res/raw/ 开头"
+        !open(Game.s(arguments, "path")) -> "path 写安装包中的位置，以 assets/ 或 res/raw/ 开头"
         else -> null }
 
     override fun execute(arguments: JsonObject): JsonObject = Game.answer {

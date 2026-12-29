@@ -53,10 +53,10 @@ object ZipPeek {
 class ZipPeekTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "ws.zip", version = 1, name = "看压缩包",
-        description = "看工作区里的压缩包（zip、rwmod 模组包、jar、apk），不用写脚本、不弹窗。探索模组先用它，别一点点写脚本去看。" +
-            "action：overview（目录结构和文件类型统计，depth 看几层）、list（列文件，filter 按名字里的文字筛，png 会带宽高）、" +
+        description = "看工作区中的压缩包（zip、rwmod 模组包、jar、apk），不用写脚本、不弹窗。探索模组先用它，别一点点写脚本去看。" +
+            "action：overview（目录结构和文件类型统计，depth 看几层）、list（列文件，filter 按名字中的文字筛，png 会带宽高）、" +
             "read（读包里一个文字文件，entry 写包内路径，长文件用 offset 接着读）、grep（在包里所有文字文件里搜 pattern，返回 文件:行号: 那一行）、" +
-            "extract（解出来给代码用：entry 解一个文件，或 filter 解出路径里含这段文字的一批，最多 400 个；放到 files/unz/包名/ 下，保留包里的文件夹；不用自己写解压脚本）。" +
+            "extract（解出来给代码用：entry 解一个文件，或 filter 解出路径里含这段文字的一批，最多 400 个；放到 files/unz/包名/ 下，保留包中的文件夹；不用自己写解压脚本）。" +
             "path 写工作区路径，如 files/inbox/xxx.rwmod。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -85,7 +85,7 @@ class ZipPeekTool(private val context: Context) : Tool {
         val path = s(arguments, "path")
         val f = app.fds.tools.files.DataFiles.candidates(path).firstNotNullOfOrNull { c ->
             try { CodeWorkspace.resolve(context, c).takeIf { it.isFile } } catch (e: Exception) { null }
-        } ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "工作区里没有 $path（手机里的先用 ws.import 导入）")
+        } ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "工作区里没有 $path（手机中的先用 ws.import 导入）")
         val zip = try { ZipFile(f) } catch (e: Exception) { throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "这不是压缩包，或者坏了") }
         zip.use { z ->
             val all = z.entries().toList().filter { !it.isDirectory }
@@ -98,7 +98,7 @@ class ZipPeekTool(private val context: Context) : Tool {
                         put("bytes", f.length())
                         put("folders", JsonArray(dirs.take(max).map { JsonPrimitive(it.second.toString() + "  " + it.first) }))
                         put("types", JsonArray(exts.take(30).map { JsonPrimitive(it.first + " ×" + it.second) }))
-                        if (dirs.size > max) put("note", "文件夹太多，只给了前 $max 个；用 list + filter 看具体的")
+                        if (dirs.size > max) put("note", "文件夹过多，只给了前 $max 个；用 list + filter 看具体的")
                     }
                 }
                 "list" -> {
@@ -145,7 +145,7 @@ class ZipPeekTool(private val context: Context) : Tool {
                     val sel = if (name.isNotEmpty()) listOfNotNull(z.getEntry(name)?.takeIf { !it.isDirectory } ?: all.firstOrNull { it.name.equals(name, true) } ?: all.singleOrNull { it.name.endsWith("/" + name) })
                         else all.filter { it.name.lowercase().contains(filter) }
                     if (sel.isEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "包里没有对得上的文件（先用 list 看准确路径）")
-                    if (sel.size > 400) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "对得上 ${sel.size} 个，太多了；filter 写得更具体一点（最多 400 个）")
+                    if (sel.size > 400) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "对得上 ${sel.size} 个，过多；filter 写得更具体一点（最多 400 个）")
                     if (sel.sumOf { it.size.coerceAtLeast(0) } > 60_000_000) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "加起来超过 60MB，分几批解")
                     val workspace = CodeWorkspace.root(context)
                     val folder = f.nameWithoutExtension.replace(Regex("[^\\w\\u4e00-\\u9fff.-]"), "_")

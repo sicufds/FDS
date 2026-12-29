@@ -27,7 +27,7 @@ class WorkflowTool(private val context: Context) : Tool {
             "save（name、steps=纯文字步骤数组，可选 hour、minute=每天定时运行，后台定时只能做只读的事）；delete（name）；" +
             "step（跑模板时报进度：index=第几步从 1 起，status=doing/done/failed，note=一句话结果）；" +
             "finish（全部做完后给汇总：summary；会自动发通知并显示在工作流卡片里）。" +
-            "模板里的步骤只是文字，不会绕过任何批准。",
+            "模板中的步骤只是文字，不会绕过任何批准。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
@@ -58,7 +58,7 @@ class WorkflowTool(private val context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val msg: String = when (arguments.str("action")) {
             "list" -> Workflows.load(context).let { l ->
-                if (l.isEmpty()) "还没有模板。" else l.joinToString("\n") { "《${it.name}》${it.steps.size} 步" + if (it.hour >= 0) "，每天 %02d:%02d".format(it.hour, it.minute) else "" }
+                if (l.isEmpty()) "尚未模板。" else l.joinToString("\n") { "《${it.name}》${it.steps.size} 步" + if (it.hour >= 0) "，每天 %02d:%02d".format(it.hour, it.minute) else "" }
             }
             "get" -> {
                 val w = Workflows.find(context, arguments.str("name")) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "找不到这个模板，先用 list 看看。")

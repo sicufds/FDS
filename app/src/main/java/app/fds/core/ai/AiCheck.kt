@@ -44,14 +44,14 @@ object AiCheck {
         val low = (raw + " " + body.take(300)).lowercase()
         val why = when {
             code == 401 || low.contains("invalid api key") || low.contains("incorrect api key") || low.contains("authentication") ->
-                "钥匙不对：可能复制少了几个字，或者已经删掉。回官网重新创建一把再粘贴"
+                "密钥不对：可能复制少了几个字，或者已删除。回官网重新创建一把再粘贴"
             code == 402 || low.contains("insufficient") || low.contains("balance") || low.contains("quota") || low.contains("余额") ->
                 "账户余额不足或免费额度用完了：去官网充一点钱（几块钱就够试很久）"
             code == 404 || low.contains("model") && (low.contains("not exist") || low.contains("not found") || low.contains("does not")) ->
                 "模型名不对：这家服务商没有这个模型。去“模型”里换成官网列出的模型名"
             code == 429 -> "请求太频繁或者额度到上限了，等一会儿再试"
             code == 403 -> "没有权限：可能需要实名认证，或者这个地区不能用"
-            code >= 500 -> "服务商那边暂时出问题了，稍后再试"
+            code >= 500 -> "服务商那边暂时出问题了，请稍后重试"
             else -> "服务商拒绝了请求"
         }
         return why + " [$code]" + if (raw.isNotBlank()) "：" + raw.take(160) else ""
@@ -96,9 +96,9 @@ object AiCheck {
             val text = (if (code < 400) c.inputStream else c.errorStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
             if (code !in 200..299) return Models(false, emptyList(), explain(code, text))
             val ids = chatModels(parseModelIds(text))
-            return Models(true, ids, if (ids.isEmpty()) "钥匙能用，但这家没列出模型，请自己填模型名" else "钥匙能用，找到 " + ids.size + " 个模型")
+            return Models(true, ids, if (ids.isEmpty()) "密钥能用，但这家没列出模型，请自己填模型名" else "密钥能用，找到 " + ids.size + " 个模型")
         } catch (e: java.net.UnknownHostException) {
-            return Models(false, emptyList(), "连不上服务商：手机没网，或者这家在国内需要国际网络")
+            return Models(false, emptyList(), "无法连接服务商：手机没网，或者这家在国内需要国际网络")
         } catch (e: java.net.SocketTimeoutException) {
             return Models(false, emptyList(), "等太久没回应：网络慢，或者这家在国内需要国际网络")
         } catch (e: Exception) {
@@ -143,7 +143,7 @@ object AiCheck {
             if (code in 200..299) return Result(true, ms, "能用！回复用了 " + String.format("%.1f", ms / 1000.0) + " 秒。这次测试只花了几十个字的额度")
             return Result(false, ms, explain(code, text))
         } catch (e: java.net.UnknownHostException) {
-            return Result(false, 0, "连不上服务商：手机没网，或者这家在国内需要国际网络")
+            return Result(false, 0, "无法连接服务商：手机没网，或者这家在国内需要国际网络")
         } catch (e: java.net.SocketTimeoutException) {
             return Result(false, 0, "等太久没回应：网络慢，或者这家在国内需要国际网络")
         } catch (e: Exception) {

@@ -60,7 +60,7 @@ internal object LuaBox {
         try {
             // 每次一个新名字，就是每次一个新进程
             val bound = try { app.bindIsolatedService(Intent(app, LuaBoxService::class.java), Context.BIND_AUTO_CREATE, "r" + turn.incrementAndGet(), { it.run() }, conn) } catch (_: Exception) { false }
-            val b = (if (bound) ready.get(8, TimeUnit.SECONDS) else null) ?: throw Trouble("Lua 的隔离进程没有启动，请再试一次")
+            val b = (if (bound) ready.get(8, TimeUnit.SECONDS) else null) ?: throw Trouble("Lua 的隔离进程未启动，请重试")
             if (b is Binder) throw Trouble("Lua 没有在隔离进程里，已拒绝运行")
             val job = FutureTask { call(b, code, limitMs) }
             Thread(job, "fds-lua-call").apply { isDaemon = true }.start()

@@ -35,7 +35,7 @@ internal object SeparatePythonFilePreview {
     private const val DESCRIPTOR = WorkerIdentity.DESCRIPTOR
     private const val CANCEL = IBinder.FIRST_CALL_TRANSACTION + 1
     private const val COMPUTE = IBinder.FIRST_CALL_TRANSACTION + 2
-    private const val ERROR = "独立文件预演未完成；没有执行变更"
+    private const val ERROR = "独立文件预演未完成；未执行变更"
     private const val TIMEOUT = 30_000L
     private val calls = SingleFlightDeadline(TIMEOUT)
     // An unsuccessfully terminated process must never receive a fresh job.

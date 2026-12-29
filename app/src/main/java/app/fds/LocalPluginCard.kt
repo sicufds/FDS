@@ -121,7 +121,7 @@ internal fun LocalPluginCard(p: OptionalPackage = OptionalPackage.LLM) {
                         status = "无法启动系统安装，请检查安装权限"
                     }
                 }) { Text(if (old) "安装更新" else "安装") }
-                TextButton(enabled = !confirming, onClick = { if (ready != null) { apk.delete(); ready = null; status = "" } else confirm.ask("删除安装包？", "要装时得重新下载。") { got?.let { app.fds.net.Downloads.clear(it.id) }; status = "" } }) { Text("不装了，删掉安装包") }
+                TextButton(enabled = !confirming, onClick = { if (ready != null) { apk.delete(); ready = null; status = "" } else confirm.ask("删除安装包？", "再次安装时需重新下载。") { got?.let { app.fds.net.Downloads.clear(it.id) }; status = "" } }) { Text("删除安装包") }
             }
             else -> {
                 Button(onClick = { status = ""; p.start(c) }, modifier = Modifier.fillMaxWidth()) { Text(if (old) "下载更新" else "下载${p.kind}") }

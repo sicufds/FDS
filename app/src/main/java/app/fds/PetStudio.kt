@@ -103,7 +103,7 @@ object PetStudio {
             var note = ""
             try {
                 val refs = refFiles(app).map { it.readBytes() }
-                if (refs.isEmpty()) throw PetError("还没有参考图，先点“选参考图”")
+                if (refs.isEmpty()) throw PetError("尚未参考图，先点击“选参考图”")
                 var anchor: ByteArray? = null
                 for ((i, pose) in POSES.withIndex()) {
                     if (cancelled) { note = "已取消"; break }
@@ -201,7 +201,7 @@ object PetStudio {
 
     private fun decode(b64: String, whiteBg: Boolean): Bitmap {
         val bytes = Base64.decode(b64, Base64.DEFAULT)
-        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw PetError("返回的图片打不开")
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw PetError("返回的图片无法打开")
         return if (whiteBg) whiteToAlpha(bmp) else bmp
     }
 
@@ -233,7 +233,7 @@ object PetStudio {
         val hint = when (code) {
             401, 403 -> "Key 无效或没有这个模型的权限（OpenAI 画图需要账号通过组织验证）"
             402 -> "余额不足"
-            429 -> "请求太频繁或额度用完，稍后再试"
+            429 -> "请求太频繁或额度用完，请稍后重试"
             400 -> "请求被拒绝（参考图可能触发安全策略，或模型不支持）"
             else -> "服务商返回错误"
         }

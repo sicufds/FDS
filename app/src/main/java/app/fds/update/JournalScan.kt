@@ -111,7 +111,7 @@ internal object JournalScan {
             if (f.canonicalFile.parentFile != dir.canonicalFile) return null to "不在操作记录目录里"
             if (f.length() > MAX_JOURNAL) return null to "文件过大"
             f.readBytes() to ""
-        } catch (e: Exception) { null to ("读不了：" + (e.message ?: e.javaClass.simpleName)).take(80) }
+        } catch (e: Exception) { null to ("无法读取：" + (e.message ?: e.javaClass.simpleName)).take(80) }
     }
     /** 内容类损坏：编码/结构/顺序/确认绑定无效。返回类别，合法返回 null。 */
     private fun corruptKind(bytes: ByteArray): String? {
@@ -289,7 +289,7 @@ internal object JournalScan {
             append("记录 ").append(name).append("，摘要 ").append(sha256.take(12)).append("\n")
             if (review != null) {
                 append(review)
-                append("\n只想查看或还没核对完，请点取消。\n")
+                append("\n只想查看或尚未核对完，请点取消。\n")
             }
             append("确认并通过身份验证后，系统会保留原件并解除这份记录的阻断。结果仍未核实，不会重试、恢复文件或再次撤回。")
         }
@@ -301,7 +301,7 @@ internal object JournalScan {
         val f = item.journal
         val (bytes, why) = readTrusted(dir, f)
         checkNotNull(bytes) { why }
-        val kind = corruptKind(bytes) ?: error("记录已经不是损坏状态，请重新读取")
+        val kind = corruptKind(bytes) ?: error("记录已不是损坏状态，请重新读取")
         val hash = digest(bytes)
         check(hash == item.snapshot && bytes.size.toString() == item.to) { "记录在预览前变了，请重新读取" }
         check(kind == "编码损坏" || !closedLegacy(dir, f, bytes.decodeToString(throwOnInvalidSequence = true))) {
@@ -329,7 +329,7 @@ internal object JournalScan {
 
     /** 在 UpgradeGate.repair（独占）里调用。凭证是唯一生效点；任何一步失败都不报成功、继续阻断。原 .jsonl 不改。 */
     @Synchronized fun acceptCorrupt(t: RepairTicket) {
-        check(t === ticket) { "这次确认已经过期，请重新查看" }
+        check(t === ticket) { "这次确认已过期，请重新查看" }
         ticket = null
         val dir = t.dir; val f = File(dir, t.name)
         fun reread(): ByteArray {
@@ -372,7 +372,7 @@ internal object JournalScan {
             } finally { tmp.delete() }
         }
         syncDir(rd)   // 凭证目录项落盘；失败抛出，标记留着
-        check(mk.delete()) { "没能清除未同步标记，已保持阻断" }
+        check(mk.delete()) { "未能清除未同步标记，已保持阻断" }
         syncDir(rd)
         // 4) 重扫确认生效
         check(acceptedMatches(dir, t.name, reread(), t.kind)) { "接管凭证没有生效，已保持阻断" }

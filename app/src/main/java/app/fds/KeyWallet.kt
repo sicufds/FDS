@@ -60,7 +60,7 @@ object KeyWallet {
         for (p in Providers.ALL) {
             if (list.any { it.provider == p.id }) continue
             val s = vault.load(Providers.slot(p.id))?.takeIf { it.isNotBlank() } ?: continue
-            val card = Card(System.nanoTime().toString(36), p.id, "原来的钥匙", tailOf(s), System.currentTimeMillis())
+            val card = Card(System.nanoTime().toString(36), p.id, "原有密钥", tailOf(s), System.currentTimeMillis())
             vault.save(s, cardSlot(card.id))
             list.add(card)
             prefs(c).edit().putString("wallet_active_" + p.id, card.id).apply()
@@ -70,7 +70,7 @@ object KeyWallet {
     }
 
     fun add(c: Context, vault: KeyVault, provider: String, label: String, secret: String): Card {
-        val card = Card(System.nanoTime().toString(36), provider, label.trim().ifEmpty { "第 " + (load(c).count { it.provider == provider } + 1) + " 张" }, tailOf(secret), System.currentTimeMillis())
+        val card = Card(System.nanoTime().toString(36), provider, label.trim().ifEmpty { "第 " + (load(c).count { it.provider == provider } + 1) + " 个" }, tailOf(secret), System.currentTimeMillis())
         vault.save(secret.trim(), cardSlot(card.id))
         save(c, load(c) + card)
         return card
@@ -96,26 +96,26 @@ object KeyWallet {
 
     /** 查余额（目前只有 DeepSeek 提供这个接口）。在后台线程调用。 */
     fun balance(vault: KeyVault, card: Card): String {
-        if (card.provider != "deepseek") return "这家不支持在这里查余额，去官网看"
-        val s = vault.load(cardSlot(card.id)) ?: return "钥匙不见了"
+        if (card.provider != "deepseek") return "该服务商不支持在此查询余额，请前往官网查看"
+        val s = vault.load(cardSlot(card.id)) ?: return "密钥不存在"
         return try {
             val conn = java.net.URL("https://api.deepseek.com/user/balance").openConnection() as java.net.HttpURLConnection
             conn.connectTimeout = 10_000; conn.readTimeout = 10_000
             conn.setRequestProperty("Authorization", "Bearer " + s.trim())
             val code = conn.responseCode
-            if (code == 401) return "钥匙无效"
+            if (code == 401) return "密钥无效"
             if (code !in 200..299) return "查询失败（$code）"
             val o = JSONObject(conn.inputStream.bufferedReader().readText())
             val infos = o.optJSONArray("balance_infos")
             val parts = (0 until (infos?.length() ?: 0)).map { i -> val b = infos!!.getJSONObject(i); b.optString("total_balance") + " " + b.optString("currency") }
             (if (o.optBoolean("is_available", true)) "" else "已不可用 · ") + "余额 " + parts.joinToString(" / ").ifEmpty { "0" }
-        } catch (e: Exception) { "查询失败：网络不通" }
+        } catch (e: Exception) { "查询失败：网络不可用" }
     }
 }
 
 fun openWeb(c: Context, url: String) {
     try { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    catch (e: Exception) { android.widget.Toast.makeText(c, "打不开浏览器：" + url, android.widget.Toast.LENGTH_LONG).show() }
+    catch (e: Exception) { android.widget.Toast.makeText(c, "无法打开浏览器：" + url, android.widget.Toast.LENGTH_LONG).show() }
 }
 
 /** 1.9.95 问题自带修复按钮：余额不足/钥匙失效 → 打开钱包换卡、去充值；权限没开 → 去开启。不认识的问题不显示按钮。 */
@@ -134,13 +134,13 @@ fun ProblemFix(problem: String) {
     var wallet by remember { mutableStateOf(false) }
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         if (acct) {
-            TextButton(onClick = { wallet = true }) { Text("打开钥匙钱包换一张") }
+            TextButton(onClick = { wallet = true }) { Text("打开密钥管理更换") }
             val cur = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getString("provider", "deepseek") ?: "deepseek"
-            Providers.links(cur)?.let { l -> TextButton(onClick = { openWeb(c, l.topUp ?: l.site) }) { Text("去 " + Providers.byId(cur).name + " 充值") } }
+            Providers.links(cur)?.let { l -> TextButton(onClick = { openWeb(c, l.topUp ?: l.site) }) { Text("前往 " + Providers.byId(cur).name + " 充值") } }
         }
         if (perm) {
-            TextButton(onClick = { try { c.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { } }) { Text("去开启无障碍") }
-            TextButton(onClick = { try { c.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + c.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { } }) { Text("去开启权限") }
+            TextButton(onClick = { try { c.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { } }) { Text("前往开启无障碍") }
+            TextButton(onClick = { try { c.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + c.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { } }) { Text("前往开启权限") }
         }
     }
     PopPanel(visible = wallet, onDismiss = { wallet = false }) { KeyWalletPanel() }
@@ -165,51 +165,51 @@ fun KeyWalletPanel(onChanged: () -> Unit = {}) {
     var msg by remember { mutableStateOf("") }
     val confirm = rememberConfirm()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("钥匙钱包", style = MaterialTheme.typography.titleMedium)
-        Text("每把钥匙（API Key）就像钱包里的一张卡：同一家可以放几张，用哪张你说了算。钥匙只加密存在这台手机上。", style = MaterialTheme.typography.bodySmall)
+        Text("密钥管理", style = MaterialTheme.typography.titleMedium)
+        Text("每个密钥（API Key）对应一条记录，同一服务商可添加多个并自由切换。密钥仅加密保存在本机。", style = MaterialTheme.typography.bodySmall)
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-        if (cards.isEmpty()) Text("钱包是空的。点下面「添加一把钥匙」。", style = MaterialTheme.typography.bodySmall)
+        if (cards.isEmpty()) Text("暂无密钥，请点击「添加密钥」。", style = MaterialTheme.typography.bodySmall)
         for (k in cards) {
             val inUse = current == k.provider && KeyWallet.activeId(c, k.provider) == k.id
             FdsCard {
-                Text(Providers.byId(k.provider).name + " · " + k.label + " · ••••" + k.tail + (if (inUse) "  ✓ 正在用" else ""), style = MaterialTheme.typography.bodyMedium)
+                Text(Providers.byId(k.provider).name + " · " + k.label + " · ••••" + k.tail + (if (inUse) "  ✓ 使用中" else ""), style = MaterialTheme.typography.bodyMedium)
                 balances[k.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     if (!inUse) TextButton(onClick = {
                         val name = Providers.byId(k.provider).name + " · " + k.label + " · ••••" + k.tail
-                        confirm.ask("改用这把钥匙？", name + "\n\n之后 AI 执行任务都用这把钥匙，费用记在这个账号上。") {
+                        confirm.ask("切换至该密钥？", name + "\n\n后续任务将使用该密钥，费用由对应账号承担。") {
                             val ok = KeyWallet.use(c, vault, k)
-                            msg = if (ok) "已改用：" + name else "这张卡的钥匙读不出来，删掉重加"
+                            msg = if (ok) "已切换：" + name else "该密钥无法读取，请删除后重新添加"
                             done(c, msg); tick++; onChanged()
                         }
-                    }) { Text("用这张") }
+                    }) { Text("使用") }
                     if (k.provider == "deepseek") TextButton(onClick = {
-                        balances = balances + (k.id to "查询中…")
+                        balances = balances + (k.id to "正在查询…")
                         Thread { val r = KeyWallet.balance(vault, k); balances = balances + (k.id to r) }.start()
-                    }) { Text("查余额") }
-                    else Providers.links(k.provider)?.let { l -> TextButton(onClick = { openWeb(c, l.topUp ?: l.site) }) { Text("去官网查余额") } }
+                    }) { Text("查询余额") }
+                    else Providers.links(k.provider)?.let { l -> TextButton(onClick = { openWeb(c, l.topUp ?: l.site) }) { Text("前往官网查询余额") } }
                     if (askDel != k.id) TextButton(onClick = { askDel = k.id }) { Text("删除") }
-                    else TextButton(onClick = { KeyWallet.remove(c, vault, k); askDel = ""; msg = "已删除：" + k.label; done(c, msg); tick++; onChanged() }) { Text("确定删除", color = MaterialTheme.colorScheme.error) }
+                    else TextButton(onClick = { KeyWallet.remove(c, vault, k); askDel = ""; msg = "已删除：" + k.label; done(c, msg); tick++; onChanged() }) { Text("确认删除", color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
-        if (!adding) Button(onClick = { adding = true }) { Text("添加一把钥匙") }
+        if (!adding) Button(onClick = { adding = true }) { Text("添加密钥") }
         else {
-            Text("哪一家：", style = MaterialTheme.typography.bodySmall)
+            Text("服务商：", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 for (p in Providers.ALL.filter { it.id != Providers.CUSTOM }) TextButton(onClick = { prov = p.id }) { Text(if (prov == p.id) "✓" + p.name else p.name) }
             }
-            OutlinedTextField(value = label, onValueChange = { label = it.take(20) }, label = { Text("名字（可不填，比如：工作号）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = secret, onValueChange = { secret = it.trim() }, label = { Text("钥匙（API Key）") }, singleLine = true,
+            OutlinedTextField(value = label, onValueChange = { label = it.take(20) }, label = { Text("名称（可选，例如：工作账号）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = secret, onValueChange = { secret = it.trim() }, label = { Text("密钥（API Key）") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             Row {
                 TextButton(onClick = { adding = false; secret = ""; label = "" }) { Text("取消") }
                 Button(enabled = secret.length >= 8, onClick = {
                     val k = KeyWallet.add(c, vault, prov, label, secret)
                     KeyWallet.use(c, vault, k)
-                    msg = "已放进钱包并改用这张"; done(c, msg)
+                    msg = "已添加并切换至该密钥"; done(c, msg)
                     secret = ""; label = ""; adding = false; tick++; onChanged()
-                }) { Text("放进钱包并使用") }
+                }) { Text("添加并使用") }
             }
         }
     }

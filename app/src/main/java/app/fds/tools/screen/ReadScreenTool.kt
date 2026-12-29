@@ -28,7 +28,7 @@ class ReadScreenTool : Tool {
         version = 1,
         name = "读取屏幕",
         description = "读取当前前台应用屏幕上可见的文字（不含密码框）。" +
-            "需要用户事先允许。刚打开应用时内容可能还没加载好，可以稍后重试一次。",
+            "需要用户事先允许。刚打开应用时内容可能尚未加载好，可以稍后重试一次。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject { })

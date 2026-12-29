@@ -87,11 +87,11 @@ object StorageUsage {
         rows.add(Row("没下完的文件", sizeOf(File(files, "downloads")), "在这一页的「下载」里继续或删除"))
         rows.add(Row("语音识别模型", sizeOf(File(files, "asr")), "在“模型”页可以删除"))
         rows.add(Row("更新安装包", apkDir(c)?.let { sizeOf(it) } ?: 0L, "旧的可以清理"))
-        rows.add(Row("回收站", sizeOf(app.fds.tools.files.FsGuard.recycleDir(c)), "AI 删掉的文件先放这里"))
+        rows.add(Row("回收站", sizeOf(app.fds.tools.files.FsGuard.recycleDir(c)), "AI 删除的文件先放这里"))
         // 1.9.165：最大的两块以前被算进「其它」里，用户看不到
         rows.add(Row("撤回备份", sizeOf(File(files, "undo")), "AI 改文件前的备份，在「撤回改动」里管"))
         rows.add(Row("工作区", sizeOf(File(files, "code_ws")), "AI 做东西用的文件，在「我的文件」里删"))
-        rows.add(Row("项目素材", sizeOf(File(files, "projects")), "项目工作台里的文件"))
+        rows.add(Row("项目素材", sizeOf(File(files, "projects")), "项目工作台中的文件"))
         rows.add(Row("AI 下载/整理的文件", sizeOf(File(files, "userfiles")) + sizeOf(File(files, "webtools"))))
         val known = setOf("models", "downloads", "asr", "recycle", "projects", "userfiles", "webtools", "undo", "code_ws")
         rows.add(Row("其它（日志、记忆、设置等）", (files.listFiles() ?: emptyArray()).filter { it.name !in known }.sumOf { sizeOf(it) }))

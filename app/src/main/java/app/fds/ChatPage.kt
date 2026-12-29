@@ -74,11 +74,11 @@ object ChatView {
     fun attachNote(names: List<String>): String =
         if (names.isEmpty()) "" else "\n（附件在收集箱（输入筐）：" + names.joinToString("、") + "。先用 inbox.read 读）"
 
-    fun isProactive(task: String) = task.startsWith("（") && task.contains("主动来找你")
+    fun isProactive(task: String) = task.startsWith("（") && task.contains("主动发起")
 
     /** 1.9.11：“过程”那一行的字。 */
     fun processLabel(steps: Int, said: Int): String =
-        "过程 · " + (if (steps > 0) "做了 $steps 步" else "") + (if (steps > 0 && said > 0) "、" else "") + (if (said > 0) "说了 $said 段" else "")
+        "过程 · " + (if (steps > 0) "已完成 $steps 步" else "") + (if (steps > 0 && said > 0) "、" else "") + (if (said > 0) "共 $said 段" else "")
 
     /** 1.9.9：这句话带的附件里哪些是图片（收集箱里的文件名）。 */
     fun attachedImages(task: String): List<String> {
@@ -90,15 +90,15 @@ object ChatView {
 
     /** 1.8.18：头像下的小字。刚帮你干完活（30 分钟内、动过工具）就写“在等你回复”，别显示“在写日记”。 */
     fun headerStatus(running: Boolean, lastDidWork: Boolean, minutesSinceLast: Long?, life: String?): String = when {
-        running -> "正在想…"
-        lastDidWork && minutesSinceLast != null && minutesSinceLast in 0..30 -> "在等你回复"
+        running -> "正在思考…"
+        lastDidWork && minutesSinceLast != null && minutesSinceLast in 0..30 -> "等待您的回复"
         life != null -> life
-        else -> "上下文一直带着"
+        else -> "上下文持续保留"
     }
 
     /** 用户那一侧显示什么：系统交代的长任务只显示一句，附件显示成 📎，太长的截断。 */
     fun userText(task: String): String {
-        if (task.startsWith("【")) return "（交给她的任务：" + task.lineSequence().first().replace(Regex("【[^】]*】"), "").trim().take(40) + "…）"
+        if (task.startsWith("【")) return "（移交的任务：" + task.lineSequence().first().replace(Regex("【[^】]*】"), "").trim().take(40) + "…）"
         val m = ATTACH.find(task)
         val body = if (m != null) task.substring(0, m.range.first) + "\n📎 " + m.groupValues[1].split("、").joinToString("、") { it.substringAfter('_') } else task
         return if (body.length > 400) body.take(400) + "…" else body
@@ -168,7 +168,7 @@ internal fun ChatPage(
     val pending = mine || (running && lastTask.isNotBlank() && turns.lastOrNull()?.task != lastTask)
     val pendingText = if (mine) sentText else lastTask
     val failed = !running && lastTask.isNotBlank() && turns.lastOrNull()?.task != lastTask &&
-        (answer.startsWith("连接 AI 失败") || answer.startsWith("出错了") || answer.startsWith("已停止") || answer.startsWith("已取消"))
+        (answer.startsWith("连接 AI 失败") || answer.startsWith("发生错误") || answer.startsWith("已停止") || answer.startsWith("已取消"))
     val list = rememberLazyListState()
     LaunchedEffect(turns.size, pending, failed) {
         kotlinx.coroutines.delay(60)
@@ -215,14 +215,14 @@ internal fun ChatPage(
                 Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     RoleAvatar(Characters.activeId(draftPrefs), name, 72, "happy")
                     Spacer(Modifier.height(14.dp))
-                    Text("嗨，我是 $name", style = Type.block)
+                    Text("您好，我是 $name", style = Type.block)
                     Spacer(Modifier.height(6.dp))
                     // 1.9.190：去掉预设快捷句（和行动页一致：能说的都在输入框里说）；陪伴关着时不用聊天口吻
                     val compOn = remember { OptionalFeatures.isOn(c, "companion") }
                     val chatOnly = level == app.fds.core.cage.CageNetworkPolicy.Level.CHAT
-                    Text(if (chatOnly) "现在是 C 级「仅对话」：可以聊天，也能在隔离环境里跑代码，碰不到你的手机和文件。\n想让它查资料、操作手机，先调整权限。"
-                        else if (compOn) "想聊什么都可以。要办的小事也能在这儿说，大任务去「行动」页。"
-                        else "直接说要做什么：改手机里的文件、查资料、整理表格、操作手机都行。\n每一步都能看到，改坏了能撤回。",
+                    Text(if (chatOnly) "当前为 C 级「仅对话」：可对话，并在隔离环境中运行代码，无法访问手机和文件。\n如需查询资料或操作手机，请先调整权限。"
+                        else if (compOn) "可在此对话或处理简单事项，较复杂的任务请前往「行动」页。"
+                        else "可直接说明任务：修改手机文件、查询资料、整理表格、操作手机等。\n执行过程全程可见，文件改动可撤回。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     if (chatOnly) { Spacer(Modifier.height(14.dp)); SkinButton("调整权限", filled = false) { permissionRole = roleId } }
@@ -239,12 +239,12 @@ internal fun ChatPage(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val result = app.fds.plugin.PluginAi.isNote(t.task); val proactive = result || ChatView.isProactive(t.task)
                         if (!proactive) UserBubble(ChatView.userText(t.task))
-                        AiBubble(name, if (result) "插件的结果" else if (proactive) "她来找你" else "") {
+                        AiBubble(name, if (result) "插件结果" else if (proactive) "主动发起" else "") {
                             // 1.9.15：最后一条回答上面留着时间线（她边做边汇报的话），点一下收起
                             val tl = if (i == turns.size - 1 && !running) (try { TaskConsole.thoughts(t.task) } catch (e: Throwable) { emptyList() }) else emptyList()
                             if (tl.isNotEmpty()) {
                                 var tOpen by remember(t.timeMs) { mutableStateOf(true) }
-                                Text("做了哪些事 · ${tl.size} 步 " + (if (tOpen) "▴" else "›"), style = Type.small,
+                                Text("执行步骤 · ${tl.size} 步 " + (if (tOpen) "▴" else "›"), style = Type.small,
                                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { tOpen = !tOpen }.padding(vertical = 6.dp))
                                 if (tOpen) Column(Modifier.padding(start = 4.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     for (s in tl) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { GlyphIcon(Glyph.check, LocalSkin.current.muted, 16); Text(s.removePrefix(app.fds.core.ai.AgentLoop.THOUGHT).take(80), style = Type.small, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -318,7 +318,7 @@ internal fun ChatPage(
                                 AnswerText(PersonaGuard.fix(live), 14)
                                 Row(verticalAlignment = Alignment.CenterVertically) { BreathingDot() }
                             } else {
-                                Row(verticalAlignment = Alignment.CenterVertically) { BreathingDot(); Spacer(Modifier.width(8.dp)); Text("正在想…", style = MaterialTheme.typography.bodyMedium) }
+                                Row(verticalAlignment = Alignment.CenterVertically) { BreathingDot(); Spacer(Modifier.width(8.dp)); Text("正在思考…", style = MaterialTheme.typography.bodyMedium) }
                                 LiveStatusLine(toolNames)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -362,14 +362,14 @@ internal fun ChatPage(
                     else GlyphIcon(Glyph.up, if (can) sk.onPrimary else sk.mutedOnSelected, 22, "发送")
                 }
             }
-            if (!canSend && !running) SkinText("还没有配好 AI，点这里去设置") { FdsNav.pending.value = "model" }
+            if (!canSend && !running) SkinText("未配置 AI，点击前往设置") { FdsNav.pending.value = "model" }
         }
     }
 
     if (askNew) AlertDialog(
         onDismissRequest = { askNew = false },
         title = { Text("开始新对话？") },
-        text = { Text("这里的聊天记录会清空，$name 不再带着这段上下文。聊过的内容会存进她的长期记忆（往事），她的日记和你们的回忆也不受影响。") },
+        text = { Text("当前聊天记录将清空，$name 不再保留本段上下文。对话内容将存入长期记忆，日记和共同记录不受影响。") },
         confirmButton = { TextButton(onClick = { askNew = false; try { fa.runner.newConversation() } catch (e: Throwable) { } }) { Text("新对话") } },
         dismissButton = { TextButton(onClick = { askNew = false }) { Text("取消") } }
     )
@@ -407,5 +407,5 @@ private fun AiBubble(name: String, tag: String, content: @Composable ColumnScope
 private fun SeePage(c: android.content.Context, roleId: String) {
     val subject = Principals.localId(roleId); var on by remember(subject) { mutableStateOf(app.fds.browse.Browser.of(subject) != null) }
     LaunchedEffect(subject) { while (true) { on = app.fds.browse.Browser.of(subject) != null; kotlinx.coroutines.delay(700) } }
-    if (on) SmallAction("看网页") { c.startActivity(android.content.Intent(c, app.fds.browse.BrowserActivity::class.java).putExtra("page", subject)) }
+    if (on) SmallAction("查看网页") { c.startActivity(android.content.Intent(c, app.fds.browse.BrowserActivity::class.java).putExtra("page", subject)) }
 }

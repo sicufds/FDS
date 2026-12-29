@@ -57,25 +57,25 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
     ) {
         SkinHead("高级权限", onBack)
         Text(
-            "开启后 AI 可以：停用或强制停止应用、限制后台、改系统设置、开关网络、查看电池和占用。" +
-                "每次改动仍会先问你（DPM 级除外），支付、银行类应用不会被碰。下面三种任选一种，优先用 FDS 自带的。",
+            "开启后，AI 可停用或强制停止应用、限制后台、修改系统设置、控制网络、查看电池和占用。" +
+                "每次改动仍需您确认（DPM 级除外），不涉及支付、银行类应用。以下三种方式任选其一，推荐使用 FDS 内置服务。",
             style = MaterialTheme.typography.bodySmall
         )
         app.fds.launcher.LauncherSection()
         Text("Shizuku", style = MaterialTheme.typography.titleSmall)
         when (state) {
             ShizukuState.NOT_INSTALLED -> {
-                Text("当前状态：还没有安装 Shizuku")
+                Text("当前状态：未安装 Shizuku")
                 Button(onClick = {
                     context.startActivity(
                         Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
-                }) { Text("去下载 Shizuku") }
-                Text("装好后回到这里，页面会自动刷新。", style = MaterialTheme.typography.bodySmall)
+                }) { Text("前往下载 Shizuku") }
+                Text("安装后返回此处，页面会自动刷新。", style = MaterialTheme.typography.bodySmall)
             }
             ShizukuState.NOT_RUNNING -> {
-                Text("当前状态：Shizuku 已安装，但还没启动")
-                Text("手动启动无需配置 AI 或打开屏幕操作权限。请在 Shizuku 中完成系统授权。", style = MaterialTheme.typography.bodySmall)
+                Text("当前状态：Shizuku 已安装，未启动")
+                Text("手动启动无需配置 AI 或开启屏幕操作权限。请在 Shizuku 中完成系统授权。", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = {
                     val intent = context.packageManager.getLaunchIntentForPackage(ShizukuShell.PACKAGE)
                     setupMsg = if (intent == null) {
@@ -87,7 +87,7 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
                         } catch (_: ActivityNotFoundException) {
                             "无法打开 Shizuku，请从手机桌面打开。"
                         } catch (_: SecurityException) {
-                            "系统拒绝打开 Shizuku，请由本人检查。"
+                            "系统拒绝打开 Shizuku，请手动检查。"
                         }
                     }
                 }) { Text("手动打开 Shizuku") }
@@ -96,21 +96,21 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
                 }) { Text("打开系统开发者选项") }
                 if (setupMsg.isNotEmpty()) Text(setupMsg, style = MaterialTheme.typography.bodySmall)
                 Text(DevAuthWizard.EXPLAIN, style = MaterialTheme.typography.bodySmall)
-                TextButton(enabled = canStartWizard, onClick = onStartWizard) { Text("让 AI 帮我启动（你只需要确认）") }
+                TextButton(enabled = canStartWizard, onClick = onStartWizard) { Text("由 AI 协助启动（需您确认）") }
                 if (!canStartWizard) {
-                    Text("仅 AI 引导需要先在「设置」里打开「操作屏幕」并填好 API Key。", style = MaterialTheme.typography.bodySmall)
+                    Text("使用 AI 协助需先在「设置」中开启「操作屏幕」并填写 API Key。", style = MaterialTheme.typography.bodySmall)
                 }
             }
             ShizukuState.NO_PERMISSION -> {
-                Text("当前状态：Shizuku 已启动，还没授权给 FDS")
-                Button(onClick = { ShizukuShell.requestPermission() }) { Text("授权 FDS（弹出框里点允许）") }
+                Text("当前状态：Shizuku 已启动，未授权 FDS")
+                Button(onClick = { ShizukuShell.requestPermission() }) { Text("授权 FDS（请在弹窗中选择允许）") }
             }
             ShizukuState.READY -> {
                 Text("当前状态：✓ Shizuku 已可用")
             }
         }
         // Root: only for rooted phones. The root manager app shows its own allow box.
-        Text("Root（只适用于已经 root 的手机，没有 root 请忽略）", style = MaterialTheme.typography.titleSmall)
+        Text("Root（仅适用于已 root 的手机）", style = MaterialTheme.typography.titleSmall)
         if (rootOk) {
             Text("Root：✓ 已授权")
             TextButton(onClick = {
@@ -121,7 +121,7 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
         } else {
             Button(enabled = !rootBusy, onClick = {
                 rootBusy = true
-                rootMsg = "请在弹出的 Root 授权框里点“允许”…"
+                rootMsg = "请在 Root 授权窗口中选择「允许」…"
                 val ui = android.os.Handler(android.os.Looper.getMainLooper())
                 Thread {
                     val (ok, msg) = ShizukuShell.testRoot()
@@ -147,15 +147,15 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
                 })
             }
         }
-        Text("手机重启后 Shizuku 需要重新启动，回到这个页面点一下按钮即可。", style = MaterialTheme.typography.bodySmall)
+        Text("手机重启后需重新启动 Shizuku，返回本页操作即可。", style = MaterialTheme.typography.bodySmall)
 
-        Text("AI 的修改记录与还原", style = MaterialTheme.typography.titleSmall)
+        Text("AI 修改记录与还原", style = MaterialTheme.typography.titleSmall)
         var undoMsg by remember { mutableStateOf("") }
         var undoTick by remember { mutableStateOf(0) }
         val undoSummary = remember(undoTick) { app.fds.tools.shizuku.RootUndo.summary(context) }
         Text(
-            "AI 通过高级权限改过的系统设置、卸载过的预装应用都会记在这里：$undoSummary。" +
-                "护栏：核心系统文件、关键系统应用、锁屏安全类设置，AI 碰不了。",
+            "AI 通过高级权限修改的系统设置和卸载的预装应用均记录于此：$undoSummary。" +
+                "安全限制：AI 无法修改核心系统文件、关键系统应用和锁屏安全设置。",
             style = MaterialTheme.typography.bodySmall
         )
         TextButton(onClick = {
@@ -167,7 +167,7 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
                     undoTick++
                 }
             }.start()
-        }) { Text("一键还原 AI 做过的修改") }
+        }) { Text("一键还原 AI 的修改") }
         if (undoMsg.isNotEmpty()) Text(undoMsg, style = MaterialTheme.typography.bodySmall)
         OwnerSection()
     }
@@ -194,9 +194,9 @@ private fun openBridgeSetupSettings(context: Context): String {
     return when (result.status) {
         BridgeSetupNavigation.Status.OPENED -> when (result.destination) {
             BridgeSetupNavigation.Destination.DEVELOPER_OPTIONS -> ""
-            BridgeSetupNavigation.Destination.SYSTEM_SETTINGS -> "已打开系统设置，请自行查找开发者选项。"
+            BridgeSetupNavigation.Destination.SYSTEM_SETTINGS -> "已打开系统设置，请手动查找开发者选项。"
         }
-        BridgeSetupNavigation.Status.UNAVAILABLE -> "找不到系统设置入口，请手动检查。"
+        BridgeSetupNavigation.Status.UNAVAILABLE -> "未找到系统设置入口，请手动检查。"
         BridgeSetupNavigation.Status.BLOCKED -> "系统拒绝打开此设置，FDS 不会尝试绕过。"
         BridgeSetupNavigation.Status.FAILED -> "打开设置失败，请手动检查。"
     }

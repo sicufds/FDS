@@ -19,10 +19,10 @@ import kotlinx.serialization.json.jsonPrimitive
  * 没写明的一律用不了。
  */
 enum class PluginPermission(val key: String, val label: String, val note: String) {
-    FILES("files", "手机文件", "读取、新建、修改和删除手机存储里的文件"),
+    FILES("files", "手机文件", "读取、新建、修改和删除手机存储中的文件"),
     APPS("apps", "打开应用", "查看装了哪些应用，并打开它们"),
     SCREEN("screen", "屏幕", "看屏幕上的内容（包括连续看），代你点击和输入"),
-    MODEL("model", "本地模型", "用你手机里的模型文件识别画面，全在手机上算。需要另外下载「模型运行模块」"),
+    MODEL("model", "本地模型", "用你手机中的模型文件识别画面，全在手机上算。需要另外下载「模型运行模块」"),
     TOOLS("tools", "更多能力", "FDS 的其他工具：系统命令、通知、剪贴板、日程、上网搜索、问 AI 等。可能把内容发到任何网站");
 
     companion object { fun of(key: String) = values().firstOrNull { it.key == key } }
@@ -40,7 +40,7 @@ data class PluginManifest(val id: String, val title: String, val summary: String
     fun refuse(tool: String, args: JsonObject): String? {
         fun need(p: PluginPermission) = if (p in permissions) null else "这个插件没有申请「${p.label}」权限。写插件的人要在「设置」里勾上，再运行。"
         return when {
-            tool in OTHERS -> "这项能力会用别的智能体的身份做事，插件不能用。"
+            tool in OTHERS -> "这项能力会用其他智能体的身份做事，插件不能用。"
             tool in ASKING -> "插件不能自己申请权限。级别由用户在插件页的「信任级别」里调。"
             tool == "display.own" -> "插件用的是用户的屏幕，不能另开一块。"
             tool == "user.ask" -> null
@@ -112,7 +112,7 @@ internal object PluginPackage {
     private fun check(m: PluginManifest, code: String) {
         ContentArchive.text(m.title, 48); ContentArchive.text(m.summary, 240)
         require(m.version > 0) { "版本号不对" }
-        require(code.isNotBlank() && code.length <= PluginManifest.MAX_CODE) { "代码是空的或太长" }
+        require(code.isNotBlank() && code.length <= PluginManifest.MAX_CODE) { "代码是空的或过长" }
         require(m.sites.isEmpty() || PluginManifest.sites(m.sites.joinToString(" ")) == m.sites) { "网站写法不对" }
     }
 
@@ -123,7 +123,7 @@ internal object PluginPackage {
 
     /** 打开并验签。不符合就抛出异常，message 可以直接给用户看。 */
     fun open(bytes: ByteArray): Opened {
-        require(bytes.size in 1..MAX) { "文件是空的或太大" }
+        require(bytes.size in 1..MAX) { "文件是空的或过大" }
         val got = HashMap<String, ByteArray>()
         ZipInputStream(bytes.inputStream()).use { z ->
             while (true) {
@@ -134,7 +134,7 @@ internal object PluginPackage {
         }
         require(got.size == FILES.size) { "文件不完整" }
         val raw = got.getValue("module.json"); val code = got.getValue("main.js").decodeToString(throwOnInvalidSequence = true)
-        val key = try { ModuleKeyPolicy.Key.parse(got.getValue("module.pub").decodeToString()) } catch (_: Exception) { throw IllegalArgumentException("作者的钥匙无效") }
+        val key = try { ModuleKeyPolicy.Key.parse(got.getValue("module.pub").decodeToString()) } catch (_: Exception) { throw IllegalArgumentException("作者的密钥无效") }
         require(key.verifiesPlugin(raw, got.getValue("module.sig"))) { "签名不对，文件可能被改过" }
         val o = Json.parseToJsonElement(raw.decodeToString(throwOnInvalidSequence = true)).jsonObject
         fun s(k: String) = o.getValue(k).jsonPrimitive.also { require(it.isString) { "说明写得不对" } }.content
@@ -145,7 +145,7 @@ internal object PluginPackage {
             o.getValue("permissions").jsonArray.map { PluginPermission.of(it.jsonPrimitive.content) ?: throw IllegalArgumentException("申请了不认识的权限，可能需要更新 FDS") }.toSet(),
             o.getValue("sites").jsonArray.map { it.jsonPrimitive.content }.toSet())
         check(m, code)
-        require(ModuleKeyPolicy.isPhoneId(m.id, key)) { "插件编号和作者的钥匙对不上" }
+        require(ModuleKeyPolicy.isPhoneId(m.id, key)) { "插件编号和作者的密钥对不上" }
         return Opened(m, code, key)
     }
 }

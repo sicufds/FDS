@@ -57,7 +57,7 @@ internal class HoldTool : Tool {
     override fun describeAction(arguments: JsonObject): String { val n = arguments.text("times").toIntOrNull() ?: 0; val p = points(arguments); val at = p.joinToString("、") { "（${it.x}，${it.y}）" }
         return if (n > 0) (if (p.size > 1) "${p.size} 根手指" else "") + "点屏幕位置$at" + (if (n > 1) "，连点 $n 下" else "") else "按住屏幕位置$at，可以在这个应用里移动，直到松开" }
     override fun execute(arguments: JsonObject): JsonObject {
-        val d = desk(); val s = app.fds.tools.screen.FdsAccessibilityService.instance ?: throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "无障碍服务没有运行")
+        val d = desk(); val s = app.fds.tools.screen.FdsAccessibilityService.instance ?: throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "无障碍服务未运行")
         val pkg = s.rootInActiveWindow?.packageName?.toString().orEmpty()
         if (pkg.isNotEmpty() && app.fds.tools.screen.ScreenPrivacy.isProtected(pkg)) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "前面的应用受保护，不能操作")
         val p = points(arguments); val n = arguments.text("times").toIntOrNull() ?: 0
@@ -85,9 +85,9 @@ internal class TouchTool(private val c: Context) : Tool {
 internal fun readPicture(f: File): Frame {
     if (f.length() > 20L * 1024 * 1024) throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片超过 20 MB")
     val raw = f.readBytes(); val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(raw, 0, raw.size, o)
-    if (o.outWidth <= 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "认不出这种图片")
-    if (o.outWidth.toLong() * o.outHeight > 16_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片太大，最多 1600 万像素")
-    val b = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inPremultiplied = false }) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "认不出这种图片")
+    if (o.outWidth <= 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "无法识别这种图片")
+    if (o.outWidth.toLong() * o.outHeight > 16_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片过大，最多 1600 万像素")
+    val b = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inPremultiplied = false }) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "无法识别这种图片")
     val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
     for (i in px.indices) px[i] = Frame.flip(px[i]) or (px[i] and (255 shl 24))
     return Frame(b.width, b.height, px, PngScale.read(raw)).also { b.recycle() }
@@ -114,7 +114,7 @@ internal class PictureWriteTool(private val c: Context) : Tool {
         val p = desk().picture(arguments.text("picture").toIntOrNull() ?: 0) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这张图")
         val f = FsGuard.resolve(c, arguments.text("path"))
         if (!f.name.endsWith(".png", true)) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件名要以 .png 结尾")
-        if (f.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "已经有同名文件，换个名字")
+        if (f.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "已有同名文件，换个名字")
         val b = Bitmap.createBitmap(IntArray(p.w * p.h) { Frame.flip(p.px[it]) or (255 shl 24) }, p.w, p.h, Bitmap.Config.ARGB_8888)
         val png = PngScale.write(ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(), p.scale); b.recycle()
         f.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "文件夹建不了" } }
@@ -142,7 +142,7 @@ internal class FilesTool(private val c: Context, id: String, name: String, priva
         private fun also(from: String, more: String) = listOf(from, more).filter { it.isNotEmpty() }.joinToString("，")
         fun all(c: Context) = listOf(
             FilesTool(c, "fs.pack", "压缩文件", { f, t, m -> "压缩成 $t：" + also(f, m) }, false, listOf("to")),
-            FilesTool(c, "fs.unpack", "解压文件", { f, t, m -> "解压到 $t 里的一个新文件夹：" + f.ifEmpty { "你刚选的 $m" } }, false, listOf("to")),
+            FilesTool(c, "fs.unpack", "解压文件", { f, t, m -> "解压到 $t 中的一个新文件夹：" + f.ifEmpty { "你刚选的 $m" } }, false, listOf("to")),
             FilesTool(c, "fs.keep", "存下选的文件", { _, t, m -> "把你刚选的 $m 存进 $t" }, false, listOf("to")),
             FilesTool(c, "fs.text_read", "读取文字", { f, _, _ -> "读取文件：$f" }, true, listOf("paths")))
     }

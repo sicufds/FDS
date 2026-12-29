@@ -23,7 +23,7 @@ import java.io.File
 object DemoTry {
     const val DIR = "files/示例_下载"
 
-    const val TASK = "【试一下】把工作区 $DIR 里的文件整理好：按类型分进「图片」「文档」「表格」「其他」四个子文件夹；" +
+    const val TASK = "【试】把工作区 $DIR 中的文件整理好：按类型分进「图片」「文档」「表格」「其他」四个子文件夹；" +
         "名字里带 (1) 的重复文件放进「重复」文件夹。不要删除任何文件，只在这个文件夹里动。做完用一两句话说每类放了几个。"
 
     val FILES = listOf(
@@ -95,10 +95,10 @@ fun DemoPanel(onRunAi: () -> Unit) {
     var result by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("体验演示", style = MaterialTheme.typography.titleMedium)
-        Text("不用配置 AI、不花钱。只在示例文件夹里动，不碰你自己的文件。", style = MaterialTheme.typography.bodySmall)
+        Text("无需配置 AI，不产生费用。仅在示例文件夹中执行，不涉及您的文件。", style = MaterialTheme.typography.bodySmall)
         when (stage) {
             0 -> {
-                Text("① 一个乱糟糟的「下载」文件夹，有 " + DemoTry.FILES.size + " 个文件：", style = MaterialTheme.typography.bodyMedium)
+                Text("① 未整理的「下载」文件夹，共 " + DemoTry.FILES.size + " 个文件：", style = MaterialTheme.typography.bodyMedium)
                 Text(DemoTry.FILES.joinToString("、"), style = MaterialTheme.typography.bodySmall)
                 Button(onClick = {
                     result = try {
@@ -106,12 +106,12 @@ fun DemoPanel(onRunAi: () -> Unit) {
                         DemoTry.organizeOffline(c).entries.joinToString("\n") { "「" + it.key + "」" + it.value + " 个" }
                     } catch (e: Throwable) { "整理失败：" + (e.message ?: "") }
                     stage = 1
-                }) { Text("② 让 FDS 整理") }
+                }) { Text("② 执行整理") }
             }
             1 -> {
-                Text("✓ 整理好了，分进了这些文件夹：", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                Text("✓ 整理完成，已分入以下文件夹：", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 Text(result, style = MaterialTheme.typography.bodySmall)
-                Text("整理前 FDS 先备份了一份。觉得不对，点下面就能恢复原样：", style = MaterialTheme.typography.bodySmall)
+                Text("整理前 FDS 已自动备份，点击下方可恢复原状：", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = {
                     result = try { UndoLog.undoTask(c) } catch (e: Throwable) { "撤回失败：" + (e.message ?: "") }
                     // 整理时建的空文件夹也收掉，恢复成一模一样
@@ -121,11 +121,11 @@ fun DemoPanel(onRunAi: () -> Unit) {
             }
             else -> {
                 val back = !DemoTry.looksOrganized(c)
-                Text(if (back) "✓ 已撤回：" + DemoTry.FILES.size + " 个文件都回到了原来的位置。" else "撤回结果：" + result,
+                Text(if (back) "✓ 已撤回：" + DemoTry.FILES.size + " 个文件已恢复至原位置。" else "撤回结果：" + result,
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                Text("这就是 FDS 的核心：AI 替你办事，办错了能一键撤回。刚才是 FDS 按固定步骤做的；接上 AI 之后，你用一句话就能让它办各种事。", style = MaterialTheme.typography.bodySmall)
-                Text("免费接 AI：「我的」→ 钥匙钱包 → 添加一把钥匙 → 选智谱（GLM-4.7-Flash 可以免费调用，手机号注册，不用绑卡）。", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = onRunAi) { Text("已接好 AI：让 AI 再做一遍") }
+                Text("FDS 的核心能力：AI 执行操作，文件改动可一键撤回。本次演示由 FDS 按固定步骤完成；接入 AI 后，可通过自然语言执行各类任务。", style = MaterialTheme.typography.bodySmall)
+                Text("免费接入 AI：「我的 → 密钥管理 → 添加密钥」，选择智谱（GLM-4.7-Flash 可免费调用，手机号注册，无需绑卡）。", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = onRunAi) { Text("已接入 AI：由 AI 重新执行") }
                 TextButton(onClick = { stage = 0; result = "" }) { Text("重新演示") }
             }
         }

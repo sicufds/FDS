@@ -31,7 +31,7 @@ fun HowRow() {
     var team by remember { mutableStateOf(Team.enabled(prefs)) }
     var council by remember { mutableStateOf(prefs.getBoolean(app.fds.team.Council.PREF_ON, false)) }
     val items = listOf(
-        Triple("先出方案", plan, { v: Boolean -> plan = v; prefs.edit().putBoolean("work_mode", v).apply() }),
+        Triple("先制定方案", plan, { v: Boolean -> plan = v; prefs.edit().putBoolean("work_mode", v).apply() }),
         Triple("AI 团队", team, { v: Boolean -> team = v; prefs.edit().putBoolean("team_on", v).apply() }),
         Triple("AI 议会", council, { v: Boolean -> council = v; prefs.edit().putBoolean(app.fds.team.Council.PREF_ON, v).apply() })
     )
@@ -47,10 +47,10 @@ fun HowRow() {
     val n = items.count { it.second }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            if (n == 0) "现在：直接做，最省 token。" else "开着 $n 项：动手前会先多问几次 AI，更稳但更费 token；做过的事照配方做时不会跑这些。",
+            if (n == 0) "当前：直接执行，token 消耗最低。" else "已开启 $n 项：执行前将多次调用 AI，结果更稳定但消耗更多 token；按配方执行时不启用。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f)
         )
-        if (n > 0) androidx.compose.material3.TextButton(onClick = { for (it in items) it.third(false) }) { Text("都关掉") }
+        if (n > 0) androidx.compose.material3.TextButton(onClick = { for (it in items) it.third(false) }) { Text("全部关闭") }
     }
 }
 
@@ -67,7 +67,7 @@ fun DevModeRow(how: Boolean = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TitleInfo(
                 "开发模式",
-                "让 AI 改你 GitHub 仓库里的代码：先读懂代码、给你看方案，你同意后再改 → 提交 → 等构建 → 构建失败自己读报错修（最多 3 轮）→ 把 APK 下载给你。\n要先连上 GitHub；还没有的话，在「工具与扩展 → 无电脑构建应用」里一步步来。",
+                "由 AI 修改 GitHub 仓库代码：先阅读代码并提供方案，经您同意后修改、提交并等待构建；构建失败时自动读取报错并修复（最多 3 轮），完成后下载 APK。\n需先连接 GitHub；如未连接，请前往「工具与扩展 → 无电脑构建应用」。",
                 modifier = Modifier.weight(1f)
             )
             Switch(checked = on, onCheckedChange = {
@@ -86,7 +86,7 @@ fun DevModeRow(how: Boolean = true) {
                 },
                 singleLine = true,
                 isError = bad,
-                label = { Text(if (bad) "写成 用户名/仓库名，例如 alice/my-app" else "仓库（用户名/仓库名，不填会问你）") },
+                label = { Text(if (bad) "格式为 用户名/仓库名，例如 alice/my-app" else "仓库（用户名/仓库名，未填写时将询问）") },
                 modifier = Modifier.fillMaxWidth()
             )
         }

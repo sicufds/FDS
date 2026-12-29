@@ -21,7 +21,7 @@ object ModuleView {
         ModuleGateway.Status.BROKEN -> "已损坏"
     }
     fun kind(k: ModuleGateway.Kind) = when (k) {
-        ModuleGateway.Kind.CONTENT -> "资料模块（只含资料、范例、提示词，不能动手机）"
+        ModuleGateway.Kind.CONTENT -> "资料模块（仅含资料、范例、提示词，不能操作手机）"
         ModuleGateway.Kind.SCRIPT -> "脚本模块（在隔离环境里运行）"
     }
     fun action(a: ModuleGateway.Action) = when (a) {
@@ -50,10 +50,10 @@ object ModuleView {
     }
     fun outcome(r: ModuleGateway.Result) = when (r.outcome) {
         ModuleGateway.Outcome.APPLIED -> r.message.ifBlank { "已完成" }
-        ModuleGateway.Outcome.OFF -> "模块功能还没启用"
-        ModuleGateway.Outcome.DENIED -> "没有通过确认，未改动"
-        ModuleGateway.Outcome.STALE -> "状态已变化，已刷新，请再看一遍"
-        ModuleGateway.Outcome.FAILED -> "没成功：" + r.message
+        ModuleGateway.Outcome.OFF -> "模块功能未启用"
+        ModuleGateway.Outcome.DENIED -> "未通过确认，未改动"
+        ModuleGateway.Outcome.STALE -> "状态已变化并刷新，请重新核对"
+        ModuleGateway.Outcome.FAILED -> "操作失败：" + r.message
     }
 }
 
@@ -66,7 +66,7 @@ fun ModulesV2Section(gw: ModuleGateway = ModuleGateway.current) {
     var busy by remember { mutableStateOf(false) }
     DisposableEffect(gw) { val stop = gw.observe { snap = it }; onDispose { stop() } }
     if (!snap.ready) {
-        Text("未启用。安全校验做好后，这里可以安装你自己或其他开发者做的模块。",
+        Text("未启用。安全校验就绪后，可在此安装您或其他开发者制作的模块。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
@@ -78,8 +78,8 @@ fun ModulesV2Section(gw: ModuleGateway = ModuleGateway.current) {
         exportRef = null
         if (uri != null && ref != null) ModuleHost.export(ctx,ref,uri) { msg = it }
     }
-    if (snap.items.isEmpty()) Text("还没有资料扩展。点「导入」选别人发来的 .fdsmod 文件。第一次装某个作者的，要先在下面添加这个作者。", style = MaterialTheme.typography.bodyMedium)
-    else Text("导入后 10 分钟内点「安装」，装好再点「启用」。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (snap.items.isEmpty()) Text("暂无资料扩展。点击「导入」选择 .fdsmod 文件。首次安装某位作者的模块前，需先在下方添加该作者。", style = MaterialTheme.typography.bodyMedium)
+    else Text("请在导入后 10 分钟内点击「安装」，安装后点击「启用」。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (it in snap.items) Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

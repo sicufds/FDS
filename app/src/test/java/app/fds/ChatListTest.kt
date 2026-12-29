@@ -13,7 +13,7 @@ class ChatListTest {
     }
 
     @Test fun previewStripsMarkdownAndEmpty() {
-        assertEquals("还没聊过", ChatList.preview(null))
+        assertEquals("暂无对话", ChatList.preview(null))
         assertEquals("结果 好了", ChatList.preview("**结果**\n好了"))
     }
 

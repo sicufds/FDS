@@ -45,7 +45,7 @@ internal object GitHub {
 
     fun token(ctx: Context): String {
         val t = try { KeyVault(ctx).load(SLOT) } catch (e: Exception) { null }
-        if (t.isNullOrBlank()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "还没有 GitHub 令牌：请用户到「我的 → 右上角齿轮 → 工具与扩展 → GitHub」粘贴令牌（不要自己编）")
+        if (t.isNullOrBlank()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "尚未 GitHub 令牌：请用户到「我的 → 右上角齿轮 → 工具与扩展 → GitHub」粘贴令牌（不要自己编）")
         return t.trim()
     }
 
@@ -83,10 +83,10 @@ internal object GitHub {
             }
         }
         val m = last?.message ?: OFFLINE
-        throw ToolException(ErrorCodes.EXECUTION_FAILED, if (tries > 1) "$m（已经自动重试 ${tries - 1} 次。国内连 GitHub 时好时坏：换个网络，比如 Wi-Fi 和流量切换一下，或者过一会儿再试）" else m)
+        throw ToolException(ErrorCodes.EXECUTION_FAILED, if (tries > 1) "$m（已自动重试 ${tries - 1} 次。国内连 GitHub 时好时坏：换个网络，比如 Wi-Fi 和流量切换一下，或者过一会儿再试）" else m)
     }
 
-    private const val OFFLINE = "连不上 GitHub"
+    private const val OFFLINE = "无法连接 GitHub"
 
     private fun callOnce(token: String, method: String, url: String, body: JsonElement?): Resp {
         val c = conn(token, method, url)
@@ -105,7 +105,7 @@ internal object GitHub {
                     val n = inp.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
-                    if (out.size() > 30_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "返回的内容太大")
+                    if (out.size() > 30_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "返回的内容过大")
                 }
                 String(out.toByteArray(), Charsets.UTF_8)
             } ?: ""
@@ -179,7 +179,7 @@ internal object GitHub {
                             val n = inp.read(buf)
                             if (n < 0) break
                             total += n
-                            if (total > max) throw Fatal(ToolException(ErrorCodes.EXECUTION_FAILED, "文件太大（超过 " + (max / 1_000_000) + " MB）"))
+                            if (total > max) throw Fatal(ToolException(ErrorCodes.EXECUTION_FAILED, "文件过大（超过 " + (max / 1_000_000) + " MB）"))
                             out.write(buf, 0, n)
                         }
                     }
@@ -198,7 +198,7 @@ internal object GitHub {
         }
         to.delete()
         throw ToolException(ErrorCodes.EXECUTION_FAILED, (last?.message ?: "下载失败") +
-            "（已经自动续传重试 5 次还是不行。国内连 GitHub 时好时坏：换个网络，比如 Wi-Fi 和流量切换一下，或者过一会儿再试）")
+            "（已自动续传重试 5 次还是不行。国内连 GitHub 时好时坏：换个网络，比如 Wi-Fi 和流量切换一下，或者过一会儿再试）")
     }
 
     fun explain(code: Int, text: String): String {
@@ -309,7 +309,7 @@ internal object GitHub {
 
     fun headSha(token: String, repo: String, branch: String): String {
         val r = call(token, "GET", "/repos/$repo/git/ref/heads/$branch")
-        if (r.code == 404 || r.code == 409) throw ToolException(ErrorCodes.EXECUTION_FAILED, "仓库 $repo 还没有分支 $branch（空仓库）：用 gh.create_repo 新建会自动初始化，或请用户在网页上先建一个 README")
+        if (r.code == 404 || r.code == 409) throw ToolException(ErrorCodes.EXECUTION_FAILED, "仓库 $repo 暂无分支 $branch（空仓库）：用 gh.create_repo 新建会自动初始化，或请用户在网页上先建一个 README")
         return str(obj(json(r))["object"] as? JsonObject, "sha")
     }
 
@@ -382,7 +382,7 @@ internal object GitHub {
     fun push(ctx: Context, token: String, repo: String, message: String, only: List<String> = emptyList()): JsonObject {
         val m = loadMeta(ctx, repo) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区里没有 $repo 的副本，先 gh.pull")
         val every = localChanges(ctx, m); val ch = every.only(only); val left = every.all - ch.all.toSet()
-        if (every.all.isEmpty()) return buildJsonObject { put("ok", true); put("note", "没有改动，不用提交") }
+        if (every.all.isEmpty()) return buildJsonObject { put("ok", true); put("note", "未改动，不用提交") }
         if (ch.all.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "only 一个改动都没对上，什么都没提交。现在的改动有：" + every.all.take(20).joinToString("、") + "。only 写从仓库最上层开始的文件或文件夹")
         var behind = emptyList<String>()
         val head = headSha(token, repo, m.branch)
@@ -392,7 +392,7 @@ internal object GitHub {
             // 这次不提交的也要看：提交后就以 GitHub 上最新的为准，不现在说，以后会悄悄盖掉别人的
             val clash = every.all.filter { it in remote }; behind = remote.filter { it !in every.all }.sorted()
             if (clash.isNotEmpty()) throw ToolException(ErrorCodes.EXECUTION_FAILED,
-                "GitHub 上这些文件在你拉取之后也被别人改过，直接提交会覆盖：" + clash.take(10).joinToString("、") + "。请告诉用户，由用户决定")
+                "GitHub 上这些文件在你拉取之后也被他人改过，直接提交会覆盖：" + clash.take(10).joinToString("、") + "。请告诉用户，由用户决定")
         }
         val baseTree = str(obj(json(call(token, "GET", "/repos/$repo/git/commits/$head")))["tree"] as? JsonObject, "sha")
         val root = dir(ctx, repo)
@@ -427,7 +427,7 @@ internal object GitHub {
             put("changed", ch.changed.size); put("added", ch.added.size); put("deleted", ch.deleted.size)
             put("files", buildJsonArray { for (p in ch.all.take(30)) add(p) })
             if (left.isNotEmpty()) { put("not_pushed", buildJsonArray { for (p in left.take(30)) add(p) }); put("not_pushed_count", left.size) }
-            if (behind.isNotEmpty()) put("behind", "GitHub 上还有 ${behind.size} 个文件比工作区里的新（" + behind.take(6).joinToString("、") + "）。要改它们，先全部提交完，再 gh.pull 一次")
+            if (behind.isNotEmpty()) put("behind", "GitHub 上还有 ${behind.size} 个文件比工作区中的新（" + behind.take(6).joinToString("、") + "）。要改它们，先全部提交完，再 gh.pull 一次")
             put("next", "用 gh.runs（wait_seconds 设 240 左右）等 CI 跑完")
         }
     }
@@ -482,7 +482,7 @@ class GhCreateRepoTool(private val context: Context) : Tool {
 
 class GhPullTool(private val context: Context) : Tool {
     override val descriptor = desc("gh.pull", "拉取仓库代码",
-        "把 GitHub 仓库的代码下载到编程工作区 repos/<仓库名>/，之后用 file.read/file.edit 改，gh.push 提交。已经拉过时再给 only，会把这些文件补进现有副本，不动已有文件和改动；不给 only 会整个重拉（有没提交的改动时会停下，除非 overwrite=true）。" +
+        "把 GitHub 仓库的代码下载到编程工作区 repos/<仓库名>/，之后用 file.read/file.edit 改，gh.push 提交。已拉过时再给 only，会把这些文件补进现有副本，不动已有文件和改动；不给 only 会整个重拉（有没提交的改动时会停下，除非 overwrite=true）。" +
             "仓库很大时用 only 只拉需要的文件夹（如 [\"app/src\"]）。单个文件超过 2MB 的不下载。",
         schema(listOf("repo"), "repo" to s(200), "branch" to s(100),
             "only" to buildJsonObject { put("type", "array"); put("items", s(200)); put("maxItems", 10) },
@@ -507,7 +507,7 @@ class GhPullTool(private val context: Context) : Tool {
                 if (ch.all.isEmpty()) return GitHub.pull(context, t, repo, old.branch, (old.files.keys + only).distinct())
             }
             if (ch.all.isNotEmpty()) throw ToolException(ErrorCodes.EXECUTION_FAILED,
-                "工作区里的 $repo 有还没提交的改动（" + ch.all.take(8).joinToString("、") + "）。先 gh.push，或确定不要了再用 overwrite=true")
+                "工作区中的 $repo 有尚未提交的改动（" + ch.all.take(8).joinToString("、") + "）。先 gh.push，或确定不要了再用 overwrite=true")
         }
         val branch = wantBranch ?: old?.branch?.ifEmpty { null } ?: GitHub.defaultBranch(t, repo)
         return GitHub.pull(context, t, repo, branch, only)
@@ -533,7 +533,7 @@ class GhDiffTool(private val context: Context) : Tool {
 
 class GhPushTool(private val context: Context) : Tool {
     override val descriptor = desc("gh.push", "提交到 GitHub",
-        "把工作区里这个仓库的全部改动（自动找出改了、加了、删了哪些文件）作为一次提交推到 GitHub。message 写清这次改了什么。工作区里还有别人没做完的改动时，用 only 只提交自己的文件或文件夹，其余的原样留着。推送后通常会触发 CI。",
+        "把工作区里这个仓库的全部改动（自动找出改了、加了、删了哪些文件）作为一次提交推到 GitHub。message 写清这次改了什么。工作区里还有他人未完成的改动时，用 only 只提交自己的文件或文件夹，其余的原样留着。推送后通常会触发 CI。",
         schema(listOf("repo", "message"), "repo" to s(200), "message" to s(300), "only" to buildJsonObject { put("type", "array"); put("items", s(300)); put("maxItems", 100) }),
         RiskLevel.MEDIUM, ApprovalMode.ALWAYS, false, 300_000)
     private fun only(o: JsonObject) = (o["only"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
@@ -669,7 +669,7 @@ class GhArtifactTool(private val context: Context) : Tool {
         if (id.isEmpty()) {
             val runs = GitHub.obj(GitHub.json(GitHub.call(t, "GET", "/repos/$repo/actions/runs?status=success&per_page=1")))["workflow_runs"] as? JsonArray
             id = GitHub.str(runs?.firstOrNull() as? JsonObject, "id")
-            if (id.isEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "还没有成功的 CI 运行")
+            if (id.isEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "尚未成功的 CI 运行")
         }
         val list = (GitHub.obj(GitHub.json(GitHub.call(t, "GET", "/repos/$repo/actions/runs/$id/artifacts")))["artifacts"] as? JsonArray)
             ?.mapNotNull { it as? JsonObject } ?: emptyList()
@@ -723,7 +723,7 @@ class GhArtifactTool(private val context: Context) : Tool {
 /** 1.9.162：手动启动一个 GitHub 工作流（workflow_dispatch），不用再让用户去网页上点「Run workflow」。 */
 class GhDispatchTool(private val context: Context) : Tool {
     override val descriptor = desc("gh.dispatch", "手动启动工作流",
-        "手动运行仓库里的一个 GitHub Actions 工作流（等于网页上点 Run workflow）。workflow 写工作流文件名（如 worker-production-build.yml）；" +
+        "手动运行仓库中的一个 GitHub Actions 工作流（等于网页上点 Run workflow）。workflow 写工作流文件名（如 worker-production-build.yml）；" +
             "ref 默认 main；inputs 写输入项（如 {\"export_lab\":\"true\"}）。之后用 gh.runs 看结果。",
         schema(listOf("repo", "workflow"), "repo" to s(200), "workflow" to s(200), "ref" to s(100),
             "inputs" to buildJsonObject { put("type", "object") }),

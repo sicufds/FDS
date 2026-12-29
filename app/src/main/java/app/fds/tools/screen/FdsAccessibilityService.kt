@@ -157,7 +157,7 @@ class FdsAccessibilityService : AccessibilityService() {
 
     private fun blend(g: GestureDescription, callback: GestureResultCallback): Boolean {
         if (app.fds.core.kernel.SelfGuard.active() || !app.fds.CageRuntime.touchAllowed()) return false
-        app.fds.CageRuntime.covered(this, starts(g))?.let { throw app.fds.core.tool.ToolException(app.fds.core.tool.ErrorCodes.TARGET_NOT_ALLOWED, "没有点下去：$it。先重新看一下屏幕再决定。") }
+        app.fds.CageRuntime.covered(this, starts(g))?.let { throw app.fds.core.tool.ToolException(app.fds.core.tool.ErrorCodes.TARGET_NOT_ALLOWED, "没有点下去：$it。先重新看屏幕再决定。") }
         val ticket = confirmationGate.beginInput() ?: return false
         return app.fds.launcher.TouchLink.play(g) { ok -> confirmationGate.endInput(ticket); if (ok) callback.onCompleted(g) else callback.onCancelled(g) }.also { if (!it) confirmationGate.endInput(ticket) }
     }
@@ -185,7 +185,7 @@ class FdsAccessibilityService : AccessibilityService() {
         if (app.fds.core.kernel.SelfGuard.active() || sight?.fresh != true && !app.fds.CageRuntime.touchAllowed()) return false
         // 前台应用没变，也可能有别的窗口刚好盖在落点上
         starts(gesture).let { p -> if (sight?.fresh == true) sight.covered(p) else app.fds.CageRuntime.covered(this, p) }?.let {
-            throw app.fds.core.tool.ToolException(app.fds.core.tool.ErrorCodes.TARGET_NOT_ALLOWED, "没有点下去：$it。先重新看一下屏幕再决定。") }
+            throw app.fds.core.tool.ToolException(app.fds.core.tool.ErrorCodes.TARGET_NOT_ALLOWED, "没有点下去：$it。先重新看屏幕再决定。") }
         val side = app.fds.side.SideScreen.display
         val ticket = confirmationGate.beginInput() ?: return false
         var accepted = false
@@ -327,8 +327,8 @@ object A11yHealth {
     const val OFF = "off"
 
     /** 给 AI（和 Claude 连接）看的说明：它就能告诉用户该怎么修，而不是说“没开”。 */
-    const val BROKEN_HINT = "FDS 的无障碍服务出故障了：手机设置里开关还开着，但服务已经停了（系统显示“此服务出现故障”）。" +
-        "请告诉用户：到 设置 → 无障碍 → FDS，把开关关掉再打开（FDS 行动页最上面也有按钮）。修好之前不要重试读屏和点击。"
+    const val BROKEN_HINT = "FDS 的无障碍服务出故障了：手机设置里开关还开着，但服务已停了（系统显示“此服务出现故障”）。" +
+        "请告诉用户：到 设置 → 无障碍 → FDS，把开关关闭再打开（FDS 行动页最上面也有按钮）。修好之前不要重试读屏和点击。"
 
     /** enabled_accessibility_services（冒号分隔的组件名）里有没有 FDS。纯文字判断，方便测试。 */
     fun listed(setting: String?, pkg: String, cls: String): Boolean {
@@ -394,7 +394,7 @@ object A11yHealth {
             val tap = PendingIntent.getActivity(ctx, 41, open, PendingIntent.FLAG_IMMUTABLE)
             nm.notify(4100, Notification.Builder(ctx, CHANNEL)
                 .setContentTitle("FDS 的读屏服务停了")
-                .setContentText("AI 现在读不了屏幕。点这里，按提示把无障碍里的 FDS 关掉再打开")
+                .setContentText("AI 现在无法读取屏幕。点击此处，按提示把无障碍中的 FDS 关闭再打开")
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
                 .setContentIntent(tap)
                 .setAutoCancel(true)

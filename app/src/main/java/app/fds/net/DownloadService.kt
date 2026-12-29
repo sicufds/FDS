@@ -28,7 +28,7 @@ class DownloadService : Service() {
 
     /** 安卓 15 起，后台下载一天累计有上限。到了必须马上停，下好的都留着。 */
     override fun onTimeout(startId: Int, fgsType: Int) { Downloads.hold(); close()
-        manager(this).notify(DONE, base(this, "下载停下了，已经下好的都在", "系统今天不让再在后台下了。点这里打开 FDS，会接着下").setAutoCancel(true).build()) }
+        manager(this).notify(DONE, base(this, "下载已暂停，已下载的内容已保留", "今日后台下载时长已达系统上限。点击打开 FDS 后自动续传").setAutoCancel(true).build()) }
 
     companion object {
         private const val CHANNEL = "fds_download"; private const val NOTE = 4715; private const val DONE = 4716; private const val PAUSE = "app.fds.DOWNLOAD_PAUSE"
@@ -46,7 +46,7 @@ class DownloadService : Service() {
 
         internal fun show(c: Context) { if (live != null) return; try { c.startForegroundService(Intent(c, DownloadService::class.java)) } catch (_: Exception) { } }
         internal fun refresh(c: Context) = main.post { val s = live ?: return@post; if (Downloads.active.isEmpty()) s.close() else manager(c).notify(NOTE, note(c)) }
-        internal fun finished(c: Context, i: Downloads.Item) { try { manager(c).notify(i.id, DONE, base(c, i.title + " 下载好了", when (i.kind) { Downloads.Kind.PHONE -> "在「下载/FDS」里，名字是 ${i.saved}"; Downloads.Kind.MODEL -> "回到 FDS 的「模型」页选用"; Downloads.Kind.KEEP -> "回到 FDS 安装" })
+        internal fun finished(c: Context, i: Downloads.Item) { try { manager(c).notify(i.id, DONE, base(c, i.title + " 下载完成", when (i.kind) { Downloads.Kind.PHONE -> "已保存至「下载/FDS」，文件名：${i.saved}"; Downloads.Kind.MODEL -> "请返回 FDS 的「模型」页选用"; Downloads.Kind.KEEP -> "请返回 FDS 安装" })
             .setSmallIcon(android.R.drawable.stat_sys_download_done).setAutoCancel(true).build()) } catch (_: Exception) { } }
     }
 }

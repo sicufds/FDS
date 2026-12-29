@@ -31,33 +31,33 @@ internal fun LauncherSection() {
     val c = LocalContext.current
     var state by remember { mutableStateOf(BuiltInShell.State.OFF) }; var said by remember { mutableStateOf("") }; var problem by remember { mutableStateOf("") }; var usb by remember { mutableStateOf(true) }; var lost by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { while (true) { usb = BuiltInShell.usbDebugging(c); state = withContext(Dispatchers.IO) { BuiltInShell.state() }; problem = BuiltInShell.problem; lost = BuiltInShell.lost(); delay(1000) } }
-    fun open(action: String) = try { c.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { said = "打不开系统设置，请手动去找" }
+    fun open(action: String) = try { c.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { said = "无法打开系统设置，请手动查找" }
     fun go(a: String) { problem = ""; BuiltInShell.problem = ""
-        said = if (!c.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) "先允许 FDS 发通知：配对码要在通知里填" else LauncherService.go(c, a) ?: ""
+        said = if (!c.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) "请先允许 FDS 发送通知，配对码需在通知中填写" else LauncherService.go(c, a) ?: ""
         if (said.isEmpty() && a == LauncherService.PAIR) open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant; val small = MaterialTheme.typography.bodySmall
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("FDS 自带（不用装别的）", style = MaterialTheme.typography.titleSmall)
+        Text("FDS 内置服务（无需安装其他应用）", style = MaterialTheme.typography.titleSmall)
         when (state) {
-            BuiltInShell.State.UNSUPPORTED -> Text("需要安卓 12 以上。这台手机请用下面的 Shizuku。", style = small, color = dim)
+            BuiltInShell.State.UNSUPPORTED -> Text("需要 Android 12 或以上版本。本机请使用下方的 Shizuku。", style = small, color = dim)
             BuiltInShell.State.UNPAIRED -> {
-                Text("当前状态：还没配对。只要配对一次。")
-                Text("1. 连上 Wi-Fi。没开过开发者选项的，先到「关于手机」连点「版本号」。\n2. 点下面的「开始配对」，会打开开发者选项。\n3. 打开「USB 调试」（不用插线，这样以后关掉无线调试，服务也不会停）。\n4. 进「无线调试」，打开它，再点「使用配对码配对设备」。\n5. 别离开那个窗口，下拉通知栏，在 FDS 的通知里填 6 位配对码。", style = small, color = dim)
+                Text("当前状态：未配对，仅需配对一次。")
+                Text("1. 连接 Wi-Fi。如未开启开发者选项，请先在「关于手机」中连续点击「版本号」。\n2. 点击「开始配对」，进入开发者选项。\n3. 开启「USB 调试」（无需连接数据线，关闭无线调试后服务仍可运行）。\n4. 进入并开启「无线调试」，点击「使用配对码配对设备」。\n5. 保持该窗口打开，下拉通知栏，在 FDS 通知中填写 6 位配对码。", style = small, color = dim)
                 Button(onClick = { go(LauncherService.PAIR) }) { Text("开始配对") }
             }
             BuiltInShell.State.OFF -> {
-                Text("当前状态：已配对，没有运行")
+                Text("当前状态：已配对，未运行")
                 if (lost.isNotEmpty()) Text(lost, style = small)
-                Text("连上 Wi-Fi，打开「无线调试」，再点启动。启动后可以关掉无线调试，但「USB 调试」要一直开着（不用插线），两个都关掉服务就会停。", style = small, color = dim)
+                Text("连接 Wi-Fi，开启「无线调试」，再点击「启动」。启动后可关闭无线调试，但需保持「USB 调试」开启（无需连接数据线），两者均关闭时服务将停止。", style = small, color = dim)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { go(LauncherService.START) }) { Text("启动") }; OutlinedButton(onClick = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }) { Text("打开开发者选项") } }
                 FlowRow { TextButton(onClick = { go(LauncherService.PAIR) }) { Text("重新配对") }; Forget { said = it } }
             }
             BuiltInShell.State.READY -> {
-                Text("当前状态：✓ 正在运行"); Text("手机重启、FDS 更新后要再启动一次。\n打开下面的「允许 AI 使用高级权限」后，AI 可以另开一块自己的屏幕做事，不占你的屏幕：对它说「在你自己的屏幕上做」。", style = small, color = dim)
+                Text("当前状态：✓ 正在运行"); Text("手机重启或 FDS 更新后需重新启动。\n开启下方「允许 AI 使用高级权限」后，AI 可使用独立屏幕执行任务，不占用您的屏幕：对 AI 说「在你自己的屏幕上做」。", style = small, color = dim)
                 FlowRow { TextButton(onClick = { Thread { BuiltInShell.stop() }.start() }) { Text("停止") }; Forget { said = it } }
             }
         }
-        if (!usb && (state == BuiltInShell.State.OFF || state == BuiltInShell.State.READY)) { Text("「USB 调试」没有打开：一关掉无线调试，服务就会跟着停。到开发者选项里打开它，不用插线。", style = small, color = MaterialTheme.colorScheme.error)
+        if (!usb && (state == BuiltInShell.State.OFF || state == BuiltInShell.State.READY)) { Text("「USB 调试」未开启：关闭无线调试后服务将停止。请在开发者选项中开启，无需连接数据线。", style = small, color = MaterialTheme.colorScheme.error)
             if (state == BuiltInShell.State.READY) OutlinedButton(onClick = { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }) { Text("打开开发者选项") } }
         if (problem.isNotEmpty()) Text(problem, style = small, color = MaterialTheme.colorScheme.error)
         if (said.isNotEmpty()) Text(said, style = small)
@@ -67,6 +67,6 @@ internal fun LauncherSection() {
 @Composable
 private fun Forget(done: (String) -> Unit) {
     val c = LocalContext.current
-    TextButton(onClick = { app.fds.update.SensitiveConfirm.request(app.fds.update.SensitivePolicy.OPTIONAL, c, "清除配对", "会停止服务，并删除 FDS 保存在本机的钥匙。系统「无线调试 → 已配对的设备」里的那一条要你自己删。",
+    TextButton(onClick = { app.fds.update.SensitiveConfirm.request(app.fds.update.SensitivePolicy.OPTIONAL, c, "清除配对", "将停止服务，并删除 FDS 保存在本机的密钥。系统「无线调试 → 已配对的设备」中的记录需手动删除。",
         { BuiltInShell.forget(); "已清除" }, { done(it) }) }) { Text("清除配对") }
 }

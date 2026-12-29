@@ -37,7 +37,7 @@ class TensorsTest {
         no("暂不支持") { Tensors.picture(two, Spec("x", "string", longArrayOf(1, 3, 1, 2)), Tensors.Look()) }
         no("要 6 个数") { Tensors.numbers(Spec("x", "float32", longArrayOf(1, 6)), ByteArray(20), longArrayOf(1, 6)) }
         no("要的形状是") { Tensors.numbers(Spec("x", "float32", longArrayOf(1, 6)), ByteArray(24), longArrayOf(2, 3)) }
-        no("输入太大") { Tensors.numbers(Spec("x", "float32", longArrayOf(-1, -1)), ByteArray(0), longArrayOf(100_000, 100_000)) }
+        no("输入过大") { Tensors.numbers(Spec("x", "float32", longArrayOf(-1, -1)), ByteArray(0), longArrayOf(100_000, 100_000)) }
     }
 
     @Test fun numbersGoInAsTheyAre() {

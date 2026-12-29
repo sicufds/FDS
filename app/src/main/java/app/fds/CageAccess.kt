@@ -115,8 +115,8 @@ internal object CageAccess {
 
     /** 只给本机设置页用：解除要验证本人。 */
     fun liftDeclined(c: Context, pkg: String, done: (String) -> Unit) =
-        SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "解除默认禁令", "「" + CageRuntime.appName(c, pkg) + "」的开发者公开说过不接受 AI 操作。解除后，各智能体按自己的级别使用它，你的账号有可能因此被限制。",
-            { synchronized(this) { if (pkg in Declined.apps && putLifted(c, lifted(c) + pkg)) "已解除" else "没有保存，请重新打开这一页再试。" } }, done)
+        SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "解除默认禁令", "「" + CageRuntime.appName(c, pkg) + "」的开发者已公开表示不接受 AI 操作。解除后，各智能体按自身级别使用，您的账号可能因此受到限制。",
+            { synchronized(this) { if (pkg in Declined.apps && putLifted(c, lifted(c) + pkg)) "已解除" else "未保存，请重新打开本页后重试。" } }, done)
 
     /** 恢复只会更严，立即生效。 */
     @Synchronized fun restoreDeclined(c: Context, pkg: String): Boolean = putLifted(c, lifted(c) - pkg)
@@ -130,11 +130,11 @@ internal object CageAccess {
     /** 只给本机设置页用：解除一条要验证本人。 */
     fun removeCommonBan(c: Context, ban: Ban, done: (String) -> Unit) =
         SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "解除全局禁令", "解除后，各智能体按自己的级别和禁令使用：" + banName(c, ban) + "\n付款、密码、FDS 自身设置仍然不可用。",
-            { synchronized(this) { val old = commonBans(c); if (old != null && putCommon(c, old - ban)) "已解除" else "没有保存，请重新打开这一页再试。" } }, done)
+            { synchronized(this) { val old = commonBans(c); if (old != null && putCommon(c, old - ban)) "已解除" else "未保存，请重新打开本页后重试。" } }, done)
 
     /** 记录损坏时让用户重新开始。原来的内容已经读不出来，同样要验证本人。 */
     fun resetCommonBans(c: Context, done: (String) -> Unit) =
-        SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "清空全局禁令", "原来的记录已经读不出来。清空后请重新添加。", { if (putCommon(c, emptySet())) "已清空" else "没有保存，请再试一次。" }, done)
+        SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "清空全局禁令", "原有记录已无法读取。清空后请重新添加。", { if (putCommon(c, emptySet())) "已清空" else "未保存，请重试。" }, done)
 
     fun legacy(c: Context, subject: String): Level = Cage.legacy(Principals.get(c, subject).effective().name)
     fun effective(c: Context, subject: String): Level =
@@ -278,7 +278,7 @@ internal object CageAccess {
     fun saveFromRequest(c: Context, subject: String, title: String, ask: app.fds.core.cage.AccessAsk, expectedGeneration: Long,
                         later: ((() -> String) -> Unit)?, claim: () -> Boolean, done: (Boolean, String) -> Unit) {
         val stored = record(c, subject); val old = draft(c, subject)
-        if (stored == null || old == null || generation(subject) != expectedGeneration) return done(false, "权限刚刚被改动，未保存。")
+        if (stored == null || old == null || generation(subject) != expectedGeneration) return done(false, "权限刚被改动，未保存。")
         val policy = Principals.get(c, subject)
         val now = effective(c, subject)
         val plan = ask.next(old, now, limited = stored.level == null || stored.deadline != null)
@@ -287,7 +287,7 @@ internal object CageAccess {
         fun build(): CageRecord = ask.timed(plan, raised, clock(c), until)
         // 核对和写入在同一把锁里，中间插不进别的改动
         fun apply(next: CageRecord): String? = synchronized(this) { when {
-            Cage.expired(next, clock(c)) -> "原来的限时权限已经到期，没有保存。需要时请重新申请。"
+            Cage.expired(next, clock(c)) -> "原限时权限已到期，未保存。如有需要，请重新申请。"
             !known(c, subject) -> "该智能体已不存在，未保存。"
             Principals.get(c, subject) != policy || generation(subject) != expectedGeneration -> "权限已在别处更改，未保存。"
             put(c, subject, stored, next) -> {
@@ -303,7 +303,7 @@ internal object CageAccess {
             "放宽「$title」的权限", describe(old, build()) + revived(ask, old, now), {
                 // 时限从确认这一刻起算
                 val next = build()
-                if (!claim()) "任务或连接已经结束，没有保存。"
+                if (!claim()) "任务或连接已结束，未保存。"
                 else if (later != null) { later { apply(next) ?: "「$title」的长期权限已生效：" + summary(c, subject) }; ok.set(true); "已确认" }
                 else apply(next)?.also { ok.set(false) } ?: run { ok.set(true); "已保存" }
             }) { done(ok.get(), it) }
@@ -355,7 +355,7 @@ internal object CageAccess {
 
     /** 升到 G 时，以前留在名单上的对象会一起生效，要让用户看到。 */
     private fun revived(ask: app.fds.core.cage.AccessAsk, old: CageRecord, now: Level): String =
-        if (ask.level != Level.G || !ask.raises(now) || old.lists.empty) "" else "\n以前名单里的也会重新生效：" +
+        if (ask.level != Level.G || !ask.raises(now) || old.lists.empty) "" else "\n以前名单中的也会重新生效：" +
             Kind.values().flatMap { k -> old.lists.of(k).sorted() }.let { it.take(20).joinToString("、") + if (it.size > 20) " 等 ${it.size} 项" else "" }
 
     private fun describe(a: CageRecord, b: CageRecord): String = buildList {

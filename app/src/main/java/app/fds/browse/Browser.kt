@@ -75,7 +75,7 @@ object Browser {
         ctx = c.applicationContext; if (!::script.isInitialized) { fun read(n: String) = ctx.assets.open(n).use { it.readBytes().decodeToString() }
             script = read("page-read.js"); stub = read("page-frame.js").replace("/*PAGE*/", script) }
         pages[subject]?.let { if (!it.dead) return it.also { p -> p.used = System.currentTimeMillis() }; close(subject) }
-        while (pages.size >= MOST) { val old = pages.values.filter { !it.watched && !it.keep }.minByOrNull { it.used } ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "已经开着 $MOST 个页面，都在用。请用户关掉一个"); put(old) }
+        while (pages.size >= MOST) { val old = pages.values.filter { !it.watched && !it.keep }.minByOrNull { it.used } ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "已开着 $MOST 个页面，都在用。请用户关闭一个"); put(old) }
         val p = onMain { Page(ctx, subject, name, script, stub) }; pages[subject] = p; note(); main.removeCallbacks(tick); main.postDelayed(tick, 60_000); return p
     }
     /** 收起来，记住停在哪。 */
@@ -107,7 +107,7 @@ object Browser {
     internal fun <T> onMain(block: () -> T): T {
         if (Looper.myLooper() == Looper.getMainLooper()) return block()
         val l = CountDownLatch(1); var v: Result<T>? = null; main.post { v = runCatching(block); l.countDown() }
-        if (!l.await(15, TimeUnit.SECONDS)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "浏览器没有响应，稍后再试"); return v!!.getOrThrow()
+        if (!l.await(15, TimeUnit.SECONDS)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "浏览器未响应，请稍后重试"); return v!!.getOrThrow()
     }
 
     internal fun note() { try {
@@ -122,7 +122,7 @@ object Browser {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "内置浏览器", NotificationManager.IMPORTANCE_LOW))
         fun go(code: Int, close: Boolean) = PendingIntent.getActivity(ctx, code, Intent(ctx, BrowserActivity::class.java).putExtra("close", close).putExtra("page", l[0].subject).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).setOnlyAlertOnce(true).setContentTitle("内置浏览器开着 ${l.size} 个网页")
-            .setContentText(l.joinToString("；") { it.name + "：" + it.host.ifEmpty { "空白页" } }).setContentIntent(go(11, false)).addAction(Notification.Action.Builder(null, "全部关掉", go(12, true)).build()).build()
+            .setContentText(l.joinToString("；") { it.name + "：" + it.host.ifEmpty { "空白页" } }).setContentIntent(go(11, false)).addAction(Notification.Action.Builder(null, "全部关闭", go(12, true)).build()).build()
     }
 
     /** 一个页面。除了写明的，都要在主线程调用。 */
@@ -183,7 +183,7 @@ object Browser {
                     // 嵌在网页里的预览（例如 PDF）常是网页自己拼出来的，不是要打开别的应用
                     if (!r.isForMainFrame && u.scheme in setOf("about", "data", "blob")) return false
                     if (r.isForMainFrame && (u.scheme == "blob" || u.scheme == "data")) { grab(u.toString(), "", 0); return true }
-                    if (u.scheme != "https" && u.scheme != "http") { said = "网页想打开别的应用，没有让它打开"; return true }
+                    if (u.scheme != "https" && u.scheme != "http") { said = "网页想打开其他应用，没有让它打开"; return true }
                     if (!r.isForMainFrame) return false
                     val no = stop(u.host.orEmpty()) ?: return false; said = "没有去 ${u.host}：$no"; return true }
                 override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? =
@@ -196,22 +196,22 @@ object Browser {
                     val mine = give; val ask = picker; give = null
                     if (mine != null) r.onReceiveValue(arrayOf(mine))
                     else if (yours && ask != null) { val i = p.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.mode == FileChooserParams.MODE_OPEN_MULTIPLE); if (!ask(i) { r.onReceiveValue(it) }) r.onReceiveValue(null) }
-                    else { said = "网页在要一个文件，已经取消。用 browser.upload 写上编号和手机里的文件"; r.onReceiveValue(null) }
+                    else { said = "网页在要一个文件，已取消。用 browser.upload 写上编号和手机中的文件"; r.onReceiveValue(null) }
                     return true }
                 override fun onReceivedTitle(v: WebView, t: String?) { title = t.orEmpty() }
                 override fun onPermissionRequest(r: PermissionRequest) = r.deny()
                 override fun onJsAlert(v: WebView, u: String, m: String, r: JsResult): Boolean { if (yours) asker?.invoke(m.take(500)) { } else said = "网页弹出：" + m.take(200); r.confirm(); return true }
                 // 智能体在用时，网页问「确定吗」一律当作取消：多半是删除、离开这类不好恢复的事
-                override fun onJsConfirm(v: WebView, u: String, m: String, r: JsResult): Boolean { val a = asker; if (yours && a != null) { a(m.take(500)) { if (it) r.confirm() else r.cancel() }; return true }; said = "网页问「${m.take(200)}」，已经替你选了取消。要确定的话请用户自己来"; r.cancel(); return true }
-                override fun onJsPrompt(v: WebView, u: String, m: String, d: String?, r: android.webkit.JsPromptResult): Boolean { said = "网页要你填：" + m.take(200) + "，已经取消"; r.cancel(); return true }
+                override fun onJsConfirm(v: WebView, u: String, m: String, r: JsResult): Boolean { val a = asker; if (yours && a != null) { a(m.take(500)) { if (it) r.confirm() else r.cancel() }; return true }; said = "网页问「${m.take(200)}」，已替你选了取消。要确定的话请用户自己来"; r.cancel(); return true }
+                override fun onJsPrompt(v: WebView, u: String, m: String, d: String?, r: android.webkit.JsPromptResult): Boolean { said = "网页要您填：" + m.take(200) + "，已取消"; r.cancel(); return true }
                 override fun onJsBeforeUnload(v: WebView, u: String, m: String, r: JsResult): Boolean { r.confirm(); return true }
             }
             room.window!!.apply { setFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE); setBackgroundDrawable(android.graphics.drawable.ColorDrawable(-1)) }
             room.setContentView(web, android.view.ViewGroup.LayoutParams(-1, -1)); room.show(); web.viewTreeObserver.addOnDrawListener { fresh = true }
         }
         private fun offer(o: PageFiles.Offer?) { val t = taker
-            if (o == null) { said = "网页给了一个文件，但是拿不出来，存不下来。看看它有没有别的下载方式"; if (yours) t?.invoke(PageFiles.NONE) }
-            else if (yours && t != null) t(o) else if (file == null) { file = o; said = "网页要下载「${o.name}」${o.sized()}，还没有下。要的话用 browser.download，会先问用户" } }
+            if (o == null) { said = "网页给了一个文件，但是无法获取，无法保存。看看它有没有其他下载方式"; if (yours) t?.invoke(PageFiles.NONE) }
+            else if (yours && t != null) t(o) else if (file == null) { file = o; said = "网页要下载「${o.name}」${o.sized()}，尚未下。要的话用 browser.download，会先问用户" } }
         /** 网页自己拼出来的文件：先让网页留住它，名字和大小记下来。 */
         private fun grab(u: String, mime: String, turn: Int) { if (dead) return
             web.evaluateJavascript("(function(){try{return ${if (turn == 0) "__fdsp.grab(${JsonPrimitive(u)})" else "__fdsp.grabbed()"}}catch(e){return null}})()") { v ->
@@ -250,9 +250,9 @@ object Browser {
         internal fun js(code: String): JsonObject {
             val l = CountDownLatch(1); var out: String? = null; val at = starts
             main.post { try { web.evaluateJavascript(script) { }; web.evaluateJavascript("(function(){try{return $code}catch(e){return JSON.stringify({error:String(e)})}})()") { out = it; l.countDown() } } catch (_: Exception) { l.countDown() } }
-            if (!l.await(12, TimeUnit.SECONDS)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页没有响应，可以用 browser.go 重新载入")
+            if (!l.await(12, TimeUnit.SECONDS)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页未响应，可以用 browser.go 重新载入")
             val s = try { (Json.parseToJsonElement(out ?: "null") as? JsonPrimitive)?.contentOrNull } catch (_: Exception) { null }
-            return try { Json.parseToJsonElement(s!!) as JsonObject } catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, if (at != starts) "页面刚刚换了，重新读一次" else "这个页面读不出来") }
+            return try { Json.parseToJsonElement(s!!) as JsonObject } catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, if (at != starts) "页面刚换了，重新读一次" else "这个页面无法读取") }
         }
         /** 问这一层：frame 空 = 网页自己，不空 = 嵌着的框。 */
         internal fun ask(frame: Frames.Frame?, what: String, vararg a: kotlinx.serialization.json.JsonElement): JsonObject = if (frame != null) frames.call(frame, what, *a) else js("__fdsp.$what(${a.joinToString(",")})")

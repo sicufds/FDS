@@ -38,14 +38,14 @@ object FileOps {
 
     fun mkdir(parent: File, name: String): File {
         val f = File(parent, checkName(name))
-        if (f.exists()) throw IllegalStateException("已经有同名的了")
+        if (f.exists()) throw IllegalStateException("已有同名的了")
         if (!f.mkdirs()) throw IllegalStateException("创建失败")
         return f
     }
 
     fun newText(parent: File, name: String): File {
         val f = File(parent, checkName(name))
-        if (f.exists()) throw IllegalStateException("已经有同名的了")
+        if (f.exists()) throw IllegalStateException("已有同名的了")
         f.writeText("")
         return f
     }
@@ -53,7 +53,7 @@ object FileOps {
     fun rename(src: File, newName: String): File {
         guardTop(src)
         val dst = File(src.parentFile, checkName(newName))
-        if (dst.exists()) throw IllegalStateException("已经有同名的了")
+        if (dst.exists()) throw IllegalStateException("已有同名的了")
         if (!src.renameTo(dst)) throw IllegalStateException("重命名失败")
         return dst
     }
@@ -105,7 +105,7 @@ object FileOps {
     }
 
     fun readText(f: File): String {
-        if (f.length() > MAX_EDIT_BYTES) throw IllegalStateException("文件太大（超过 1MB），不适合在这里编辑")
+        if (f.length() > MAX_EDIT_BYTES) throw IllegalStateException("文件过大（超过 1MB），不适合在这里编辑")
         return f.readText()
     }
 

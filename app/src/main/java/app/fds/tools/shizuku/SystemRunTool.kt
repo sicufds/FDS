@@ -67,7 +67,7 @@ class SystemRunTool(private val context: Context, private val changes: Boolean) 
     }
 
     private fun run(command: String): String {
-        val (code, text) = try { ShizukuShell.run(command) } catch (e: Throwable) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "高级权限没能执行：" + (e.message ?: e.javaClass.simpleName).take(150)) }
-        if (code != 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "系统没有执行成功：" + text.trim().take(300)); return text
+        val (code, text) = try { ShizukuShell.run(command) } catch (e: Throwable) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "高级权限未能执行：" + (e.message ?: e.javaClass.simpleName).take(150)) }
+        if (code != 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "系统未执行成功：" + text.trim().take(300)); return text
     }
 }

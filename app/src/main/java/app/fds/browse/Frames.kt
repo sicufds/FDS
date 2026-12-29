@@ -49,7 +49,7 @@ internal class Frames(private val web: WebView) {
     fun call(f: Frame, what: String, vararg args: JsonElement): JsonObject { val q = count.incrementAndGet(); val l = CountDownLatch(1); var out: String? = null; asks[q] = { out = it; l.countDown() }
         val m = buildJsonObject { put("q", q); put("f", what); put("a", JsonArray(args.toList())) }.toString()
         Browser.main.post { try { f.reply.postMessage(m) } catch (_: Exception) { l.countDown() } }
-        val ok = l.await(5, TimeUnit.SECONDS); asks.remove(q); return try { Json.parseToJsonElement(if (ok) out!! else "") as JsonObject } catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "嵌在网页里的那一块（${f.host}）刚刚换了，用 browser.read 重新读一次") } }
+        val ok = l.await(5, TimeUnit.SECONDS); asks.remove(q); return try { Json.parseToJsonElement(if (ok) out!! else "") as JsonObject } catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "嵌在网页中的那一块（${f.host}）刚换了，用 browser.read 重新读一次") } }
 
     companion object { const val STEP = 10_000 }
 }
@@ -61,7 +61,7 @@ internal class Seen(val lines: List<String>, val names: Map<Int, String>, val ad
         fun open(l: String): List<String> = if (l.startsWith(MARK)) inside[l.substring(1)]?.lines.orEmpty() else listOf(l)
         val fresh = added?.filter { it.startsWith(MARK) }?.map { it.substring(1) }.orEmpty().toSet(); val stay = inside.filterKeys { it !in fresh }.values
         return Seen(lines.flatMap(::open), names + inside.values.flatMap { it.names.entries }.associate { it.key to it.value },
-            added?.let { a -> a.flatMap(::open) + stay.flatMap { it.added ?: it.lines } }, gone?.let { g -> g.map { if (it.startsWith(MARK)) "嵌在网页里的一块" else it } + stay.flatMap { it.gone.orEmpty() } })
+            added?.let { a -> a.flatMap(::open) + stay.flatMap { it.added ?: it.lines } }, gone?.let { g -> g.map { if (it.startsWith(MARK)) "嵌在网页中的一块" else it } + stay.flatMap { it.gone.orEmpty() } })
     }
     companion object { const val MARK = "\u0001"
         fun of(o: JsonObject): Seen { fun l(d: JsonObject?, k: String) = (d?.get(k) as? JsonArray)?.map { (it as JsonPrimitive).content }

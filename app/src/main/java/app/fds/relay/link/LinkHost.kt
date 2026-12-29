@@ -125,7 +125,7 @@ internal class LinkHost(
         if (!p.hello) { if (m.type != "hello") return p.channel.close("没有先打招呼"); if (m.long("proto") != 1L) return p.channel.close("两台手机的 FDS 版本不能互通，请都更新到最新"); p.hello = true; return }
         val id = p.link
         if (registry.active(id) == null) { p.channel.say("revoked"); return p.channel.close("配对已撤销") }
-        val d = try { desk(id) } catch (_: Exception) { return p.channel.close("这台手机上的步骤记录损坏，需要重新配对") }
+        val d = try { desk(id) } catch (_: Exception) { return p.channel.close("本机的步骤记录损坏，需要重新配对") }
         when (m.type) {
             "ping" -> {}
             "tools" -> d.work.execute { val r = runner.run(id, title(id), "fds_tools", JsonObject(emptyMap())) { false }; tell(id, LinkWire.message("tool_list") { put("text", r.text.take(200_000)) }) }
@@ -135,9 +135,9 @@ internal class LinkHost(
                 when (d.book.admit(seq, StepLedger.digest(tool, args))) {
                     StepLedger.Admit.Fresh -> start(d, seq, tool, args)
                     is StepLedger.Admit.Known -> report(d, seq)
-                    StepLedger.Admit.Expired -> tell(id, outcome(seq, "EXPIRED", "这一步太旧，没有执行。"))
+                    StepLedger.Admit.Expired -> tell(id, outcome(seq, "EXPIRED", "这一步太旧，未执行。"))
                     StepLedger.Admit.Conflict -> p.channel.close("同一个步骤号换了内容")
-                    StepLedger.Admit.Refused -> tell(id, outcome(seq, "FAILED", "那台手机正忙，或步骤记录写不进去，这一步没有执行。"))
+                    StepLedger.Admit.Refused -> tell(id, outcome(seq, "FAILED", "那台手机正忙，或步骤记录写不进去，这一步未执行。"))
                 } }
             else -> p.channel.close("不该出现的消息")
         }
@@ -147,10 +147,10 @@ internal class LinkHost(
         if (d.jobs.containsKey(seq)) return tell(d.id, LinkWire.message("progress") { put("seq", seq); put("state", StepLedger.State.RUNNING.name) })
         val s = d.book.find(seq)
         tell(d.id, when {
-            s == null -> outcome(seq, "EXPIRED", if (d.book.expired(seq)) "这一步的记录已经清理。" else "那台手机没有收到这一步，没有执行。")
+            s == null -> outcome(seq, "EXPIRED", if (d.book.expired(seq)) "这一步的记录已清理。" else "那台手机没有收到这一步，未执行。")
             !s.state.over -> LinkWire.message("progress") { put("seq", seq); put("state", s.state.name) }
-            else -> d.kept(seq) ?: outcome(seq, s.state.name, when (s.state) { StepLedger.State.SUCCEEDED -> "已经做完，但结果已过期。需要的话重新看一下那台手机。"
-                StepLedger.State.UNKNOWN -> UNKNOWN; StepLedger.State.CANCELLED -> "已取消。"; else -> "没有成功，原因已过期。" }, partial = s.partial)
+            else -> d.kept(seq) ?: outcome(seq, s.state.name, when (s.state) { StepLedger.State.SUCCEEDED -> "已做完，但结果已过期。需要的话重新看那台手机。"
+                StepLedger.State.UNKNOWN -> UNKNOWN; StepLedger.State.CANCELLED -> "已取消。"; else -> "未成功，原因已过期。" }, partial = s.partial)
         })
     }
     private fun start(d: Desk, seq: Long, tool: String, args: JsonObject) {
@@ -159,8 +159,8 @@ internal class LinkHost(
             // 先写下「开始做了」再动手；写不进去就不做。停止要么在这之前到，要么看得到正在执行的线程
             val no = synchronized(j) { when {
                 j.at != At.QUEUED -> return@execute
-                registry.active(d.id) == null -> "已取消，没有执行。"
-                !d.book.move(seq, StepLedger.State.RUNNING) -> "步骤记录写不进去，没有执行。"
+                registry.active(d.id) == null -> "已取消，未执行。"
+                !d.book.move(seq, StepLedger.State.RUNNING) -> "步骤记录写不进去，未执行。"
                 else -> { j.at = At.RUNNING; j.thread = Thread.currentThread(); null }
             }.also { if (it != null) j.at = At.ENDED } }
             if (no != null) return@execute finish(d, j, StepLedger.State.CANCELLED, Done(false, no), false)
@@ -168,7 +168,7 @@ internal class LinkHost(
             val r = try { runner.run(d.id, title(d.id), tool, args) { j.stop || registry.active(d.id) == null } } catch (e: Exception) { Done(false, "执行出错：" + (e.message ?: e.javaClass.simpleName).take(120), holds = null) }
             // 从这里起停止不再生效，照实报做完的结果
             val halted = synchronized(j) { (j.at == At.STOPPING).also { j.at = At.ENDED; j.thread = null; Thread.interrupted() } }
-            finish(d, j, if (halted) StepLedger.State.CANCELLED else if (r.ok) StepLedger.State.SUCCEEDED else StepLedger.State.FAILED, if (halted) Done(false, "已停止，之前的动作可能已经生效。\n" + r.text.take(2000), holds = r.holds) else r, halted)
+            finish(d, j, if (halted) StepLedger.State.CANCELLED else if (r.ok) StepLedger.State.SUCCEEDED else StepLedger.State.FAILED, if (halted) Done(false, "已停止，之前的动作可能已生效。\n" + r.text.take(2000), holds = r.holds) else r, halted)
         }
     }
     private fun finish(d: Desk, j: Job, state: StepLedger.State, r: Done, partial: Boolean) {
@@ -183,7 +183,7 @@ internal class LinkHost(
             At.RUNNING -> { j.stop = true; j.at = At.STOPPING; j.thread?.interrupt() }
             At.STOPPING, At.ENDED -> {}
         } } }
-        if (was == At.QUEUED) return finish(d, j, StepLedger.State.CANCELLED, Done(false, "已取消，没有执行。"), false)
+        if (was == At.QUEUED) return finish(d, j, StepLedger.State.CANCELLED, Done(false, "已取消，未执行。"), false)
         // 已经在停，或刚好做完：结果马上会报过去
         if (was != At.RUNNING) return report(d, seq)
         line.schedule({ finish(d, j, StepLedger.State.UNKNOWN, Done(false, UNKNOWN), true) }, STOP_MS, TimeUnit.MILLISECONDS)
@@ -240,7 +240,7 @@ internal class LinkHost(
         private var title = ""
         /** 只能由本机的确认页调用：本人核对过两边的数字一致。返回空 = 成功；对方还没点时会接着等。 */
         fun approve(): String = here {
-            if (phase != Phase.CHECK) problem.ifEmpty { "这次配对已经结束" }
+            if (phase != Phase.CHECK) problem.ifEmpty { "这次配对已结束" }
             else if (side?.approve() != true) { end(side?.end?.text ?: "已取消"); problem }
             else { settle(); if (phase == Phase.FAILED) problem else "" }
         }
@@ -269,7 +269,7 @@ internal class LinkHost(
         private const val IDLE_NS = 300_000_000_000L
         private const val KEEP_MS = 600_000L
         private const val STOP_MS = 5_000L
-        const val UNKNOWN = "不知道这一步有没有做完，请到那台手机上看一下，不要直接重做。"
+        const val UNKNOWN = "不知道这一步有没有做完，请到那台手机上看，不要直接重做。"
         fun clean(s: String?) = s.orEmpty().filter { !it.isISOControl() && it.category != CharCategory.FORMAT }.trim().take(40)
     }
 }

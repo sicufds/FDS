@@ -78,10 +78,10 @@ class DiagramActivity : Activity() {
         try {
             PixelCopy.request(window, rect, bmp, { result ->
                 if (result == PixelCopy.SUCCESS) writeToGallery(bmp)
-                else Toast.makeText(this, "保存失败，可以直接截屏", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, "保存失败，请使用系统截屏", Toast.LENGTH_SHORT).show()
             }, Handler(Looper.getMainLooper()))
         } catch (e: Exception) {
-            Toast.makeText(this, "保存失败，可以直接截屏", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "保存失败，请使用系统截屏", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -94,13 +94,13 @@ class DiagramActivity : Activity() {
             }
             val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
             if (uri == null) {
-                Toast.makeText(this, "保存失败，可以直接截屏", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "保存失败，请使用系统截屏", Toast.LENGTH_SHORT).show()
                 return
             }
             contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
             Toast.makeText(this, "已保存到相册（Pictures/FDS）", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
-            Toast.makeText(this, "保存失败，可以直接截屏", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "保存失败，请使用系统截屏", Toast.LENGTH_SHORT).show()
         }
     }
 

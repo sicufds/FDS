@@ -286,12 +286,12 @@ private fun PlainAnswer(text: String, collapsedLines: Int) {
 fun currentAiLabel(ctx: Context, core: FdsCore): String {
     val p = ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
     return when (p.getString("ai_source", "cloud")) {
-        "web" -> (p.getString("web_site", "") ?: "").let { if (it.isBlank()) "网页版（还没选网站）" else WebBrains.name(ctx, it) }
-        "local" -> app.fds.local.LocalModels.selectedName(ctx)?.let { "本地 · " + it.substringBeforeLast('.') } ?: "本地模型（还没导入）"
+        "web" -> (p.getString("web_site", "") ?: "").let { if (it.isBlank()) "网页版（未选择网站）" else WebBrains.name(ctx, it) }
+        "local" -> app.fds.local.LocalModels.selectedName(ctx)?.let { "本地 · " + it.substringBeforeLast('.') } ?: "本地模型（未导入）"
         else -> {
             val id = p.getString("provider", "deepseek") ?: "deepseek"
             val pv = Providers.byId(id)
-            if (!core.keyVault.hasKey(Providers.slot(id))) "还没接入 AI"
+            if (!core.keyVault.hasKey(Providers.slot(id))) "未接入 AI"
             else pv.name.substringBefore("（") + " · " + (p.getString(if (id == "deepseek") "model" else "model_$id", pv.defaultModel) ?: pv.defaultModel)
         }
     }
@@ -301,9 +301,9 @@ fun currentAiLabel(ctx: Context, core: FdsCore): String {
 fun teamLabel(ctx: Context): String {
     val p = ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
     return when {
-        !Team.enabled(p) -> "一个人干"
+        !Team.enabled(p) -> "单模型执行"
         p.getBoolean(app.fds.team.Council.PREF_ON, false) -> "AI 议会"
-        else -> "已组队"
+        else -> "已组建团队"
     }
 }
 
@@ -400,7 +400,7 @@ object TaskOutputs {
         ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri(ctx, f), mime(f))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
         null
-    } catch (e: ActivityNotFoundException) { "手机上没有能打开这种文件的应用，可以先“存到下载”或“分享”" } catch (e: Exception) { "打不开：" + (e.message ?: "") }
+    } catch (e: ActivityNotFoundException) { "未找到可打开此类文件的应用，可先「保存到下载」或「分享」" } catch (e: Exception) { "无法打开：" + (e.message ?: "") }
 
     fun share(ctx: Context, f: File): String? = try {
         val send = Intent(Intent.ACTION_SEND).setType(mime(f)).putExtra(Intent.EXTRA_STREAM, uri(ctx, f))
@@ -417,10 +417,10 @@ object TaskOutputs {
             put(MediaStore.Downloads.RELATIVE_PATH, "Download/FDS")
         }
         val r = ctx.contentResolver
-        val u = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("系统不让存")
+        val u = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("系统拒绝保存")
         r.openOutputStream(u)?.use { out -> f.inputStream().use { it.copyTo(out) } }
-        "已存到 下载/FDS/" + f.name
-    } catch (e: Exception) { "没存成：" + (e.message ?: "") }
+        "已保存至 下载/FDS/" + f.name
+    } catch (e: Exception) { "保存失败：" + (e.message ?: "") }
 }
 
 /** 一个文件一行：名字、大小，后面是“打开 / 分享 / 存到下载”。 */
@@ -436,14 +436,14 @@ fun FileRow(f: File, onDelete: (() -> Unit)? = null, onMsg: (String) -> Unit) {
                 modifier = Modifier.weight(1f))
             TextButton(onClick = { TaskOutputs.open(c, f)?.let(onMsg) }) { Text("打开") }
             TextButton(onClick = { TaskOutputs.share(c, f)?.let(onMsg) }) { Text("分享") }
-            TextButton(onClick = { onMsg(TaskOutputs.saveToDownloads(c, f)) }) { Text("存下载") }
+            TextButton(onClick = { onMsg(TaskOutputs.saveToDownloads(c, f)) }) { Text("保存到下载") }
             if (onDelete != null) TextButton(onClick = { ask = true }) { Text("删除", color = MaterialTheme.colorScheme.error) }
         }
     }
     if (ask) androidx.compose.material3.AlertDialog(
         onDismissRequest = { ask = false },
         title = { Text("删除「" + f.name + "」？") },
-        text = { Text("会移到 FDS 的回收站，不会马上消失。") },
+        text = { Text("文件将移至 FDS 回收站，不会立即清除。") },
         confirmButton = { TextButton(onClick = {
             ask = false
             onMsg(recycleOwnFile(c, f))
@@ -465,16 +465,16 @@ fun recycleOwnFile(c: Context, f: File): String = try {
     var up: File? = f.absoluteFile
     while (up != null && up != absBase) { require(!java.nio.file.Files.isSymbolicLink(up.toPath())) { "路径里有链接，不处理" }; up = up.parentFile }
     val cf = f.canonicalFile
-    require(allowed.any { cf.path.startsWith(it.path + "/") }) { "只能删「我的文件」和工作区里的东西" }
-    require(!(cf == repos || cf.path.startsWith(repos.path + "/"))) { "开发仓库不能在这里删" }
+    require(allowed.any { cf.path.startsWith(it.path + "/") }) { "仅可删除「我的文件」和工作区中的内容" }
+    require(!(cf == repos || cf.path.startsWith(repos.path + "/"))) { "开发仓库无法在此删除" }
     if (cf.isDirectory) require(cf.walkTopDown().none { java.nio.file.Files.isSymbolicLink(it.toPath()) }) { "文件夹里有链接，不处理" }
     val bin = File(base, "recycle/own").also { it.mkdirs() }
     var dest: File
     do { dest = File(bin, System.currentTimeMillis().toString() + "_" + java.util.UUID.randomUUID().toString().take(8) + "__" + cf.name) } while (dest.exists())
     val ok = cf.renameTo(dest) || (cf.isFile && run { cf.copyTo(dest, overwrite = false); cf.delete() })
-    check(ok && !cf.exists()) { "没能移走" }
+    check(ok && !cf.exists()) { "移动失败" }
     "已移到回收站：" + f.name
-} catch (e: Exception) { "没删成：" + (e.message ?: "") }
+} catch (e: Exception) { "删除失败：" + (e.message ?: "") }
 
 private fun sizeText(b: Long): String = when {
     b < 1024 -> "$b B"
@@ -488,7 +488,7 @@ fun TaskOutputsList(key: Any?) {
     val files = remember(key) { TaskOutputs.list.filter { it.isFile } }
     var msg by remember(key) { mutableStateOf("") }
     if (files.isEmpty()) return
-    Text("做出来的文件", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    Text("生成的文件", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     for (f in files) FileRow(f) { msg = it }
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
 }
@@ -714,7 +714,7 @@ fun MoonMark(size: androidx.compose.ui.unit.Dp = 26.dp) {
 /** 把一次闪退整理成能直接发给开发者的文字（纯逻辑，方便测试）。 */
 object CrashText {
     fun of(e: Throwable, version: String): String = buildString {
-        append("FDS ").append(version).append(" 闪退\n")
+        append("FDS ").append(version).append(" 异常退出\n")
         var t: Throwable? = e
         var depth = 0
         while (t != null && depth < 3) {
@@ -736,17 +736,17 @@ fun CrashNotice() {
     if (text.isBlank()) return
     var copied by remember { mutableStateOf(false) }
     FdsCard {
-        Text("上次 FDS 意外退出了", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+        Text("FDS 上次异常退出", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
         Text(text.lineSequence().drop(1).firstOrNull()?.take(120) ?: "", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("把详情复制下来发给开发者，能更快修好。", style = MaterialTheme.typography.bodySmall)
+        Text("可复制详情发送给开发者，以便定位问题。", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = {
                 val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("FDS 闪退", text))
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("FDS 异常退出", text))
                 copied = true
             }) { Text(if (copied) "已复制" else "复制详情") }
-            TextButton(onClick = { p.edit().remove("last_crash").apply(); text = "" }) { Text("知道了") }
+            TextButton(onClick = { p.edit().remove("last_crash").apply(); text = "" }) { Text("确定") }
         }
     }
 }
@@ -776,23 +776,23 @@ fun A11yFixCard(tick: Int) {
     }
     if (!broken) return
     FdsCard {
-        Text("读屏服务出故障了", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+        Text("读屏服务异常", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
         Text(
-            "手机设置里 FDS 的无障碍开关还开着，但服务已经停了（系统会写“此服务出现故障”）。一般是 FDS 上次意外退出，或者被手机省电清理了。修好之前 AI 读不了屏幕、也点不了。",
+            "系统设置中 FDS 的无障碍开关已开启，但服务已停止（系统显示「此服务出现故障」）。通常由 FDS 异常退出或系统省电清理导致。恢复前 AI 无法读取屏幕或点击。",
             style = MaterialTheme.typography.bodySmall
         )
-        Text("修法：点下面的按钮 → 把 FDS 的开关关掉 → 再打开 → 回到 FDS，这张卡片会自己消失。", style = MaterialTheme.typography.bodySmall)
+        Text("处理方法：点击下方按钮，关闭 FDS 的开关后重新开启，再返回 FDS，本提示将自动消失。", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            app.fds.Button(onClick = { app.fds.tools.screen.A11yHealth.openSettings(c) }) { Text("去关掉再打开") }
-            TextButton(onClick = { more = !more }) { Text(if (more) "收起" else "老是这样？") }
+            app.fds.Button(onClick = { app.fds.tools.screen.A11yHealth.openSettings(c) }) { Text("前往重新开启") }
+            TextButton(onClick = { more = !more }) { Text(if (more) "收起" else "频繁出现？") }
         }
         if (more) {
             Text(
-                "让手机别再清理 FDS：\n" +
-                    "• 荣耀 / 华为：设置 → 应用和服务 → 应用启动管理 → FDS，关掉“自动管理”，把允许自启动、关联启动、后台活动三项都打开\n" +
-                    "• 小米 / OPPO / vivo：设置 → 应用 → FDS → 省电策略选“无限制”，并允许自启动\n" +
-                    "• 在最近任务里把 FDS 往下拉一下锁住，一键清理就不会清掉它\n" +
-                    "• 还是不行就重启一次手机；上面如果有“上次 FDS 意外退出了”，把详情复制发给开发者",
+                "避免系统清理 FDS：\n" +
+                    "• 荣耀 / 华为：设置 → 应用和服务 → 应用启动管理 → FDS，关闭「自动管理」，并开启允许自启动、关联启动和后台活动\n" +
+                    "• 小米 / OPPO / vivo：设置 → 应用 → FDS → 省电策略选择「无限制」，并允许自启动\n" +
+                    "• 在最近任务中下拉锁定 FDS，避免被一键清理\n" +
+                    "• 如仍未解决，请重启手机；如出现「FDS 上次异常退出」，请复制详情发送给开发者",
                 style = MaterialTheme.typography.bodySmall
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -816,7 +816,7 @@ fun A11yFixCard(tick: Int) {
 fun LookPicker() {
     val c = LocalContext.current
     FdsCard {
-        TitleInfo("外观", "纸是浅色、夜是深色，跟随系统就看手机开没开深色模式。主色和背景随你换，还能把整套主题分享给别人。")
+        TitleInfo("外观", "支持浅色和深色主题，可跟随系统。主色和背景可自定义，并可将主题分享给他人。")
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for ((id, label) in listOf("paper" to "浅色", "night" to "深色", "system" to "跟随系统")) {
                 TextButton(onClick = { Look.set(c, id) }) {
@@ -895,7 +895,7 @@ fun InlineWidget(html: String) {
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
                 androidx.compose.material3.TextButton(enabled = saved == null, onClick = { saved = saveWidget(ctx, html) }) {
-                    Text(saved?.let { "已存：$it（底部「我的」→ 我的工具）" } ?: "存到我的工具", style = MaterialTheme.typography.labelMedium)
+                    Text(saved?.let { "已保存：$it（「我的 → 我的工具」）" } ?: "保存到我的工具", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

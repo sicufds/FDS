@@ -77,7 +77,7 @@ internal fun CapabilityStatusSection(onOpen: (String) -> Unit) {
     Column {
         val n = rows.count { it.ready }
         Text("当前可用 $n / ${rows.size} 项", style = MaterialTheme.typography.titleSmall)
-        Text("可用表示手机条件已具备；AI 使用时仍按权限设置询问你。", style = MaterialTheme.typography.bodySmall,
+        Text("「可用」表示系统条件已具备；AI 使用时仍按权限设置请求确认。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (r in rows) Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

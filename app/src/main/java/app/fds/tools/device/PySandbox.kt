@@ -104,7 +104,7 @@ class PySandboxService : Service() {
                                 if (withBridge) ScriptBridge(reply, pending) else null,
                                 if (backup) PythonWriteBridge(reply, pending) else null).toString()
                         } catch (e: Throwable) {
-                            JSONObject().put("ok", false).put("error", "Python 没能运行：" + (e.message ?: e.javaClass.simpleName).take(300)).toString()
+                            JSONObject().put("ok", false).put("error", "Python 未能运行：" + (e.message ?: e.javaClass.simpleName).take(300)).toString()
                         }
                         try {
                             reply.send(Message.obtain(null, MSG_RESULT).apply { data = Bundle().apply { putString("json", out) } })
@@ -140,7 +140,7 @@ internal object PySandbox {
         // 所有尚未迁移到独立组件的脚本入口（代码工作区、手机脚本、TeX、体检……）在这一个关口统一禁用，不降级。
         if (app.fds.BuildConfig.FDS_WORKER_PRODUCTION) return JSONObject()
             .put("ok", false).put("output", "")
-            .put("error", "安全执行组件未就绪：这个功能还没迁移到独立安全组件，暂时不可用")
+            .put("error", "安全执行组件未就绪：这个功能尚未迁移到独立安全组件，暂时不可用")
             .put("where", "").put("source_line", "")
         val app = context.applicationContext
         // FsProgram 的预演目录不属于 code_ws，手机提交和撤回仍由 FsTx 独占。
@@ -185,7 +185,7 @@ internal object PySandbox {
         } catch (_: PyBox.Unsupported) {
             if (isolatedOnly) {
                 try { undo?.complete() } catch (_: Exception) { }
-                return JSONObject().put("ok", false).put("error", "这台手机的系统 WebView 太旧（要 137 以上），代码里还不能用 import fds，没有执行。更新「Android System WebView」后就能用；现在可以直接写 fds 命令，一次写几条")
+                return JSONObject().put("ok", false).put("error", "本机的系统 WebView 太旧（要 137 以上），代码里还不能用 import fds，未执行。更新「Android System WebView」后就能用；现在可以直接写 fds 命令，一次写几条")
             }
         }
         // A null response means the host rejected a late result. Do not seal pending backups.
@@ -265,7 +265,7 @@ internal object PySandbox {
                         data = Bundle().apply { putString("ws", workspace); putString("main", main); putBoolean("bridge", callTool != null); putBoolean("backup", undo != null) }
                     })
                 } catch (e: Exception) {
-                    receive(JSONObject().put("ok", false).put("error", "连不上 Python 进程").toString())
+                    receive(JSONObject().put("ok", false).put("error", "无法连接 Python 进程").toString())
                 }
             }
 
@@ -278,7 +278,7 @@ internal object PySandbox {
             gate.close()
             backups.shutdown()
             callPool.shutdown()
-            return JSONObject().put("ok", false).put("error", "没能启动 Python 进程")
+            return JSONObject().put("ok", false).put("error", "未能启动 Python 进程")
         }
         var reply: Reply? = null
         var stopped = false

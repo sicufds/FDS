@@ -54,7 +54,7 @@ object GroupRun {
                 speaking = id
                 val task = Groups.prompt(g.name, Groups.messages(app, g.id), names, id)
                 val ok = app.runner.start(task, onEvent = { }, onDone = { ans ->
-                    Groups.add(app, g.id, Groups.Msg(System.currentTimeMillis(), id, if (stopped) ans + "\n（已停下）" else ans))
+                    Groups.add(app, g.id, Groups.Msg(System.currentTimeMillis(), id, if (stopped) ans + "\n（已停止）" else ans))
                     if (!stopped) synchronized(queue) { queue.addAll(Groups.relayed(ans, g.members, names, id, queue)) }
                     main.postDelayed({ next() }, 300)
                 })
@@ -127,9 +127,9 @@ fun GroupChatPage(groupId: String, onBack: () -> Unit) {
             AssistChip(onClick = { text = text + "@所有人 " }, label = { Text("@所有人") })
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(text, { text = it }, modifier = Modifier.weight(1f), placeholder = { Text("发消息，@ 谁就谁回答") }, maxLines = 4)
+            OutlinedTextField(text, { text = it }, modifier = Modifier.weight(1f), placeholder = { Text("输入消息，@ 成员指定回答") }, maxLines = 4)
             Spacer(Modifier.width(6.dp))
-            if (mine) OutlinedButton(onClick = { GroupRun.stop(app) }) { Text("停下") }
+            if (mine) OutlinedButton(onClick = { GroupRun.stop(app) }) { Text("停止") }
             else Button(enabled = text.isNotBlank() && busy == null && !app.runner.running, onClick = {
                 GroupRun.send(app, g, text.trim()); text = ""; busy = g.id
             }) { Text("发送") }
@@ -148,8 +148,8 @@ private fun GroupSettings(g: Groups.Group, enabled: Boolean, onDone: () -> Unit)
     val members = remember { mutableStateListOf<String>().also { it.addAll(g.members) } }
     AlertDialog(properties = TypedDialog, onDismissRequest = onDone, title = { Text("群设置") },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            OutlinedTextField(name, { name = it.take(30) }, label = { Text("群名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text("成员（点「设为主持」换主持；没人被 @ 时由主持回答）", style = MaterialTheme.typography.bodySmall,
+            OutlinedTextField(name, { name = it.take(30) }, label = { Text("群名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text("成员（点击「设为主持」更换主持人；未 @ 成员时由主持人回答）", style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
             for (id in (members + everyone).distinct()) Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(id in members, { on -> if (on) members.add(id) else if (members.size > 2) members.remove(id) })
@@ -158,7 +158,7 @@ private fun GroupSettings(g: Groups.Group, enabled: Boolean, onDone: () -> Unit)
                 if (members.firstOrNull() == id) Text("主持", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 else if (id in members) TextButton(onClick = { members.remove(id); members.add(0, id) }) { Text("设为主持") }
             }
-            if (!enabled) Text("正在回答时不能改，先点「停下」", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (!enabled) Text("正在回答时无法修改，请先点击「停止」", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         } },
         confirmButton = { TextButton(enabled = enabled && members.size >= 2, onClick = {
             Groups.update(c, g.copy(name = name.trim().ifBlank { g.name }, members = members.toList())); onDone()

@@ -52,7 +52,7 @@ class Ver178Test {
         assertTrue(steps.first.contains("screen.tap"))
         val p1 = retryPrompt("打开计算器", "已达到最大步数", "screen.tap")
         val p2 = retryPrompt(p1, "任务跑了太久", null)
-        assertEquals(1, Regex("【上次没做成】").findAll(p2).count())
+        assertEquals(1, Regex("【上次未完成】").findAll(p2).count())
         assertTrue(p2.startsWith("打开计算器"))
     }
 
@@ -70,7 +70,7 @@ class Ver178Test {
         val up = Recipes.update(listOf(r, old), "旧 的") { x -> Recipes.Recipe(x.goal, x.steps, x.uses, x.updated, "新名", 0, false) }
         assertEquals("新名", up[1].label)
         assertEquals("算数", up[0].label)
-        assertEquals("还没省", Recipes.savedText(0))
+        assertEquals("暂无节省", Recipes.savedText(0))
         assertEquals("约 8000 token", Recipes.savedText(1))
         assertEquals("约 1.6 万 token", Recipes.savedText(2))
     }

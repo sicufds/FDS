@@ -71,10 +71,10 @@ internal class OptionalPackage(val id: String, val title: String, val version: S
     companion object {
         private const val FROM = "https://github.com/sicufds/fds-releases/releases/download/"
         val LLM = OptionalPackage(app.fds.local.LocalLlm.PKG, "本地推理", LocalPluginPackage.VERSION, LocalPluginPackage.CODE, FROM + "llm-1.0.2/FDS-LLM-1.0.2.apk", LocalPluginPackage.HASH,
-            "让智能体在手机上离线运行 GGUF 模型，仅支持官方 ARM64 插件。", "在智能体的 AI 设置里选一个 GGUF 模型即可使用。")
+            "允许智能体在本机离线运行 GGUF 模型，仅支持官方 ARM64 插件。", "在智能体的 AI 设置中选择 GGUF 模型即可使用。")
         /** 只有要运行模型的插件才用得到。 */
         val MODEL = OptionalPackage(app.fds.plugin.wire.ModelWire.PACKAGE, "模型运行模块", "1.1.0", 1, FROM + "onnx-1.1.0/FDS-ONNX-1.1.0.apk", null,
-            "让插件在手机上运行 ONNX 模型，也能练自己的小模型。下载约 17 MB。它只管算，没有联网、文件和屏幕权限。", "插件可以在手机上运行和训练模型了。", "官方模块", "从手机里选安装包", newest = app.fds.plugin.wire.ModelWire.CAN_TRAIN)
+            "供插件在本机运行 ONNX 模型，并支持训练小型模型。下载约 17 MB。仅用于计算，没有联网、文件和屏幕权限。", "插件可在本机运行和训练模型。", "官方模块", "选择本机安装包", newest = app.fds.plugin.wire.ModelWire.CAN_TRAIN)
     }
 }
 

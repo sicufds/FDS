@@ -34,10 +34,10 @@ import app.fds.core.ai.Providers
 private class Seat(val role: String, val title: String, val duty: String, val detail: String, val emptyLabel: String, val cloudOnly: Boolean, val hasNote: Boolean)
 
 private val SEATS = listOf(
-    Seat(Team.ROLE_SUP, "主管", "拍板、检查", "先看任务，决定要不要叫研究员和编辑（不需要就跳过，省钱）。改代码的任务里，它先定好怎么改，执行员写完再由它检查，不合格自动返工。适合用最聪明的那家。", "空缺", false, false),
-    Seat(Team.ROLE_RESEARCH, "研究员", "查资料", "只能联网搜索和计算，不能动手机。任务里有“查、搜、对比、最新、价格”这类需要时才上场。适合用便宜的。", "空缺", false, true),
-    Seat(Team.ROLE_EXEC, "执行员", "动手做", "真正操作手机、用全部工具的那个。不指定就用你的主模型。只能用云端 AI。", "主模型", true, false),
-    Seat(Team.ROLE_POLISH, "编辑", "把关回复", "不用任何工具，只核对结果、把最后的回复整理清楚。有实际操作的任务才上场。适合用便宜的。", "空缺", false, true)
+    Seat(Team.ROLE_SUP, "主管", "决策与审查", "分析任务，决定是否启用研究员和编辑（不需要时跳过以节省费用）。涉及代码的任务，先制定修改方案，执行员完成后进行审查，不合格则自动返工。建议使用能力最强的模型。", "空缺", false, false),
+    Seat(Team.ROLE_RESEARCH, "研究员", "查询资料", "仅可联网搜索和计算，不能操作手机。任务涉及查询、对比、价格等需求时启用。建议使用低成本模型。", "空缺", false, true),
+    Seat(Team.ROLE_EXEC, "执行员", "执行操作", "操作手机并使用全部工具。未指定时使用主模型，仅支持云端 AI。", "主模型", true, false),
+    Seat(Team.ROLE_POLISH, "编辑", "审核回复", "不使用工具，仅核对结果并整理最终回复。仅在涉及实际操作的任务中启用。建议使用低成本模型。", "空缺", false, true)
 )
 
 /**
@@ -78,21 +78,21 @@ fun TeamCard(core: FdsCore, onModels: (() -> Unit)? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TitleInfo(
             "AI 团队",
-            "把好几家 AI 组成一个小公司分工执行：主管拍板和检查，研究员查资料，执行员动手，编辑把关回复。" +
-                "它们通过 FDS 的任务板交接，只看摘要。每多一个岗位就多花一点 token，所以默认只用一个人干。" +
-                "所有岗位的权限都不会比执行员大，确认、护栏规则对谁都一样。"
+            "由多个 AI 分工协作：主管负责决策和审查，研究员查询资料，执行员执行操作，编辑审核回复。" +
+                "各岗位通过 FDS 任务板交接，仅传递摘要。每增加一个岗位都会增加 token 消耗，因此默认使用单模型。" +
+                "各岗位权限均不超过执行员，确认和安全规则一致。"
         )
         if (connected.isEmpty() && !hasWeb) {
-            Text("还没接任何 AI。先填一把钥匙，或者登录网页版并检测。有两家以上，组队效果最好。", style = MaterialTheme.typography.bodySmall,
+            Text("未接入 AI。请先填写密钥，或登录网页版并通过检测。接入两个以上时组队效果更佳。", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
-            if (onModels != null) androidx.compose.material3.TextButton(onClick = onModels) { Text("去接入 AI 模型") }
+            if (onModels != null) androidx.compose.material3.TextButton(onClick = onModels) { Text("前往接入 AI 模型") }
         } else {
-            Text("能用的 AI：" + (connected.map { it.name.substringBefore("（") } + webReady.map { it.second }).joinToString("、"),
+            Text("可用的 AI：" + (connected.map { it.name.substringBefore("（") } + webReady.map { it.second }).joinToString("、"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         // 一键组队
-        Text("一键组队", style = MaterialTheme.typography.titleSmall)
+        Text("一键组建", style = MaterialTheme.typography.titleSmall)
         for (p in TeamPresets.Preset.values()) {
             val current = when {
                 !on -> p == TeamPresets.Preset.SOLO
@@ -112,17 +112,17 @@ fun TeamCard(core: FdsCore, onModels: (() -> Unit)? = null) {
             tick.let { }
             val members = Council.pick(connected.map { Council.Member(it.id, it.name.substringBefore("（")) } +
                 webReady.map { Council.Member(it.first, it.second, "web") })
-            Text("议员（钥匙接入的优先，再补网页版；同一家只请一次；最多 4 家）：" + members.joinToString("、") { it.name } +
-                if (members.size < 2) "。至少要有两家才能开会：可以去“模型”页再登录一个网页版（不花钱）。现在会直接由主模型做。" else "",
+            Text("议员（优先使用密钥接入的 AI，其次为网页版；同一服务商仅一席，最多 4 席）：" + members.joinToString("、") { it.name } +
+                if (members.size < 2) "。至少需要两个 AI 才能召开：可在「模型」页登录其他网页版（免费）。当前由主模型直接执行。" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (members.size < 2) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             Text("执行员：" + Team.idOf(prefs, Team.ROLE_EXEC).let { if (it.isEmpty()) "主模型" else nameOf(it) } +
-                "。一句话的小事（少于 8 个字）、含敏感词的任务不开会。", style = MaterialTheme.typography.bodySmall,
+                "。简短任务（少于 8 个字）和含敏感词的任务不召开议会。", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             var showMinutes by remember { mutableStateOf(false) }
             val last = prefs.getString(Council.PREF_LAST, "").orEmpty()
             if (last.isNotBlank()) {
-                androidx.compose.material3.TextButton(onClick = { showMinutes = true }) { Text("看上次的会议记录") }
+                androidx.compose.material3.TextButton(onClick = { showMinutes = true }) { Text("查看上次会议记录") }
                 PopPanel(showMinutes, { showMinutes = false }) {
                     PanelTitle("上次的会议记录")
                     Text(last, style = MaterialTheme.typography.bodySmall)
@@ -130,7 +130,7 @@ fun TeamCard(core: FdsCore, onModels: (() -> Unit)? = null) {
             }
         } else if (on) {
             // 组织架构：主管在上，三个岗位在下
-            Text("现在的团队（点岗位可以换人）", style = MaterialTheme.typography.titleSmall)
+            Text("当前团队（点击岗位更换）", style = MaterialTheme.typography.titleSmall)
             tick.let { }
             val sup = SEATS[0]
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
@@ -184,14 +184,14 @@ private fun SeatEditor(prefs: android.content.SharedPreferences, seat: Seat, clo
     val options = buildList {
         add("" to seat.emptyLabel)
         addAll(cloud)
-        if (!seat.cloudOnly && localOk) add("local" to "本地模型（数据不出手机）")
+        if (!seat.cloudOnly && localOk) add("local" to "本地模型（数据不离开本机）")
         if (!seat.cloudOnly) add("web" to "网页 AI")
     }
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(seat.title + "：" + seat.duty, style = MaterialTheme.typography.titleSmall)
             Text(seat.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("让谁来当：", style = MaterialTheme.typography.bodySmall)
+            Text("选择：", style = MaterialTheme.typography.bodySmall)
             Row(modifier = Modifier.fillMaxWidth().horizontalScrollCompat(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((oid, label) in options) {
                     FilterChip(selected = id == oid, onClick = {
@@ -205,7 +205,7 @@ private fun SeatEditor(prefs: android.content.SharedPreferences, seat: Seat, clo
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it.take(100); prefs.edit().putString("team_note_" + seat.role, note).apply() },
-                    label = { Text("给" + seat.title + "的要求（可不填，比如“只看官方来源”）") },
+                    label = { Text("对" + seat.title + "的要求（可选，例如「仅参考官方来源」）") },
                     modifier = Modifier.fillMaxWidth()
                 )
             }

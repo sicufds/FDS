@@ -20,17 +20,17 @@ object ScreenNotice {
     @Volatile var who: () -> String = { "AI" }
 
     fun text(who: String, id: String, label: String): String = "FDS：" + who + " " + when {
-        id == "screen.read_image" || id == "screen.capture" -> "正在截图看屏幕"
-        id == "screen.wait_for" || id == "screen.wait_text" -> "正在等屏幕上出现文字"
-        id == "screen.elements" -> "正在读屏幕上的按钮"
-        id == "notifications.read" -> "正在读通知"
-        id == "clipboard.read" -> "正在读剪贴板"
-        else -> "正在读屏幕文字"
+        id == "screen.read_image" || id == "screen.capture" -> "正在截取屏幕"
+        id == "screen.wait_for" || id == "screen.wait_text" -> "正在等待屏幕出现指定文字"
+        id == "screen.elements" -> "正在读取屏幕按钮"
+        id == "notifications.read" -> "正在读取通知"
+        id == "clipboard.read" -> "正在读取剪贴板"
+        else -> "正在读取屏幕文字"
     } + "\n" + label
 
     fun onTool(c: Context, id: String) {
         val now = System.currentTimeMillis()
-        val msg = try { text(who(), id, label(id)) } catch (e: Throwable) { "FDS：AI 正在读屏幕" }
+        val msg = try { text(who(), id, label(id)) } catch (e: Throwable) { "FDS：AI 正在读取屏幕" }
         when {
             id == "screen.read_image" || id == "screen.capture" -> { if (now - lastImage < GAP_MS) return; lastImage = now; show(c, msg) }
             id in LOOK -> { if (now - lastText < GAP_MS) return; lastText = now; show(c, msg) }

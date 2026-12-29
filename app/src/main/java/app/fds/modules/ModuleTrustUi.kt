@@ -61,19 +61,19 @@ object TrustView {
     /** 允许的模块 ID：逗号/空格/换行分隔，支持末尾 .* 表示前缀。返回 (合法列表, 错误)。 */
     fun parseIds(text: String): Pair<List<String>, String?> {
         val raw = text.split(Regex("[\\s,，、]+")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        if (raw.isEmpty()) return emptyList<String>() to "至少填一个模块 ID"
+        if (raw.isEmpty()) return emptyList<String>() to "请至少填写一个模块 ID"
         if (raw.size > 32) return emptyList<String>() to "最多 32 个"
         for (r in raw) {
             val base = r.removeSuffix(".*")
-            if (!ID.matches(base) || base.length > 64) return emptyList<String>() to "格式不对：$r"
+            if (!ID.matches(base) || base.length > 64) return emptyList<String>() to "格式错误：$r"
             if (base == "fds" || base.startsWith(OFFICIAL_PREFIX) || base == "fds.official") return emptyList<String>() to "不能占用官方模块：$r"
-            if (r.endsWith(".*") && base.count { it == '.' } < 2) return emptyList<String>() to "前缀太宽，至少到第二段：$r"
+            if (r.endsWith(".*") && base.count { it == '.' } < 2) return emptyList<String>() to "前缀范围过大，至少应包含第二段：$r"
         }
         return raw to null
     }
     fun source(s: ModuleTrust.Source) = when (s) {
         ModuleTrust.Source.OFFICIAL -> "FDS 官方"
-        ModuleTrust.Source.LOCAL -> "本机（你自己做的）"
+        ModuleTrust.Source.LOCAL -> "本机（由您制作）"
         ModuleTrust.Source.THIRD_PARTY -> "第三方开发者"
     }
 }
@@ -89,18 +89,18 @@ fun ModuleTrustSection(t: ModuleTrust = ModuleTrust.current) {
     var askRevoke by remember { mutableStateOf<ModuleTrust.Signer?>(null) }
     Text("信任的作者", style = MaterialTheme.typography.titleMedium)
     if (!t.ready) {
-        Text("未启用。以后在这里导入其他开发者的公钥，核对指纹后就能装他们做的资料模块。",
+        Text("未启用。后续可在此导入其他开发者的公钥，核对指纹后安装其资料模块。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    Text("签名只证明模块是谁做的、没被改过，不会给它任何权限。", style = MaterialTheme.typography.bodySmall,
+    Text("签名仅证明模块的来源和完整性，不授予任何权限。", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (s in list) Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(s.label, style = MaterialTheme.typography.titleSmall)
             Text(TrustView.source(s.source) + " · " + s.moduleCount + " 个模块", style = MaterialTheme.typography.labelSmall)
             SelectionContainer { Text(TrustView.fingerprint(s.fingerprintHex), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-            if (s.allowedModuleIds.isNotEmpty()) Text("可签的模块：" + s.allowedModuleIds.joinToString("、"), style = MaterialTheme.typography.bodySmall)
+            if (s.allowedModuleIds.isNotEmpty()) Text("可签名的模块：" + s.allowedModuleIds.joinToString("、"), style = MaterialTheme.typography.bodySmall)
             if (s.revocable) TextButton(onClick = { askRevoke = s }) { Text("撤销信任", color = MaterialTheme.colorScheme.error) }
         }
     }
@@ -109,7 +109,7 @@ fun ModuleTrustSection(t: ModuleTrust = ModuleTrust.current) {
 
     askRevoke?.let { s ->
         AlertDialog(onDismissRequest = { askRevoke = null }, title = { Text("撤销对「" + s.label + "」的信任？") },
-            text = { Text("它签的 " + s.moduleCount + " 个模块会立刻停用。以后要用得重新导入并核对指纹。") },
+            text = { Text("它签的 " + s.moduleCount + " 个模块将立即停用。再次使用需重新导入并核对指纹。") },
             confirmButton = { TextButton(onClick = { askRevoke = null; t.revoke(ctx, s.keyId) { r -> msg = r; ver++ } }) { Text("撤销", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { askRevoke = null }) { Text("取消") } })
     }
@@ -124,13 +124,13 @@ fun ModuleTrustSection(t: ModuleTrust = ModuleTrust.current) {
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (pv == null) {
                     OutlinedTextField(key, { key = it; err = "" }, label = { Text("粘贴公钥") }, minLines = 3)
-                    Text("只从开发者自己的主页或仓库复制。", style = MaterialTheme.typography.bodySmall)
+                    Text("请仅从开发者的官方主页或仓库复制。", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    Text("请和开发者公布的指纹逐组核对：", style = MaterialTheme.typography.bodySmall)
+                    Text("请与开发者公布的指纹逐组核对：", style = MaterialTheme.typography.bodySmall)
                     SelectionContainer { Text(TrustView.fingerprint(pv!!.fingerprintHex), fontFamily = FontFamily.Monospace) }
                     pv!!.warning?.let { w -> Text(w, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    OutlinedTextField(label, { label = it.take(40) }, label = { Text("给作者起个名字") }, singleLine = true)
-                    OutlinedTextField(ids, { ids = it; err = "" }, label = { Text("允许它签的模块 ID（可用 xxx.* ）") })
+                    OutlinedTextField(label, { label = it.take(40) }, label = { Text("作者名称") }, singleLine = true)
+                    OutlinedTextField(ids, { ids = it; err = "" }, label = { Text("允许其签名的模块 ID（可用 xxx.* ）") })
                     Row { Checkbox(checked, { checked = it }); Text("我已核对指纹完全一致", style = MaterialTheme.typography.bodySmall) }
                 }
                 if (err.isNotEmpty()) Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -142,7 +142,7 @@ fun ModuleTrustSection(t: ModuleTrust = ModuleTrust.current) {
                     val (list2, e) = TrustView.parseIds(ids)
                     when {
                         e != null -> err = e
-                        label.isBlank() -> err = "请填名字"
+                        label.isBlank() -> err = "请填写名称"
                         !checked -> err = "请先核对指纹"
                         else -> { adding = false; t.add(ctx, p, label.trim(), list2) { r -> msg = r; ver++ } }
                     }

@@ -36,8 +36,8 @@ object ExtPacks {
     class Pack(val id: String, val name: String, val desc: String, val size: String, val pip: List<String> = emptyList())
 
     val ALL = listOf(
-        Pack("check", "代码检查包", "交付前先查一遍 Python、JS、Kotlin、Lua、HTML、CSS：括号引号没配对、漏冒号、标签没关。减少报错。", "不占空间"),
-        Pack("pyplus", "Python 加料包", "多几个常用库：解析网页（bs4）、打印表格（tabulate）、算日期（dateutil）、Markdown 转网页。", "约 2 MB",
+        Pack("check", "代码检查包", "交付前检查 Python、JS、Kotlin、Lua、HTML、CSS 的常见错误：括号引号不匹配、缺少冒号、标签未闭合。", "不占用空间"),
+        Pack("pyplus", "Python 扩展包", "增加常用库：网页解析（bs4）、表格输出（tabulate）、日期计算（dateutil）、Markdown 转网页。", "约 2 MB",
             listOf("beautifulsoup4", "soupsieve", "typing_extensions", "tabulate", "python-dateutil", "six", "markdown"))
     )
 
@@ -102,11 +102,11 @@ fun ExtPacksPanel() {
     var msg by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("编程环境", style = MaterialTheme.typography.titleMedium)
-        Text("按需要安装，装好后 AI 写代码会自动用上。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("按需安装，安装后 AI 编写代码时自动使用。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (p in ExtPacks.ALL) {
             val on = remember(tick) { ExtPacks.installed(c, p.id) }
             Column(Modifier.fillMaxWidth()) {
-                Text(p.name + (if (on) "  ✓ 已装" else "") + "  · " + p.size, style = MaterialTheme.typography.titleSmall)
+                Text(p.name + (if (on) "  ✓ 已安装" else "") + "  · " + p.size, style = MaterialTheme.typography.titleSmall)
                 Text(p.desc, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (busy == p.id) Text(msg, style = MaterialTheme.typography.labelSmall)
@@ -115,16 +115,16 @@ fun ExtPacksPanel() {
                         busy = p.id; msg = "准备中…"
                         scope.launch {
                             val r = withContext(Dispatchers.IO) {
-                                try { ExtPacks.install(c, p) { s -> msg = s }; "" } catch (e: Throwable) { e.message ?: "失败了" }
+                                try { ExtPacks.install(c, p) { s -> msg = s }; "" } catch (e: Throwable) { e.message ?: "安装失败" }
                             }
                             busy = ""; tick++
-                            msg = if (r.isEmpty()) "" else "没装上：$r（检查网络后再试）"
+                            msg = if (r.isEmpty()) "" else "安装失败：$r（请检查网络后重试）"
                         }
                     }) { Text("安装") }
                 }
             }
         }
         if (msg.isNotEmpty() && busy.isEmpty()) Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        Text("网页预览、JavaScript 和 Lua 已经内置，不用安装。安卓应用在「GitHub」的「无电脑构建应用」里做。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("网页预览、JavaScript 和 Lua 已内置，无需安装。安卓应用请通过「GitHub → 无电脑构建应用」制作。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

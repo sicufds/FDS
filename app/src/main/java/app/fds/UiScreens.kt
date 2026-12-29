@@ -29,13 +29,13 @@ import androidx.compose.ui.unit.dp
 
 private fun addMessage(result: MemoryStore.AddResult): String = when (result) {
     MemoryStore.AddResult.OK -> ""
-    MemoryStore.AddResult.DUPLICATE -> "已经有这一条了"
-    MemoryStore.AddResult.TOO_LONG -> "太长了，请控制在 200 字以内"
-    MemoryStore.AddResult.EMPTY -> "内容是空的"
-    MemoryStore.AddResult.SENSITIVE -> "看起来像密码或卡号，不能记"
-    MemoryStore.AddResult.RATE_LIMITED -> "添加太频繁，请稍后再试"
-    MemoryStore.AddResult.FULL -> "已经满了，请先删掉一些"
-    MemoryStore.AddResult.SAVE_FAILED -> "这次记住了，但没能存到手机上（可能存储满了），重启后会丢"
+    MemoryStore.AddResult.DUPLICATE -> "该条目已存在"
+    MemoryStore.AddResult.TOO_LONG -> "内容过长，请控制在 200 字以内"
+    MemoryStore.AddResult.EMPTY -> "内容为空"
+    MemoryStore.AddResult.SENSITIVE -> "内容疑似密码或卡号，无法保存"
+    MemoryStore.AddResult.RATE_LIMITED -> "添加过于频繁，请稍后重试"
+    MemoryStore.AddResult.FULL -> "数量已达上限，请先删除部分条目"
+    MemoryStore.AddResult.SAVE_FAILED -> "本次已记录，但未能写入本机（存储可能已满），重启后将丢失"
 }
 
 /** Memory page: iron rules (only the user can change them) and facts (the AI may add and forget them). */
@@ -59,26 +59,26 @@ fun MemoryScreen(memory: MemoryStore, onBack: () -> Unit) {
         SkinHead("记忆", onBack)
         if (message.isNotEmpty()) Text(message)
 
-        Text("铁律（绝对不忘）", style = MaterialTheme.typography.titleMedium)
+        Text("固定规则", style = MaterialTheme.typography.titleMedium)
         Text(
-            "你写下的规则，AI 每次都必须遵守，AI 自己不能改、不能删，只有你能。",
+            "由您编写，AI 必须遵守。AI 无法修改或删除。",
             style = MaterialTheme.typography.bodySmall
         )
-        if (rules.isEmpty()) Text("（还没有）", style = MaterialTheme.typography.bodySmall)
+        if (rules.isEmpty()) Text("（暂无）", style = MaterialTheme.typography.bodySmall)
         for (r in rules) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(r.text, modifier = Modifier.weight(1f))
-                TextButton(onClick = { confirm.ask("删除这条铁律？", r.text + "\n\nAI 以后不再遵守它，不能恢复。") { memory.delete(r.id); version++ } }) { Text("删除") }
+                TextButton(onClick = { confirm.ask("删除这条固定规则？", r.text + "\n\nAI 将不再遵守该规则，此操作无法恢复。") { memory.delete(r.id); version++ } }) { Text("删除") }
             }
         }
         OutlinedTextField(
             modifier = Modifier.fillMaxWidth(),
             value = ruleInput,
             onValueChange = { ruleInput = it },
-            label = { Text("新增一条铁律，例如：不要碰任何支付页面") }
+            label = { Text("新增规则，例如：不操作任何支付页面") }
         )
         Button(
             enabled = ruleInput.isNotBlank(),
@@ -88,31 +88,31 @@ fun MemoryScreen(memory: MemoryStore, onBack: () -> Unit) {
                 if (result == MemoryStore.AddResult.OK) ruleInput = ""
                 version++
             }
-        ) { Text("添加铁律") }
+        ) { Text("添加固定规则") }
 
         Text("长期记忆", style = MaterialTheme.typography.titleMedium)
         Text(
-            "你的习惯和偏好。AI 会自己记，每条都标了是谁记的，你随时可以删。",
+            "您的习惯和偏好。AI 可自动记录，每条均标明来源，可随时删除。",
             style = MaterialTheme.typography.bodySmall
         )
-        if (facts.isEmpty()) Text("（还没有）", style = MaterialTheme.typography.bodySmall)
+        if (facts.isEmpty()) Text("（暂无）", style = MaterialTheme.typography.bodySmall)
         for (f in facts) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    f.text + (if (f.source == "ai") "（AI 记的）" else "（你添加的）"),
+                    f.text + (if (f.source == "ai") "（AI 记录）" else "（您添加的）"),
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { confirm.ask("删除这条记忆？", f.text + "\n\nAI 以后不再记得它，不能恢复。") { memory.delete(f.id); version++ } }) { Text("删除") }
+                TextButton(onClick = { confirm.ask("删除这条记忆？", f.text + "\n\nAI 将不再记得该内容，此操作无法恢复。") { memory.delete(f.id); version++ } }) { Text("删除") }
             }
         }
         OutlinedTextField(
             modifier = Modifier.fillMaxWidth(),
             value = factInput,
             onValueChange = { factInput = it },
-            label = { Text("手动添加一条，例如：我常用夸克浏览器") }
+            label = { Text("手动添加，例如：常用浏览器为夸克") }
         )
         Button(
             enabled = factInput.isNotBlank(),
@@ -139,7 +139,7 @@ fun CharactersPanel(app: FdsApp, onChanged: () -> Unit) {
 
     Text("我的角色", style = MaterialTheme.typography.titleMedium)
     Text(
-        "每个角色有自己的记忆和聊天记录，互不相通；你亲手写的铁律所有角色共用。名字、称呼、说话方式在下面改，改的是当前角色。新角色暂时用露米的形象。",
+        "各角色的记忆和聊天记录相互独立，固定规则由所有角色共用。名称、称呼和表达方式可在下方修改，仅对当前角色生效。",
         style = MaterialTheme.typography.bodySmall
     )
     for (id in ids) {
@@ -158,7 +158,7 @@ fun CharactersPanel(app: FdsApp, onChanged: () -> Unit) {
                         tick++
                         onChanged()
                     } else {
-                        android.widget.Toast.makeText(context, "任务进行中，先停止任务再切换", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, "任务正在执行，请停止任务后切换", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }) { Text("切换") }
                 if (id != Characters.DEFAULT_ID) TextButton(onClick = { deleting = id }) { Text("删除") }
@@ -176,10 +176,10 @@ fun CharactersPanel(app: FdsApp, onChanged: () -> Unit) {
             title = { Text("新建角色") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("名字") }, singleLine = true)
+                    OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("名称") }, singleLine = true)
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         androidx.compose.material3.Checkbox(checked = inherit, onCheckedChange = { inherit = it })
-                        Text("带一份露米的记忆过去", modifier = Modifier.padding(start = 4.dp))
+                        Text("复制默认角色的记忆", modifier = Modifier.padding(start = 4.dp))
                     }
                 }
             },
@@ -203,7 +203,7 @@ fun CharactersPanel(app: FdsApp, onChanged: () -> Unit) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("删除「" + Characters.nameOf(context, del) + "」？") },
-            text = { Text("它的记忆、聊天记录和人设会一起删除，不能恢复。") },
+            text = { Text("其记忆、聊天记录和人设将一并删除，无法恢复。") },
             confirmButton = {
                 TextButton(onClick = {
                     Characters.delete(context, prefs, del)
@@ -238,7 +238,7 @@ fun PersonaScreen(persona: PersonaStore, characters: @Composable () -> Unit = {}
         var avatarMsg by remember { mutableStateOf("") }
         val avatarPick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) {
-                avatarMsg = if (LumiImages.importSquare(ctx, uri)) "头像换好了" else "这张图读不了，换一张试试"
+                avatarMsg = if (LumiImages.importSquare(ctx, uri)) "头像已更换" else "该图片无法读取，请更换图片"
                 Avatar.clearCache()
             }
         }
@@ -246,39 +246,39 @@ fun PersonaScreen(persona: PersonaStore, characters: @Composable () -> Unit = {}
             PersonaAvatar("idle", 64.dp)
             Column(Modifier.weight(1f)) {
                 Text("头像", style = MaterialTheme.typography.titleSmall)
-                Text("对话、行动页和各页顶上都用它。选一张图，会从中间裁成圆形。", style = MaterialTheme.typography.bodySmall)
+                Text("用于对话、行动页和各页面顶部。选择图片后将从中心裁剪为圆形。", style = MaterialTheme.typography.bodySmall)
                 Row {
-                    TextButton(onClick = { avatarPick.launch("image/*") }) { Text("换头像") }
+                    TextButton(onClick = { avatarPick.launch("image/*") }) { Text("更换头像") }
                     if (LumiImages.hasCustom(ctx, LumiImages.AVATAR) || Avatar.version.value < 0) TextButton(onClick = {
-                        LumiImages.clear(ctx, LumiImages.AVATAR); Avatar.clearCache(); avatarMsg = "恢复成默认形象了"
-                    }) { Text("用默认") }
+                        LumiImages.clear(ctx, LumiImages.AVATAR); Avatar.clearCache(); avatarMsg = "已恢复默认形象"
+                    }) { Text("使用默认") }
                 }
                 if (avatarMsg.isNotEmpty()) Text(avatarMsg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
         }
         Text(
-            "这里只写 AI 的名字、性格和说话方式。做事的规矩（工作原则、遇到情况怎么反应、边界）由 FDS 固定加上，不用写也改不了，不会被改坏。",
+            "此处仅设置 AI 的名称、性格和表达方式。工作原则和安全边界由 FDS 固定提供，无法修改。",
             style = MaterialTheme.typography.bodySmall
         )
         OutlinedTextField(
             modifier = Modifier.fillMaxWidth(),
             value = name,
             onValueChange = { name = it },
-            label = { Text("名字") },
+            label = { Text("名称") },
             singleLine = true
         )
         OutlinedTextField(
             modifier = Modifier.fillMaxWidth(),
             value = callUser,
             onValueChange = { callUser = it },
-            label = { Text("称呼你为") },
+            label = { Text("对您的称呼") },
             singleLine = true
         )
         OutlinedTextField(
             modifier = Modifier.fillMaxWidth(),
             value = style,
             onValueChange = { style = it },
-            label = { Text("性格和说话风格（身份、喜好、情绪、口头禅……）") },
+            label = { Text("性格和表达风格") },
             minLines = 5
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -290,7 +290,7 @@ fun PersonaScreen(persona: PersonaStore, characters: @Composable () -> Unit = {}
                 persona.callUser = callUser
                 if (keepDefault) persona.resetStyle() else persona.style = style
                 style = persona.style
-                saved = "已保存，下一次任务开始生效"
+                saved = "已保存，下次任务生效"
             }) { Text("保存") }
             TextButton(onClick = {
                 persona.reset()
@@ -342,7 +342,7 @@ private fun AppearanceSection() {
                 restartBall(context)
                 msg = "已更换，悬浮助手已刷新"
             } else {
-                msg = "这张图片读不了，换一张试试"
+                msg = "该图片无法读取，请更换图片"
             }
             refresh++
         }
@@ -369,7 +369,7 @@ private fun AppearanceSection() {
         }
     }
     Text(
-        "换${PersonaStore.shown}的图：点“换图”从相册里选。建议用背景透明的 PNG；图片只保存在手机里。",
+        "更换${PersonaStore.shown}的图片：点击「更换」从相册选择。建议使用透明背景的 PNG；图片仅保存在本机。",
         style = MaterialTheme.typography.bodySmall
     )
     for ((key, label) in (if (showAll) STATE_LABELS else STATE_LABELS.take(4))) {
@@ -379,7 +379,7 @@ private fun AppearanceSection() {
             TextButton(onClick = {
                 pending = key
                 picker.launch("image/*")
-            }) { Text("换图") }
+            }) { Text("更换") }
             if (custom) {
                 TextButton(onClick = {
                     LumiImages.clear(context, key)
@@ -393,7 +393,7 @@ private fun AppearanceSection() {
     TextButton(onClick = { showAll = !showAll }) {
         Text(if (showAll) "收起" else "展开全部状态和表情图（共 ${STATE_LABELS.size} 张）")
     }
-    Text("用图生成全套形象", style = MaterialTheme.typography.titleMedium)
+    Text("根据参考图生成全套形象", style = MaterialTheme.typography.titleMedium)
     Text(PetStudio.REQUIREMENTS, style = MaterialTheme.typography.bodySmall)
     var refN by remember { mutableStateOf(PetStudio.refCount(context)) }
     var svc by remember { mutableStateOf("openai") }
@@ -402,32 +402,32 @@ private fun AppearanceSection() {
         if (uris.isNotEmpty()) {
             val n = PetStudio.setRefs(context, uris)
             refN = n
-            msg = if (n > 0) "已收到 $n 张参考图" else "这些图片读不了，换一批试试"
+            msg = if (n > 0) "已收到 $n 张参考图" else "所选图片无法读取，请重新选择"
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { multi.launch("image/*") }) { Text(if (refN > 0) "重新选参考图（现有 $refN 张）" else "选参考图（最多 4 张）") }
+        TextButton(onClick = { multi.launch("image/*") }) { Text(if (refN > 0) "重新选择参考图（当前 $refN 张）" else "选择参考图（最多 4 张）") }
         if (refN > 0) TextButton(onClick = { PetStudio.clearRefs(context); refN = 0 }) { Text("清除") }
     }
-    Text("用哪家画（用你自己在“设置”里填好的 Key）：", style = MaterialTheme.typography.bodySmall)
+    Text("选择服务商（使用您在「设置」中保存的 Key）：", style = MaterialTheme.typography.bodySmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((id, name) in listOf("openai" to "OpenAI（能透明背景）", "gemini" to "Google Gemini")) {
+        for ((id, name) in listOf("openai" to "OpenAI（支持透明背景）", "gemini" to "Google Gemini")) {
             if (id == svc) Button(onClick = { }) { Text("✓ $name") }
             else TextButton(onClick = { svc = id }) { Text(name) }
         }
     }
     Text(
-        "会画 ${PetStudio.POSES.size} 张，按服务商计费（OpenAI 大约每张几毛到一块多人民币）。第一张“待机”先画，后面的都照它画，所以长相更一致。画完自动替换，不满意可在上面逐张“换图/恢复”。",
+        "共生成 ${PetStudio.POSES.size} 张，由服务商计费（OpenAI 每张约 0.3~1.5 元人民币）。首先生成「待机」，其余图片以此为参考以保持一致。完成后自动替换，可在上方逐张更换或恢复。",
         style = MaterialTheme.typography.bodySmall
     )
     if (PetStudio.running) {
         Text(PetStudio.progress)
-        TextButton(onClick = { PetStudio.cancel() }) { Text("取消（已画好的保留）") }
+        TextButton(onClick = { PetStudio.cancel() }) { Text("取消（保留已生成的图片）") }
     } else {
         Button(onClick = {
             val k = vault.load(app.fds.core.ai.Providers.slot(svc))
-            if (refN <= 0) msg = "先选参考图"
-            else if (k.isNullOrBlank()) msg = "还没有这家的 Key：到“设置”里选这个服务商并粘贴 Key"
+            if (refN <= 0) msg = "请先选择参考图"
+            else if (k.isNullOrBlank()) msg = "没有该服务商的 Key，请在「设置」中选择该服务商并填写"
             else {
                 msg = ""
                 PetStudio.start(context, svc, k) { restartBall(context) }

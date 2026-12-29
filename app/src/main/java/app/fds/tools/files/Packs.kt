@@ -38,7 +38,7 @@ internal object ZipSlice {
         val total = s.length(); val tail = minOf(total, 65_557L).toInt(); val end = s.part(total - tail, tail)
         val e = (end.size - 22 downTo 0).firstOrNull { le(end).getInt(it) == 0x06054b50 } ?: throw Broken("压缩包的目录找不到，文件可能没下载完")
         val b = le(end); val n = b.getShort(e + 10).toInt() and 0xFFFF; val size = u(b.getInt(e + 12)); val at = u(b.getInt(e + 16))
-        if (at == 0xFFFFFFFFL || n == 0xFFFF || size > 256L * 1048576 || at + size > total) throw Unsupported("压缩包太大（ZIP64），直接读不了里面的资源包")
+        if (at == 0xFFFFFFFFL || n == 0xFFFF || size > 256L * 1048576 || at + size > total) throw Unsupported("压缩包过大（ZIP64），直接无法读取里面的资源包")
         val d = le(s.part(at, size.toInt())); var p = 0; val want = name.toByteArray()
         while (p + 46 <= d.limit() && d.getInt(p) == 0x02014b50) {
             val len = d.getShort(p + 28).toInt() and 0xFFFF; val more = (d.getShort(p + 30).toInt() and 0xFFFF) + (d.getShort(p + 32).toInt() and 0xFFFF)
@@ -69,8 +69,8 @@ internal object Packs {
 
     private fun plain(f: File, kind: String): InputStream { val i = BufferedInputStream(f.inputStream(), 1 shl 16)
         return try { when (kind) { "gz" -> GZIPInputStream(i, 1 shl 16); "bz2" -> BZip2CompressorInputStream(i, true); "xz" -> XZCompressorInputStream(i, true, 65_536)
-            "zst" -> { if (f.length() > 64L * 1048576) throw Unsupported("zst 文件超过 64 MB，读不了"); TextureCodec.unzstd(f.readBytes(), 256 * 1048576).inputStream() }
-            "tar" -> i; else -> throw Unsupported("读不了 $kind") } } catch (e: Throwable) { i.close(); throw e } }
+            "zst" -> { if (f.length() > 64L * 1048576) throw Unsupported("zst 文件超过 64 MB，无法读取"); TextureCodec.unzstd(f.readBytes(), 256 * 1048576).inputStream() }
+            "tar" -> i; else -> throw Unsupported("无法读取 $kind") } } catch (e: Throwable) { i.close(); throw e } }
 
     /** 逐个走一遍。see 返回 false 就停。流只在这一次里能读。 */
     private fun walk(f: File, kind: String, see: (Item, () -> InputStream) -> Boolean) {
@@ -78,8 +78,8 @@ internal object Packs {
         when (kind) {
             "zip" -> ZipFile(f).use { z -> for (e in z.entries()) { on(); if (!e.isDirectory && !see(Item(e.name, e.size)) { z.getInputStream(e) }) return } }
             "7z" -> try { SevenZFile.builder().setFile(f).setMaxMemoryLimitKb(256 * 1024).get().use { z -> for (e in z.entries) { on(); if (!e.isDirectory && !see(Item(e.name.orEmpty(), e.size)) { z.getInputStream(e) }) return } } }
-                catch (e: org.apache.commons.compress.PasswordRequiredException) { throw Unsupported("这个 7z 有密码") } catch (e: org.apache.commons.compress.MemoryLimitException) { throw Unsupported("解开这个 7z 要的内存太多") }
-            "rar" -> throw Unsupported("RAR 是没有公开写法的格式，读不了。请先解压，或另存为 zip、7z")
+                catch (e: org.apache.commons.compress.PasswordRequiredException) { throw Unsupported("这个 7z 有密码") } catch (e: org.apache.commons.compress.MemoryLimitException) { throw Unsupported("解开这个 7z 要的内存过多") }
+            "rar" -> throw Unsupported("RAR 是没有公开写法的格式，无法读取。请先解压，或另存为 zip、7z")
             else -> plain(f, kind).use { raw ->
                 val i = BufferedInputStream(raw, 1 shl 16); i.mark(1024); val head = ByteArray(512); var got = 0; while (got < 512) { val k = i.read(head, got, 512 - got); if (k < 0) break; got += k }; i.reset()
                 if (!tar(head.copyOf(got))) { see(Item(f.name.substringBeforeLast('.').ifEmpty { "内容" }, -1)) { i }; return }

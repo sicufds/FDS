@@ -28,7 +28,7 @@ internal class Turns(private val now: () -> Long, private val pressing: () -> Bo
  * 在核心执行每一步之前统一判断，轮到之后再重新核对权限和前面的应用。看画面不用排队；智能体自己的隐藏屏幕也不用。
  */
 internal object HandTurn {
-    const val BUSY = "另一个插件或智能体正在操作屏幕，等了一会儿还没轮到，这一步没有做，${HandWatch.NOT_A_FAILURE}。过一会儿再试"
+    const val BUSY = "另一个插件或智能体正在操作屏幕，等了一会儿尚未轮到，这一步没有做，${HandWatch.NOT_A_FAILURE}。过一会儿再试"
     private const val WAIT = 15_000L
     /** 智能体每一步之间要想一会儿，留久一点；插件的动作是连着的。 */
     private const val AGENT = 8_000L; private const val PLUGIN = 1_500L

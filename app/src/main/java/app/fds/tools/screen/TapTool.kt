@@ -30,7 +30,7 @@ class TapTool : Tool {
         version = 1,
         name = "点击屏幕",
         description = "点击屏幕上的控件。方式一：text，取自 screen.read 的 tappable 文字（有多个相同文字时用 index，从 0 开始）。" +
-            "方式二：element，取自 screen.read 的 elements 里的编号 n，适合没有文字的开关和图标。" +
+            "方式二：element，取自 screen.read 的 elements 中的编号 n，适合没有文字的开关和图标。" +
             "二选一，每次点击都需要用户确认。按 text 点时，屏幕上暂时看不到会自动往下滚着找（最多 6 屏），不用自己先滚。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -105,7 +105,7 @@ class TapTool : Tool {
             if (!saved.refresh() || !saved.isVisibleToUser || saved.packageName?.toString() != pkg) {
                 // Launcher icons can share the same label across instances. A stale snapshot must
                 // never be rebound to a different icon with matching text.
-                if (homeSnapshot) throw ToolException(ErrorCodes.EXECUTION_FAILED, "桌面实例控件已经变化，重新读取桌面；不要按同名图标替代。")
+                if (homeSnapshot) throw ToolException(ErrorCodes.EXECUTION_FAILED, "桌面实例控件已变化，重新读取桌面；不要按同名图标替代。")
                 // 屏幕局部变了（弹出提示条、网页刷新）：按原来的名字在现在的屏幕上再找一次，只有一个就点它
                 val again = if (raw.length in 1..60) try {
                     root.findAccessibilityNodeInfosByText(raw).filter { it.isVisibleToUser && !it.isPassword && describeNode(it).trim() == label }
@@ -244,7 +244,7 @@ class TapTool : Tool {
             put("method", method)
             put("matches", matchCount)
             if (scrolledToFind > 0) put("scrolled_to_find", scrolledToFind)
-            if (popupClosed.isNotEmpty()) put("popup_closed", "先替你关掉了挡住的弹窗（点了「" + popupClosed + "」）")
+            if (popupClosed.isNotEmpty()) put("popup_closed", "先替你关闭了挡住的弹窗（点了「" + popupClosed + "」）")
             put("package", pkg)
             ScreenChange.report(service, before, this)
         }

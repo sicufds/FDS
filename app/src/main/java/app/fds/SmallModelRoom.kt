@@ -130,7 +130,7 @@ print("完成：下载 my-small-model.gguf，回到 FDS 培养室导入")
                 fun put(n: String, s: String) { z.putNextEntry(ZipEntry(n)); z.write(s.toByteArray()); z.closeEntry() }
                 put("data.jsonl", jsonl)
                 put("train.py", script)
-                put("\u8bf4\u660e.txt", "1. \u6253\u5f00 kaggle.com \u65b0\u5efa Notebook\uff0c\u53f3\u4fa7\u8bbe\u7f6e\u6253\u5f00 GPU \u548c Internet\u3002\n2. \u4e0a\u4f20 data.jsonl\u3002\n3. \u628a train.py \u7684\u5185\u5bb9\u8d34\u8fdb\u4e00\u4e2a\u683c\u5b50\u8fd0\u884c\u3002\n4. \u4e0b\u8f7d my-small-model.gguf\uff0c\u56de FDS \u57f9\u517b\u5ba4\u5bfc\u5165\u3002\n\u811a\u672c\u548c\u53c2\u6570\u90fd\u53ef\u4ee5\u968f\u610f\u6539\u3002\n")
+                put("\u8bf4\u660e.txt", "1. 打开 kaggle.com 新建 Notebook，在右侧设置中开启 GPU 和 Internet。\n2. 上传 data.jsonl。\n3. 将 train.py 的内容粘贴到代码单元并运行。\n4. 下载 my-small-model.gguf，返回 FDS 训练中心导入。\n脚本和参数均可修改。\n")
             }
         } ?: error("\u4fdd\u5b58\u5931\u8d25")
         return "\u4e0b\u8f7d/FDS/" + fileName
@@ -165,24 +165,24 @@ fun SmallModelRoom(id: String, onDone: () -> Unit) {
                         while (true) {
                             val n = input.read(buf); if (n < 0) break
                             out.write(buf, 0, n)
-                            check(out.size() <= 20 shl 20) { "\u6587\u4ef6\u592a\u5927\uff08\u8d85\u8fc7 20MB\uff09" }
+                            check(out.size() <= 20 shl 20) { "文件过大（超过 20MB）" }
                         }
                         out.toString("UTF-8")
-                    } ?: error("\u8bfb\u4e0d\u4e86\u8fd9\u4e2a\u6587\u4ef6")
+                    } ?: error("无法读取这个文件")
                 }
                 val n = Breed.parse(text).size
-                if (n == 0) "\u6ca1\u8bc6\u522b\u5230\u804a\u5929\u8bb0\u5f55\u3002\u8981\u6c42\u4e00\u884c\u4e00\u6761\uff0c\u683c\u5f0f\u50cf\u300c\u540d\u5b57\uff1a\u5185\u5bb9\u300d\u3002"
+                if (n == 0) "未识别到聊天记录。每行一条，格式为「名字：内容」。"
                 else {
                     withContext(Dispatchers.IO) { Breed.corpusFile(c, id).appendText(text.trimEnd() + "\n") }
                     raw = Breed.corpusFile(c, id).readText()
-                    "\u5df2\u653e\u8fdb $n \u6761\u6d88\u606f\u3002\u7528\u7fa4\u53cb\u7684\u8bdd\u8bad\u7ec3\u524d\uff0c\u6700\u597d\u5148\u95ee\u95ee\u4ed6\u4eec\u540c\u4e0d\u540c\u610f\u3002"
+                    "已添加 $n 条消息。使用他人的消息进行训练前，请先征得对方同意。"
                 }
             } catch (e: Exception) { e.message ?: "\u5bfc\u5165\u5931\u8d25" }
         }
     }
     val pickModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !busy) scope.launch {
-            busy = true; msg = "\u6b63\u5728\u5bfc\u5165\u6a21\u578b\u2026\u6587\u4ef6\u5f88\u5927\uff0c\u8bf7\u4e0d\u8981\u9000\u51fa"
+            busy = true; msg = "正在导入模型…文件较大，请勿退出"
             val before = LocalModels.list(c).map { it.name }.toSet()
             val err = withContext(Dispatchers.IO) { LocalModels.import(c, uri) { } }
             busy = false
@@ -191,30 +191,30 @@ fun SmallModelRoom(id: String, onDone: () -> Unit) {
                 if (added != null) {
                     Characters.setProvider(c, id, "local:" + added.name)
                     Breed.bump(c, id); ver = Breed.version(c, id)
-                    "\u5df2\u6362\u4e0a\u7b2c $ver \u7248\uff1a" + added.name + "\u3002\u65e7\u7248\u672c\u8fd8\u5728\uff0c\u60f3\u9000\u56de\u53bb\u53ef\u4ee5\u5728 AI \u6a21\u578b\u91cc\u9009\u56de\u65e7\u7684\u3002"
+                    "已更换为第 $ver 版：" + added.name + "。旧版本已保留，可在 AI 模型中切换。"
                 } else "\u5bfc\u5165\u5b8c\u6210"
             }
         }
     }
 
-    AlertDialog(onDismissRequest = { if (!busy) onDone() }, title = { Text("\u57f9\u517b\u5ba4 \u00b7 $name") },
+    AlertDialog(onDismissRequest = { if (!busy) onDone() }, title = { Text("训练中心 \u00b7 $name") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("\u5e95\u5ea7\uff1a" + (AgentModel.fileName(prov) ?: "\u8fd8\u6ca1\u9009") + " \u00b7 \u7b2c $ver \u7248", style = MaterialTheme.typography.bodyMedium)
+            Text("\u5e95\u5ea7\uff1a" + (AgentModel.fileName(prov) ?: "未选择") + " \u00b7 \u7b2c $ver \u7248", style = MaterialTheme.typography.bodyMedium)
             Text("\u5582\u8bed\u6599", style = MaterialTheme.typography.titleSmall)
-            Text(if (msgs.isEmpty()) "\u5bfc\u5165\u804a\u5929\u8bb0\u5f55\uff08.txt\uff0c\u4e00\u884c\u4e00\u6761\u300c\u540d\u5b57\uff1a\u5185\u5bb9\u300d\uff09\u3002\u53ea\u5b58\u5728\u8fd9\u53f0\u624b\u673a\u4e0a\u3002"
-                else "\u5171 " + msgs.size + " \u6761\u6d88\u606f\uff0c" + people.size + " \u4e2a\u4eba\u8bf4\u8fc7\u8bdd", style = MaterialTheme.typography.bodySmall)
+            Text(if (msgs.isEmpty()) "导入聊天记录（.txt，每行一条「名字：内容」）。仅保存在本机。"
+                else "\u5171 " + msgs.size + " \u6761\u6d88\u606f\uff0c" + people.size + " 位发言人", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { pickText.launch(arrayOf("text/*")) }) { Text("\u5bfc\u5165\u804a\u5929\u8bb0\u5f55") }
                 if (raw.isNotEmpty()) TextButton(onClick = { Breed.corpusFile(c, id).delete(); raw = ""; learn.clear(); exclude.clear() }) { Text("\u6e05\u7a7a") }
             }
             if (people.isNotEmpty()) {
-                Text("\u8ba9\u5b83\u5b66\u8c01\u8bf4\u8bdd", style = MaterialTheme.typography.titleSmall)
+                Text("选择学习对象", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((who, n) in people) FilterChip(who in learn, onClick = {
                         if (who in learn) learn.remove(who) else { learn.add(who); exclude.remove(who) }
                     }, label = { Text("$who \u00b7 $n") })
                 }
-                Text("\u4e0d\u8981\u7528\u8fd9\u4e9b\u4eba\u7684\u8bdd\uff08\u6ca1\u540c\u610f\u7684\u7fa4\u53cb\u53ef\u4ee5\u6392\u9664\uff09", style = MaterialTheme.typography.bodySmall)
+                Text("排除的发言人（未征得同意的成员）", style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((who, _) in people) FilterChip(who in exclude, onClick = {
                         if (who in exclude) exclude.remove(who) else { exclude.add(who); learn.remove(who) }
@@ -222,12 +222,12 @@ fun SmallModelRoom(id: String, onDone: () -> Unit) {
                 }
             }
             if (learn.isNotEmpty()) {
-                Text("\u9884\u89c8\uff08\u5df2\u6253\u7801\uff09\uff1a" + pairs.size + " \u7ec4\u5bf9\u8bdd", style = MaterialTheme.typography.titleSmall)
+                Text("预览（已脱敏）：" + pairs.size + " \u7ec4\u5bf9\u8bdd", style = MaterialTheme.typography.titleSmall)
                 for ((u, a) in pairs.take(3)) Text("\u5bf9\u65b9\uff1a$u\n$name\uff1a$a", style = MaterialTheme.typography.bodySmall)
-                if (pairs.size < 50) Text("\u5bf9\u8bdd\u592a\u5c11\uff0c\u8bad\u7ec3\u51fa\u6765\u53ef\u80fd\u4e0d\u50cf\u3002\u591a\u5582\u4e00\u4e9b\u8bb0\u5f55\u6548\u679c\u66f4\u597d\u3002", style = MaterialTheme.typography.bodySmall,
+                if (pairs.size < 50) Text("对话数量较少，训练效果可能不佳，建议补充语料。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error)
                 Text("\u8bad\u7ec3", style = MaterialTheme.typography.titleSmall)
-                Text("\u5bfc\u51fa\u8bad\u7ec3\u5305\uff08\u6570\u636e + \u53ef\u968f\u610f\u4fee\u6539\u7684\u8bad\u7ec3\u811a\u672c\uff09\uff0c\u5728\u514d\u8d39\u7684 Kaggle \u663e\u5361\u4e0a\u8dd1\u3002\u8bad\u7ec3\u5305\u4f1a\u5b58\u5230\u516c\u5171\u7684\u300c\u4e0b\u8f7d/FDS\u300d\uff0c\u5176\u4ed6\u5e94\u7528\u4e5f\u53ef\u80fd\u770b\u5230\uff0c\u7528\u5b8c\u53ef\u4ee5\u5220\u6389\u3002",
+                Text("导出训练包（数据和可修改的训练脚本），可在免费的 Kaggle GPU 上运行。训练包保存在公共目录「下载/FDS」，其他应用可能可以读取，使用后可删除。",
                     style = MaterialTheme.typography.bodySmall)
                 Button(enabled = pairs.isNotEmpty() && !busy, onClick = {
                     msg = try {
@@ -236,7 +236,7 @@ fun SmallModelRoom(id: String, onDone: () -> Unit) {
                     } catch (e: Exception) { e.message ?: "\u4fdd\u5b58\u5931\u8d25" }
                 }) { Text("\u5bfc\u51fa\u8bad\u7ec3\u5305") }
             }
-            Text("\u6362\u4e0a\u8bad\u7ec3\u597d\u7684\u6a21\u578b", style = MaterialTheme.typography.titleSmall)
+            Text("导入训练结果", style = MaterialTheme.typography.titleSmall)
             OutlinedButton(enabled = !busy, onClick = { pickModel.launch(arrayOf("*/*")) }) { Text("\u5bfc\u5165\u8bad\u7ec3\u597d\u7684\u6a21\u578b\uff08.gguf\uff09") }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (msg.isNotBlank()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

@@ -62,14 +62,14 @@ fun OwnAccountsPanel() {
     val now = System.currentTimeMillis()
 
     PanelTitle("社交账号")
-    Text("手机上的社交软件默认都是你的账号：AI 可以帮你看、帮你写，发送要你自己按。给 AI 注册了它自己的账号，就在下面加上，它在那里以自己的身份活动。",
+    Text("默认情况下，本机社交应用均为您的账号：AI 可协助查看和撰写，由您点击发送。如已为 AI 注册独立账号，请在下方添加，AI 将以该身份活动。",
         style = MaterialTheme.typography.bodySmall)
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("AI 的账号", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        if (accounts.isNotEmpty()) TextButton(onClick = { home = true }) { Text("它的主页 ›") }
+        if (accounts.isNotEmpty()) TextButton(onClick = { home = true }) { Text("查看主页 ›") }
     }
-    if (accounts.isEmpty()) Text("还没有。先在手机上给 AI 注册一个账号并登录（最好用分身，跟你自己的分开），再点下面的「添加」。",
+    if (accounts.isEmpty()) Text("暂无账号。请先在手机上为 AI 注册并登录账号（建议使用应用分身，与您的账号分开），再点击「添加」。",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (a in accounts) {
         val today = items.count { it.app == a.pkg && OwnAccounts.day(it.t) == OwnAccounts.day(now) }
@@ -85,7 +85,7 @@ fun OwnAccountsPanel() {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(a.title, style = MaterialTheme.typography.bodyLarge)
-                Text((if (a.bio.isNotBlank()) a.bio.take(30) else "还没写档案，点这里填") + " · 今天互动 $today 次" +
+                Text((if (a.bio.isNotBlank()) a.bio.take(30) else "未填写档案，点击填写") + " · 今日互动 $today 次" +
                     (if (a.mood.isNotBlank()) " · 心情：" + a.mood.take(12) else ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
             }
@@ -95,37 +95,37 @@ fun OwnAccountsPanel() {
     TextButton(onClick = { adding = true }) { Text("＋ 添加 AI 的账号") }
 
     var cap by remember { mutableStateOf(OwnAccounts.cap(p).toFloat()) }
-    Text("所有 AI 账号加起来，每天最多互动 ${cap.toInt()} 次（今天已用 " + OwnAccounts.usedOn(items, now) + " 次）", style = MaterialTheme.typography.bodySmall)
+    Text("所有 AI 账号每日互动上限合计 ${cap.toInt()} 次（今日已用 " + OwnAccounts.usedOn(items, now) + " 次）", style = MaterialTheme.typography.bodySmall)
     Slider(cap, { cap = it; p.edit().putInt(OwnAccounts.KEY_CAP, it.toInt()).apply() }, valueRange = 5f..50f)
 
     if (ChatInbox.hasAccount(p) && !OwnAccounts.whole(p)) {
         var qqReply by remember { mutableStateOf(p.getBoolean(OwnAccounts.KEY_REPLY, false)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("QQ 上有人找它时，让它自己去回（你不用手机时才回；要开着「AI 出门玩」和其中的「允许它自己点」）", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text("收到 QQ 消息时由 AI 自动回复（仅在您未使用手机时；需开启「AI 出门玩」及其「允许它自己点」）", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Switch(qqReply, { qqReply = it; p.edit().putBoolean(OwnAccounts.KEY_REPLY, it).apply() })
         }
     }
-    Text(if (advanced) "▴ 高级" else "▾ 高级：AI 专用手机", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+    Text(if (advanced) "▴ 收起高级设置" else "▾ 高级：AI 专用手机", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.clickable { advanced = !advanced }.padding(vertical = 6.dp))
     if (advanced) {
         var whole by remember { mutableStateOf(OwnAccounts.whole(p)) }
         var askWhole by remember { mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("这台手机是 AI 专用的（上面登录的账号全是 AI 的）", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text("本机为 AI 专用（登录的账号均属于 AI）", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Switch(whole, { if (it) askWhole = true else { whole = false; p.edit().putBoolean(OwnAccounts.KEY_WHOLE, false).apply() } })
         }
         if (whole) {
             var reply by remember { mutableStateOf(p.getBoolean(OwnAccounts.KEY_REPLY, false)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("有人回复它时，让它自己去回（最快 30 分钟一次，夜里不去）", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text("收到回复时由 AI 自动回复（间隔至少 30 分钟，夜间不执行）", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 Switch(reply, { reply = it; p.edit().putBoolean(OwnAccounts.KEY_REPLY, it).apply() })
             }
         }
         if (askWhole) AlertDialog(
             onDismissRequest = { askWhole = false },
-            title = { Text("这台手机是 AI 专用的？") },
-            text = { Text("打开后，这台手机上所有应用里登录的账号，AI 都当成它自己的。只在专门给 AI 用的备用机上打开。付款类应用仍然碰不了，每天上限和记录照常。") },
-            confirmButton = { TextButton(onClick = { whole = true; askWhole = false; p.edit().putBoolean(OwnAccounts.KEY_WHOLE, true).apply() }) { Text("是的，这是 AI 的手机") } },
+            title = { Text("将本机设为 AI 专用？") },
+            text = { Text("开启后，AI 将本机所有应用中登录的账号视为其自有账号。请仅在 AI 专用备用机上开启。付款类应用仍无法访问，每日上限和记录照常生效。") },
+            confirmButton = { TextButton(onClick = { whole = true; askWhole = false; p.edit().putBoolean(OwnAccounts.KEY_WHOLE, true).apply() }) { Text("确认设为 AI 专用") } },
             dismissButton = { TextButton(onClick = { askWhole = false }) { Text("取消") } }
         )
     }
@@ -164,11 +164,11 @@ private fun AddAiAccountDialog(existing: List<AiAccounts.Account>, onPick: (Stri
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("哪个应用里登录的是 AI 的账号？") },
+        title = { Text("选择已登录 AI 账号的应用") },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                Text("只选真的登录了 AI 账号的那一个。选错了，AI 会拿你的账号发东西。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                if (rows.isEmpty()) Text(if (more) "没有可选的应用了。" else "没找到社交软件，点下面「更多应用」。", style = MaterialTheme.typography.bodySmall)
+                Text("请仅选择已登录 AI 账号的应用。选择错误时，AI 将使用您的账号发布内容。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                if (rows.isEmpty()) Text(if (more) "没有可选的应用。" else "未找到社交应用，请点击「更多应用」。", style = MaterialTheme.typography.bodySmall)
                 for ((pk, name, twin) in rows) {
                     Text(name + (if (twin) "（分身）" else if (AppLaunch.hasTwin(c, pk)) "（原版）" else ""), style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.fillMaxWidth().clickable { onPick(pk, name, twin) }.padding(vertical = 10.dp))
@@ -204,27 +204,27 @@ private fun AccountEditor(a0: AiAccounts.Account, onSave: (AiAccounts.Account) -
         title = { Text(a0.label + (if (a0.twin) "（分身）" else "") + " · 它的档案") },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("你来定：它在这里是个什么样的人", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                OutlinedTextField(nick, { nick = it.take(30) }, label = { Text("昵称（跟应用里一致）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("设定 AI 在该应用中的身份", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                OutlinedTextField(nick, { nick = it.take(30) }, label = { Text("昵称（与应用内一致）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(bio, { bio = it.take(120) }, label = { Text("一句话简介") }, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("性格跟 AI 助手一致", style = MaterialTheme.typography.bodyMedium)
-                        Text("就是你平时聊天的「" + PersonaStore.shown + "」，改人设这里也跟着变", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("性格与 AI 助手一致", style = MaterialTheme.typography.bodyMedium)
+                        Text("即对话中的「" + PersonaStore.shown + "」，修改人设后同步更新", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(same, { same = it })
                 }
                 OutlinedTextField(voice, { voice = it.take(200) },
-                    label = { Text(if (same) "在这里额外的样子（可不填，比如：更爱接梗）" else "性格和说话方式（比如：幽默、爱接梗、认真讲道理）") },
+                    label = { Text(if (same) "补充设定（可选，例如：表达更活跃）" else "性格与表达方式（例如：幽默、严谨、注重事实）") },
                     modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(topics, { topics = it.take(200) }, label = { Text("关心的话题") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(avoid, { avoid = it.take(200) }, label = { Text("不碰的话题（比如：政治、饭圈争吵）") }, modifier = Modifier.fillMaxWidth())
-                Text("允许它做什么", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                OutlinedTextField(topics, { topics = it.take(200) }, label = { Text("关注的话题") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(avoid, { avoid = it.take(200) }, label = { Text("回避的话题（例如：政治、粉丝争议）") }, modifier = Modifier.fillMaxWidth())
+                Text("允许的操作", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 for ((t, v, set) in listOf(
                     Triple("点赞", like) { x: Boolean -> like = x },
                     Triple("评论和回复", comment) { x: Boolean -> comment = x },
-                    Triple("关注别人", follow) { x: Boolean -> follow = x },
-                    Triple("发原创动态", post) { x: Boolean -> post = x }
+                    Triple("关注他人", follow) { x: Boolean -> follow = x },
+                    Triple("发布原创动态", post) { x: Boolean -> post = x }
                 )) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(t, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -232,21 +232,21 @@ private fun AccountEditor(a0: AiAccounts.Account, onSave: (AiAccounts.Account) -
                     }
                 }
                 if (post) {
-                    Text("每天最多发 ${ppd.toInt()} 条动态", style = MaterialTheme.typography.bodySmall)
+                    Text("每日最多发布 ${ppd.toInt()} 条动态", style = MaterialTheme.typography.bodySmall)
                     Slider(ppd, { ppd = it }, valueRange = 1f..5f, steps = 3)
                 }
-                Text("它自己记的（你也能改）", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                OutlinedTextField(mood, { mood = it.take(120) }, label = { Text("最近的心情") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(chasing, { chasing = it.take(200) }, label = { Text("最近在追的话题") }, modifier = Modifier.fillMaxWidth())
+                Text("AI 记录的信息（可编辑）", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                OutlinedTextField(mood, { mood = it.take(120) }, label = { Text("近期状态") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(chasing, { chasing = it.take(200) }, label = { Text("近期关注的话题") }, modifier = Modifier.fillMaxWidth())
                 if (a0.people.isNotEmpty() && !forgetPeople) {
-                    Text("认识的人（" + a0.people.size + "）", style = MaterialTheme.typography.bodySmall)
+                    Text("已知用户（" + a0.people.size + "）", style = MaterialTheme.typography.bodySmall)
                     for (pp in a0.people.take(10)) Text("· " + pp.name + (if (pp.vibe.isNotBlank()) "（" + pp.vibe + "）" else "") + (if (pp.note.isNotBlank()) "：" + pp.note.take(40) else ""),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { forgetPeople = true }) { Text("让它忘掉这些人") }
+                    TextButton(onClick = { forgetPeople = true }) { Text("清除已知用户") }
                 }
-                if (!askRemove) TextButton(onClick = { askRemove = true }) { Text("这不是 AI 的账号了（移除）", color = MaterialTheme.colorScheme.error) }
+                if (!askRemove) TextButton(onClick = { askRemove = true }) { Text("移除 AI 账号标记", color = MaterialTheme.colorScheme.error) }
                 else Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("移除后这个应用变回你的账号。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text("移除后，该应用恢复为您的账号。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     TextButton(onClick = onRemove) { Text("移除", color = MaterialTheme.colorScheme.error) }
                 }
             }
@@ -268,18 +268,18 @@ private fun AiHomeDialog(accounts: List<AiAccounts.Account>, items: List<OwnAcco
     val fmt = remember { SimpleDateFormat("M-d HH:mm", Locale.CHINA) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("它的主页") },
+        title = { Text("AI 主页") },
         text = {
             Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (a in accounts) {
                     Text(a.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    if (a.mood.isNotBlank()) Text("心情：" + a.mood, style = MaterialTheme.typography.bodySmall)
-                    if (a.chasing.isNotBlank()) Text("在追：" + a.chasing, style = MaterialTheme.typography.bodySmall)
+                    if (a.mood.isNotBlank()) Text("状态：" + a.mood, style = MaterialTheme.typography.bodySmall)
+                    if (a.chasing.isNotBlank()) Text("关注：" + a.chasing, style = MaterialTheme.typography.bodySmall)
                     val mine = items.filter { it.app == a.pkg }.takeLast(30).reversed()
-                    if (mine.isEmpty()) Text("还没在这里互动过。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (mine.isEmpty()) Text("暂无互动记录。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     for (i in mine) {
                         val k = AiAccounts.kindOf(i.what)
-                        Text(fmt.format(Date(i.t)) + " · " + AiAccounts.kindName(k) + (if (i.text.isNotEmpty()) "：" + i.text else "（点了「" + i.what + "」）"),
+                        Text(fmt.format(Date(i.t)) + " · " + AiAccounts.kindName(k) + (if (i.text.isNotEmpty()) "：" + i.text else "（点击了「" + i.what + "」）"),
                             style = if (k == "post") MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
                             color = if (k == "post") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -287,13 +287,13 @@ private fun AiHomeDialog(accounts: List<AiAccounts.Account>, items: List<OwnAcco
                         val ctx = androidx.compose.ui.platform.LocalContext.current
                         val talk = remember(a.id) { ChatInbox.all(ctx.getSharedPreferences("fds_prefs", android.content.Context.MODE_PRIVATE)).filter { it.pkg == a.pkg && it.twin == a.twin }.takeLast(20).reversed() }
                         if (talk.isNotEmpty()) {
-                            Text("QQ 最近的聊天", style = MaterialTheme.typography.labelLarge)
-                            for (m in talk) Text(fmt.format(Date(m.t)) + " · " + (if (m.sender == ChatInbox.ME) "它" else m.sender) + (if (m.sender != m.chat) "（" + m.chat + "）" else "") + "：" + m.text.take(80),
+                            Text("近期 QQ 对话", style = MaterialTheme.typography.labelLarge)
+                            for (m in talk) Text(fmt.format(Date(m.t)) + " · " + (if (m.sender == ChatInbox.ME) "AI" else m.sender) + (if (m.sender != m.chat) "（" + m.chat + "）" else "") + "：" + m.text.take(80),
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     if (a.people.isNotEmpty()) {
-                        Text("认识的人", style = MaterialTheme.typography.labelLarge)
+                        Text("已知用户", style = MaterialTheme.typography.labelLarge)
                         for (pp in a.people.take(12)) Text("· " + pp.name + (if (pp.vibe.isNotBlank()) "（" + pp.vibe + "）" else "") + (if (pp.note.isNotBlank()) "：" + pp.note.take(50) else ""),
                             style = MaterialTheme.typography.bodySmall)
                     }

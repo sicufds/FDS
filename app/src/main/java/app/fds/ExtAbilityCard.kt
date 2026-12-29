@@ -29,9 +29,9 @@ import app.fds.tools.ext.ExtModels
 @Composable
 fun ExtAbilityCard(core: FdsCore) {
     FdsCard {
-        TitleInfo("外接能力", "给 AI 接上它自己没有的本事。主力 AI 看不到图，就接一个看图模型。每次把图发出去都会先问你。")
+        TitleInfo("外接能力", "为 AI 接入额外能力。主模型不支持看图时，可接入看图模型。每次发送图片前均需确认。")
         ExtSection(core, "看图", ExtModels.SLOT_VISION, ExtModels.K_URL, ExtModels.K_MODEL, "ext_vision_preset", ExtModels.PRESETS,
-            "做完图她会先用它检查乱不乱、有没有重叠，改好再交给你")
+            "生成图片后自动检查布局与重叠问题，修正后交付")
     }
 }
 
@@ -57,7 +57,7 @@ private fun ExtSection(
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { open = !open }) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(if (ready) "已接入" + (kModel?.let { " · " + prefs.getString(it, "") } ?: "") else "还没接（点这里设置）",
+            Text(if (ready) "已接入" + (kModel?.let { " · " + prefs.getString(it, "") } ?: "") else "未接入（点击设置）",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(if (open) "收起" else "设置", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -77,18 +77,18 @@ private fun ExtSection(
             }
         } } else Text(presets.first().note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(url, { url = it.trim() }, label = { Text("接口地址") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        if (kModel != null) OutlinedTextField(model, { model = it.trim() }, label = { Text("模型名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (kModel != null) OutlinedTextField(model, { model = it.trim() }, label = { Text("模型名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(key, { key = it.trim() }, label = {
-            Text(if (core.keyVault.hasKey(slot)) "钥匙（已存，留空不改）" else if (keyOptional) "钥匙（可不填）" else "钥匙（API Key）")
+            Text(if (core.keyVault.hasKey(slot)) "密钥（已保存，留空则不修改）" else if (keyOptional) "密钥（可选）" else "密钥（API Key）")
         }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(dp6())) {
             Button(onClick = {
                 if (url.isBlank() || (kModel != null && model.isBlank())) {
-                    msg = if (kModel != null) "地址和模型名都要填" else "地址要填"
+                    msg = if (kModel != null) "请填写地址和模型名称" else "请填写地址"
                 } else {
                     if (key.isNotBlank()) core.keyVault.save(key, slot)
                     if (!keyOptional && !core.keyVault.hasKey(slot)) {
-                        msg = "还要填钥匙"
+                        msg = "请填写密钥"
                     } else {
                         val e = prefs.edit().putString(kUrl, url).putString(kPreset, preset)
                         if (kModel != null) e.putString(kModel, model)

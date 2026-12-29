@@ -82,7 +82,7 @@ internal object LinkWire {
 
     fun encode(m: Message): ByteArray {
         val b = m.body.toString().toByteArray()
-        if (b.size > MAX) throw Bad("消息太长")
+        if (b.size > MAX) throw Bad("消息过长")
         return ByteBuffer.allocate(4 + b.size).putInt(b.size).put(b).array()
     }
 

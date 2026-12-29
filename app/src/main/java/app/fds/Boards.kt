@@ -112,7 +112,7 @@ internal fun DayRing(counts: List<Int>, total: String, modifier: Modifier) {
     BoxWithConstraints(modifier.clip(Round.card).background(Color(s.card)).border(1.dp, Color(s.cardEdge), Round.card), contentAlignment = Alignment.Center) {
         val d = minOf(maxWidth, maxHeight); val r = d * .39f; val u = d / 206.dp
         val on = counts.withIndex().filter { it.value > 0 }.map { it.index }
-        Canvas(Modifier.matchParentSize().semantics { contentDescription = if (on.isEmpty()) "今天还没有记录" else "今天有记录的时间：" + on.joinToString("、") { "$it 时" } }) {
+        Canvas(Modifier.matchParentSize().semantics { contentDescription = if (on.isEmpty()) "今日暂无记录" else "今日有记录的时段：" + on.joinToString("、") { "$it 时" } }) {
             val rr = r.toPx()
             for (h in 0 until 24) drawArc(if (counts[h] == 0) Color(s.selected) else if (counts[h] == 1) androidx.compose.ui.graphics.lerp(Color(s.selected), Color(s.primary), .58f) else Color(s.primary),
                 -90f + h * 15f + 2.4f, 10.2f, false, Offset(center.x - rr, center.y - rr), androidx.compose.ui.geometry.Size(rr * 2, rr * 2), style = Stroke(13.dp.toPx() * u))

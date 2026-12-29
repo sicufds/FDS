@@ -77,14 +77,14 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
     // 正在用的是谁
     val (heroName, heroDetail, ready) = when (source) {
         "cloud" -> Triple(mainP.name.substringBefore("（"), mainModel, core.keyVault.hasKey(Providers.slot(mainId)))
-        "web" -> Triple(if (siteName.isBlank()) "网页版" else siteName, "用你自己的账号", webReady)
-        else -> Triple(localName ?: "本地模型", "在手机上运行，不联网", localName != null)
+        "web" -> Triple(if (siteName.isBlank()) "网页版" else siteName, "使用您的账号", webReady)
+        else -> Triple(localName ?: "本地模型", "在本机运行，不联网", localName != null)
     }
     val hint = when {
-        ready -> "做任务、悬浮球、定时任务都用它"
-        source == "cloud" -> "还没有钥匙，在下面「接入新的 AI」里接一家"
-        source == "web" -> "还没设好，在下面「网页版」里选网站并登录"
-        else -> "还没导入模型，在下面「本地模型」里导入"
+        ready -> "任务、悬浮球、定时任务均使用该模型"
+        source == "cloud" -> "没有密钥，请在下方「接入新的 AI」中添加"
+        source == "web" -> "未设置，请在下方「网页版」中选择网站并登录"
+        else -> "未导入模型，请在下方「本地模型」中导入"
     }
 
     Column(
@@ -99,7 +99,7 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
             }
             Column(Modifier.weight(1f)) {
                 Text("AI 模型", style = MaterialTheme.typography.headlineSmall)
-                Text("选择正在使用的 AI，其余的备用", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("选择当前使用的 AI，其余作为备用", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -109,19 +109,19 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(heroName, 52)
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text("正在使用", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f))
+                        Text("使用中", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f))
                         Text(heroName, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         Text(heroDetail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f))
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusDot(ready)
-                    Text((if (ready) "可以用 · " else "还不能用 · ") + hint, style = MaterialTheme.typography.bodySmall,
+                    Text((if (ready) "可用 · " else "不可用 · ") + hint, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(start = 8.dp))
                 }
                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for ((id, label) in listOf("cloud" to "云端钥匙", "web" to "网页版", "local" to "本地")) {
+                        for ((id, label) in listOf("cloud" to "云端密钥", "web" to "网页版", "local" to "本地")) {
                             val on = source == id
                             Surface(shape = Round.button,
                                 color = if (on) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
@@ -156,7 +156,7 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
                         var fetchMsg by remember(p.id) { mutableStateOf("") }
                         val labels = Providers.suggested(p.id).toMap()
                         val options = (Providers.suggested(p.id).map { it.first } + fetched).distinct()
-                        Text("选一个模型", style = MaterialTheme.typography.labelLarge)
+                        Text("选择模型", style = MaterialTheme.typography.labelLarge)
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (o in options.take(40)) {
                                 val on = o == m.trim()
@@ -176,28 +176,28 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
                             fetchMsg = "正在读取…"
                             val ui = Handler(Looper.getMainLooper())
                             Thread {
-                                val r = runCatching { Providers.fetchModels(p, core.keyVault.load(Providers.slot(p.id)) ?: error("没有钥匙")) }
+                                val r = runCatching { Providers.fetchModels(p, core.keyVault.load(Providers.slot(p.id)) ?: error("没有密钥")) }
                                 ui.post {
-                                    r.onSuccess { fetched = it; fetchMsg = "读到 " + it.size + " 个模型" + if (it.size > 40) "，只显示前 40 个，其余可手填" else "" }
-                                        .onFailure { fetchMsg = it.message ?: "读取失败，请手填" }
+                                    r.onSuccess { fetched = it; fetchMsg = "共 " + it.size + " 个模型" + if (it.size > 40) "，仅显示前 40 个，其余可手动填写" else "" }
+                                        .onFailure { fetchMsg = it.message ?: "读取失败，请手动填写" }
                                 }
                             }.start()
                         }) { Text("从服务商读取全部模型") }
                         if (fetchMsg.isNotBlank()) Text(fetchMsg, style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(m, { pickModel(it) },
-                            label = { Text("或手动填写模型名") }, singleLine = false, maxLines = 2, modifier = Modifier.fillMaxWidth())
+                            label = { Text("或手动填写模型名称") }, singleLine = false, maxLines = 2, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (!isMain || source != "cloud") Button(onClick = {
                                 prefs.edit().putString("provider", p.id).putString("ai_source", "cloud").apply()
                                 GptChan.sync(prefs); editing = ""; refresh()
-                            }) { Text("使用它") }
-                            TextButton(onClick = { confirm.ask("删除 ${p.name.substringBefore("（")} 的钥匙？", "删除后要重新粘贴才能再用它。") { core.keyVault.clear(Providers.slot(p.id)); editing = ""; refresh() } }) { Text("删除钥匙") }
+                            }) { Text("使用") }
+                            TextButton(onClick = { confirm.ask("删除 ${p.name.substringBefore("（")} 的密钥？", "删除后需重新粘贴才能使用。") { core.keyVault.clear(Providers.slot(p.id)); editing = ""; refresh() } }) { Text("删除密钥") }
                         }
                     }
                 }
             }
             if (keyed.isNotEmpty()) RowDivider()
-            SettingRow("接入新的 AI", "有免费的，也有按用量计费的", icon = androidx.compose.material.icons.Icons.Outlined.Add) { panel = "add" }
+            SettingRow("接入新的 AI", "包含免费服务和按用量计费的服务", icon = androidx.compose.material.icons.Icons.Outlined.Add) { panel = "add" }
             RowDivider()
             SettingRow("自定义接口", "高级 · 任何兼容 OpenAI 格式的服务", icon = androidx.compose.material.icons.Icons.Outlined.Build) { panel = "custom" }
         }
@@ -205,35 +205,35 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
         // ---- 其他接入方式 ----
         GroupLabel("其他接入方式", "")
         Group {
-            SettingRow("网页版", if (siteName.isBlank()) "还没选网站 · 用你自己的账号，不用钥匙" else siteName + if (webReady) " · 检测通过" else " · 还没检测",
+            SettingRow("网页版", if (siteName.isBlank()) "未选择网站 · 使用您的账号，无需密钥" else siteName + if (webReady) " · 检测通过" else " · 未检测",
                 icon = androidx.compose.material.icons.Icons.Outlined.Search, badge = if (source == "web") "使用中" else null) { panel = "web" }
             RowDivider()
-            SettingRow("本地模型", if (!app.fds.local.LocalLlm.installed(context)) "需要先装「本地模型插件」· 不用就不占空间" else (localName ?: "还没导入 · 在手机上运行，不联网"),
+            SettingRow("本地模型", if (!app.fds.local.LocalLlm.installed(context)) "需先安装「本地模型插件」" else (localName ?: "未导入 · 在本机运行，不联网"),
                 icon = androidx.compose.material.icons.Icons.Outlined.Lock, badge = if (source == "local") "使用中" else null) { panel = "local" }
         }
 
         // ---- 附加能力 ----
         GroupLabel("附加能力", "")
         Group {
-            SettingRow("看图、画图、识别物体", "给 AI 配上专门的模型", icon = androidx.compose.material.icons.Icons.Outlined.Star) { panel = "ext" }
+            SettingRow("看图、画图、识别物体", "为 AI 配置专用模型", icon = androidx.compose.material.icons.Icons.Outlined.Star) { panel = "ext" }
             RowDivider()
-            SettingRow("语音", "说话输入怎么用", icon = androidx.compose.material.icons.Icons.Outlined.Face) { panel = "voice" }
+            SettingRow("语音", "语音输入说明", icon = androidx.compose.material.icons.Icons.Outlined.Face) { panel = "voice" }
         }
-        Text("AI 团队和 AI 议会会自动用到你接入的每一家。", style = MaterialTheme.typography.bodySmall,
+        Text("AI 团队和 AI 议会将自动使用已接入的服务。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 24.dp))
     }
 
     PopPanel(panel == "add", { panel = "" }) {
         // 现在没有能用的 AI：接好就直接用它，不用再点一次「使用它」
         val first = remember { !ready }
-        AiSetupCard(core, startOpen = true, title = "接入一个 AI", makeCurrent = first, bare = true) { id ->
+        AiSetupCard(core, startOpen = true, title = "接入 AI", makeCurrent = first, bare = true) { id ->
             refresh(); panel = ""
-            done(context, "已接入" + Providers.byId(id).name.substringBefore("（") + if (first) "，正在使用" else "。点它的名字可以换成它")
+            done(context, "已接入" + Providers.byId(id).name.substringBefore("（") + if (first) "，使用中" else "。点击名称可切换")
         }
     }
     PopPanel(panel == "web", { panel = ""; refresh() }) {
         PanelTitle("网页版")
-        Text("FDS 把 AI 网站放在自己的悬浮窗里，替你把问题打进去、把回答读回来。用的是你自己的账号和会员，不另外收费。",
+        Text("FDS 在独立悬浮窗中打开 AI 网站，自动输入问题并读取回答。使用您自己的账号和会员，不另行收费。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         WebSitesPanel { refresh() }
     }
@@ -245,7 +245,7 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
     PopPanel(panel == "ext", { panel = "" }) { ExtAbilityCard(core) }
     PopPanel(panel == "voice", { panel = "" }) {
         // 1.9.191：离线语音识别已移除（省约 31MB）
-        androidx.compose.material3.Text("说话输入请用输入法自带的语音键；悬浮球的语音用手机系统的语音识别。\nFDS 不再内置离线识别模型，以前下载的模型已自动删除。",
+        androidx.compose.material3.Text("语音输入请使用输入法的语音功能；悬浮球使用系统语音识别。\nFDS 不再内置离线识别模型，此前下载的模型已自动删除。",
             modifier = androidx.compose.ui.Modifier.padding(20.dp))
     }
 }
@@ -377,10 +377,10 @@ private fun CustomApiRow(core: FdsCore, open: Boolean, close: () -> Unit, onChan
         val has = core.keyVault.hasKey(Providers.slot(Providers.CUSTOM))
         OutlinedTextField(url, { url = it }, label = { Text("接口地址（https://…/v1 或完整的 …/chat/completions）") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(key, { key = it }, label = { Text(if (has) "钥匙（已保存，留空不改）" else "钥匙") }, singleLine = true,
+        OutlinedTextField(key, { key = it }, label = { Text(if (has) "密钥（已保存，留空则不修改）" else "密钥") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(model, { model = it }, label = { Text("模型名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Text("要让 AI 操作手机，模型必须支持“工具调用”。", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(model, { model = it }, label = { Text("模型名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Text("AI 操作手机时，模型必须支持「工具调用」。", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = url.isNotBlank() && model.isNotBlank() && (has || key.isNotBlank()), onClick = {
                 if (key.isNotBlank()) core.keyVault.save(key.trim(), Providers.slot(Providers.CUSTOM))
@@ -389,9 +389,9 @@ private fun CustomApiRow(core: FdsCore, open: Boolean, close: () -> Unit, onChan
                 GptChan.sync(prefs)
                 close()
                 onChanged()
-            }) { Text("保存并设为主力") }
+            }) { Text("保存并设为主模型") }
             val confirm = rememberConfirm()
-            if (has) TextButton(onClick = { confirm.ask("删除自定义接口的钥匙？", "删除后要重新填写才能再用它。") { core.keyVault.clear(Providers.slot(Providers.CUSTOM)); close(); onChanged() } }) { Text("删除") }
+            if (has) TextButton(onClick = { confirm.ask("删除自定义接口的密钥？", "删除后需重新填写才能使用。") { core.keyVault.clear(Providers.slot(Providers.CUSTOM)); close(); onChanged() } }) { Text("删除") }
         }
     }
 }
@@ -409,7 +409,7 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             busy = true
-            msg = "正在导入…模型文件很大，请不要退出 FDS。"
+            msg = "正在导入…模型文件较大，请勿退出 FDS。"
             val ui = Handler(Looper.getMainLooper())
             Thread {
                 val error = LocalModels.import(context, uri) { bytes ->
@@ -418,7 +418,7 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
                 ui.post {
                     busy = false
                     files = LocalModels.list(context)
-                    msg = error ?: "导入完成。点“使用”选择它。"
+                    msg = error ?: "导入完成，点击「使用」选择该模型。"
                 }
             }.start()
         }
@@ -427,8 +427,8 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
     FdsCard {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { open = true }) {
             Column(Modifier.weight(1f)) {
-                TitleInfo("本地模型", "下载或导入 GGUF 模型，推理在手机上完成。给智能体单独选择本地模型后，可在它的设置里训练回答偏好。")
-                Text(selected?.let { "使用中：$it" } ?: "还没有导入", style = MaterialTheme.typography.bodySmall,
+                TitleInfo("本地模型", "下载或导入 GGUF 模型，在本机进行推理。为智能体选择本地模型后，可在其设置中训练回答偏好。")
+                Text(selected?.let { "使用中：$it" } ?: "未导入", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("管理", color = MaterialTheme.colorScheme.primary)
@@ -438,14 +438,14 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
         PanelTitle("本地模型")
         StarterDownload(files, busy) {
             files = LocalModels.list(context)
-            msg = "下载完成并通过校验，点「使用」选择模型。"
+            msg = "下载完成并通过校验，点击「使用」选择该模型。"
         }
         for (f in files) {
             val arch = remember(f.name) { GgufInfo.architecture(f) }
             Text(f.name + "（" + (f.length() shr 20) + " MB）", style = MaterialTheme.typography.bodyMedium)
             Text(
                 if (GgufInfo.isKnownOk(arch)) "类型：$arch ✓ 可用"
-                else "类型：" + (arch ?: "未知") + "（内置引擎可能不支持，强行加载可能闪退）",
+                else "类型：" + (arch ?: "未知") + "（内置引擎可能不支持，强行加载可能异常退出）",
                 style = MaterialTheme.typography.bodySmall
             )
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -461,7 +461,7 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
                 }
                 val removeModel = rememberConfirm()
                 TextButton(onClick = {
-                    removeModel.ask("删除本地模型？", f.name + "\n绑定它的智能体将暂停本地回答。偏好数据会保留。") {
+                    removeModel.ask("删除本地模型？", f.name + "\n使用该模型的智能体将暂停本地回答，偏好数据保留。") {
                         core.localLlm.unload()
                         LocalModels.delete(context, f.name)
                         files = LocalModels.list(context)
@@ -474,13 +474,13 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
         }
         var force by remember { mutableStateOf(prefs.getBoolean("local_force", false)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("仍然尝试不认识的模型类型（可能闪退）", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text("加载未识别的模型类型（可能异常退出）", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             Switch(checked = force, onCheckedChange = { force = it; prefs.edit().putBoolean("local_force", it).apply() })
         }
         Button(enabled = !busy, onClick = { picker.launch("*/*") }, modifier = Modifier.fillMaxWidth()) { Text("导入模型文件（.gguf）") }
-        TextButton(onClick = { core.localLlm.unload(); msg = "已从内存卸载模型" }) { Text("从内存卸载（腾出内存）") }
+        TextButton(onClick = { core.localLlm.unload(); msg = "已从内存卸载模型" }) { Text("从内存卸载") }
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
-        Text("模型越大越慢也越占内存；第一次使用要加载几十秒。", style = MaterialTheme.typography.bodySmall,
+        Text("模型越大，速度越慢、内存占用越高；首次使用需加载数十秒。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -495,9 +495,9 @@ fun PrivacyPanel(open: Boolean, onDismiss: () -> Unit) {
     val routeName = mapOf("cloud" to "云端", "auto" to "自动分流", "local" to "本地")
     PopPanel(open, onDismiss) {
         PanelTitle("隐私")
-        Text("每次发给云端，日志里都会记一行（发给谁、多少字）；被拦下的会记“已拦截，未上传”。",
+        Text("每次向云端发送内容时，日志会记录接收方和字数；被拦截的内容会记录为「已拦截，未上传」。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("日常聊天用", style = MaterialTheme.typography.titleSmall)
+        Text("对话使用的模型", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for ((id, label) in routeName) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable {
@@ -508,25 +508,25 @@ fun PrivacyPanel(open: Boolean, onDismiss: () -> Unit) {
                 }
             }
         }
-        Text("云端效果最好；本地不联网不花钱但能力有限；自动分流：有本地模型时聊天走本地。要操作手机的任务按“执行任务用哪个 AI”走。",
+        Text("云端效果最佳；本地不联网、不产生费用，但能力有限；自动分流：已导入本地模型时，对话使用本地模型。操作手机的任务按「执行任务使用的 AI」设置处理。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("敏感内容不直接上传（聊天改用本地；没有本地模型或是操作任务时先问你）", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text("敏感内容不直接上传（对话改用本地模型；没有本地模型或属于操作任务时先请求确认）", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             Switch(checked = sensBlock, onCheckedChange = { sensBlock = it; prefs.edit().putBoolean("sens_block", it).apply() })
         }
         var condense by remember { mutableStateOf(prefs.getBoolean("condense", true)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("发给云端前精简较早的对话（压成提要，省 token）", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text("发送至云端前精简较早的对话（节省 token）", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             Switch(checked = condense, onCheckedChange = { condense = it; prefs.edit().putBoolean("condense", it).apply() })
         }
         var agendaOn by remember { mutableStateOf(prefs.getBoolean(TimeSense.KEY_AGENDA, false)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("让 AI 知道接下来的日程（未来 12 小时，只给时间和标题；需要日历权限）", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text("向 AI 提供近期日程（未来 12 小时，仅含时间和标题，需日历权限）", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             Switch(checked = agendaOn, onCheckedChange = { agendaOn = it; prefs.edit().putBoolean(TimeSense.KEY_AGENDA, it).apply() })
         }
         var wordsText by remember { mutableStateOf(app.fds.privacy.Router.words(prefs).joinToString("、")) }
         var saved by remember { mutableStateOf("") }
-        OutlinedTextField(wordsText, { wordsText = it; saved = "" }, label = { Text("敏感词（用顿号或逗号分隔）") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(wordsText, { wordsText = it; saved = "" }, label = { Text("敏感词（以顿号或逗号分隔）") }, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = {
                 app.fds.privacy.Router.saveWords(prefs, wordsText.split('\n', ',', '，', '、').map { it.trim() }.filter { it.isNotEmpty() })

@@ -186,7 +186,7 @@ internal object ModuleHost : ModuleGateway, ModuleTrust, Maker {
         val view=snap
         val signer=people.firstOrNull { it.keyId==keyId } ?: return onResult("签名者已变化")
         SensitiveConfirm.request(context,"永久撤销并移除签名者的模块",
-            signer.label+"\n"+signer.fingerprintHex+"\n移除 "+signer.moduleCount+" 个模块，保留防降级记录。本机钥匙撤销后不能再用它制作模块。",{
+            signer.label+"\n"+signer.fingerprintHex+"\n移除 "+signer.moduleCount+" 个模块，保留防降级记录。本机密钥撤销后不能再用它制作模块。",{
             edit(view.revision) { d ->
                 d.getJSONObject("keys").getJSONObject(keyId).put("revoked",true)
                 val items=d.getJSONObject("items")
@@ -332,7 +332,7 @@ internal object ModuleHost : ModuleGateway, ModuleTrust, Maker {
         val copy=draft.copy(sources=draft.sources.toList())
         io.execute {
             val reply=try { Maker.Reply.Ok(prepare(copy)) }
-                catch(_:Exception){ Maker.Reply.Failure(Maker.Error.INVALID,"内容、大小或本机钥匙无效") }
+                catch(_:Exception){ Maker.Reply.Failure(Maker.Error.INVALID,"内容、大小或本机密钥无效") }
             ui.post { onResult(reply) }
         }
     }
@@ -343,7 +343,7 @@ internal object ModuleHost : ModuleGateway, ModuleTrust, Maker {
         val v=plan.first
         val revision=snap.revision
         var signed:Maker.Signed?=null
-        SensitiveConfirm.request(activity,"使用本机钥匙签名",listOf(v.title,v.ref.id,v.fingerprintHex,
+        SensitiveConfirm.request(activity,"使用本机密钥签名",listOf(v.title,v.ref.id,v.fingerprintHex,
             v.ref.manifestSha256,"共 "+v.totalBytes+" 字节，签名不代表安装或上传").joinToString("\n"),{
             synchronized(this) {
                 val key=local()

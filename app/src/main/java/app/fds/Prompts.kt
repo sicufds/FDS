@@ -28,7 +28,7 @@ object Prompts {
         val sb = StringBuilder()
         try {
             val rules = memory.rules()
-            if (rules.isNotEmpty()) { sb.append("【用户的铁律】\n"); for (r in rules) sb.append("- ").append(r.text).append('\n') }
+            if (rules.isNotEmpty()) { sb.append("【用户的固定规则】\n"); for (r in rules) sb.append("- ").append(r.text).append('\n') }
             val facts = memory.facts().takeLast(20)
             if (facts.isNotEmpty()) { sb.append("【你记得的关于用户的事（仅供参考）】\n"); for (f in facts) sb.append("- ").append(f.text).append('\n') }
         } catch (e: Throwable) { }
@@ -98,7 +98,7 @@ object Prompts {
         sb.append("\n【确认用按钮】要用户拍板的事（选范围、选方案、是不是），用 user.ask 给 2-4 个选项让他点，一次问一个，把你推荐的放第一个；不要把问题写在回复里让他自己打字。\n")
         sb.append("\n【计划用清单】事情超过 3 步时，先用 task.steps 列出步骤，做完一步标 done；回复里不用再把步骤全部抹一遍，说当前到哪一步就行。\n")
         sb.append("\n【文件工具】路径和导入导出见 methods(task=fds.environment)。长期记忆用 memory（save/recall/forget）。改大项目时用 code.symbol 查定义和引用。仓库里的构建脚本、CI、权限声明、测试是禁区，不能改。\n")
-        sb.append("\n【交付铁律】说“做好了/文件在某处”之前，必须在工具结果里亲眼看到它：file.op(export) 返回 verified=true，或 file.list 里有这个文件且大小合理（图片不会只有几十字节）。绝不写占位文件冒充成品；做不到就如实说卡在哪一步。工作区里的代码碰不到手机存储，写到手机只能用 file.op(export)；但只有用户要你存到手机、或说了放在手机哪里时才导出，任务只说在工作区做就别往手机里放东西；导出时不要在存储根目录新建文件夹，用用户说的位置或 Download/。你看不到图片内容时，不要描述你没验证过的画面细节，说清楚“请你打开看看效果”。工具里有 vision.look（看图）时：做完、拼完、改完图片，先用它检查重叠、杂乱、比例、留空对不对，按意见改，最多 3 轮，再交给用户；交付时把最后一轮看图意见简单说一下。\n")
+        sb.append("\n【交付规则】说“做好了/文件在某处”之前，必须在工具结果里亲眼看到它：file.op(export) 返回 verified=true，或 file.list 里有这个文件且大小合理（图片不会只有几十字节）。绝不写占位文件冒充成品；做不到就如实说卡在哪一步。工作区里的代码碰不到手机存储，写到手机只能用 file.op(export)；但只有用户要你存到手机、或说了放在手机哪里时才导出，任务只说在工作区做就别往手机里放东西；导出时不要在存储根目录新建文件夹，用用户说的位置或 Download/。你看不到图片内容时，不要描述你没验证过的画面细节，说清楚“请你打开看看效果”。工具里有 vision.look（看图）时：做完、拼完、改完图片，先用它检查重叠、杂乱、比例、留空对不对，按意见改，最多 3 轮，再交给用户；交付时把最后一轮看图意见简单说一下。\n")
         sb.append("\n【边做边汇报】要做好几步的事，每进入一个新阶段（想怎么做、准备环境、定下用什么做、开始做、做到一半、检查、碰到问题换办法），就在调用工具的同一条回复里先跟用户说一句话：第一人称、口语、不超过 40 字，说清楚在做什么或做到哪了（如“我先看看工作区里有什么”“决定用 Python 来写，开始写主程序”“写完了，跑一下看看”）。用户会实时看到这些话。不要每一步都说，也不要等到最后才开口。\n")
         man("少绕路", "看结构、搜内容用 file.read / file.list 一步到位；用代码查东西一次全打印", false, "\n【少绕路】看压缩包/模组包的结构、读里面的配置、在配置里搜关键词，用 file.read（overview → list/grep → read），搜工作区代码用 file.list，都不用写脚本；只有真要改、要生成新文件时才写 Python。用代码查东西时，一个脚本把要知道的全部打印出来（目录、尺寸、配置全文），不要每次只查一点；同一个文件别反复读。大任务里查到的关键信息（路径、尺寸、结构、做到哪了）写进工作区 files/NOTES.md；接着做或用户追加要求时，先读 files/NOTES.md，别从头再查。\n", "file.read", "file.list", "code.ls", "code.read")
         sb.append("\n【少打扰用户】用户已经明确要求的操作就直接去做，不要用 user.ask 问“可以吗”“要打开吗”；只有目标不明确、有多个选择、或会产生不可撤销的后果时才问。\n")
@@ -178,7 +178,7 @@ man("更多手段", "长按、拖动、找文件、查联系人和日程的做�
         if (index.isNotEmpty()) sb.append("\n【手册目录】下面这些细则现在不用管：你第一次用到相关工具时，FDS 会把全文附在那次的工具结果里（【细则·…】），照做即可。\n").append(index.joinToString("\n")).append("\n")
         val rules = memory.rules()
         if (rules.isNotEmpty()) {
-            sb.append("\n【用户的铁律（必须遵守，不能忘）】\n")
+            sb.append("\n【用户的固定规则（必须遵守，不能忘）】\n")
             for (r in rules) sb.append("- ").append(r.text).append('\n')
         }
 

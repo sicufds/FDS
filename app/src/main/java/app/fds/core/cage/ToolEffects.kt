@@ -223,7 +223,7 @@ internal object ToolEffects {
         put("withheld", true)
         put("note", if (id.startsWith("screen.")) "画面里露出了通知，或无法确认没有通知，这次的内容没有交给你。请先 screen.back 收起通知栏，或等几秒横幅消失后再读一次。"
             else if (id in setOf("contacts.find", "calendar.query", "clipboard.read")) "当前权限不允许把这些个人信息交给你，不要换其他方式读取。"
-            else if (id == "remote.run") "那台手机已经处理完这一步，不要重做。结果里有通知或个人信息，或那台手机没有说明有没有（两台都更新到最新的 FDS 就会说明），这台手机没有允许把它们交给你，所以没有给你。用户可以在那台手机上直接看。"
+            else if (id == "remote.run") "那台手机已处理完这一步，不要重做。结果里有通知或个人信息，或那台手机没有说明有没有（两台都更新到最新的 FDS 就会说明），本机没有允许把它们交给你，所以没有给你。用户可以在那台手机上直接看。"
             else if (id.startsWith("plugin.")) "插件运行的这段时间里读过通知或个人信息，输出没有交给你，不要重新运行。用户可以在插件页里直接看。"
             else if (id == "fds.task_result") "这个任务用到了通知或个人信息，结果没有交给你。用户可以在手机上直接看。"
             else "通知内容未获准交给云端，不要弹窗申请或换其他方式读取。用户需要时，可以告诉他：FDS 设置 → AI 权限 → 权限管理 → 选这个智能体 → 通知，由他本人开启。")

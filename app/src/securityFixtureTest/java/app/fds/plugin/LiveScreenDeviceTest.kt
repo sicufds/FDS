@@ -270,11 +270,11 @@ class LiveScreenDeviceTest {
             val t = System.nanoTime(); for (i in 1..100) h.go(listOf(listOf(p(40 + i * 2, 100 + i % 5))), 25); val each = (System.nanoTime() - t) / 1e8 - 25
             assertEquals(listOf(0), acts()); h.release(); settle(); assertEquals(listOf(0, 1), acts())
             assertEquals(listOf(1, at[0] + 240, at[1] + 100, 1), seen.last()); android.util.Log.i("FdsLive", "NOTICE hold: extra per move ${"%.1f".format(each)} ms"); assertTrue("extra $each ms", each < 60)
-            h.release(); assertTrue(runCatching { h.go(listOf(listOf(p(50, 50))), 25) }.exceptionOrNull()!!.message!!.contains("手指已经松开"))
+            h.release(); assertTrue(runCatching { h.go(listOf(listOf(p(50, 50))), 25) }.exceptionOrNull()!!.message!!.contains("手指已松开"))
             // 长长的移动走到一半被叫停
             seen.clear(); h = press(p(40, 50)); val said = java.util.concurrent.atomic.AtomicReference<Throwable>(); val w = Thread { said.set(runCatching { h.go(listOf(listOf(p(240, 50))), 5_000) }.exceptionOrNull()) }.apply { start() }
-            Thread.sleep(400); val r = System.nanoTime(); h.release("插件已经停止"); val took = (System.nanoTime() - r) / 1_000_000; w.join(2_000); settle()
-            assertEquals(listOf(0, 1), acts()); assertTrue("$took ms", took < 500); assertTrue("${said.get()}", said.get()!!.message!!.contains("插件已经停止")); android.util.Log.i("FdsLive", "NOTICE hold: released after $took ms")
+            Thread.sleep(400); val r = System.nanoTime(); h.release("插件已停止"); val took = (System.nanoTime() - r) / 1_000_000; w.join(2_000); settle()
+            assertEquals(listOf(0, 1), acts()); assertTrue("$took ms", took < 500); assertTrue("${said.get()}", said.get()!!.message!!.contains("插件已停止")); android.util.Log.i("FdsLive", "NOTICE hold: released after $took ms")
             // 两根手指
             seen.clear(); h = press(p(100, 100), p(140, 100)); h.go(listOf(listOf(p(40, 100), p(220, 100))), 300); h.release(); settle()
             assertEquals("$seen", listOf(0, 5, 6, 1), acts()); assertEquals(2, seen.maxOf { it[3] })
@@ -287,7 +287,7 @@ class LiveScreenDeviceTest {
             // 停在原地也算按着
             seen.clear(); h = press(p(60, 60)); h.stay(3_600); h.go(listOf(listOf(p(60, 60))), 25); h.go(listOf(listOf(p(90, 60))), 50); assertEquals(listOf(0), acts()); h.release(); settle(); assertEquals(listOf(0, 1), acts())
             // 系统取消了手势（用户碰屏幕时也是这样）：下一次移动要报错。注入的触摸不会触发取消，用另一个手势顶掉它
-            h = press(p(60, 60)); s.dispatchGesture(android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(android.graphics.Path().apply { moveTo(at[0] + 200f, at[1] + 50f) }, 0, 20)).build(), null, null); Thread.sleep(300); val lost = runCatching { h.go(listOf(listOf(p(100, 60))), 25) }.exceptionOrNull(); assertTrue("$lost", lost?.message.orEmpty().contains("手指已经松开"))
+            h = press(p(60, 60)); s.dispatchGesture(android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(android.graphics.Path().apply { moveTo(at[0] + 200f, at[1] + 50f) }, 0, 20)).build(), null, null); Thread.sleep(300); val lost = runCatching { h.go(listOf(listOf(p(100, 60))), 25) }.exceptionOrNull(); assertTrue("$lost", lost?.message.orEmpty().contains("手指已松开"))
         } finally { HeldFingers.letGo("测试结束"); inst.runOnMainSync { wm.removeViewImmediate(pad.get()) } }
     }
 
@@ -363,7 +363,7 @@ class LiveScreenDeviceTest {
             android.util.Log.i("FdsLive", "NOTICE glide: $n routes, accepted in at most ${"%.1f".format(slow)} ms, off by at most ${"%.0f".format(worst)} px, largest step ${"%.0f".format(jump)} px, ${h.cost()}")
             assertEquals(listOf(0), acts()); assertTrue("jump $jump", jump < 60); assertTrue("worst $worst", worst < 60)
             // 走到一半停下
-            h.glide(listOf(p(40, 40)), listOf(2_000)); Thread.sleep(300); val r = System.nanoTime(); h.release("插件已经停止"); val off = (System.nanoTime() - r) / 1e6; Thread.sleep(200)
+            h.glide(listOf(p(40, 40)), listOf(2_000)); Thread.sleep(300); val r = System.nanoTime(); h.release("插件已停止"); val off = (System.nanoTime() - r) / 1e6; Thread.sleep(200)
             assertEquals(listOf(0, 1), acts()); assertTrue("released after $off ms", off < 100); assertTrue(runCatching { h.glide(listOf(p(50, 50)), listOf(100)) }.exceptionOrNull()!!.message!!.contains("手指已经松开：插件已经停止"))
             // move 让路线作废；走完之后 3 秒没动静才松开
             seen.clear(); val k = HeldFingers.press(s, listOf(p(40, 40)), null) { null }; k.glide(listOf(p(240, 40)), listOf(2_000)); Thread.sleep(200); k.go(listOf(listOf(p(60, 160))), 100); Thread.sleep(400)
@@ -381,7 +381,7 @@ class LiveScreenDeviceTest {
             val code = "const cam = await watch()\nawait cam.next()\nconst h = await hold(${w / 2}, ${h * 2 / 3})\nlet worst = 0, sum = 0, n = 0, frames = 0\nconst t0 = Date.now()\nwhile (Date.now() - t0 < 3000) {\n  const a = Date.now()\n  const at = await h.glide([[${w / 2} + 40 * (n % 2), ${h * 2 / 3}, 100], [${w / 2}, ${h * 2 / 3}, 1000]])\n  const ms = Date.now() - a; sum += ms; n++; worst = Math.max(worst, ms)\n  if (!(at.x >= ${w / 2 - 2} && at.x <= ${w / 2 + 42})) throw new Error('at ' + JSON.stringify(at))\n  await cam.next(); frames++\n}\nprint(JSON.stringify({ n, average: sum / n, worst, frames }))\nprint(JSON.stringify(await h.cost()))\nfor (const bad of [[[1, 1]], [[1, 1, 50], [2, 2, 50]], [[1, 1, 2001]]]) try { await h.glide(bad); print('no error') } catch (e) { print('error') }\nprint('gliding')\ntry { while (true) { await h.glide([[${w / 2} + 30, ${h * 2 / 3}, 500], [${w / 2}, ${h * 2 / 3}, 1000]]); await sleep(0.05) } } catch (e) { print(e.message) }"
             val end = start(p, code); until("gliding", 60_000) { "gliding" in lines() || con().result != null }; val out = lines(); android.util.Log.i("FdsLive", "NOTICE glide in a plugin: ${out.filter { it.startsWith("{") }}")
             assertEquals("$out", 3, out.count { it == "error" }); assertTrue("$out", Regex("\"frames\":(\\d+)").find(out.first { it.startsWith("{") })!!.groupValues[1].toInt() > 5)
-            sh("am start -W -a android.settings.SETTINGS"); assertEquals("插件运行完成", end()); assertTrue("${lines()}", lines().last().contains("手指已经松开")); assertNull(HeldFingers.now)
+            sh("am start -W -a android.settings.SETTINGS"); assertEquals("插件运行完成", end()); assertTrue("${lines()}", lines().last().contains("手指已松开")); assertNull(HeldFingers.now)
         } finally { prefs.edit().putBoolean("allow_touch", had).commit() }
     }
 
@@ -392,7 +392,7 @@ class LiveScreenDeviceTest {
         try {
             prefs.edit().putBoolean("allow_touch", true).commit(); level(p, CageRecord(Level.T))
             assertEquals("插件运行完成", start(p, move + "const t = Date.now()\nfor (let i = 0; i < 60; i++) await h.move(${w / 2} + i % 30, ${h / 3}, 25)\nconst ms = (Date.now() - t) / 60 - 25\nawait h.up()\nawait h.up()\nprint(ms)\ntry { await h.move(9, 9) } catch (e) { print(e.message) }")())
-            android.util.Log.i("FdsLive", "NOTICE hold in a plugin: extra per move ${lines()[1]} ms"); assertTrue("${lines()}", lines()[1].toDouble() < 120 && lines()[2].contains("手指已经松开")); assertNull(HeldFingers.now)
+            android.util.Log.i("FdsLive", "NOTICE hold in a plugin: extra per move ${lines()[1]} ms"); assertTrue("${lines()}", lines()[1].toDouble() < 120 && lines()[2].contains("手指已松开")); assertNull(HeldFingers.now)
             // 每一种现成的动作都能走完
             assertEquals("${lines()}", "插件运行完成", start(p, "const x = ${w / 2}, y = ${h / 3}\nawait press(x, y, 300)\nawait taps(x, y)\nawait drag(x, y, x + 40, y, 200, 300)\nawait swipeHold(x, y, x + 40, y, 100, 200)\nawait draw([[x, y], [x + 40, y + 20], [x, y + 40]], 300)\nawait pinch(x, y, 60, 160, 200)\nawait rotate(x, y, 60, 45, 200)\nprint('all')")()); assertEquals(listOf("all"), lines())
             dial()
@@ -400,7 +400,7 @@ class LiveScreenDeviceTest {
             val end = start(p, move + "await h.stay(20000)"); until("down") { "down" in lines() && HeldFingers.now != null }; app.runner.stopAll(); until("let go", 2_000) { HeldFingers.now == null }; end()
             // 换应用
             dial(); val gone = start(p, move + "try { while (true) await h.move(${w / 2}, ${h / 3}, 25) } catch (e) { print(e.message) }"); until("down") { "down" in lines() }; Thread.sleep(300)
-            sh("am start -W -a android.settings.SETTINGS"); assertEquals("插件运行完成", gone()); assertTrue("${lines()}", lines().last().contains("手指已经松开")); assertNull(HeldFingers.now)
+            sh("am start -W -a android.settings.SETTINGS"); assertEquals("插件运行完成", gone()); assertTrue("${lines()}", lines().last().contains("手指已松开")); assertNull(HeldFingers.now)
             // 禁止的应用、没申请权限
             dial(); level(p, CageRecord(Level.T, bans = setOf(Ban(Ban.ALL, Kind.APP, dialer)))); start(p, move)().let { assertFalse("banned $dialer, in front ${CageRuntime.visibleApps()}: $it ${lines()}", it == "插件运行完成" || "down" in lines()) }
             assertTrue(start(plugin(), move)().contains("没有申请「屏幕」权限"))

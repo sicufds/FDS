@@ -11,7 +11,7 @@ internal class PluginSandbox private constructor(private val lease: JsBox.Lease)
         lease.isolate.evaluateJavaScriptAsync(code).get()
     } catch (e: ExecutionException) {
         throw PluginSession.ScriptError(e.cause?.message ?: "运行环境意外结束")
-    } catch (e: IllegalStateException) { throw PluginSession.ScriptError("运行环境已经关闭") }
+    } catch (e: IllegalStateException) { throw PluginSession.ScriptError("运行环境已关闭") }
 
     private val takesData = lease.box.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_PROVIDE_CONSUME_ARRAY_BUFFER)
     override fun give(name: String, data: ByteArray) { if (!takesData) throw IllegalStateException(TOO_OLD); lease.isolate.provideNamedData(name, data) }
@@ -19,7 +19,7 @@ internal class PluginSandbox private constructor(private val lease: JsBox.Lease)
     override fun close() = lease.close()
 
     companion object {
-        const val TOO_OLD = "手机的「Android System WebView」版本太旧，跑不了插件。请在应用商店更新它，再试一次。"
+        const val TOO_OLD = "手机的「Android System WebView」版本太旧，跑不了插件。请在应用商店更新它，重试。"
 
         /** 打不开就抛出异常，message 可以直接给用户看。 */
         fun open(c: Context): PluginSandbox {

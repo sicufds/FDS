@@ -52,7 +52,7 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String, p
                 val direct = LiveShare.on(c, plugin.id); if (direct && !LiveShare.ready()) console.line("（高级权限没有在运行，这次还是要你在系统窗口里点一下）")
                 // 手机上只有一路画面，别的插件已经在看就一起用。没开过「直接看屏幕」的，仍然要用户点头
                 val shared = LiveScreen.busy
-                if (shared && !direct && !ask("插件「${plugin.manifest.title}」也要看屏幕，和正在看的插件用同一路画面。它仍然只看得到你允许的应用。")) throw IllegalStateException("你没有同意共享屏幕。")
+                if (shared && !direct && !ask("插件「${plugin.manifest.title}」也要看屏幕，和正在看的插件用同一路画面。它仍然只看得到你允许的应用。")) throw IllegalStateException("你未同意共享屏幕。")
                 if (shared && LiveScreen.partial) console.line("（和另一个插件共用画面。那次要是只共享了一个应用，这里也只看得到那一个）")
                 return LiveScreen.open(c, plugin.id, plugin.manifest.title, if (scale > 0) scale else LiveScreen.size(c).let { (w, h) -> maxOf(1, minOf(w, h) / 540).toFloat() }, direct && LiveShare.ready(), over) }
             override fun verdict(tool: String) = loop.pluginVerdict(tool)
@@ -60,7 +60,7 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String, p
             override fun give(name: String, data: ByteArray) { engine?.give(name, data) }
             override fun say(text: String) = console.line(text)
             override fun mark(f: Frame, names: List<String>, start: List<Marks.Box>): List<Marks.Box>? { refuse("screen.watch", JsonObject(emptyMap()))?.let { throw IllegalStateException(it) }
-                return PluginMark.ask(app.fds.tools.screen.FdsAccessibilityService.instance ?: throw IllegalStateException("无障碍服务没有打开，不能请你标框"), "插件「${plugin.manifest.title}」请你帮忙", f, names, start, over) }
+                return PluginMark.ask(app.fds.tools.screen.FdsAccessibilityService.instance ?: throw IllegalStateException("无障碍服务未打开，不能请你标框"), "插件「${plugin.manifest.title}」请你帮忙", f, names, start, over) }
             /** 用户亲手选的才给，所以不再弹窗；但要写明用文件，被停用的插件也不能弹选择器。 */
             override fun pick(mime: String, many: Boolean, into: java.io.File): List<java.io.File> { refuse("fs.keep", JsonObject(emptyMap()))?.let { throw IllegalStateException(it) }
                 loop.pluginVerdict("user.ask").let { if (it.verdict == app.fds.core.cage.CageGate.Verdict.DENY) throw IllegalStateException(it.reason) }; return PluginPick.open(c, mime, many, into, over) }

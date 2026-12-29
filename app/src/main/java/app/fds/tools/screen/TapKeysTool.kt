@@ -28,7 +28,7 @@ class TapKeysTool : Tool {
         version = 1,
         name = "连按几个键",
         description = "在当前页面按顺序连按几个键，一次做完（计算器、拨号盘、数字键盘）：keys 是键名列表，比如 [\"AC\",\"1\",\"2\",\"8\",\"×\",\"7\",\"=\"]。" +
-            "键名要和键上的字一样（+ - × ÷ = . AC 都认常见写法）。有一个找不到就停下，结果里写着按到哪了；做完看结果里的屏幕变化。最多 40 个键。",
+            "键名要和键上的字一样（+ - × ÷ = . AC 都认常见写法）。有一个找不到就停下，结果里写着按到哪了；做完看结果中的屏幕变化。最多 40 个键。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
@@ -71,7 +71,7 @@ class TapKeysTool : Tool {
         var why = ""
         for (k in keys) {
             val root = service.rootInActiveWindow
-            if (root == null || root.packageName?.toString() != pkg) { stopped = k; why = "页面换到了别的应用"; break }
+            if (root == null || root.packageName?.toString() != pkg) { stopped = k; why = "页面换到了其他应用"; break }
             val node = find(root, k)
             if (node == null) { stopped = k; why = "屏幕上找不到这个键"; break }
             if (node.isPassword) { stopped = k; why = "密码框不碰"; break }

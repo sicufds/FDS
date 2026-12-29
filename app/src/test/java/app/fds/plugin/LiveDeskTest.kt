@@ -21,7 +21,7 @@ class LiveDeskTest {
     private class Hands : LiveDesk.Hands {
         val steps = ArrayList<String>(); val given = HashMap<String, ByteArray>(); var answer: (String, JsonObject) -> Pair<Boolean, String> = { _, _ -> false to "没有" }
         override val stopped = false
-        override fun open(scale: Float): LiveScreen = throw IllegalStateException("你没有同意共享屏幕。")
+        override fun open(scale: Float): LiveScreen = throw IllegalStateException("您未同意共享屏幕。")
         override fun verdict(tool: String) = CageGate.Decision(CageGate.Verdict.DENY, "不行")
         override fun step(tool: String, args: JsonObject): Pair<Boolean, String> { steps.add("$tool $args"); return answer(tool, args) }
         override fun give(name: String, data: ByteArray) { given[name] = data }
@@ -59,7 +59,7 @@ class LiveDeskTest {
         assertTrue(no("""{"op":"find","id":$pic,"color":"红色"}""").contains("#ff3b30")); assertTrue(no("""{"op":"find","id":$pic,"color":"#fff","area":[1,2]}""").contains("四个数字"))
         assertTrue(no("""{"op":"find","id":$pic,"color":"#fff","area":[9,0,3,5]}""").contains("右边要比左边大")); assertTrue(no("""{"op":"next"}""").contains("watch()"))
         assertTrue(no("""{"op":"match","id":$pic}""").contains("不见了")); assertTrue(no("""{"op":"cut","id":$pic}""").contains("剪哪一块")); assertTrue(no("""{"op":"cut","id":$pic,"area":[900,900,950,950]}""").contains("外面"))
-        assertEquals("你没有同意共享屏幕。", no("""{"op":"open"}""")); assertTrue(no("""{"op":"open","scale":20}""").contains("1 到 8")); assertTrue(no("""{"op":"pixels","id":$pic,"width":9000,"height":9000}""").contains("400 万"))
+        assertEquals("您未同意共享屏幕。", no("""{"op":"open"}""")); assertTrue(no("""{"op":"open","scale":20}""").contains("1 到 8")); assertTrue(no("""{"op":"pixels","id":$pic,"width":9000,"height":9000}""").contains("400 万"))
         repeat(499) { desk.keep(Frame(1, 1, IntArray(1))) }; assertTrue(no("""{"op":"cut","id":$pic,"area":[0,0,10,10]}""").contains("drop"))
     }
 

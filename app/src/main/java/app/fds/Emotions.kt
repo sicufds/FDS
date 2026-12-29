@@ -34,5 +34,5 @@ object Emotions {
     /** True if an AI answer is really an error message from FDS. */
     fun isFailure(answer: String): Boolean =
         answer.startsWith("连接 AI 失败") || Lines.isTrouble(answer) || answer.startsWith("出错") ||
-            answer.startsWith("已有任务") || answer.startsWith("还没有 API Key")
+            answer.startsWith("已有任务") || answer.startsWith("尚未 API Key")
 }

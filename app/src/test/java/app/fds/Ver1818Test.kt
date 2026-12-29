@@ -22,6 +22,6 @@ class Ver1818Test {
         assertEquals("在等你回复", ChatView.headerStatus(false, true, 5, "在写日记 ✏"))
         assertEquals("在写日记 ✏", ChatView.headerStatus(false, true, 90, "在写日记 ✏"))
         assertEquals("在写日记 ✏", ChatView.headerStatus(false, false, 5, "在写日记 ✏"))
-        assertEquals("上下文一直带着", ChatView.headerStatus(false, false, null, null))
+        assertEquals("上下文持续保留", ChatView.headerStatus(false, false, null, null))
     }
 }

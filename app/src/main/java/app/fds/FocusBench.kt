@@ -156,7 +156,7 @@ object FocusBench {
 
     fun rolePrompt(c: Context, r: Role, userMsg: String): String =
         prompt(c, "【你在这张台上的角色：${r.name}】你的分工：${r.duty}。" +
-            (if (r.name == "主力") "" else "台上还有别的 AI；前一位刚按用户的要求改过，你只做自己的分工，别重做。") +
+            (if (r.name == "主力") "" else "台上还有其他 AI；前一位刚按用户的要求改过，你只做自己的分工，别重做。") +
             (if (r.name == "参谋") "只说不改：不要调用任何会写文件的工具。" else "") +
             "用户原话：" + userMsg)
 
@@ -229,15 +229,15 @@ object FocusBench {
     fun prompt(c: Context, msg: String): String {
         // 1.9.27：文件多时只给概况（以前把几百个文件名全塞进去，每次问 AI 都多发十几万字）
         val all = files(c)
-        val list = if (all.isEmpty()) "（还没有文件，可以在 $DIR/ 下新建）"
+        val list = if (all.isEmpty()) "（暂无文件，可以在 $DIR/ 下新建）"
             else if (all.size <= 30) all.joinToString("、") { "$DIR/" + rel(c, it) }
             else "共 " + all.size + " 个文件（" + all.groupingBy { it.extension.lowercase().ifEmpty { "无后缀" } }.eachCount().entries.sortedByDescending { it.value }.take(8).joinToString("、") { it.key + "×" + it.value } +
                 "），顶层：" + all.map { rel(c, it).substringBefore('/') }.distinct().take(10).joinToString("、") { "$DIR/$it" } + "。要看具体有哪些文件用 code.ls 或 code.grep"
-        val dir = direction(c).ifBlank { "（用户还没写）" }
+        val dir = direction(c).ifBlank { "（用户尚未写）" }
         val pk = packs(c)
-        val packNote = if (pk.isEmpty()) "" else "注意：" + pk.joinToString("、") + " 是压缩包，已经解开成 $DIR/ 下的同名文件夹，直接改里面的文件；整个模组不用你打包，用户会在台上点「打包存回手机」。\n"
+        val packNote = if (pk.isEmpty()) "" else "注意：" + pk.joinToString("、") + " 是压缩包，已解开成 $DIR/ 下的同名文件夹，直接改里面的文件；整个模组不用你打包，用户会在台上点击「打包存回手机」。\n"
         return packNote + "【专注台】你和用户在专注台上一起认真打磨一件东西。台上的东西在编程工作区 $DIR/ 里：$list。" +
-            "只能用 code.* 工具读改 $DIR/ 下的文件（别碰 $DIR/$ORIG 和 $DIR/$ROUND，那是备份）；不要打开别的应用、不要动手机上别的东西。用户要把某个文件存到手机（如「发给我」「导出」「存到下载」）时，直接用 ws.export 一步存到 Download，不要先复制、不要写脚本。\n" +
+            "只能用 code.* 工具读改 $DIR/ 下的文件（别碰 $DIR/$ORIG 和 $DIR/$ROUND，那是备份）；不要打开其他应用、不要动手机上其他东西。用户要把某个文件存到手机（如「发给我」「导出」「存到下载」）时，直接用 ws.export 一步存到 Download，不要先复制、不要写脚本。\n" +
             "【方向板】（动手前先对照，不要跑偏；和用户这次的话冲突时先问用户）：\n$dir\n" +
             "贴图：用 code.exec 跑 Python，import fds_tex 来拼装；新图存成新文件不覆盖原图，并用 fds_tex.preview 把对比图存到 $DIR/preview.png 给用户看。你自己看不到图（除非用 vision.look），不要说你看过效果；要问用户觉得怎么样，用 user.ask 并把 image 设为 $DIR/preview.png。" +
             "做法：先读懂要改的地方；小处用 code.edit 精确改，不要整份重写；改完能用 code.check 查的先查；用户只是在讨论方向、没让你动手时，只给几个方案让他挑，不要改。" +
@@ -261,7 +261,7 @@ fun ZoomImage(bmp: android.graphics.Bitmap, desc: String, modifier: Modifier = M
                 Modifier.fillMaxSize().androidx_graphics(scale, off),
                 filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
             Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(12.dp)) {
-                Text("两指放大 · 双击切换", color = Color(0xFFCCCCCC), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).padding(top = 12.dp))
+                Text("双指缩放 · 双击切换", color = Color(0xFFCCCCCC), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).padding(top = 12.dp))
                 Button(onClick = { open = false }) { Text("关闭") }
             }
         }
@@ -285,7 +285,7 @@ fun BenchPreview(key: Any?) {
     val bmp = remember(stamp) { if (f.isFile) try { android.graphics.BitmapFactory.decodeFile(f.path) } catch (e: Throwable) { null } else null }
     if (bmp != null) {
         ZoomImage(bmp, "对比图", Modifier.fillMaxWidth().clip(Round.small))
-        Text("点图全屏看", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("点击图片全屏查看", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -309,7 +309,7 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
         if (u != null && packing.isNotEmpty()) try {
             c.contentResolver.openOutputStream(u)?.use { FocusBench.pack(c, packing, it) }
             err = "已存好：$packing"
-        } catch (e: Throwable) { err = "没存上：" + (e.message ?: "") }
+        } catch (e: Throwable) { err = "保存失败：" + (e.message ?: "") }
         packing = ""
     }
     var saving by remember { mutableStateOf("") }
@@ -317,13 +317,13 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
         if (u != null && saving.isNotEmpty()) try {
             c.contentResolver.openOutputStream(u)?.use { o -> File(saving).inputStream().use { it.copyTo(o) } }
             err = "已存好：" + File(saving).name
-        } catch (e: Throwable) { err = "没存上：" + (e.message ?: "") }
+        } catch (e: Throwable) { err = "保存失败：" + (e.message ?: "") }
         saving = ""
     }
     var msg by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var sure by remember { mutableStateOf("") }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        for (u in uris) try { sel = FocusBench.put(c, u) } catch (e: Throwable) { err = "放不上：" + (e.message ?: "") }
+        for (u in uris) try { sel = FocusBench.put(c, u) } catch (e: Throwable) { err = "添加失败：" + (e.message ?: "") }
         tick++
     }
     // 1.9.27：对比改动放到后台算，不卡界面
@@ -355,9 +355,9 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
             Text((if (openDir) "▾ " else "▸ ") + "项目要求" + if (!openDir) (if (dir.isBlank()) " · 可选" else "：" + dir.lineSequence().first().take(24)) else "",
                 style = MaterialTheme.typography.titleSmall, modifier = Modifier.fillMaxWidth().clickable { openDir = !openDir })
             if (openDir) {
-                Text("目标、要求、风格、不能动的地方、已经定下的事。AI 每次动手前都先看这里。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("填写目标、要求、风格、不可修改的内容和已确定的事项。AI 每次修改前都会先参照此处。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(dir, { dir = it; FocusBench.setDirection(c, it) }, Modifier.fillMaxWidth(), minLines = 2,
-                    shape = RoundedCornerShape(14.dp), placeholder = { Text("比如：给小学生用；深色风格；存档格式不能变") })
+                    shape = RoundedCornerShape(14.dp), placeholder = { Text("例如：面向小学生；深色风格；存档格式不可更改") })
             }
         }
 
@@ -366,7 +366,7 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
             Text((if (openDesk) "▾ " else "▸ ") + "项目文件（${files.size}）", style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.fillMaxWidth().clickable { openDesk = !openDesk })
             if (openDesk) {
-            if (files.isEmpty()) Text("添加项目文件，或直接向 AI 描述你的想法。导入的原件会自动备份。", style = MaterialTheme.typography.bodySmall)
+            if (files.isEmpty()) Text("添加项目文件，或直接向 AI 描述需求。导入的原件会自动备份。", style = MaterialTheme.typography.bodySmall)
             if (sel.isEmpty() && files.isNotEmpty()) sel = FocusBench.rel(c, files.firstOrNull { FocusBench.isText(it) } ?: files.first())
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 // 台面最外层的文件（AI 新做的清单、对比图等）排最前
@@ -383,7 +383,7 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
             val pvBmp = remember(tick, running) { if (pv.isFile) try { android.graphics.BitmapFactory.decodeFile(pv.path) } catch (e: Throwable) { null } else null }
             if (pvBmp != null) {
                 ZoomImage(pvBmp, "对比图", Modifier.fillMaxWidth().clip(Round.small))
-                Text("点图全屏看", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("点击图片全屏查看", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             val cur = files.firstOrNull { FocusBench.rel(c, it) == sel }
             if (cur != null && cur.extension.lowercase() == "png") {
@@ -391,7 +391,7 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
                 if (bmp != null) ZoomImage(bmp, cur.name,
                     Modifier.fillMaxWidth().height(200.dp).clip(Round.small).background(Color(0xFF282C34)))
             } else if (cur != null) {
-                val text = remember(sel, tick, running) { if (FocusBench.isText(cur)) cur.readLines().take(300).withIndex().joinToString("\n") { (i, l) -> "${i + 1}  $l" } else "（不是文字文件，约 ${cur.length() / 1024} KB）" }
+                val text = remember(sel, tick, running) { if (FocusBench.isText(cur)) cur.readLines().take(300).withIndex().joinToString("\n") { (i, l) -> "${i + 1}  $l" } else "（非文本文件，约 ${cur.length() / 1024} KB）" }
                 // 长文件在自己的框里滚，不把整页撑长
                 Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(Round.small).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
@@ -402,15 +402,15 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
                 TextButton(enabled = !running, onClick = { err = ""; pick.launch(arrayOf("*/*")) }) { Text("+ 添加文件") }
                 if (files.isNotEmpty()) TextButton(enabled = !running, onClick = {
                     if (sure == "restore") { FocusBench.restoreAll(c); sure = ""; tick++ } else sure = "restore"
-                }) { Text(if (sure == "restore") "确定还原成原件？" else "还原成原件") }
+                }) { Text(if (sure == "restore") "确认还原为原件？" else "还原为原件") }
                 if (files.isNotEmpty()) TextButton(enabled = !running, onClick = {
                     if (sure == "clear") { FocusBench.clear(c); sure = ""; sel = ""; tick++ } else sure = "clear"
-                }) { Text(if (sure == "clear") "确定清空台面？" else "清空台面") }
+                }) { Text(if (sure == "clear") "确认清空台面？" else "清空台面") }
             }
             // 1.9.27：选中的文件一键存到手机，不用求 AI
             val curFile = files.firstOrNull { FocusBench.rel(c, it) == sel }
-            if (curFile != null) TextButton(enabled = !running, onClick = { saving = curFile.path; saveOne.launch(curFile.name) }) { Text("把「" + curFile.name.take(24) + "」存到手机") }
-            for (pk in remember(tick) { FocusBench.packs(c) }) TextButton(enabled = !running, onClick = { packing = pk; saveTo.launch(pk) }) { Text("打包存回手机：$pk") }
+            if (curFile != null) TextButton(enabled = !running, onClick = { saving = curFile.path; saveOne.launch(curFile.name) }) { Text("把「" + curFile.name.take(24) + "」保存到手机") }
+            for (pk in remember(tick) { FocusBench.packs(c) }) TextButton(enabled = !running, onClick = { packing = pk; saveTo.launch(pk) }) { Text("打包保存到手机：$pk") }
             if (err.isNotEmpty()) Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
 
@@ -422,7 +422,7 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
                 val current = changes
                 val selections = rejected.toMap()
                 val removed = selections.values.sumOf { it.size }
-                confirmRound.ask("应用本轮修改？", "保留 ${total - removed} 处，撤回 $removed 处。未标记「不要」的修改也会保留。") {
+                confirmRound.ask("应用本轮修改？", "保留 ${total - removed} 处，撤回 $removed 处。未标记「不保留」的修改也会保留。") {
                     if (changes != current) {
                         err = "本轮改动已变化，请重新查看后确认。"
                     } else {
@@ -431,14 +431,14 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
                     }
                 }
             }
-            Text((if (openChg) "▾ " else "▸ ") + "这一轮的改动（$total 处）", style = MaterialTheme.typography.titleSmall,
+            Text((if (openChg) "▾ " else "▸ ") + "本轮改动（$total 处）", style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.fillMaxWidth().clickable { openChg = !openChg })
             Row {
                 Button(onClick = { applyRound() }) { Text(if (rejected.values.any { it.isNotEmpty() }) "应用选择" else "保留全部 $total 处") }
-                TextButton(onClick = { openChg = !openChg }) { Text(if (openChg) "收起" else "逐处看") }
+                TextButton(onClick = { openChg = !openChg }) { Text(if (openChg) "收起" else "逐项查看") }
             }
             if (openChg) {
-            Text("红色为删除，绿色为新增。可展开所有改动；未标记「不要」的修改会在应用时保留。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("红色为删除，绿色为新增。可展开所有改动；未标记「不保留」的修改会在应用时保留。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             for ((name, ops) in changes) {
                 val hs = remember(ops) { FocusBench.hunks(ops) }
                 Text(name + " · ${hs.size} 处", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -454,8 +454,8 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
                             Text(if (fullHunk) "收起" else "查看其余 ${h.ops.size - 30} 行")
                         }
                         Row {
-                            TextButton(onClick = { rejected[name] = (rejected[name] ?: emptySet()) - h.index }) { Text(if (!no) "✓ 留下" else "留下") }
-                            TextButton(onClick = { rejected[name] = (rejected[name] ?: emptySet()) + h.index }) { Text(if (no) "✓ 不要" else "不要") }
+                            TextButton(onClick = { rejected[name] = (rejected[name] ?: emptySet()) - h.index }) { Text(if (!no) "✓ 保留" else "保留") }
+                            TextButton(onClick = { rejected[name] = (rejected[name] ?: emptySet()) + h.index }) { Text(if (no) "✓ 不保留" else "不保留") }
                         }
                     }
                 }
@@ -469,7 +469,7 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
 
         // 协作区
         FdsCard {
-            Text("和 AI 一起改", style = MaterialTheme.typography.titleSmall)
+            Text("与 AI 协作修改", style = MaterialTheme.typography.titleSmall)
             // 台上的 AI：点一下开/关，长按（点「…」）换模型
             val vault = remember { app.fds.core.ai.KeyVault(c) }
             val models = remember { listOf("" to "默认") + app.fds.core.ai.Providers.ALL.filter { it.id != app.fds.core.ai.Providers.CUSTOM && vault.hasKey(app.fds.core.ai.Providers.slot(it.id)) }.map { it.id to it.name } }
@@ -486,28 +486,28 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
                             style = MaterialTheme.typography.labelMedium)
                         androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             Text(r.duty.take(60), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                            if (r.name != "主力") androidx.compose.material3.DropdownMenuItem(text = { Text(if (r.on) "让它休息" else "让它上台") }, onClick = {
+                            if (r.name != "主力") androidx.compose.material3.DropdownMenuItem(text = { Text(if (r.on) "停用" else "启用") }, onClick = {
                                 roles = roles.toMutableList().also { it[k] = FocusBench.Role(r.name, r.duty, !r.on, r.provider) }; FocusBench.saveRoles(c, roles); menu = false })
-                            for ((id, nm) in models) androidx.compose.material3.DropdownMenuItem(text = { Text("用：$nm" + if (id == r.provider) " ✓" else "") }, onClick = {
+                            for ((id, nm) in models) androidx.compose.material3.DropdownMenuItem(text = { Text("使用：$nm" + if (id == r.provider) " ✓" else "") }, onClick = {
                                 roles = roles.toMutableList().also { it[k] = FocusBench.Role(r.name, r.duty, r.on, id) }; FocusBench.saveRoles(c, roles); menu = false })
-                            if (k >= 3) androidx.compose.material3.DropdownMenuItem(text = { Text("去掉这个角色") }, onClick = {
+                            if (k >= 3) androidx.compose.material3.DropdownMenuItem(text = { Text("移除该角色") }, onClick = {
                                 roles = roles.filterIndexed { i, _ -> i != k }; FocusBench.saveRoles(c, roles); menu = false })
                         }
                     }
                 }
-                Text("+ 加一个", modifier = Modifier.clip(Round.small).clickable { addingRole = true }.padding(horizontal = 10.dp, vertical = 6.dp),
+                Text("+ 添加角色", modifier = Modifier.clip(Round.small).clickable { addingRole = true }.padding(horizontal = 10.dp, vertical = 6.dp),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             if (addingRole) {
                 var nm by remember { mutableStateOf("") }
                 var dt by remember { mutableStateOf("") }
-                OutlinedTextField(nm, { nm = it.take(8) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("角色名，比如：翻译") })
-                OutlinedTextField(dt, { dt = it.take(120) }, Modifier.fillMaxWidth(), label = { Text("它的分工，比如：把界面文字翻成英文") })
+                OutlinedTextField(nm, { nm = it.take(8) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("角色名称，例如：翻译") })
+                OutlinedTextField(dt, { dt = it.take(120) }, Modifier.fillMaxWidth(), label = { Text("角色分工，例如：将界面文字翻译为英文") })
                 Row {
                     TextButton(enabled = nm.isNotBlank() && dt.isNotBlank() && roles.none { it.name == nm.trim() }, onClick = {
                         roles = roles + FocusBench.Role(nm.trim(), dt.trim(), true); FocusBench.saveRoles(c, roles); addingRole = false
-                    }) { Text("加上") }
-                    TextButton(onClick = { addingRole = false }) { Text("算了") }
+                    }) { Text("添加") }
+                    TextButton(onClick = { addingRole = false }) { Text("取消") }
                 }
             }
             Text("主力先执行，其他已启用的角色依次处理。参谋按需提供建议。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -527,7 +527,7 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
                     TextButton(onClick = onStop) { Text("停止任务", color = MaterialTheme.colorScheme.error) }
                 }
                 OutlinedTextField(msg, { msg = it }, Modifier.fillMaxWidth(), minLines = 1, maxLines = 4,
-                    shape = RoundedCornerShape(16.dp), placeholder = { Text("告诉 AI 下一步要怎么改…") })
+                    shape = RoundedCornerShape(16.dp), placeholder = { Text("输入下一步的修改要求…") })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(enabled = msg.isNotBlank() && !running, modifier = Modifier.weight(1f), onClick = {
                         val main = roles.firstOrNull { it.name == "主力" } ?: FocusBench.DEFAULT_ROLES[0]
@@ -536,7 +536,7 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
                             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { FocusBench.snapshot(c) } catch (e: Throwable) { } }
                             onRun(FocusBench.rolePrompt(c, main, userMsg), main.provider)
                         }
-                    }) { Text("交给 AI") }
+                    }) { Text("提交给 AI") }
                     if (roles.any { it.name == "参谋" && it.on }) app.fds.OutlinedButton(enabled = !running, onClick = {
                         val r = roles.first { it.name == "参谋" }
                         userMsg = msg.trim().ifEmpty { "看看台上这件东西，给我几个改进方向" }; queue = emptyList()
@@ -549,7 +549,7 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
     LaunchedEffect(running) {
         tick++
         // 主力做完，轮到下一位（检查员等）自动上场；用户点了停就不接着做
-        if (!running && mine && queue.isNotEmpty() && !answer0.contains("已停止") && !answer0.contains("已经停下")) {
+        if (!running && mine && queue.isNotEmpty() && !answer0.contains("已停止") && !answer0.contains("已停止")) {
             // 1.9.27：主力这轮没改台上的东西（只是聊天、导出、给方案），检查员就不用上场
             val changed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { FocusBench.changes(c).isNotEmpty() } catch (e: Throwable) { false } }
             if (!changed) { queue = emptyList(); return@LaunchedEffect }

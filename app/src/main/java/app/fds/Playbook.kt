@@ -61,7 +61,7 @@ object Playbook {
         Tip("微信", "com.tencent.mm", "看消息", "底部「微信」标签是聊天列表，有未读的头像旁有红点数字；点进某个聊天，最新消息在最下面，screen.read 读；更早的 screen.scroll up；回列表按 screen.back。", 0L),
         Tip("微信", "com.tencent.mm", "写回复", "进到聊天后点底部输入框，用 screen.type_text 写好回复；右边出现的「发送」由用户自己按（你自己的账号除外）。朋友圈在底部「发现」里。红包、转账消息不要点。", 0L),
         Tip("QQ", "com.tencent.mobileqq", "看消息", "底部「消息」标签是聊天列表；点进聊天，最新消息在最下面；写回复点底部输入框再 screen.type_text，「发送」由用户自己按（你自己的账号除外）。红包不要点。", 0L),
-        Tip("X", "com.twitter.android", "看通知和私信", "底部一排图标里有 首页、搜索、通知（铃铛）、私信（信封）；通知页能看到别人回复和 @；帖子很长就点进去看全文和下面的回复。", 0L),
+        Tip("X", "com.twitter.android", "看通知和私信", "底部一排图标里有 首页、搜索、通知（铃铛）、私信（信封）；通知页能看到他人回复和 @；帖子很长就点进去看全文和下方的回复。", 0L),
         Tip("X", "com.twitter.android", "回复和发帖", "回复：点帖子下方的对话气泡图标，在输入框 screen.type_text；发新帖：首页右下角的「+」。右上角的「回复/发帖/Post」按钮由用户自己按（你自己的账号除外）。英文界面就看 Reply / Post。", 0L),
         Tip("Facebook", "com.facebook.katana", "看动态和评论", "一排标签里有 首页、好友、通知（铃铛）、菜单；评论：点帖子下方「评论/Comment」再 screen.type_text，发送由用户自己按（你自己的账号除外）。私信在另一个应用 Messenger（com.facebook.orca）。", 0L)
     )

@@ -76,7 +76,7 @@ internal object PluginMark {
         val wide = c.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE; val full = LinearLayout.LayoutParams.MATCH_PARENT; val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
         val head = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL
             addView(TextView(c).apply { text = title; textSize = 13f; maxLines = 2; setTextColor(ViewLook.hint(c)) })
-            addView(TextView(c).apply { text = "拖一下，框住要找的东西。点一下框就去掉"; textSize = 15f; setTextColor(ViewLook.text(c)); setPadding(0, dp(2), 0, dp(8)) }) }
+            addView(TextView(c).apply { text = "拖一下，框住要找的东西。点一下框就移除"; textSize = 15f; setTextColor(ViewLook.text(c)); setPadding(0, dp(2), 0, dp(8)) }) }
         val kinds = LinearLayout(c).apply { orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL; val all = ArrayList<TextView>()
             fun paint() = all.forEachIndexed { i, v -> v.setTextColor(if (i == kind) ViewLook.onAccent(c) else ViewLook.text(c)); v.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 8 * d; if (i == kind) setColor(ViewLook.accent(c)) else setStroke(dp(1), ViewLook.stroke(c)) } }
             if (names.size > 1) names.forEachIndexed { i, n -> val v = TextView(c).apply { text = n; textSize = 14f; minHeight = dp(44); minWidth = dp(56); gravity = android.view.Gravity.CENTER; setPadding(dp(14), 0, dp(14), 0); setOnClickListener { kind = i; paint() } }; all.add(v)

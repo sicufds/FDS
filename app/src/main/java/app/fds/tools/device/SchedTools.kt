@@ -38,7 +38,7 @@ class SchedAddTool(context: Context) : Tool {
     private val app = context.applicationContext
     override val descriptor = sd(
         "schedule.add", "添加定时任务",
-        "添加定时任务：每天或一次，到点 FDS 在后台做 text 里的事（只能读取信息、计算、汇总，不能操作手机），结果用通知告诉用户。hour 0-23，minute 0-59，daily 为 true 表示每天。",
+        "添加定时任务：每天或一次，到点 FDS 在后台做 text 中的事（只能读取信息、计算、汇总，不能操作手机），结果用通知告诉用户。hour 0-23，minute 0-59，daily 为 true 表示每天。",
         sch(buildJsonObject {
             put("hour", buildJsonObject { put("type", "integer") })
             put("minute", buildJsonObject { put("type", "integer") })

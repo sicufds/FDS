@@ -21,10 +21,10 @@ object Acceptance {
     }
 
     private fun one(root: File, rel: String, startedAt: Long): Item {
-        if (!Envelopes.safeRel(rel)) return Item(rel, false, "不是工作区里的相对路径")
+        if (!Envelopes.safeRel(rel)) return Item(rel, false, "不是工作区中的相对路径")
         val f = File(root, rel.trim())
         if (!DirectoryBoundary.contains(root, f)) return Item(rel, false, "路径跑出了工作区")
-        if (!f.exists()) return Item(rel, false, "没有生成")
+        if (!f.exists()) return Item(rel, false, "未生成")
         if (f.isDirectory) return if ((f.list()?.size ?: 0) > 0) Item(rel, true, "文件夹里有东西") else Item(rel, false, "文件夹是空的")
         if (f.length() == 0L) return Item(rel, false, "文件是空的")
         if (startedAt > 0 && f.lastModified() + 2000 < startedAt) return Item(rel, false, "文件是旧的，这次没有写它")
@@ -56,7 +56,7 @@ object Acceptance {
                 else -> Item(rel, true, "已生成（" + f.length() + " 字节）")
             }
         } catch (e: Exception) {
-            Item(rel, false, "打不开：" + (e.message ?: e.javaClass.simpleName).take(80))
+            Item(rel, false, "无法打开：" + (e.message ?: e.javaClass.simpleName).take(80))
         }
     }
 }

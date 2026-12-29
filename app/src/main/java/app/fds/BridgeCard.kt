@@ -27,10 +27,10 @@ fun BridgeCard() {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("FDS 接入口", style = MaterialTheme.typography.titleMedium)
         Text(
-            "别的应用可以把文字交给 FDS。第一次会问你，你选“以后都允许”的应用会列在这里，可以随时撤销。交给 FDS 的内容只会进“接管对话”页，由你确认。",
+            "其他应用可将文字传入 FDS。首次传入时需您确认，选择「始终允许」的应用列于此处，可随时撤销。传入内容仅进入「接管对话」页，由您确认后使用。",
             style = MaterialTheme.typography.bodySmall
         )
-        if (apps.isEmpty()) Text("还没有被“总是允许”的应用。", style = MaterialTheme.typography.bodySmall)
+        if (apps.isEmpty()) Text("暂无始终允许的应用。", style = MaterialTheme.typography.bodySmall)
         for (a in apps) Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text(a, style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = {

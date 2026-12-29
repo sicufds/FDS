@@ -38,7 +38,7 @@ internal fun AgentModelPicker(current: String?, keyed: List<String>, label: (Str
                         }
                     }
                     files = LocalModels.list(context)
-                    hint = error ?: "导入成功，点选模型即可绑定。"
+                    hint = error ?: "导入成功，请选择模型进行绑定。"
                 } finally { busy = false }
             }
         }
@@ -62,12 +62,12 @@ internal fun AgentModelPicker(current: String?, keyed: List<String>, label: (Str
             HorizontalDivider()
             Text("手机本地", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.titleSmall)
-            Text("只绑定当前智能体。模型不可用时暂停，不自动改用云端。", style = MaterialTheme.typography.bodySmall)
+            Text("仅绑定当前智能体。模型不可用时暂停，不会自动改用云端。", style = MaterialTheme.typography.bodySmall)
             if (!installed) LocalPluginCard()
             if (missing) Text("原绑定文件已移除，请重新选择。", color = MaterialTheme.colorScheme.error)
             StarterDownload(files, busy) {
                 files = LocalModels.list(context)
-                hint = "校验通过，点选模型后可训练回答偏好。"
+                hint = "校验通过，选择模型后可训练回答偏好。"
             }
             files.forEach { f -> option("local:" + f.name,
                 android.text.format.Formatter.formatFileSize(context, f.length())) }
@@ -80,7 +80,7 @@ internal fun AgentModelPicker(current: String?, keyed: List<String>, label: (Str
             option("web")
             WebBrains.readySites(context).forEach { option("web:" + it.first) }
             keyed.forEach { option(it) }
-            if (keyed.isEmpty()) Text("在「我的 → 钥匙钱包」添加 API 钥匙后，服务商会出现在这里。", style = MaterialTheme.typography.bodySmall)
+            if (keyed.isEmpty()) Text("在「我的 → 密钥管理」添加 API 密钥后，服务商将显示在此处。", style = MaterialTheme.typography.bodySmall)
         } },
         confirmButton = { TextButton(enabled = !busy, onClick = close) { Text("关闭") } })
 }

@@ -34,13 +34,13 @@ internal object Game {
 
     fun source(c: Context, path: String): File {
         val f = if (inWorkspace(path)) CodeWorkspace.resolve(c, path) else FsGuard.resolveRead(c, path)
-        if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这个文件：$path。工作区里的写 files/…，手机里的写 Download/…")
+        if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这个文件：$path。工作区中的写 files/…，手机中的写 Download/…")
         return f
     }
     fun small(f: File): ByteArray { if (f.length() > Npk.MAX_ENTRY) bad("文件超过 ${Npk.MAX_ENTRY / 1048576} MB"); return f.readBytes() }
-    fun workspace(c: Context, path: String, what: String): File { if (!inWorkspace(path)) bad("$what 要写工作区里的路径，以 files/ 开头"); return CodeWorkspace.resolve(c, path) }
+    fun workspace(c: Context, path: String, what: String): File { if (!inWorkspace(path)) bad("$what 要写工作区中的路径，以 files/ 开头"); return CodeWorkspace.resolve(c, path) }
     /** 新文件：已经有的不覆盖。 */
-    fun fresh(f: File, path: String): File { if (f.exists()) bad("$path 已经有了，换个名字"); f.parentFile?.mkdirs(); return f }
+    fun fresh(f: File, path: String): File { if (f.exists()) bad("$path 已有了，换个名字"); f.parentFile?.mkdirs(); return f }
     fun room(c: Context, more: Long) { if (!app.fds.Workspaces.currentIsExternal(c) && DataFiles.total(c) + more > DataFiles.MAX_TOTAL) throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区放不下了（上限 1GB），先清理，或者分几批做") }
     fun save(f: File, b: ByteArray) { val t = File(f.parentFile, "." + f.name + ".part"); try { t.writeBytes(b); check(t.renameTo(f)) { "写不进去" } } finally { t.delete() } }
     fun folder(name: String) = name.replace(Regex("[^\\w\\u4e00-\\u9fff.-]"), "_").trim('.').ifEmpty { "pack" }.take(60)
@@ -52,7 +52,7 @@ internal object Game {
         catch (e: Broken) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件不完整或不合规：" + e.message) }
         catch (e: java.io.EOFException) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件不完整") }
         catch (e: InterruptedException) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "已停止") }
-        catch (e: OutOfMemoryError) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "内存不够，这个资源太大") }
+        catch (e: OutOfMemoryError) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "内存不够，这个资源过大") }
         catch (e: IllegalStateException) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "处理失败：" + (e.message ?: "")) }
 
     fun JsonObjectBuilder.texture(t: Tex) {
@@ -88,11 +88,11 @@ class ArchiveInspectTool(private val context: Context) : Tool {
 }
 
 class ArchiveExtractTool(private val context: Context) : Tool {
-    override val descriptor = with(Game) { tool("archive.extract", "导出包里的文件", "把 NXPK / .npk 资源包，或 zip、7z、tar、gz、bz2、xz 压缩包里的文件原样取到工作区，内容一个字节不变。" +
+    override val descriptor = with(Game) { tool("archive.extract", "导出包中的文件", "把 NXPK / .npk 资源包，或 zip、7z、tar、gz、bz2、xz 压缩包中的文件原样取到工作区，内容一个字节不变。" +
         "资源包用 ids 指定编号（来自 archive.inspect）、format 取一种格式、query 按文件名取，一次最多 500 个，多的用 offset 接着来；资源包在 zip、apk 文件里时，inner 写它在里面的位置。普通压缩包用 query（全部取出写 *）或 format。" +
         "png=true 时，能解码的贴图旁边再放一张 PNG。out 是工作区文件夹，不写就放 files/unpacked/ 或 files/unz/ 下。取不出来的会逐个写明原因。",
         RiskLevel.LOW, false, listOf("path")) { str("path"); str("inner"); ids("ids"); str("format", 20); str("query", 100); int("offset"); bool("png"); str("out") } }
-    override fun describeAction(arguments: JsonObject) = "把 " + Game.s(arguments, "path") + " 里的" + (Game.s(arguments, "format").ifEmpty { null }?.let { " $it " } ?: "") + "文件取到工作区，不改原包"
+    override fun describeAction(arguments: JsonObject) = "把 " + Game.s(arguments, "path") + " 中的" + (Game.s(arguments, "format").ifEmpty { null }?.let { " $it " } ?: "") + "文件取到工作区，不改原包"
     override fun execute(arguments: JsonObject): JsonObject = Game.answer {
         val src = Game.source(context, Game.s(arguments, "path")); val inner = Game.s(arguments, "inner"); val kind = if (inner.isEmpty()) app.fds.tools.files.Packs.kind(app.fds.tools.files.Src(src).use { it.part(0, 512) }) else null
         if (kind != null) Pack.unpack(context, src, kind, arguments) else Pack.open(context, src, inner).use { Pack.extract(context, it, arguments, inner.substringAfterLast('/').ifEmpty { src.name }.substringBeforeLast('.')) }
@@ -136,10 +136,10 @@ class TextureConvertTool(private val context: Context) : Tool {
         Game.stopped()
         // 存之前先读回来一遍：读不通的不留下
         val old = Tex.parse(b).fmt?.name in setOf("L8", "LA8", "A8")   // 旧式灰度格式 libktx 不认，只靠下面自己读回来核对
-        if (TextureCodec.ready && !old) TextureCodec.check(b)?.let { throw Broken("编出来的文件没有通过 libktx 检查：$it") }
+        if (TextureCodec.ready && !old) TextureCodec.check(b)?.let { throw Broken("编出来的文件未通过 libktx 检查：$it") }
         val back = Tex.parse(b); val near = psnr(p, back.pixels()); Game.room(context, b.size.toLong()); Game.save(out, b)
         buildJsonObject { put("supported", true); put("path", name); put("bytes", b.size); with(Game) { texture(back) }; put("checked", if (TextureCodec.ready && !old) "libktx 读取通过" else "已读回核对")
-            put("similarity", near); if (p.transparent && back.hasAlpha == false) put("note", "这种格式没有透明通道，图里的透明没有了") }
+            put("similarity", near); if (p.transparent && back.hasAlpha == false) put("note", "这种格式没有透明通道，图中的透明没有了") }
     }
 
     private fun psnr(a: Pixels, b: Pixels): String { var e = 0.0; val n = a.w * a.h
@@ -148,13 +148,13 @@ class TextureConvertTool(private val context: Context) : Tool {
 }
 
 class ArchiveRebuildTool(private val context: Context) : Tool {
-    override val descriptor = with(Game) { tool("archive.rebuild", "重新打包资源包", "照着原来的 NXPK / .npk 资源包另写一个新包，换掉其中几个资源；原包只读，不会改。replace 写 [{\"id\":12,\"file\":\"files/a.ktx\"}]，一次最多 200 个。" +
-        "out 写新包的位置：files/…，或手机路径（不能已经存在）。没换的资源逐字节核对，换了的解压出来核对。贴图和原来的格式、尺寸、级数不一样时会提醒。加密的资源换不了。" +
-        "认不出校验算法时会停下，确定要继续加 keep_checksums=true。",
+    override val descriptor = with(Game) { tool("archive.rebuild", "重新打包资源包", "照着原来的 NXPK / .npk 资源包另写一个新包，替换其中几个资源；原包只读，不会改。replace 写 [{\"id\":12,\"file\":\"files/a.ktx\"}]，一次最多 200 个。" +
+        "out 写新包的位置：files/…，或手机路径（不能已存在）。没换的资源逐字节核对，换了的解压出来核对。贴图和原来的格式、尺寸、级数不一样时会提醒。加密的资源换不了。" +
+        "无法识别校验算法时会停下，确定要继续加 keep_checksums=true。",
         RiskLevel.MEDIUM, false, listOf("path", "replace", "out")) { str("path"); str("out"); bool("keep_checksums")
             put("replace", buildJsonObject { put("type", "array"); put("maxItems", 200); put("items", buildJsonObject { put("type", "object"); put("properties", buildJsonObject { int("id"); str("file") }); put("required", buildJsonArray { add(JsonPrimitive("id")); add(JsonPrimitive("file")) }) }) }) } }
     private fun list(a: JsonObject) = (a["replace"] as? JsonArray)?.map { val o = it as? JsonObject ?: Game.bad("replace 的每一项要写成 {id, file}"); Game.n(o, "id", -1) to Game.s(o, "file") }.orEmpty()
-    override fun describeAction(arguments: JsonObject) = try { val l = list(arguments); "照 " + Game.s(arguments, "path") + " 另做一个新包 " + Game.s(arguments, "out") + "，换掉 ${l.size} 个资源，原包不动：\n" + l.take(20).joinToString("\n") { "· 第 ${it.first} 个 ← ${it.second}" } } catch (_: ToolException) { "重新打包资源包" }
+    override fun describeAction(arguments: JsonObject) = try { val l = list(arguments); "照 " + Game.s(arguments, "path") + " 另做一个新包 " + Game.s(arguments, "out") + "，替换 ${l.size} 个资源，原包不动：\n" + l.take(20).joinToString("\n") { "· 第 ${it.first} 个 ← ${it.second}" } } catch (_: ToolException) { "重新打包资源包" }
     override fun execute(arguments: JsonObject): JsonObject = Game.answer {
         val a = arguments; val l = list(a); if (l.isEmpty()) Game.bad("replace 是空的"); if (l.size > 200) Game.bad("一次最多换 200 个"); if (l.map { it.first }.toSet().size != l.size) Game.bad("同一个编号写了两次")
         val src = Game.source(context, Game.s(a, "path")); val name = Game.s(a, "out"); val inside = Game.inWorkspace(name); if (name.isBlank()) Game.bad("写 out（新包放哪）")
@@ -162,14 +162,14 @@ class ArchiveRebuildTool(private val context: Context) : Tool {
         val more = src.length() + changes.values.sumOf { it.size.toLong() }; if (changes.values.sumOf { it.size.toLong() } > Npk.MAX_ENTRY) Game.bad("一次换的内容加起来不能超过 ${Npk.MAX_ENTRY / 1048576} MB，分几次做")
         val out = if (inside) { Game.room(context, more); CodeWorkspace.resolve(context, name) } else FsGuard.resolve(context, name).also { FsGuard.requireNotRoot(it) }
         if (out.canonicalFile == src.canonicalFile) Game.bad("out 不能是原包")
-        Game.fresh(out, name); if (out.parentFile?.isDirectory != true) Game.bad("建不了文件夹：$name"); if (out.parentFile!!.usableSpace < more + 50_000_000) Game.bad("空间不够，要 ${more / 1048576 + 50} MB")
+        Game.fresh(out, name); if (out.parentFile?.isDirectory != true) Game.bad("建不了文件夹：$name"); if (out.parentFile!!.usableSpace < more + 50_000_000) Game.bad("空间不足，要 ${more / 1048576 + 50} MB")
         Npk.open(src).use { p ->
             val notes = ArrayList<String>()
             for ((id, d) in changes) { val e = p.entries.getOrNull(id) ?: Game.bad("包里没有第 $id 个资源（共 ${p.count} 个，从 0 开始）"); if (e.problem != null) continue
                 val was = Tex.sniff(p.head(e)); val now = Tex.sniff(d); if (was.first != now.first) notes.add("第 $id 个原来是 ${was.first}，换成了 ${now.first}") else if (was.second != now.second) notes.add("第 $id 个原来是 ${was.second}，换成了 ${now.second}") }
             val r = p.rebuild(out, changes, Game.yes(a, "keep_checksums")) { Thread.currentThread().isInterrupted }
-            buildJsonObject { put("supported", true); put("path", name); put("bytes", r.bytes); put("replaced", changes.size); put("moved_to_end", r.moved); put("verified", true); put("checked_entries", r.checked); put("original", "没有改动")
-                put("checksum", if (r.storedSum == null || r.rawSum == null) "认不出算法，旧校验值原样留着，游戏可能不认" else "已重新计算：" + r.storedSum.label + "；" + r.rawSum.label)
+            buildJsonObject { put("supported", true); put("path", name); put("bytes", r.bytes); put("replaced", changes.size); put("moved_to_end", r.moved); put("verified", true); put("checked_entries", r.checked); put("original", "未改动")
+                put("checksum", if (r.storedSum == null || r.rawSum == null) "无法识别算法，旧校验值原样留着，游戏可能不认" else "已重新计算：" + r.storedSum.label + "；" + r.rawSum.label)
                 if (notes.isNotEmpty()) put("warnings", JsonArray(notes.take(50).map { JsonPrimitive(it) })) }
         }
     }

@@ -47,7 +47,7 @@ class FsMkdirTool(private val context: Context) : Tool {
 
     override fun execute(arguments: JsonObject): JsonObject {
         val f = FsGuard.resolve(context, ar(arguments, "path"))
-        if (f.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, if (f.isDirectory) "文件夹已经存在" else "已经有同名文件")
+        if (f.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, if (f.isDirectory) "文件夹已存在" else "已有同名文件")
         if (!f.mkdirs()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "创建失败")
         return buildJsonObject { put("created", f.name) }
     }
@@ -55,7 +55,7 @@ class FsMkdirTool(private val context: Context) : Tool {
 
 /** fs.zip */
 class FsZipTool(private val context: Context) : Tool {
-    override val descriptor = desc("fs.zip", "压缩成 zip", "把文件或文件夹压缩成同目录下的 zip（方便一起发给别人），返回 zip 的位置，之后可用 fs.share 分享。每次都会先问用户。",
+    override val descriptor = desc("fs.zip", "压缩成 zip", "把文件或文件夹压缩成同目录下的 zip（方便一起发给他人），返回 zip 的位置，之后可用 fs.share 分享。每次都会先问用户。",
         sc(buildJsonObject { put("path", st(300)) }, listOf("path")), RiskLevel.MEDIUM)
 
     override fun describeAction(arguments: JsonObject) = "压缩：" + (ar(arguments, "path") ?: "")
@@ -91,11 +91,11 @@ class FsEditTool(private val context: Context) : Tool {
                 app.fds.core.kernel.fs.PhoneDirect.editText(text, find, replacement, all)
             }
         } catch (e: app.fds.core.kernel.fs.PhoneDirect.NoMatch) {
-            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, e.message ?: "原文对不上，没有改动")
+            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, e.message ?: "原文对不上，未改动")
         } catch (_: IllegalArgumentException) {
-            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "没有改动：文件要在 1 MiB 以内、是 UTF-8 文字，而且改完内容要有变化")
+            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "未改动：文件要在 1 MiB 以内、是 UTF-8 文字，而且改完内容要有变化")
         } catch (e: app.fds.core.kernel.fs.PhoneDirect.Untouched) {
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, e.message ?: "文件没有改动")
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, e.message ?: "文件未改动")
         } catch (_: Exception) {
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "修改未确认成功，请核对文件与操作记录，勿自动重试")
         }

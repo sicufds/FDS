@@ -29,19 +29,19 @@ internal object HeldApprovals {
     } catch (_: Exception) { false }
 
     private fun channel(nm: NotificationManager) =
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "需要你确认", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "需要您确认", NotificationManager.IMPORTANCE_HIGH))
 
     fun post(c: Context, item: HeldRequests.Item) {
         val open = PendingIntent.getActivity(c, BASE + item.id, Intent(c, HeldApprovalActivity::class.java).putExtra(EXTRA, item.id)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        show(c, item.id, "${item.card.who}在等你确认", what(item) + "\n10 分钟内有效，点这里查看", HeldRequests.KEEP_MS, open)
+        show(c, item.id, "${item.card.who}正在等待您的确认", what(item) + "\n10 分钟内有效，点击查看", HeldRequests.KEEP_MS, open)
     }
 
     /** 执行完告诉用户结果：这时智能体可能已经不在等了。 */
     fun done(c: Context, item: HeldRequests.Item) {
         if (item.owner == TASK) return
         val (ok, text) = item.result ?: return
-        show(c, item.id, if (ok) "已执行" else "没有执行成功", what(item) + if (ok) "" else "\n" + text.take(200), if (ok) 60_000L else HeldRequests.KEEP_MS, null)
+        show(c, item.id, if (ok) "已执行" else "执行失败", what(item) + if (ok) "" else "\n" + text.take(200), if (ok) 60_000L else HeldRequests.KEEP_MS, null)
     }
 
     /** 正在等用户的那一步，给行动页显示。点开看到的和通知是同一页。 */
@@ -80,7 +80,7 @@ class HeldApprovalActivity : Activity() {
         val item = HeldApprovals.requests.open(id)
         if (item == null) {
             HeldApprovals.cancel(this, id)
-            android.widget.Toast.makeText(this, "这个请求已经失效，没有执行", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this, "该请求已失效，未执行", android.widget.Toast.LENGTH_LONG).show()
             finish(); return
         }
         app.fds.tools.screen.TouchShield.releaseForUser(this)

@@ -92,9 +92,9 @@ class LauncherDeviceTest {
             dump("after close"); until("the user's app is still in front") { front() == dialer }
 
             // 用户关掉、服务停掉：先说清楚一次；中途没了的那一步什么也点不到
-            val again = SideScreen.open(ctx, me, "测试"); SideScreen.within(me) { SideScreen.close(me, "用户关掉了你自己的屏幕"); Thread.sleep(500)
-                assertEquals(again, SideScreen.current()); assertEquals(null, s().rootInActiveWindow); assertFalse(runCatching { s().tapAt(300, 300, 60, true) }.getOrDefault(false)); assertTrue("用户关掉了" in SideScreen.lost(ctx, me, "screen.tap").orEmpty()) }
-            assertTrue("用户关掉了" in SideScreen.lost(ctx, me, "screen.tap").orEmpty()); assertEquals(null, SideScreen.lost(ctx, me, "screen.tap")); assertEquals(dialer, front())
+            val again = SideScreen.open(ctx, me, "测试"); SideScreen.within(me) { SideScreen.close(me, "用户关闭了您自己的屏幕"); Thread.sleep(500)
+                assertEquals(again, SideScreen.current()); assertEquals(null, s().rootInActiveWindow); assertFalse(runCatching { s().tapAt(300, 300, 60, true) }.getOrDefault(false)); assertTrue("用户关闭了" in SideScreen.lost(ctx, me, "screen.tap").orEmpty()) }
+            assertTrue("用户关闭了" in SideScreen.lost(ctx, me, "screen.tap").orEmpty()); assertEquals(null, SideScreen.lost(ctx, me, "screen.tap")); assertEquals(dialer, front())
         } finally { SideScreen.close(me); sh("settings put secure enabled_accessibility_services null"); sh("settings put secure accessibility_enabled 0") }
     }
 

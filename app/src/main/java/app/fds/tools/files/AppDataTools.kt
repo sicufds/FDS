@@ -37,12 +37,12 @@ internal class AppData(context: Context) {
         if (p.pkg == c.packageName || p.pkg.startsWith("app.fds")) fail("不能动 FDS 自己的文件夹", ErrorCodes.TARGET_NOT_ALLOWED)
         if (ScreenPrivacy.isMoneyApp(p.pkg)) fail("这是银行或支付类应用，FDS 不碰它的文件", ErrorCodes.TARGET_NOT_ALLOWED)
         FsGuard.requireOn(c)
-        if (!ShizukuShell.ready()) fail("安卓不让普通应用读写 ${p.folder}，要先打开 FDS 的「高级权限」。请用户在「我的 → 高级权限」里启动，不要换别的方式", ErrorCodes.CAPABILITY_UNAVAILABLE)
+        if (!ShizukuShell.ready()) fail("安卓不让普通应用读写 ${p.folder}，要先打开 FDS 的「高级权限」。请用户在「我的 → 高级权限」里启动，不要换其他方式", ErrorCodes.CAPABILITY_UNAVAILABLE)
     }
 
     private fun sh(command: String): String { Game.stopped(); val (code, out) = ShizukuShell.run(command)
-        when (code) { 0 -> return out; 91 -> fail("这个位置经过链接，指到了别的地方，没有继续", ErrorCodes.TARGET_NOT_ALLOWED); 92 -> fail("没有这个文件或文件夹。可能应用还没生成，或者名字写错了", ErrorCodes.TARGET_NOT_FOUND); 93 -> fail("已经有同名的了", ErrorCodes.TARGET_NOT_ALLOWED); 94 -> fail("这是文件夹"); 95 -> fail("放进去的内容核对不上，可能没写完整") 
-            126 -> fail("高级权限拒绝了：" + out.take(200), ErrorCodes.TARGET_NOT_ALLOWED); else -> fail("没做成：" + out.take(300).ifEmpty { "错误码 $code" }) } }
+        when (code) { 0 -> return out; 91 -> fail("这个位置经过链接，指到了其他地方，未继续", ErrorCodes.TARGET_NOT_ALLOWED); 92 -> fail("没有这个文件或文件夹。可能应用尚未生成，或者名字写错了", ErrorCodes.TARGET_NOT_FOUND); 93 -> fail("已有同名的了", ErrorCodes.TARGET_NOT_ALLOWED); 94 -> fail("这是文件夹"); 95 -> fail("放进去的内容核对不上，可能没写完整") 
+            126 -> fail("高级权限拒绝了：" + out.take(200), ErrorCodes.TARGET_NOT_ALLOWED); else -> fail("未完成：" + out.take(300).ifEmpty { "错误码 $code" }) } }
     fun path(p: AppDataPath) = "$root/${p.full}"
     /** 真正的位置必须还在这个应用的文件夹里。 */
     private fun inside(p: AppDataPath, at: String) = "r=\$(readlink -f ${quote(at)}) || exit 92; case \"\$r/\" in ${quote("$root/${p.folder}/")}*) ;; *) exit 91;; esac; "
@@ -59,7 +59,7 @@ internal class AppData(context: Context) {
         val n = l.getOrNull(1)?.toLongOrNull() ?: fail("看不出有多大"); return if (l[0] == "d") true to n * 1024 else false to n }
 
     /** 复制出来交给 use；use 返回后临时的那份就删掉。 */
-    fun <T> take(p: AppDataPath, bytes: Long, use: (File) -> T): T { if (bytes + (200L shl 20) > FsGuard.root().usableSpace) fail("手机空间不够，要先复制一份出来")
+    fun <T> take(p: AppDataPath, bytes: Long, use: (File) -> T): T { if (bytes + (200L shl 20) > FsGuard.root().usableSpace) fail("手机空间不足，要先复制一份出来")
         return swap { d -> val f = File(d, p.full.substringAfterLast('/')); sh(there(p) + "cp -R ${quote(path(p))} ${quote(f.path)}"); if (!f.exists()) fail("没有复制出来"); use(f) } }
 
     /** 放一个文件进去，并核对内容。已有的文件保留原来的归属，只换内容。 */
@@ -74,7 +74,7 @@ internal class AppData(context: Context) {
     /** 改之前留一份在工作区，返回它的位置。放不下时返回空。 */
     fun backup(p: AppDataPath): String? { val (_, n) = size(p); if (n > MAX_BACKUP) return null; try { Game.room(c, n) } catch (_: ToolException) { return null }
         val at = "files/appdata_backup/" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + "/" + p.full; val f = CodeWorkspace.resolve(c, at); f.parentFile?.mkdirs()
-        take(p, n) { if (!it.copyRecursively(f, false)) fail("备份没做成，没有改动") }; return at }
+        take(p, n) { if (!it.copyRecursively(f, false)) fail("备份未完成，未改动") }; return at }
     companion object { const val MAX_BACKUP = 500L shl 20 }
 }
 
@@ -87,7 +87,7 @@ private const val WHERE = "package 写包名，area 写 data（默认）、obb �
 
 /** 看、取。 */
 class AppDataReadTool(private val context: Context) : Tool {
-    override val descriptor = ToolDescriptor("appdata.read", 1, "读应用自己的文件夹", "读别的应用在 Android/data、Android/obb、Android/media 里的文件，例如游戏下载的资源和存档。$WHERE" +
+    override val descriptor = ToolDescriptor("appdata.read", 1, "读应用自己的文件夹", "读其他应用在 Android/data、Android/obb、Android/media 中的文件，例如游戏下载的资源和存档。$WHERE" +
         "action：list 列出（query 按名字往下级找，offset 翻页）；read 看一个文件的内容，什么格式都行，资源包和压缩包加 entry 看其中一个；get 取到工作区（out 可选，文件夹也行）。要用户同意，并要打开高级权限。",
         schema({ str("action", 10); where(); str("query", 100); str("entry", 300); put("offset", buildJsonObject { put("type", "integer") }); str("bytes", 40); str("out", 300) }, listOf("action", "package")),
         risk = RiskLevel.MEDIUM, requiredCapabilities = setOf(Capability.LAUNCH_APPS), approval = ApprovalMode.ALWAYS, timeoutMs = 300_000, readOnly = false)
@@ -111,8 +111,8 @@ class AppDataReadTool(private val context: Context) : Tool {
 
 /** 写。覆盖以前先留一份。 */
 class AppDataWriteTool(private val context: Context) : Tool {
-    override val descriptor = ToolDescriptor("appdata.write", 1, "写应用自己的文件夹", "改别的应用在 Android/data、Android/obb、Android/media 里的文件。$WHERE" +
-        "action：put 放一个文件进去（from 写工作区里的文件，或用 content 直接写文字），已有的会换掉，旧的先备份到工作区；mkdir 新建文件夹；move 在同一个应用里移动或改名（to 写新位置）。应用正在运行时可能会把文件改回去，先请用户关掉它。",
+    override val descriptor = ToolDescriptor("appdata.write", 1, "写应用自己的文件夹", "改其他应用在 Android/data、Android/obb、Android/media 中的文件。$WHERE" +
+        "action：put 放一个文件进去（from 写工作区中的文件，或用 content 直接写文字），已有的会替换，旧的先备份到工作区；mkdir 新建文件夹；move 在同一个应用里移动或改名（to 写新位置）。应用正在运行时可能会把文件改回去，先请用户关闭它。",
         schema({ str("action", 10); where(); str("from", 300); str("content", 200_000); str("to") }, listOf("action", "package", "path")),
         risk = RiskLevel.HIGH, requiredCapabilities = setOf(Capability.LAUNCH_APPS), approval = ApprovalMode.ALWAYS, timeoutMs = 300_000, readOnly = false)
     override fun describeAction(arguments: JsonObject): String { val a = arguments; val p = shown(a); return when (Game.s(a, "action")) { "mkdir" -> "在应用自己的文件夹里新建 $p"; "move" -> "把应用文件 $p 移到 ${Game.s(a, "to")}"
@@ -126,7 +126,7 @@ class AppDataWriteTool(private val context: Context) : Tool {
             "mkdir" -> { d.mkdir(p); buildJsonObject { put("created", p.full) } }
             "move" -> { val t = at(a, "to"); d.move(p, t); buildJsonObject { put("moved", p.full); put("to", t.full) } }
             else -> { val from = Game.s(a, "from"); val tmp = if (from.isEmpty()) File.createTempFile("appdata", ".txt", context.cacheDir).also { it.writeText(Game.s(a, "content")) } else Game.workspace(context, from, "from").also { if (!it.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "工作区里没有 $from") }
-                try { val had = d.exists(p); val old = if (had) d.backup(p) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "原来的文件太大，工作区放不下备份，没有改动。请先清理工作区") else null; d.put(p, tmp)
+                try { val had = d.exists(p); val old = if (had) d.backup(p) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "原来的文件过大，工作区放不下备份，未改动。请先清理工作区") else null; d.put(p, tmp)
                     buildJsonObject { put("written", p.full); put("bytes", tmp.length()); if (old != null) { put("backup", old); put("note", "旧的在工作区，要恢复就用 put 放回去") } } } finally { if (from.isEmpty()) tmp.delete() } }
         }
     }
@@ -134,14 +134,14 @@ class AppDataWriteTool(private val context: Context) : Tool {
 
 /** 删。每次都问。 */
 class AppDataDeleteTool(private val context: Context) : Tool {
-    override val descriptor = ToolDescriptor("appdata.delete", 1, "删应用自己的文件", "删别的应用在 Android/data、Android/obb、Android/media 里的一个文件或文件夹。$WHERE" + "删之前先备份到工作区；超过 500 MB 备份不了，要写 no_backup=true，删掉就找不回来。每次都会先问用户。",
+    override val descriptor = ToolDescriptor("appdata.delete", 1, "删应用自己的文件", "删其他应用在 Android/data、Android/obb、Android/media 中的一个文件或文件夹。$WHERE" + "删之前先备份到工作区；超过 500 MB 备份不了，要写 no_backup=true，删除就找不回来。每次都会先问用户。",
         schema({ where(); put("no_backup", buildJsonObject { put("type", "boolean") }) }, listOf("package", "path")),
         risk = RiskLevel.HIGH, requiredCapabilities = setOf(Capability.LAUNCH_APPS), approval = ApprovalMode.ALWAYS, timeoutMs = 300_000, readOnly = false)
-    override fun describeAction(arguments: JsonObject) = "删除应用自己的文件 " + shown(arguments) + if (Game.yes(arguments, "no_backup")) "。不留备份，删掉就找不回来" else "。会先备份到工作区"
+    override fun describeAction(arguments: JsonObject) = "删除应用自己的文件 " + shown(arguments) + if (Game.yes(arguments, "no_backup")) "。不留备份，删除就找不回来" else "。会先备份到工作区"
     override fun problem(arguments: JsonObject): String? = try { if (at(arguments).inside.isEmpty()) "不能删整个应用文件夹，写明里面的哪一个" else null } catch (e: ToolException) { e.message }
     override fun execute(arguments: JsonObject): JsonObject = Game.answer {
         problem(arguments)?.let(Game::bad); val d = AppData(context); val p = at(arguments); d.check(p)
-        val old = if (Game.yes(arguments, "no_backup")) null else d.backup(p) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "太大了，工作区放不下备份，没有删。用户同意不留备份时加 no_backup=true")
+        val old = if (Game.yes(arguments, "no_backup")) null else d.backup(p) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "过大，工作区放不下备份，没有删。用户同意不留备份时加 no_backup=true")
         d.remove(p); buildJsonObject { put("deleted", p.full); if (old != null) put("backup", old) }
     }
 }

@@ -65,7 +65,7 @@ object Workflows {
     fun save(c: Context, w0: Workflow): String? {
         val list = load(c).toMutableList()
         val old = list.firstOrNull { it.name == w0.name }
-        if (old == null && list.size >= MAX) return "模板太多了（最多 $MAX 个）"
+        if (old == null && list.size >= MAX) return "模板过多（最多 $MAX 个）"
         if (old != null && old.schedId != 0) try { Sched.remove(c, old.schedId) } catch (e: Throwable) { }
         var w = w0.copy(schedId = 0)
         if (w.hour in 0..23) {

@@ -49,10 +49,10 @@ internal object TouchMath {
         fun name(d: String) = Regex("name:\\s*\"([^\"]*)\"").find(d)?.groupValues?.get(1).orEmpty().ifEmpty { "没有名字" }.take(30)
         return when {
             shut.isNotEmpty() -> "认出了触摸屏，但系统不让高级权限打开它（${shut.first().take(80)}）"
-            touch.isNotEmpty() -> "有触摸屏，但 FDS 认不出它的写法，请把这句话发给开发者：" + touch.take(3).joinToString("；") { d ->
+            touch.isNotEmpty() -> "有触摸屏，但 FDS 无法识别它的写法，请把这句话发给开发者：" + touch.take(3).joinToString("；") { d ->
                 name(d) + " 缺 " + listOf("ABS_MT_SLOT", "ABS_MT_TRACKING_ID", "ABS_MT_POSITION_Y").filter { it !in d }.joinToString("、").ifEmpty { "范围" } + (if ("INPUT_PROP_POINTER" in d) "，标成了触摸板" else "") }
-            refused > 0 || all.isEmpty() -> "这台手机的系统不让高级权限读触摸屏（能看到 ${all.size} 个输入设备，被拒绝 $refused 个）"
-            else -> "没有找到触摸屏，只看到：" + all.take(6).joinToString("、", transform = ::name)
+            refused > 0 || all.isEmpty() -> "本机的系统不让高级权限读触摸屏（能看到 ${all.size} 个输入设备，被拒绝 $refused 个）"
+            else -> "未找到触摸屏，只看到：" + all.take(6).joinToString("、", transform = ::name)
         }
     }
 

@@ -78,7 +78,7 @@ object LocalAsr {
                     try { Thread.sleep(1500) } catch (t: InterruptedException) { return "已取消" }
                 }
             }
-            if (!ok) return "下载失败，网络不稳或下载地址打不开，稍后再点一次会接着下"
+            if (!ok) return "下载失败，网络不稳或下载地址无法打开，稍后再点一次会接着下"
             doneBefore += target.length()
         }
         return null

@@ -7,7 +7,7 @@ import org.junit.Test
 class AiCheckTest {
     @Test
     fun plainLanguageErrors() {
-        assertTrue(AiCheck.explain(401, """{"error":{"message":"Incorrect API key"}}""").startsWith("钥匙不对"))
+        assertTrue(AiCheck.explain(401, """{"error":{"message":"Incorrect API key"}}""").startsWith("密钥不对"))
         assertTrue(AiCheck.explain(402, """{"error":{"message":"Insufficient Balance"}}""").startsWith("账户余额不足"))
         assertTrue(AiCheck.explain(400, """{"error":{"message":"Model Not Exist"}}""").startsWith("模型名不对"))
         assertTrue(AiCheck.explain(429, "").startsWith("请求太频繁"))

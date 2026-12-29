@@ -6,8 +6,8 @@ package app.fds.relay.link
  */
 internal sealed class LinkPairing(private val now: () -> Long) {
     enum class End(val text: String) {
-        MISMATCH("两台手机的核对码不一致，已取消"), CANCELLED("已取消"), EXPIRED("超过两分钟没有完成，请重新配对"),
-        PROTOCOL("对方的配对信息不正确，已取消"), DISCONNECTED("连接断开，请重新配对"), STORAGE("没能保存配对记录，请重试")
+        MISMATCH("两台手机的核对码不一致，已取消"), CANCELLED("已取消"), EXPIRED("超过两分钟未完成，请重新配对"),
+        PROTOCOL("对方的配对信息不正确，已取消"), DISCONNECTED("连接断开，请重新配对"), STORAGE("未能保存配对记录，请重试")
     }
     private val started = now()
     var end: End? = null

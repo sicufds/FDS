@@ -36,7 +36,7 @@ internal object Zips {
 
     private fun copy(from: InputStream, to: java.io.OutputStream, most: Long, stopped: () -> Boolean): Long {
         val b = ByteArray(1 shl 16); var n = 0L
-        while (true) { if (stopped()) throw IllegalStateException("已停止"); val r = from.read(b); if (r < 0) return n; n += r; if (n > most) throw IllegalStateException("太大了，手机空间不够，或者超过了 2 GB"); to.write(b, 0, r) }
+        while (true) { if (stopped()) throw IllegalStateException("已停止"); val r = from.read(b); if (r < 0) return n; n += r; if (n > most) throw IllegalStateException("过大，手机空间不足，或者超过了 2 GB"); to.write(b, 0, r) }
     }
     private fun room(dir: File) = minOf(BYTES, dir.usableSpace - SPARE)
     private fun folder(d: File) = check(d.isDirectory || d.mkdirs()) { "文件夹建不了：${d.name}" }
@@ -61,7 +61,7 @@ internal object Zips {
     /** 解到 parent 里的一个新文件夹，不碰已有的文件。出了任何问题，新文件夹整个去掉。 */
     fun unpack(zip: File, parent: File, title: String, stopped: () -> Boolean): Opened {
         // 中文 Windows 打的包，文件名常常不是 UTF-8
-        val z = try { open(zip) } catch (_: ZipException) { throw IllegalStateException("打不开，这不是压缩包，或者已经坏了") }
+        val z = try { open(zip) } catch (_: ZipException) { throw IllegalStateException("无法打开，这不是压缩包，或者已坏了") }
         z.use { val l = it.entries().toList().filter { e -> !e.isDirectory }; check(l.isNotEmpty()) { "压缩包是空的" }; check(l.size <= FILES) { "里面超过 $FILES 个文件" }
             val names = l.map { e -> name(e.name) ?: throw IllegalStateException("压缩包里有不安全的文件名：${e.name.take(60)}") }; check(names.map { n -> n.lowercase() }.toSet().size == names.size) { "压缩包里有重名的文件" }
             folder(parent); val dir = free(parent, name(title)?.substringAfterLast('/') ?: "压缩包"); check(dir.mkdir()) { "文件夹建不了：${dir.name}" }
@@ -98,7 +98,7 @@ internal class PluginFiles(private val host: Host) {
     fun close() { picked.clear(); room?.deleteRecursively(); room = null }
 
     /** 用户选过的文件；普通路径返回空。 */
-    fun mine(path: String): File? { if (!path.startsWith(HEAD)) return null; return picked[path.removePrefix(HEAD).substringBefore('/').toIntOrNull() ?: -1] ?: throw IllegalStateException("这个文件是上次运行时选的，已经不在了。再选一次，或者选完用 save 存下来") }
+    fun mine(path: String): File? { if (!path.startsWith(HEAD)) return null; return picked[path.removePrefix(HEAD).substringBefore('/').toIntOrNull() ?: -1] ?: throw IllegalStateException("这个文件是上次运行时选的，已不在了。再选一次，或者选完用 save 存下来") }
 
     private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
     private fun show(f: File) = f.path.replace("/storage/emulated/0/", "/sdcard/")
@@ -137,8 +137,8 @@ internal class PluginFiles(private val host: Host) {
         else -> null
     }
 
-    private fun words(f: File): String { check(f.isFile) { "没有这个文件：${f.name}" }; check(f.length() <= 800_000) { "文件太大，最多读 20 万字" }
-        return f.readText().removePrefix("\uFEFF").also { check('\u0000' !in it) { "这不是文字文件" }; check(it.length <= REPLY) { "文件太长，最多读 20 万字" } } }
+    private fun words(f: File): String { check(f.isFile) { "没有这个文件：${f.name}" }; check(f.length() <= 800_000) { "文件过大，最多读 20 万字" }
+        return f.readText().removePrefix("\uFEFF").also { check('\u0000' !in it) { "这不是文字文件" }; check(it.length <= REPLY) { "文件过长，最多读 20 万字" } } }
 
     private fun pick(o: JsonObject): JsonElement {
         val many = o.text("many") == "true"; val t = o["type"]

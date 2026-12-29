@@ -219,7 +219,7 @@ class UndoStore private constructor(private val root: File, private val runId: S
         val t = list.firstOrNull { it.id == taskId } ?: return "没有这个任务"
         if (taskId.startsWith("phone:")) return "请在手机文件原位操作中核对权限并撤回"
         if (t.undone) return "任务已撤回"
-        if (onlyPath != null && t.changes.any { it.path == onlyPath && it.back }) return "这个文件已经撤回过了"
+        if (onlyPath != null && t.changes.any { it.path == onlyPath && it.back }) return "这个文件已撤回过了"
         // 先核对整组选中的文件，避免改名两端只恢复一半。
         val selected = t.changes.filter { !it.back && (onlyPath == null || it.path == onlyPath) }
         for (c in selected) {
@@ -230,20 +230,20 @@ class UndoStore private constructor(private val root: File, private val runId: S
         }
         room()
         val now = try { selected.associate { c -> val f = File(c.path); c.path to if (f.isFile) saveObject(f).let { Change(c.path, it.first, f.length()) } else Change(c.path, null, 0L) } }
-            catch (_: Exception) { return "没能保存撤回前的样子，没有撤回" }
+            catch (_: Exception) { return "未能保存撤回前的样子，未撤回" }
         val msgs = ArrayList<String>(); var stop: String? = null
         for (c in selected) {
             val why = try { restore(c) } catch (e: Exception) { "恢复失败：" + File(c.path).name }
             if (why != null) { stop = why; break }
             c.back = true
-            msgs.add((if (c.hash == null) "已删掉新建的 " else "已恢复 ") + File(c.path).name)
+            msgs.add((if (c.hash == null) "已删除新建的 " else "已恢复 ") + File(c.path).name)
             val again = list.firstOrNull { it.id == group } ?: Task(group, System.currentTimeMillis(), "撤回前的样子", mutableListOf(), remote = t.remote).also { list.add(it) }
             // 恢复后的样子就是这一条的凭证；以前没有凭证的旧记录照旧不核对
             if (again.changes.none { it.path == c.path }) again.changes.add(now.getValue(c.path).also { if (c.post != null) it.post = if (c.hash == null) "missing" else "file:" + c.hash })
         }
         if (t.changes.all { it.back }) t.undone = true
         write(list)
-        if (stop != null) return stop + if (msgs.isEmpty()) "" else "。另外 ${msgs.size} 个已经恢复"
+        if (stop != null) return stop + if (msgs.isEmpty()) "" else "。另外 ${msgs.size} 个已恢复"
         msgs.joinToString("；").ifEmpty { "没有要恢复的" }
     }
 

@@ -149,7 +149,7 @@ fun ThemePicker() {
     val c = LocalContext.current
     var msg by remember { mutableStateOf("") }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) msg = if (Themes.setImage(c, uri)) "背景已换成你的图片" else "这张图读不了，换一张试试"
+        if (uri != null) msg = if (Themes.setImage(c, uri)) "背景已更换" else "该图片无法读取，请更换图片"
     }
     Text("主色", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -170,7 +170,7 @@ fun ThemePicker() {
         }, label = { Text(label) })
     }
     if (Themes.bg == "image") {
-        Text("图片上的底色：越浓字越清楚", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("图片底色浓度：越高文字越清晰", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Slider(Themes.dim, { Themes.setDim(c, it) }, valueRange = 0.3f..0.85f)
     }
     Text("图标", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
@@ -180,10 +180,10 @@ fun ThemePicker() {
     }
     var navPick by remember { mutableStateOf(-1) }
     val pickNav = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && navPick >= 0) msg = if (AgentAvatars.set(c, Themes.navKey(navPick), uri)) "底部图标已更换" else "这张图读不了"
+        if (uri != null && navPick >= 0) msg = if (AgentAvatars.set(c, Themes.navKey(navPick), uri)) "底部图标已更换" else "该图片无法读取"
         navPick = -1
     }
-    Text("点一个换成自己的图片，长按恢复", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("点击更换图片，长按恢复", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         for ((idx, label) in listOf(0 to "行动", 6 to "对话", 8 to "记录", 3 to "我的")) {
             Column(horizontalAlignment = Alignment.CenterHorizontally,
@@ -198,13 +198,13 @@ fun ThemePicker() {
         TextButton(onClick = {
             val s = Themes.export(Themes.accent, Themes.bg, Look.mode, Themes.iconStyle)
             (c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("FDS 主题", s))
-            msg = "已复制主题，发给朋友，对方在这里点「粘贴主题」就能用（不含你的图片）"
+            msg = "主题已复制，发送给他人后，对方可在此点击「粘贴主题」使用（不含您的图片）"
         }) { Text("分享主题") }
         TextButton(onClick = {
             val s = (c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
             val p = Themes.parse(s)
             msg = if (p == null) "剪贴板里没有 FDS 主题" else {
-                Themes.setAccent(c, p.accent); Themes.setBg(c, p.bg); Look.set(c, p.look); Themes.setIconStyle(c, p.icon); "已换上这套主题"
+                Themes.setAccent(c, p.accent); Themes.setBg(c, p.bg); Look.set(c, p.look); Themes.setIconStyle(c, p.icon); "主题已应用"
             }
         }) { Text("粘贴主题") }
     }

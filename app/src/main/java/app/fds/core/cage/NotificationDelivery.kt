@@ -93,7 +93,7 @@ internal object NotificationDelivery {
         // 看不见的字符写成 \\uXXXX，让用户看得到
         val all = args.toString().map { if (it.isISOControl() || it.category == CharCategory.FORMAT) "\\u%04X".format(it.code) else it.toString() }.joinToString("")
         return "AI 读过通知或个人信息，这一步可能把它保存或发送出去。请确认下面没有你不想带出去的信息。\n\n" + what.take(100) + "\n" + all.take(CARRY_MAX) +
-            if (all.length > CARRY_MAX) "\n……后面还有 ${all.length - CARRY_MAX} 字没有显示，不确定请拒绝。" else ""
+            if (all.length > CARRY_MAX) "\n…后面还有 ${all.length - CARRY_MAX} 字没有显示，不确定请拒绝。" else ""
     }
     private const val CARRY_MAX = 4000
     /** 确认弹窗里的勾选项。 */

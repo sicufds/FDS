@@ -30,7 +30,7 @@ class CheckpointTest {
         assertTrue(p.contains("用豆包生成一张图"))
         assertTrue(p.contains("第 1 步"))
         assertTrue(p.contains("不要重复"))
-        assertTrue(p.contains("先看一下现在手机停在哪"))
+        assertTrue(p.contains("先看现在手机停在哪"))
     }
 
     @Test fun noWarningWithoutSideEffects() {

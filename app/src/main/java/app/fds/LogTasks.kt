@@ -88,7 +88,7 @@ object LogTasks {
         var run = ArrayList<Task>()
         fun flush() {
             if (run.size == 1) out.add(run[0])
-            else if (run.size > 1) out.add(Task("闲聊 " + run.size + " 句：" + run.first().title.take(20) + "…", run.flatMap { it.entries }, run.toList()))
+            else if (run.size > 1) out.add(Task("对话 " + run.size + " 句：" + run.first().title.take(20) + "…", run.flatMap { it.entries }, run.toList()))
             run = ArrayList()
         }
         for (t in tasks) if (t.isChat) run.add(t) else { flush(); out.add(t) }
@@ -127,7 +127,7 @@ object LogTasks {
         return visible.take(160).ifBlank { "结果包含技术详情，展开查看" }
     }
 
-    enum class Outcome(val word: String) { DONE("已完成"), STOPPED("已停止"), FAILED("没成功"), OPEN("没做完") }
+    enum class Outcome(val word: String) { DONE("已完成"), STOPPED("已停止"), FAILED("未成功"), OPEN("未完成") }
 
     /** 结果只按日志里写的判断：有回复算完成，停止、连不上、超限各归各的，没有回复就是没做完。 */
     fun outcome(t: Task): Outcome = t.result.let { r -> when {
@@ -154,10 +154,10 @@ object LogTasks {
     /** 一行小结。 */
     fun summary(t: Task): String = listOfNotNull(
         "用时 " + duration(t.seconds),
-        if (t.plugin.isEmpty()) "问 AI " + t.asks + " 次" else null,
-        if (t.calls > 0) "动手 " + t.calls + " 次" else null,
+        if (t.plugin.isEmpty()) "AI 请求 " + t.asks + " 次" else null,
+        if (t.calls > 0) "操作 " + t.calls + " 次" else null,
         if (t.fails > 0) "失败 " + t.fails + " 次" else null,
-        if (t.approvals > 0) "等你批准 " + t.approvals + " 次" else null
+        if (t.approvals > 0) "等待确认 " + t.approvals + " 次" else null
     ).joinToString(" · ")
 
     /** 用大白话指出可疑的地方（不问 AI，只看日志里的规律）。 */
@@ -168,15 +168,15 @@ object LogTasks {
         val reqs = t.entries.filter { it.text.contains("AI 请求：") }.map { it.text.substringAfter("AI 请求：").trim() }
         reqs.groupingBy { it }.eachCount().filter { it.value >= 3 && !it.key.startsWith("screen.read") && !it.key.startsWith("screen.elements") && !it.key.startsWith("screen.wait") }
             .entries.sortedByDescending { it.value }.take(3)
-            .forEach { out.add("同一个动作做了 " + it.value + " 次：" + it.key.take(60)) }
+            .forEach { out.add("同一操作执行 " + it.value + " 次：" + it.key.take(60)) }
         val failTexts = t.entries.filter { it.text.contains(" → 失败") }.map { it.text.substringAfter(" → 失败").trim() }
         failTexts.groupingBy { it }.eachCount().filter { it.value >= 2 }.entries.sortedByDescending { it.value }.take(2)
-            .forEach { out.add("同样的失败出现 " + it.value + " 次：" + it.key.take(60)) }
-        if (t.asks >= 40) out.add("问了 AI " + t.asks + " 次，这件事可能绕了远路")
-        if (t.entries.any { it.text.startsWith("［提问官］") } || t.entries.any { it.text.startsWith("AI 议会") }) out.add("这次走了方案/议会，开头多花了些时间和用量")
-        if (t.result == "已停止") out.add("任务被停止了，没有正常做完")
-        else if (t.result.startsWith("连接 AI 失败")) out.add("连不上 AI")
-        else if (t.result.startsWith("任务跑了太久") || t.result.startsWith("已达到最大步数")) out.add("到了时间或步数上限")
+            .forEach { out.add("相同失败出现 " + it.value + " 次：" + it.key.take(60)) }
+        if (t.asks >= 40) out.add("AI 请求 " + t.asks + " 次，执行路径可能不够直接")
+        if (t.entries.any { it.text.startsWith("［提问官］") } || t.entries.any { it.text.startsWith("AI 议会") }) out.add("本次使用了方案或议会，前期耗时和用量较高")
+        if (t.result == "已停止") out.add("任务被停止，未正常完成")
+        else if (t.result.startsWith("连接 AI 失败")) out.add("无法连接 AI")
+        else if (t.result.startsWith("任务跑了太久") || t.result.startsWith("已达到最大步数")) out.add("已达到时间或步数上限")
         return out
     }
 
@@ -189,7 +189,7 @@ object LogTasks {
         if (t.result.isNotEmpty()) append("结果：").append(t.result.take(300)).append('\n')
         if (t.usage.isNotEmpty()) append(t.usage).append('\n')
         val h = hints(t)
-        if (h.isNotEmpty()) { append("可疑的地方：\n"); h.forEach { append("  · ").append(it).append('\n') } }
+        if (h.isNotEmpty()) { append("待核查事项：\n"); h.forEach { append("  · ").append(it).append('\n') } }
         append("\n—— 详细过程 ——\n")
         t.entries.forEach { append(it.toString()).append('\n') }
     }

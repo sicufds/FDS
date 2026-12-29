@@ -28,7 +28,7 @@ class FdsApp : Application() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
-                log.add("【闪退】" + error.javaClass.name + ": " + (error.message ?: "") + " @ " +
+                log.add("【异常退出】" + error.javaClass.name + ": " + (error.message ?: "") + " @ " +
                     (error.stackTrace.take(4).joinToString(" | ")))
             } catch (e: Throwable) {
                 // nothing more can be done

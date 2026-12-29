@@ -17,7 +17,7 @@ internal object WebHop {
         if (u.protocol != "http" && u.protocol != "https") throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "只支持 http/https")
         if (u.host.isNullOrEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "网址没有主机名")
         if (!app.fds.CageRuntime.siteAllowed(u.host))
-            throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "用户禁止该智能体访问 ${u.host}，没有继续。不要换其他方式访问。")
+            throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "用户禁止该智能体访问 ${u.host}，未继续。不要换其他方式访问。")
         val addrs = try { InetAddress.getAllByName(u.host) } catch (e: Exception) {
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "找不到这个网站（可能没网）")
         }
@@ -28,7 +28,7 @@ internal object WebHop {
     fun next(from: URL, location: String?): URL {
         val to = try { URL(from, location ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "重定向失败")) }
             catch (e: java.net.MalformedURLException) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "重定向地址无效") }
-        if (!CageTarget.hop(from, to)) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "网站要跳转到不安全的地址，没有继续：" + to.toExternalForm().take(200))
+        if (!CageTarget.hop(from, to)) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "网站要跳转到不安全的地址，未继续：" + to.toExternalForm().take(200))
         check(to)
         return to
     }
@@ -46,6 +46,6 @@ internal object WebHop {
             val loc = c.getHeaderField("Location"); c.disconnect()
             u = next(u, loc)
         }
-        throw ToolException(ErrorCodes.EXECUTION_FAILED, "重定向太多次")
+        throw ToolException(ErrorCodes.EXECUTION_FAILED, "重定向过多次")
     }
 }

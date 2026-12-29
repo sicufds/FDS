@@ -46,12 +46,12 @@ object Skills {
     /** 校验模型给的技能。返回问题（null = 通过）。 */
     fun check(spec: JsonObject, original: String): String? {
         val match = str(spec, "match")
-        if (match.isEmpty() || match.length > 400) return "匹配规则为空或太长"
+        if (match.isEmpty() || match.length > 400) return "匹配规则为空或过长"
         if (Regex("[+*}]\\)[+*{]").containsMatchIn(match) || match.count { it == '{' } > 4) return "匹配规则里有嵌套重复，可能卡死"
         val p = try { Pattern.compile(match) } catch (e: Exception) { return "匹配规则写错了" }
         val names = slotNames(match)
         val slots = slotsOf(spec)
-        if (names.toSet() != slots.keys) return "匹配规则里的槽位和 slots 对不上"
+        if (names.toSet() != slots.keys) return "匹配规则中的槽位和 slots 对不上"
         if (slots.values.any { it !in SLOT_TYPES }) return "槽位类型只能是 int/number/word/text"
         if (extract(p, names, slots, original) == null) return "匹配规则匹配不了用户原话"
         val pos = list(spec, "pos")

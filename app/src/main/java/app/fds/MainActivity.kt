@@ -243,7 +243,7 @@ fun HomeScreen(
             onDismissRequest = { app.fds.Changelog.markSeen(context); noteEntry = null },
             title = { Text("更新公告 · v" + e.version) },
             text = { Column(modifier = Modifier.verticalScroll(rememberScrollState())) { e.lines.forEach { Text("· $it", style = MaterialTheme.typography.bodyMedium) } } },
-            confirmButton = { TextButton(onClick = { app.fds.Changelog.markSeen(context); noteEntry = null }) { Text("知道了") } },
+            confirmButton = { TextButton(onClick = { app.fds.Changelog.markSeen(context); noteEntry = null }) { Text("确定") } },
             dismissButton = { TextButton(onClick = { app.fds.Changelog.markSeen(context); noteEntry = null; showAllNotes = true }) { Text("历史公告") } }
         )
     }
@@ -464,7 +464,7 @@ fun HomeScreen(
             // 后台还在做上一个任务：不要再开新的，也不要把它当成失败
             aiRunning = true
             if (lastTask.isEmpty()) lastTask = runner.currentGoal
-            android.widget.Toast.makeText(context, "AI 还在做：" + runner.currentGoal.take(30) + "。看“执行中”卡片，或先停止它", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, "AI 正在执行：" + runner.currentGoal.take(30) + "。请查看「执行中」卡片，或先停止任务", android.widget.Toast.LENGTH_LONG).show()
             return false
         }
         if (provider != null) runner.relayTo = provider
@@ -685,7 +685,7 @@ fun HomeScreen(
             else if (shownTab == 6 && !chatOpen) ChatListPage(busy = aiRunning, onOpen = { id ->
                 val fa = context.applicationContext as FdsApp
                 if (id == Characters.activeId(prefs) || Characters.switch(fa, id)) chatOpen = true
-                else done(context, "另一个智能体正在执行任务，做完或停止后再打开这个")
+                else done(context, "其他智能体正在执行任务，请在完成或停止后打开")
             }, onOpenGroup = { gid -> groupOpen = gid })
             else if (shownTab == 6) ChatPage(aiRunning, lastTask, aiAnswer, modelReady,
                 onSend = { t -> runAi(t) }, onStop = { runner.cancel() }, onOpenWork = { tab = 0 },
@@ -739,12 +739,12 @@ fun HomeScreen(
                             Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(u.goal.take(80), style = Type.bodyStrong)
                                 Text(
-                                    "做到第 ${u.count} 步 · " + (if (u.paused) "暂停中" else "被中断了") + (if (u.by.isNotBlank()) " · 上次用的：" + u.by else ""),
+                                    "已完成 ${u.count} 步 · " + (if (u.paused) "已暂停" else "已中断") + (if (u.by.isNotBlank()) " · 上次使用：" + u.by else ""),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 val risky = app.fds.Checkpoint.sideEffects(u)
-                                if (risky.isNotEmpty()) Text("已做过的有副作用的步骤：" + risky.size + " 个，继续时不会重复", style = MaterialTheme.typography.bodySmall)
-                                if (u.pending.isNotBlank()) Text("中断时正在执行：" + u.pending + "。不确定是否完成，继续时会先检查，不直接重做。", style = MaterialTheme.typography.bodySmall)
+                                if (risky.isNotEmpty()) Text("已执行且不可重复的步骤：" + risky.size + " 个，继续时不会重复执行", style = MaterialTheme.typography.bodySmall)
+                                if (u.pending.isNotBlank()) Text("中断时正在执行：" + u.pending + "。完成状态未知，继续时将先检查，不直接重做。", style = MaterialTheme.typography.bodySmall)
                                 val confirm = rememberConfirm()
                                 var undoMsg by remember(u) { mutableStateOf("") }
                                 var undoTick by remember(u) { mutableStateOf(0) }
@@ -763,15 +763,15 @@ fun HomeScreen(
                                     SmallAction("继续") { resumeTask() }
                                     var relayMenu by remember { mutableStateOf(false) }
                                     Box {
-                                        SmallAction("换个 AI") { relayMenu = true }
+                                        SmallAction("更换 AI") { relayMenu = true }
                                         DropdownMenu(expanded = relayMenu, onDismissRequest = { relayMenu = false }) {
                                             // 只列出能用的：填过 Key 的云端服务，和已选好的本地模型
                                             val targets = Providers.ALL.filter { it.id != Providers.CUSTOM && core.keyVault.hasKey(Providers.slot(it.id)) }
                                                 .map { it.id to it.name } +
                                                 (if (app.fds.local.LocalModels.selectedFile(context) != null) listOf("local" to "本地模型") else emptyList())
-                                            if (targets.isEmpty()) DropdownMenuItem(text = { Text("还没有可用的 AI，请先在“模型”页设置") }, onClick = { relayMenu = false })
+                                            if (targets.isEmpty()) DropdownMenuItem(text = { Text("没有可用的 AI，请先在「模型」页设置") }, onClick = { relayMenu = false })
                                             for ((id, name) in targets) {
-                                                DropdownMenuItem(text = { Text(name + if (name == u.by) "（上次用的）" else "") }, onClick = {
+                                                DropdownMenuItem(text = { Text(name + if (name == u.by) "（上次使用）" else "") }, onClick = {
                                                     relayMenu = false
                                                     resumeTask(id, name)
                                                 })
@@ -817,15 +817,15 @@ fun HomeScreen(
             fun open(i: Intent) = context.startActivity(i)
             val pkg = Uri.parse("package:" + context.packageName)
             SkinCard {
-                SkinLink("$count 项能力需要系统权限", value = if (showPerms) "收起" else "去开启", first = true, arrow = !showPerms, waiting = true) { showPerms = !showPerms }
+                SkinLink("$count 项能力需要系统权限", value = if (showPerms) "收起" else "前往开启", first = true, arrow = !showPerms, waiting = true) { showPerms = !showPerms }
                 if (showPerms) {
                     if (needA11y) SkinLink("无障碍服务", "读屏与点击") { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                    if (needOverlay) SkinLink("悬浮窗", "显示授权弹窗、网页版 AI 和悬浮球") { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)) }
+                    if (needOverlay) SkinLink("悬浮窗", "显示授权窗口、网页版 AI 和悬浮球") { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)) }
                     if (needWrite) SkinLink("修改系统设置", "调节亮度") { open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, pkg)) }
-                    if (needDnd) SkinLink("勿扰权限", "开关勿扰模式") { open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                    if (needDnd) SkinLink("勿扰权限", "控制勿扰模式") { open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
                     if (needNotif) SkinLink("通知使用权", "读取通知") { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                     SkinLine()
-                    Text("开启后回到 FDS，这里会自动刷新。刚更新过版本而截图识别不可用时，请把无障碍服务关闭后重新打开。", Modifier.padding(16.dp), style = Type.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("开启后返回 FDS，状态会自动刷新。更新版本后如截图识别不可用，请关闭并重新开启无障碍服务。", Modifier.padding(16.dp), style = Type.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -856,7 +856,7 @@ fun HomeScreen(
                             // 1.9.48：终端在底栏已经有了，这里只留「详情」
                             TextButton(onClick = { tab = 5 }) { Text("详情") }
                         }
-                        if (lastTask.isNotEmpty()) Text("你：" + ChatView.userText(lastTask).take(80), style = Type.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (lastTask.isNotEmpty()) Text("用户：" + ChatView.userText(lastTask).take(80), style = Type.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (aiAnswer.isNotEmpty()) {
                             ThoughtTimeline(done = true)
                             if (lastTask.contains("【专注台】")) BenchPreview(aiRunning)
@@ -888,7 +888,7 @@ fun HomeScreen(
                                     else activeProject.steps.count { it.status == "done" }.toString() + "/" + activeProject.steps.size + " 步",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
-                            TextButton(enabled = modelReady, onClick = { runAi(Projects.continuePrompt(activeProject)) }) { Text("接着做") }
+                            TextButton(enabled = modelReady, onClick = { runAi(Projects.continuePrompt(activeProject)) }) { Text("继续执行") }
                         }
                     }
                     if (!aiRunning) {
@@ -910,7 +910,7 @@ fun HomeScreen(
                 }
 
                 1 -> {
-                    PageHeader("收集箱与规范卡", "给 AI 的文件，和 AI 写代码前要读的规范卡", "curious")
+                    PageHeader("收集箱与规范卡", "提供给 AI 的文件，以及 AI 编写代码前读取的规范卡", "curious")
                     TextButton(onClick = { up() }) { Text("‹ 返回") }
                     InboxScreen(busy = aiRunning) { t -> if (runAi(t)) tab = 0 }
                 }

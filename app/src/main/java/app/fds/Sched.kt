@@ -121,10 +121,10 @@ object Sched {
 
     /** FDS 重新启动、手机开机时，每一条该变成什么样。 */
     internal fun afterRestart(t: SchedTask, now: Long): SchedTask = when {
-        t.begun > 0 -> failed(t, "做到一半 FDS 被系统关掉了，没有自动重做", now)
+        t.begun > 0 -> failed(t, "执行过程中 FDS 被系统关闭，未自动重试", now)
         !t.enabled -> t
         t.at <= 0 -> t.copy(at = nextTime(t, now))
-        tooLate(t, now) -> failed(t, "到点时手机关着，或 FDS 没在运行，错过了", now)
+        tooLate(t, now) -> failed(t, "预定时间手机关机或 FDS 未运行，任务未执行", now)
         // 可能换了时区，重新算；马上就到的不动，免得跳到明天
         t.at - now >= SOON -> t.copy(at = nextTime(t, now))
         else -> t
@@ -185,7 +185,7 @@ object Sched {
         val now = System.currentTimeMillis()
         if (!t.enabled || t.begun > 0) return
         if (t.at > now + SOON) { arm(app, id); return }
-        if (tooLate(t, now)) return miss(app, id, "到点后手机一直在做别的事，没轮到它")
+        if (tooLate(t, now)) return miss(app, id, "预定时间后手机持续执行其他任务，未能执行")
         val wf = if (t.text.startsWith(Workflows.SCHED_TAG)) Workflows.load(app).firstOrNull { it.schedId == id } else null
         var answer: String? = null
         val no = try {
@@ -198,15 +198,15 @@ object Sched {
                 if (wf != null) WorkflowRuns.begin(app, wf)
             }) { answer = it }
         } catch (e: Throwable) {
-            app.log.add("定时任务出错：" + (e.message ?: e.javaClass.simpleName)); answer = "出错了，已停止"; null
+            app.log.add("定时任务出错：" + (e.message ?: e.javaClass.simpleName)); answer = "发生错误，已停止"; null
         }
         if (no != null) {
             if (!no.later) return miss(app, id, no.why)
-            app.log.add("定时任务先等一等：" + no.why + "，十分钟后再试"); setAt(app, id, now + WAIT)
+            app.log.add("定时任务等待中：" + no.why + "，十分钟后再试"); setAt(app, id, now + WAIT)
             return
         }
         val said = answer.orEmpty()
-        if (WorkflowRuns.isFailureAnswer(said)) editOne(app, id) { failed(it, "没做成：" + said.ifBlank { "AI 没有回答" }.take(80), System.currentTimeMillis()) }
+        if (WorkflowRuns.isFailureAnswer(said)) editOne(app, id) { failed(it, "执行失败：" + said.ifBlank { "AI 未返回内容" }.take(80), System.currentTimeMillis()) }
         else editOne(app, id) { if (it.daily) it.copy(begun = 0) else null }
         live = 0; arm(app, id)
         if (wf != null) WorkflowRuns.onTaskDone(said) else notify(app, t, said)
@@ -214,7 +214,7 @@ object Sched {
 
     private fun miss(app: FdsApp, id: Int, why: String) {
         val t = editOne(app, id) { failed(it, why, System.currentTimeMillis()) } ?: return
-        arm(app, id); app.log.add("定时任务没做：" + t.text + "（" + why + "）"); notify(app, t, "这次没做：$why")
+        arm(app, id); app.log.add("定时任务未执行：" + t.text + "（" + why + "）"); notify(app, t, "本次未执行：$why")
     }
 
     private fun notify(app: Context, t: SchedTask, answer: String) {

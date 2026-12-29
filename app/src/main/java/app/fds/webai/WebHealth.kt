@@ -7,7 +7,7 @@ object WebHealth {
     class Result(val ok: Boolean, val report: String)
 
     private const val PROBE = "你现在是手机助手的大脑。可用工具：calc_eval(expr:string) — 计算算式。" +
-        "要用工具时，这一轮只输出一行：<tool_call>{\"name\":\"工具名\",\"arguments\":{参数}}</tool_call>，不要别的字，我会把结果发给你。" +
+        "要用工具时，这一轮只输出一行：<tool_call>{\"name\":\"工具名\",\"arguments\":{参数}}</tool_call>，不要其他字，我会把结果发给你。" +
         "现在请用 calc_eval 算 7*6。"
 
     /** 纯逻辑：回复里能不能解析出 calc_eval 调用。 */
@@ -32,7 +32,7 @@ object WebHealth {
     }
 
     private fun hint(st: String) = when (st) {
-        "NEED_LOGIN" -> "需要先登录（点“打开网页（登录）”）"
+        "NEED_LOGIN" -> "需要先登录（点击“打开网页（登录）”）"
         "NEED_HUMAN" -> "网页要求人工验证"
         "LIMIT" -> "额度用完或太频繁"
         else -> ""

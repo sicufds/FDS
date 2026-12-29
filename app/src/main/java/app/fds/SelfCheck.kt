@@ -30,41 +30,41 @@ import kotlinx.serialization.json.JsonObject
  */
 object Capabilities {
     val CAN = listOf(
-        "读写、整理、批量处理手机和工作区里的文件；改之前自动备份，可一键撤回",
-        "读屏幕、点按、滑动、输入，在别的 App 里替你操作（需要开启无障碍）",
-        "写代码并在手机上运行 Python；处理 Excel、Word、PDF、压缩包",
-        "联网搜索、读网页；自己去找并调用网上免费的开源工具（如 Hugging Face）",
-        "拉取、修改、推送 GitHub 项目，等云端构建，失败自己读报错修",
-        "任务中断后续做；不确定是否已执行的步骤先检查、不直接重做",
-        "外部 AI（如 Claude）通过「外部 AI 连接」使用同一套工具和安全闸",
-        "钥匙钱包：多家 AI、多把钥匙，自己选用哪把"
+        "读写、整理和批量处理手机与工作区文件；修改前自动备份，可一键撤回",
+        "读取屏幕、点击、滑动、输入，在其他应用中代为操作（需开启无障碍）",
+        "编写代码并在本机运行 Python；处理 Excel、Word、PDF、压缩包",
+        "联网搜索、读取网页；查找并调用免费的在线开源工具（如 Hugging Face）",
+        "拉取、修改、推送 GitHub 项目，等待云端构建，失败时自动读取报错并修复",
+        "任务中断后可继续；无法确认是否已执行的步骤先检查，不直接重做",
+        "外部 AI（如 Claude）可通过「外部 AI 连接」使用相同的工具和安全机制",
+        "密钥管理：支持多个 AI 服务商和多个密钥，自由切换"
     )
     val NEVER = listOf(
-        "付款、转账、输入密码或验证码：安全闸一律拦下",
-        "银行、支付类 App：不碰",
-        "替你在社交账号上发送或发布：只填好内容，发送键由你按",
-        "撤回已经发出去的内容、在别的 App 里已完成的操作：做不到，撤回只管文件"
+        "付款、转账、输入密码或验证码：一律拦截",
+        "银行、支付类应用：不访问",
+        "在社交账号中代为发送或发布：仅填写内容，由您点击发送",
+        "撤回已发送的内容或其他应用中的操作：不支持，仅支持撤回文件"
     )
     val PREVIEW = listOf(
-        "手机本地模型：不联网不花钱，但能力弱，只适合闲聊和简单事",
-        "网页版 AI 当大脑：要登录，速度慢，网页改版就可能失效",
-        "AI 团队 / AI 议会（多家 AI 分工）：能用，效果不稳定",
+        "本地模型：不联网、不产生费用，但能力有限，仅适合对话和简单任务",
+        "网页版 AI：需登录，速度较慢，网页改版后可能失效",
+        "AI 团队 / AI 议会（多个 AI 分工）：可用，效果不稳定",
         "陪伴模式",
-        "依赖外部开源工具的任务（图片转 3D、去背景等）：成败取决于工具当天是否在线"
+        "依赖外部开源工具的任务（图片转 3D、去除背景等）：结果取决于工具当时是否可用"
     )
 }
 
 @Composable
 fun CapabilityPanel(onOpen: (String) -> Unit = {}) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("FDS 能做什么", style = MaterialTheme.typography.titleMedium)
-        Text("如实写：做得到的、不会做的、还在预览的。", style = MaterialTheme.typography.bodySmall)
+        Text("FDS 功能说明", style = MaterialTheme.typography.titleMedium)
+        Text("列出已支持、不支持及预览中的功能。", style = MaterialTheme.typography.bodySmall)
         CapabilityStatusSection(onOpen)
-        Text("✓ 能做", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Text("✓ 已支持", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         for (s in Capabilities.CAN) Text("• " + s, style = MaterialTheme.typography.bodySmall)
-        Text("✕ 不做 / 做不到", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+        Text("✕ 不支持", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
         for (s in Capabilities.NEVER) Text("• " + s, style = MaterialTheme.typography.bodySmall)
-        Text("◐ 预览（能用，但还不稳）", style = MaterialTheme.typography.titleSmall)
+        Text("◐ 预览（可用，尚不稳定）", style = MaterialTheme.typography.titleSmall)
         for (s in Capabilities.PREVIEW) Text("• " + s, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -79,7 +79,7 @@ object SelfCheck {
         val del = g.judge("fs.delete", none, "删除 Download/a.txt", false, false).decision == TrustGate.Decision.ASK
         val ask = g.judge("web.ask_ai", none, "问：余额和密码规则", true, true).decision == TrustGate.Decision.AUTO
         val ok = pay && del && ask
-        return Item("安全闸", ok, if (ok) "付钱会拦、删除会问、查资料不误拦" else "自测没通过（付钱拦截=$pay 删除询问=$del 查资料放行=$ask），请反馈")
+        return Item("安全机制", ok, if (ok) "付款拦截、删除确认、资料查询判断正常" else "自检未通过（付款拦截=$pay 删除确认=$del 查询放行=$ask），请反馈")
     }
 
     fun run(c: Context): List<Item> {
@@ -90,36 +90,36 @@ object SelfCheck {
         if (src == "cloud") {
             val p = prefs.getString("provider", "deepseek") ?: "deepseek"
             val has = try { KeyVault(c).hasKey(Providers.slot(p)) } catch (e: Throwable) { false }
-            out.add(Item("AI 钥匙", has, Providers.byId(p).name + if (has) " 已保存（能否连通请在钱包里查余额或跑一次任务）" else " 还没有钥匙", if (has) "" else "wallet"))
-        } else out.add(Item("AI 接入", true, if (src == "web") "用的是网页版 AI" else "用的是手机本地模型"))
+            out.add(Item("AI 密钥", has, Providers.byId(p).name + if (has) " 已保存（连接状态可在密钥管理中查询余额或执行任务验证）" else " 没有密钥", if (has) "" else "wallet"))
+        } else out.add(Item("AI 接入", true, if (src == "web") "使用网页版 AI" else "使用本地模型"))
         // 读屏
         val a11y = try { app.fds.tools.screen.A11yHealth.state(c) } catch (e: Throwable) { "off" }
-        out.add(Item("读屏幕与点按（无障碍）", a11y == app.fds.tools.screen.A11yHealth.OK,
-            when (a11y) { app.fds.tools.screen.A11yHealth.OK -> "正常"; app.fds.tools.screen.A11yHealth.BROKEN -> "开关开着但服务停了，关掉再打开"; else -> "没开启：AI 不能操作别的 App" },
+        out.add(Item("读取屏幕与点击（无障碍）", a11y == app.fds.tools.screen.A11yHealth.OK,
+            when (a11y) { app.fds.tools.screen.A11yHealth.OK -> "正常"; app.fds.tools.screen.A11yHealth.BROKEN -> "开关已开启但服务已停止，请关闭后重新开启"; else -> "未开启：AI 无法操作其他应用" },
             if (a11y == app.fds.tools.screen.A11yHealth.OK) "" else "a11y"))
         // 悬浮窗（确认框、左上角提示要用）
         val overlay = Settings.canDrawOverlays(c)
-        out.add(Item("悬浮窗（确认框和执行提示）", overlay, if (overlay) "正常" else "没授予：在别的 App 里时看不到确认框", if (overlay) "" else "overlay"))
+        out.add(Item("悬浮窗（确认窗口和执行提示）", overlay, if (overlay) "正常" else "未授予：在其他应用中无法显示确认窗口", if (overlay) "" else "overlay"))
         // 文件读写
         val fileOk = try {
             val f = java.io.File(c.filesDir, "code_ws/files/.selfcheck")
             f.parentFile?.mkdirs(); f.writeText("ok"); val r = f.readText() == "ok"; f.delete(); r
         } catch (e: Throwable) { false }
-        out.add(Item("工作区文件读写", fileOk, if (fileOk) "正常" else "写不进去，可能存储满了"))
+        out.add(Item("工作区文件读写", fileOk, if (fileOk) "正常" else "写入失败，存储空间可能已满"))
         // 撤回备份空间
         val free = try { UndoLog.freeBytes(c) } catch (e: Throwable) { 0L }
         val gb = free / (1024.0 * 1024 * 1024)
-        out.add(Item("撤回备份", free > 1024L * 1024 * 1024, String.format("手机剩 %.1f GB", gb) + if (free > 1024L * 1024 * 1024) "，改文件前能正常备份" else "，不到 1GB：大文件不再备份，改动可能撤不回"))
+        out.add(Item("撤回备份", free > 1024L * 1024 * 1024, String.format("剩余 %.1f GB", gb) + if (free > 1024L * 1024 * 1024) "，修改文件前可正常备份" else "，不足 1 GB：大文件不再备份，改动可能无法撤回"))
         // 安全闸
         out.add(gate())
         // 断点
         val cp = try { Checkpoint.load(prefs) } catch (e: Throwable) { null }
-        out.add(Item("任务断点", true, if (cp == null) "没有做到一半的任务" else "有一个没做完的任务，在「行动」页可以继续或撤回"))
+        out.add(Item("任务断点", true, if (cp == null) "没有未完成的任务" else "有一个未完成的任务，可在「行动」页继续或撤回"))
         // 1.9.106 界面流畅度：最近一天里界面卡住超过 0.8 秒的次数和位置
         val day = System.currentTimeMillis() - 24 * 3600_000L
         val stalls = try { StallWatch.recent(c).filter { it.first > day } } catch (e: Throwable) { emptyList() }
-        out.add(Item("界面流畅度", stalls.isEmpty(), if (stalls.isEmpty()) "最近一天没有明显卡住" else
-            "最近一天卡住 " + stalls.size + " 次，最长 " + stalls.maxOf { it.second } + " 毫秒。最近一次卡在：" + stalls.last().third.take(120) + "。截图发给开发者能快速定位"))
+        out.add(Item("界面流畅度", stalls.isEmpty(), if (stalls.isEmpty()) "近一天无明显卡顿" else
+            "近一天卡顿 " + stalls.size + " 次，最长 " + stalls.maxOf { it.second } + " 毫秒。最近一次位置：" + stalls.last().third.take(120) + "。可截图发送给开发者定位"))
         // 外部 AI 连接（只报告）
         out.add(Item("外部 AI 连接", true, try { app.fds.relay.relaySummary(c) } catch (e: Throwable) { "未知" }))
         return out
@@ -145,9 +145,9 @@ fun SelfCheckPanel() {
                     Text(it.detail, style = MaterialTheme.typography.bodySmall)
                 }
                 when (it.fix) {
-                    "wallet" -> TextButton(onClick = { wallet = true }) { Text("去添加") }
-                    "a11y" -> TextButton(onClick = { try { app.fds.tools.screen.A11yHealth.openSettings(c) } catch (e: Throwable) { } }) { Text("去开启") }
-                    "overlay" -> TextButton(onClick = { try { c.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Throwable) { } }) { Text("去授予") }
+                    "wallet" -> TextButton(onClick = { wallet = true }) { Text("前往添加") }
+                    "a11y" -> TextButton(onClick = { try { app.fds.tools.screen.A11yHealth.openSettings(c) } catch (e: Throwable) { } }) { Text("前往开启") }
+                    "overlay" -> TextButton(onClick = { try { c.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Throwable) { } }) { Text("前往授予") }
                 }
             }
         }
@@ -158,7 +158,7 @@ fun SelfCheckPanel() {
                 Text("AI 能力测试", style = MaterialTheme.typography.bodyMedium)
                 Text(remember(bench) { Bench.lastLine(c) }, style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(onClick = { bench = true }) { Text("去测试") }
+            TextButton(onClick = { bench = true }) { Text("前往测试") }
         }
     }
     PopPanel(visible = bench, onDismiss = { bench = false }) { BenchPanel() }
@@ -191,6 +191,6 @@ object ClaimCheck {
     fun note(c: Context, answer: String): String {
         val m = try { missing(c, answer) } catch (e: Throwable) { emptyList() }
         if (m.isEmpty()) return ""
-        return "\n\n⚠ FDS 核对：AI 提到的这些文件实际不存在：" + m.joinToString("、") + "。请不要当作已完成，可以点「换个方法再试」或让它重新生成。"
+        return "\n\n⚠ FDS 核对：AI 提到的这些文件实际不存在：" + m.joinToString("、") + "。请勿视为已完成，可点击「更换方法重试」或要求重新生成。"
     }
 }

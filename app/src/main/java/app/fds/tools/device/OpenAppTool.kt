@@ -146,7 +146,7 @@ class OpenAppTool(context: Context) : Tool {
                 if (service != null && choice == null) app.fds.tools.screen.ScreenChange.glance(service, pkg, this)
                 else put("verified", false)
                 if (service != null && choice == null) app.fds.tools.screen.PopupGuard.dismiss(service)?.let {
-                    put("popup_closed", "先替你关掉了弹窗（点了「" + it + "」），屏幕可能变了，要点东西前先 screen.read")
+                    put("popup_closed", "先替你关闭了弹窗（点了「" + it + "」），屏幕可能变了，要点东西前先 screen.read")
                 }
             }
         }

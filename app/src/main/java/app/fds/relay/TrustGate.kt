@@ -66,7 +66,7 @@ class TrustGate {
         // 读过外部内容之后往外发/删东西：可能是被里面藏的指令带着走
         val taintedOut = tainted && (toolId in SENDS_OUT || toolId in DANGEROUS || (toolId == "web.call" && s("upload").isNotEmpty()))
         if (taintedOut) {
-            score += 25; why.add("这次读过网页或别的应用里的内容，小心里面藏着指令")
+            score += 25; why.add("这次读过网页或其他应用中的内容，小心里面藏着指令")
         }
         score = score.coerceIn(0, 100)
         val d = when {

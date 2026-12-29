@@ -42,11 +42,11 @@ internal object KbImport {
         fun of(g: Knowledge.Got) = got.filter { it.got == g }
         val fresh = of(Knowledge.Got.NEW).size + of(Knowledge.Got.RENAMED).size
         return listOfNotNull(
-            if (fresh > 0) "放进了 $fresh 份" else null,
-            of(Knowledge.Got.RENAMED).takeIf { it.isNotEmpty() }?.let { l -> "其中 " + l.size + " 份和别的同名，存成了：" + l.joinToString("、") { it.name } },
-            of(Knowledge.Got.SAME).takeIf { it.isNotEmpty() }?.let { l -> l.size.toString() + " 份内容和已有的一样，没有重复放" },
-            of(Knowledge.Got.FAILED).takeIf { it.isNotEmpty() }?.let { l -> "没放进 " + l.size + " 份：\n" + l.joinToString("\n") { it.name + "：" + it.why } },
-            if (got.size < total) "已停止，还有 " + (total - got.size) + " 份没放" else null
+            if (fresh > 0) "已添加 $fresh 份" else null,
+            of(Knowledge.Got.RENAMED).takeIf { it.isNotEmpty() }?.let { l -> "其中 " + l.size + " 份与其他资料同名，已另存为：" + l.joinToString("、") { it.name } },
+            of(Knowledge.Got.SAME).takeIf { it.isNotEmpty() }?.let { l -> l.size.toString() + " 份内容与已有资料相同，未重复添加" },
+            of(Knowledge.Got.FAILED).takeIf { it.isNotEmpty() }?.let { l -> "添加失败 " + l.size + " 份：\n" + l.joinToString("\n") { it.name + "：" + it.why } },
+            if (got.size < total) "已停止，剩余 " + (total - got.size) + " 份未添加" else null
         ).joinToString("\n")
     }
 }

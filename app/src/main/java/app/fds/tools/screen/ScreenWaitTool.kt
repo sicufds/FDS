@@ -99,7 +99,7 @@ class ScreenWaitTool : Tool {
             put("waited_seconds", (System.currentTimeMillis() - start) / 1000)
             put("package", pkg)
             put("texts", buildJsonArray { for (t in texts.take(40)) add(t.take(80)) })
-            if (!met) put("note", "超时了，还没等到。可以再调用一次继续等，或先 screen.read 看看是不是卡住/需要用户处理（登录、付费、验证码）。")
+            if (!met) put("note", "超时了，尚未等到。可以再调用一次继续等，或先 screen.read 看看是不是卡住/需要用户处理（登录、付费、验证码）。")
         }
         return if (observed && clear) app.fds.core.cage.NotificationFrame.markClear(out) else out
     }

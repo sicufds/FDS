@@ -33,8 +33,8 @@ object HandWatch {
     /** 出现这几个字的结果不算失败，不计入「反复失败」。 */
     const val NOT_A_FAILURE = "这不算失败"
     const val BUSY = "用户的手正在用屏幕，这一步没有做，$NOT_A_FAILURE。可以先做不用碰屏幕的事，过几秒再试"
-    const val CUT = "做到一半被用户的手打断了，可能只做了一部分，$NOT_A_FAILURE。重新看一下屏幕再决定要不要接着做"
-    const val MOVED = "等用户的手离开时，画面已经变了，所以没有点，$NOT_A_FAILURE。重新看一下屏幕再接着做"
+    const val CUT = "做到一半被用户的手打断了，可能只做了一部分，$NOT_A_FAILURE。重新看屏幕再决定要不要接着做"
+    const val MOVED = "等用户的手离开时，画面已变了，所以没有点，$NOT_A_FAILURE。重新看屏幕再接着做"
     private const val WAIT = 10_000L
     private const val IDLE = 60_000L
     private val clock = HandClock()

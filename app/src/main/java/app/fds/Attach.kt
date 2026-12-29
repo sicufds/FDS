@@ -39,7 +39,7 @@ internal class Attachments {
     var files by mutableStateOf(listOf<File>())
     fun add(more: List<File>) { files = (files + more).distinctBy { it.path }.take(10) }
     /** 发出去的话：文字加上附件名。 */
-    fun with(text: String): String = text.trim().ifEmpty { "看看这些文件" } + ChatView.attachNote(files.map { it.name })
+    fun with(text: String): String = text.trim().ifEmpty { "请查看这些文件" } + ChatView.attachNote(files.map { it.name })
 }
 
 @Composable
@@ -55,7 +55,7 @@ internal fun AttachMenu(a: Attachments, open: Boolean, onClose: () -> Unit) {
     val c = LocalContext.current; var fromInbox by remember { mutableStateOf(false) }
     fun keep(uris: List<Uri>, unit: String, name: (Int) -> String) {
         val got = uris.mapIndexedNotNull { i, u -> try { c.contentResolver.openInputStream(u)?.use { Inbox.add(c, nameOf(c, u) ?: name(i), it) } } catch (e: Exception) { null } }
-        if (got.size < uris.size) done(c, "${uris.size - got.size} $unit 太大或读不了")
+        if (got.size < uris.size) done(c, "${uris.size - got.size} $unit 过大或无法读取")
         a.add(got)
     }
     // 系统照片选择器，不用给相册权限
@@ -63,21 +63,21 @@ internal fun AttachMenu(a: Attachments, open: Boolean, onClose: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { u: List<Uri> -> keep(u, "个文件") { "file" } }
     DropdownMenu(expanded = open, onDismissRequest = onClose) {
         DropdownMenuItem(text = { Text("从相册选照片") }, onClick = { onClose(); gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-        DropdownMenuItem(text = { Text("选手机里的文件") }, onClick = { onClose(); picker.launch(arrayOf("*/*")) })
-        DropdownMenuItem(text = { Text("从收集箱里挑") }, onClick = { onClose(); fromInbox = true })
+        DropdownMenuItem(text = { Text("选择手机文件") }, onClick = { onClose(); picker.launch(arrayOf("*/*")) })
+        DropdownMenuItem(text = { Text("从收集箱选择") }, onClick = { onClose(); fromInbox = true })
     }
     if (fromInbox) {
         val files = remember { try { Inbox.list(c).sortedByDescending { it.lastModified() } } catch (e: Exception) { emptyList() } }
         var chosen by remember { mutableStateOf(a.files.map { it.path }.toSet()) }
-        AlertDialog(onDismissRequest = { fromInbox = false }, title = { Text("从收集箱里挑") },
+        AlertDialog(onDismissRequest = { fromInbox = false }, title = { Text("从收集箱选择") },
             text = { LazyColumn(Modifier.fillMaxWidth().height(360.dp)) {
-                if (files.isEmpty()) item { Text("收集箱是空的。在别的应用里点「分享 → 放进 FDS 收集箱」，或者用「选手机里的文件」。", style = Type.small) }
+                if (files.isEmpty()) item { Text("收集箱为空。可在其他应用中点击「分享 → 放进 FDS 收集箱」，或使用「选择手机文件」。", style = Type.small) }
                 items(files) { f -> Row(Modifier.fillMaxWidth().clickable { chosen = if (f.path in chosen) chosen - f.path else chosen + f.path }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = f.path in chosen, onCheckedChange = { chosen = if (it) chosen + f.path else chosen - f.path })
                     Text(f.name.substringAfter('_').take(36), style = Type.body)
                 } }
             } },
-            confirmButton = { TextButton(onClick = { a.files = files.filter { it.path in chosen }.take(10); fromInbox = false }) { Text("附上") } },
+            confirmButton = { TextButton(onClick = { a.files = files.filter { it.path in chosen }.take(10); fromInbox = false }) { Text("添加") } },
             dismissButton = { TextButton(onClick = { fromInbox = false }) { Text("取消") } })
     }
 }

@@ -53,14 +53,14 @@ internal object LinkKeeper {
 
     // ---- 上次是被什么结束的 ----
     fun why(reason: Int): String? = when (reason) {
-        ApplicationExitInfo.REASON_LOW_MEMORY -> "内存不够，被系统关掉"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "内存不够，被系统关闭"
         ApplicationExitInfo.REASON_SIGNALED -> "被系统直接结束"
-        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "用电或占用太多，被系统关掉"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "用电或占用过多，被系统关闭"
         ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED -> "被强制停止或清理后台"
-        ApplicationExitInfo.REASON_ANR -> "没有响应，被系统关掉"
+        ApplicationExitInfo.REASON_ANR -> "未响应，被系统关闭"
         ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "出错退出"
         ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "权限改动后系统重启了它"
-        ApplicationExitInfo.REASON_OTHER, ApplicationExitInfo.REASON_UNKNOWN -> "被系统关掉"
+        ApplicationExitInfo.REASON_OTHER, ApplicationExitInfo.REASON_UNKNOWN -> "被系统关闭"
         else -> null   // 自己退出、更新等，不算意外
     }
     /** 系统留着的最近几次意外中断，新的在前。只看最后一条会漏：更新一次，前面被关掉的就看不到了。 */

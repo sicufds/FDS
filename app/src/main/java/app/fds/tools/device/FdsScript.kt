@@ -44,7 +44,7 @@ internal object FdsScript {
     fun offer(root: String, main: String, source: String?): JsonObject {
         val id = UUID.randomUUID().toString(); val now = System.nanoTime() / 1_000_000
         synchronized(jobs) { jobs.values.removeAll { now - it.at > KEEP_MS }; jobs[id] = Job(root, main, source, now) }
-        return buildJsonObject { put("ok", false); put("error", "这个入口不能运行带 import fds 的代码，没有执行。"); put(KEY, id) }
+        return buildJsonObject { put("ok", false); put("error", "这个入口不能运行带 import fds 的代码，未执行。"); put(KEY, id) }
     }
 
     /** 每个登记号只能用一次。 */
@@ -61,9 +61,9 @@ internal object FdsScript {
 
     internal fun step(host: Host, tool: String, raw: String, calls: java.util.concurrent.atomic.AtomicInteger): String {
         fun no(why: String) = buildJsonObject { put("ok", false); put("message", why) }.toString()
-        if (host.stopped()) return no("已经停止")
+        if (host.stopped()) return no("已停止")
         if (calls.incrementAndGet() > MAX_CALLS) return no("一段代码最多做 $MAX_CALLS 步，分几次做")
-        if (raw.length > 200_000) return no("内容太长，分几次写")
+        if (raw.length > 200_000) return no("内容过长，分几次写")
         val a = try { Json.parseToJsonElement(raw) as? JsonObject } catch (_: Exception) { null } ?: return no("参数格式不对")
         fun s(k: String) = (a[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val (ok, out) = when {

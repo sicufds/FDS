@@ -108,7 +108,7 @@ private fun wsArg(a: JsonObject, k: String): String? = (a[k] as? JsonPrimitive)?
 class CodeWriteTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "code.write", version = 1, name = "写代码文件",
-        description = "在编程工作区里写一个文件（已有同名文件会被覆盖）。工作区是 FDS 私有的小文件夹，碰不到手机里别的文件。" +
+        description = "在编程工作区里写一个文件（已有同名文件会被覆盖）。工作区是 FDS 私有的小文件夹，无法访问手机里其他文件。" +
             "写多个文件时，把公共函数放在单独文件里，运行时用 code.exec 的 libs 先加载。单个文件最多 " + CodeWorkspace.MAX_FILE + " 字。" +
             "文件名如 main.js、util.js、test.js；JavaScript 不支持 require/import，文件按顺序拼起来运行。",
         inputSchema = buildJsonObject {
@@ -127,16 +127,16 @@ class CodeWriteTool(private val context: Context) : Tool {
         val path = wsArg(arguments, "path").orEmpty()
         val content = wsArg(arguments, "content") ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "content 不能为空")
         // 1.9.37：历史里缩短过的参数被模型照抄回来（会变成语法错误），直接拦下并说清楚
-        if (content.contains("这一步已经做完，原文")) throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
-            "content 里有「…（这一步已经做完，原文…省略）」，这是历史记录里的省略号，不是代码。请把完整的代码重新写出来（或先 code.read 读原文件）。")
+        if (content.contains("这一步已做完，原文")) throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
+            "content 里有「…（这一步已做完，原文…省略）」，这是历史记录中的省略号，不是代码。请把完整的代码重新写出来（或先 code.read 读原文件）。")
         val f = CodeWorkspace.resolve(context, path)
         val files = CodeWorkspace.all(context)
         val own = app.fds.Workspaces.currentIsExternal(context)   // 用户划给它的工作区：不设上限
-        if (!own && !f.exists() && files.size >= CodeWorkspace.MAX_FILES) throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区文件太多了（最多 " + CodeWorkspace.MAX_FILES + " 个）")
+        if (!own && !f.exists() && files.size >= CodeWorkspace.MAX_FILES) throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区文件过多（最多 " + CodeWorkspace.MAX_FILES + " 个）")
         val total = files.filter { it.path != f.path }.sumOf { it.length() } + content.toByteArray().size
         if (!own && total > CodeWorkspace.MAX_TOTAL) {
             val big = files.sortedByDescending { it.length() }.take(3).joinToString("、") { CodeWorkspace.rel(context, it) + "(" + (it.length() / 1024) + "KB)" }
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区代码区超过 20MB 上限。最大的是：$big。大文件（图片、压缩包、模组包）只能放 files/ 下；用 code.rm 删掉没用的副本。")
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区代码区超过 20MB 上限。最大的是：$big。大文件（图片、压缩包、模组包）只能放 files/ 下；用 code.rm 删除没用的副本。")
         }
         f.parentFile?.mkdirs()
         val existed = f.exists()
@@ -154,7 +154,7 @@ class CodeWriteTool(private val context: Context) : Tool {
 class CodeListTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "code.ls", version = 1, name = "看代码工作区",
-        description = "列出编程工作区里的代码文件（名字、字数），以及 files 文件夹里的数据文件（Excel、PDF、图片等，名字、字节数）。gh.pull 拉下来的仓库写 path=repos/仓库名 查看。想读代码文件用 code.read。",
+        description = "列出编程工作区中的代码文件（名字、字数），以及 files 文件夹中的数据文件（Excel、PDF、图片等，名字、字节数）。gh.pull 拉下来的仓库写 path=repos/仓库名 查看。想读代码文件用 code.read。",
         inputSchema = buildJsonObject {
             put("type", "object")
             // 1.9.103：可以只看某个文件夹、或名字里带某段字的（以前一律全列，搜「内测」也返回几百个）
@@ -209,7 +209,7 @@ class CodeListTool(private val context: Context) : Tool {
 class CodeReadTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "code.read", version = 1, name = "读代码文件",
-        description = "读编程工作区里的一个文件（带行号，方便按报错行号去改）。大文件用 from_line/to_line 只读一段。",
+        description = "读编程工作区中的一个文件（带行号，方便按报错行号去改）。大文件用 from_line/to_line 只读一段。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", wsProps("path" to wsStr(240),
@@ -236,7 +236,7 @@ class CodeReadTool(private val context: Context) : Tool {
         return buildJsonObject {
             put("path", CodeWorkspace.rel(context, f)); put("total_lines", all.size)
             put("content", numbered.take(CodeWorkspace.MAX_FILE))
-            if (cut) put("note", "太长被截断了：用 from_line/to_line 分段读")
+            if (cut) put("note", "过长被截断了：用 from_line/to_line 分段读")
         }
     }
 }
@@ -245,7 +245,7 @@ class CodeReadTool(private val context: Context) : Tool {
 class CodeEditTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "code.edit", version = 1, name = "修改代码文件",
-        description = "在工作区的文件里做精确替换：edits 里每一项的 old 必须和文件里的原文一字不差、并且只出现一次（不够唯一就多带几行上下文），换成 new。可以一次改多处，按顺序执行，有一项对不上就一处都不改。改大文件优先用它，不要整份重写。",
+        description = "在工作区的文件里做精确替换：edits 里每一项的 old 必须和文件中的原文一字不差、并且只出现一次（不够唯一就多带几行上下文），换成 new。可以一次改多处，按顺序执行，有一项对不上就一处都不改。改大文件优先用它，不要整份重写。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", wsProps("path" to wsStr(240), "edits" to buildJsonObject {
@@ -318,7 +318,7 @@ internal fun nearestHint(text: String, old: String): String {
     val lines = text.lines()
     fun score(l: String): Int { val t = l.trim(); var n = 0; while (n < t.length && n < key.length && t[n] == key[n]) n++; return n }
     val best = lines.indices.maxByOrNull { score(lines[it]) } ?: return "先 code.read 看准再改。"
-    if (score(lines[best]) < 4) return "文件里没有像「" + key.take(40) + "」的行，可能已经改过了；先 code.read 看看现在的内容。"
+    if (score(lines[best]) < 4) return "文件里没有像「" + key.take(40) + "」的行，可能已改过了；先 code.read 看看现在的内容。"
     val from = (best - 2).coerceAtLeast(0); val to = (best + 3).coerceAtMost(lines.size)
     return "最像的在第 ${best + 1} 行，那里现在是：\n" + (from until to).joinToString("\n") { "${it + 1}| " + lines[it].take(160) } + "\n照这个原文重写 old。"
 }
@@ -326,10 +326,10 @@ internal fun nearestHint(text: String, old: String): String {
 internal class CodeExecTool(private val context: Context) : Tool, FdsScript.Runner {
     override val descriptor = ToolDescriptor(
         id = "code.exec", version = 1, name = "运行工作区代码",
-        description = "跑代码。最常用：直接把 Python 代码放在 code 里（不写 main），一步运行，用 print 输出。写成文件的程序就传 main。代码里可以 import fds 直接用手机：fds.file.ls('/sdcard/Download') 得到列表，fds.file.cat、fds.file.write、fds.file.mv、fds.app.open、fds.screen.read、fds.screen.tap、fds.browser.open 和 fds 命令一一对应，fds.import_file(手机路径) 拷进工作区，fds.export_file(名字, 手机路径) 存回去；每一步照常按权限执行，失败抛 fds.FdsError。main 以 .py 结尾就用内置 Python 3 运行（工作区里的其他 .py 可以直接 import；open() 只能读写工作区，不能联网、不能起子进程，改动在跑完后写回，超时的不写；标准库和 openpyxl、pypdf、PIL(Pillow) 可用，没有 numpy；用户装了 Python 加料包时还有 bs4、tabulate、dateutil、markdown（import 失败就是没装）；大文件只写在 files/ 下；一次脚本尽量多做事（把要查的东西一次全打印出来），别每次只查一点；测试用 assert 或 unittest，unittest 记得写 unittest.main(exit=False)；出错给文件名和行号）；否则按下面的 JavaScript 方式运行：先按顺序加载 libs 里的文件，再运行 main。同步代码，不能联网，10 秒上限；用 console.log 输出，return 返回结果。" +
+        description = "跑代码。最常用：直接把 Python 代码放在 code 里（不写 main），一步运行，用 print 输出。写成文件的程序就传 main。代码里可以 import fds 直接用手机：fds.file.ls('/sdcard/Download') 得到列表，fds.file.cat、fds.file.write、fds.file.mv、fds.app.open、fds.screen.read、fds.screen.tap、fds.browser.open 和 fds 命令一一对应，fds.import_file(手机路径) 拷进工作区，fds.export_file(名字, 手机路径) 存回去；每一步照常按权限执行，失败抛 fds.FdsError。main 以 .py 结尾就用内置 Python 3 运行（工作区中的其他 .py 可以直接 import；open() 只能读写工作区，不能联网、不能起子进程，改动在跑完后写回，超时的不写；标准库和 openpyxl、pypdf、PIL(Pillow) 可用，没有 numpy；用户装了 Python 加料包时还有 bs4、tabulate、dateutil、markdown（import 失败就是没装）；大文件只写在 files/ 下；一次脚本尽量多做事（把要查的东西一次全打印出来），别每次只查一点；测试用 assert 或 unittest，unittest 记得写 unittest.main(exit=False)；出错给文件名和行号）；否则按下方的 JavaScript 方式运行：先按顺序加载 libs 中的文件，再运行 main。同步代码，不能联网，10 秒上限；用 console.log 输出，return 返回结果。" +
             "内置小测试：test('名字', function(){ assertEq(实际, 期望) })，也可以用 assert(条件, 说明)；运行结束会自动汇总“通过 x/y”，失败会列出原因。" +
             "出错时返回报错所在的文件名、行号和那一行的内容：照着改，改完再运行，直到通过。每次运行前都会请用户确认。" +
-            "临时查一下、跑一次就丢的小脚本：直接把代码放在 code 里（main 可以不写，默认 _run.py），写文件和运行一步完成，不用先 code.write。",
+            "临时查、跑一次就丢的小脚本：直接把代码放在 code 里（main 可以不写，默认 _run.py），写文件和运行一步完成，不用先 code.write。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", wsProps(
@@ -359,7 +359,7 @@ internal class CodeExecTool(private val context: Context) : Tool, FdsScript.Runn
             CodeWorkspace.resolve(context, wsArg(arguments, "main").orEmpty()).takeIf { it.isFile }?.readText()?.trim()?.take(260)?.let { "\n代码开头：\n" + it } ?: ""
         } catch (e: Exception) { "" }
         return "运行工作区代码 " + (wsArg(arguments, "main") ?: "") + (if (l.isNotEmpty()) "（先加载 " + l.joinToString("、") + "）" else "") +
-            (if (purpose.isNotEmpty()) "（$purpose）" else "") + "。它在隔离环境里运行，不能联网，碰不到你手机里的文件。" + snippet
+            (if (purpose.isNotEmpty()) "（$purpose）" else "") + "。它在隔离环境里运行，不能联网，无法访问你手机中的文件。" + snippet
     }
 
     override fun execute(arguments: JsonObject): JsonObject {
@@ -367,7 +367,7 @@ internal class CodeExecTool(private val context: Context) : Tool, FdsScript.Runn
         if (mainName.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "main 和 code 至少给一个")
         val inline = wsArg(arguments, "code")?.takeIf { it.isNotBlank() }
         inline?.let { src ->
-            if (src.contains("这一步已经做完，原文")) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "code 里有历史记录的省略号，请写完整代码")
+            if (src.contains("这一步已做完，原文")) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "code 里有历史记录的省略号，请写完整代码")
             if (!mainName.endsWith(".py")) {
                 val f = CodeWorkspace.resolve(context, mainName); f.parentFile?.mkdirs(); f.writeText(src)
             }

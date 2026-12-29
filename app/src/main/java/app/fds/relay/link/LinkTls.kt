@@ -115,7 +115,7 @@ internal class LinkTls(client: Boolean, alias: String, private val alpn: String,
         val s = engine.session
         val c = s.peerCertificates.singleOrNull() as? X509Certificate
         val pin = c?.let { LinkKeys.pinOf(it) }
-        if (s.protocol != VERSION || engine.applicationProtocol != alpn || pin == null || !accept(pin)) throw Closed("通道核对没有通过")
+        if (s.protocol != VERSION || engine.applicationProtocol != alpn || pin == null || !accept(pin)) throw Closed("通道核对未通过")
         return pin
     }
 
@@ -151,7 +151,7 @@ internal class LinkTls(client: Boolean, alias: String, private val alpn: String,
                 if (r.bytesConsumed() == 0 && r.bytesProduced() == 0 && engine.handshakeStatus == status) break
             }
             if (plain.isNotEmpty()) {
-                if (peer == null) throw Closed("握手还没完成")
+                if (peer == null) throw Closed("握手尚未完成")
                 val src = ByteBuffer.wrap(plain); while (src.hasRemaining()) wrap(src)
             }
             return Out(send.toByteArray(), got.toByteArray())

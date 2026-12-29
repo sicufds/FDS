@@ -51,9 +51,9 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
         while (true) {
             if (aborted || session.cancelled) throw IOException("已停止")
             when (reply.status) {
-                "NEED_LOGIN" -> throw IOException("网页版需要重新登录：请到“工具”页点“打开网页（登录）”，登录后再让我继续。")
-                "NEED_HUMAN" -> throw IOException("网页要求人工验证（验证码等）：请到“工具”页点“打开网页（登录）”，完成验证后再让我继续。")
-                "LIMIT" -> throw IOException("这个网站的额度用完了或请求太频繁：" + reply.detail + "。可以稍后再试，或换一个网站/切回 API 模式。")
+                "NEED_LOGIN" -> throw IOException("网页版需要重新登录：请到“工具”页点击“打开网页（登录）”，登录后再让我继续。")
+                "NEED_HUMAN" -> throw IOException("网页要求人工验证（验证码等）：请到“工具”页点击“打开网页（登录）”，完成验证后再让我继续。")
+                "LIMIT" -> throw IOException("这个网站的额度用完了或请求太频繁：" + reply.detail + "。可以请稍后重试，或换一个网站/切回 API 模式。")
                 "OK" -> {}
                 else -> throw IOException("网页 AI 没有回复：" + reply.detail.ifBlank { reply.status })
             }
@@ -91,7 +91,7 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
             .filter { str(it, "name") == AgentLoop.COMMAND_ID }.map { commandOf(it) }
         val rest = text.replace(TAG, "")
         val found = WebCommand.find(rest, ms.filter { str(it, "role") == "tool" }.map { str(it, "content") }, own) ?: return null
-        return if (rest != text) WebCommand.Found(null, "都没有执行：一次回复里要么写 fds 命令，要么写 <tool_call>，不要两种一起写。先发要先做的。") else found
+        return if (rest != text) WebCommand.Found(null, "都未执行：一次回复里要么写 fds 命令，要么写 <tool_call>，不要两种一起写。先发要先做的。") else found
     }
 
     private fun commandOf(function: JsonObject): String = try {
@@ -216,7 +216,7 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
 
     private fun build(text: String, calls: List<Pair<String, JsonObject>>): JsonObject {
         val content = text.replace(TAG, "").replace(FENCE, "").replace(Regex("```[a-zA-Z]*\\s*```"), "").trim()
-            .let { if (it.contains("DSML")) "（网页版 AI 的工具调用格式不对，没做成。再说一次试试，或换成用钥匙的模式。）" else it }
+            .let { if (it.contains("DSML")) "（网页版 AI 的工具调用格式不对，未完成。再说一次试试，或换成用密钥的模式。）" else it }
             // 1.9.113：有调用时只留前面那句给人看的话（网页把代码块渲染成「代码」+ 半截标签时，以前会把原始调用显示出来）
             .let { c -> if (calls.isEmpty()) c else Regex("<tool_call|```|(^|\\n)\\s*(代码|Code|code|json|JSON|Python|python|fds)\\s*(\\n|$)").find(c)?.let { m -> c.substring(0, m.range.first).trim() } ?: c }
         return buildJsonObject {
@@ -239,24 +239,24 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
     companion object {
         /** 1.9.118：网页版的调用协议放在最前面（以前压在一万多字规则后面，ChatGPT 会把工具当成普通文字，说自己用不了手机）。 */
         const val INTRO = "【先读这一段】\n" +
-            "你在一部真实的安卓手机上干活。下面的命令和工具都由手机上的 FDS 客户端真实执行（打开应用、点屏幕、读写文件、跑代码都行）。" +
-            "它们不是你自己平台的原生工具：你自己的工具列表里没有它们，不代表用不了。不要说「我无法操作手机」，直接写。是否做成，以 FDS 发回的 <tool_response> 为准。\n"
+            "你在一部真实的安卓手机上干活。下方的命令和工具都由手机上的 FDS 客户端真实执行（打开应用、点屏幕、读写文件、跑代码都行）。" +
+            "它们不是你自己平台的原生工具：你自己的工具列表里没有它们，不代表无法使用。不要说「我无法操作手机」，直接写。是否做成，以 FDS 发回的 <tool_response> 为准。\n"
         const val PROTOCOL = "【FDS 工具调用协议】\n" +
             "调用方法：在回复里输出一行 <tool_call>{\"name\":\"工具名\",\"arguments\":{参数}}</tool_call>，FDS 会执行并把真实结果发回给你。" +
             "工具名写成 screen.read 或 screen_read 都可以。\n" +
             "例子（用户要你打开计算器）：先输出 <tool_call>{\"name\":\"device_list_apps\",\"arguments\":{\"query\":\"计算器\"}}</tool_call>，" +
-            "收到结果里的包名后再输出 <tool_call>{\"name\":\"device_open_app\",\"arguments\":{\"package\":\"包名\"}}</tool_call>。"
+            "收到结果中的包名后再输出 <tool_call>{\"name\":\"device_open_app\",\"arguments\":{\"package\":\"包名\"}}</tool_call>。"
         /** 仅对话时的说明。 */
-        const val BOX = "【先读这一段】\n你在手机里的 FDS 客户端上陪用户聊天。需要运行代码时，FDS 会真的替你运行：在回复最后写一个代码块，里面只有一行\n" +
+        const val BOX = "【先读这一段】\n你在手机中的 FDS 客户端上陪用户聊天。需要运行代码时，FDS 会真的替你运行：在回复最后写一个代码块，里面只有一行\n" +
             "```\n<tool_call>{\"name\":\"run_python\",\"arguments\":{\"code\":\"完整的 Python 代码\"}}</tool_call>\n```\n" +
             "code 是 JSON 字符串：换行写成 \\n，双引号写成 \\\"。这不是你自己平台的工具，你的工具列表里没有它，照样能用。" +
-            "写完就停下，等 FDS 在 <tool_response> 里把真实结果发回来，不要自己编结果。存在当前文件夹里的图片、gif 和别的文件会直接显示给用户。不需要运行代码时，直接回答。\n\n"
+            "写完就停下，等 FDS 在 <tool_response> 里把真实结果发回来，不要自己编结果。存在当前文件夹中的图片、gif 和其他文件会直接显示给用户。不需要运行代码时，直接回答。\n\n"
         /** 1.9.295：命令写法。比 JSON 好写，网页也不会吞掉花括号。1.9.306 起手机上的事只教这一种。 */
-        const val COMMANDS = "【怎么操作手机：写 fds 命令】手机存储里的文件、打开应用、看屏幕和点屏幕、撤回改动，都在回复最后写一个 fds 代码块：\n" +
+        const val COMMANDS = "【怎么操作手机：写 fds 命令】手机存储中的文件、打开应用、看屏幕和点屏幕、撤回改动，都在回复最后写一个 fds 代码块：\n" +
             "```fds\nfds app open 计算器\nfds screen read\n```\n" +
             "一行一条，前一条失败后面就不执行。每次回复只写一个 fds 代码块，后面不要再写别的，也不要和 <tool_call> 一起用。" +
             "规则里提到 screen.read、device.open_app、fs.list 这类名字时，写对应的命令。\n"
-        private const val OTHERS = "\n\n命令做不了的（跑代码、工作区文件、定时、记忆这些），才用后面列出的工具：输出一行 <tool_call>{\"name\":\"工具名\",\"arguments\":{参数}}</tool_call>。"
+        private const val OTHERS = "\n\n命令无法执行的（跑代码、工作区文件、定时、记忆这些），才用后面列出的工具：输出一行 <tool_call>{\"name\":\"工具名\",\"arguments\":{参数}}</tool_call>。"
         /** 命令完全能代替的工具。参数更多、命令写不出来的（等文字消失、工作区文件）不在里面。 */
         internal val COVERED = setOf("fs.list", "fs.search", "fs.hash", "fs.write", "fs.edit", "fs.mkdir", "fs.move", "fs.copy", "fs.delete", "fs.open", "system.look", "system.run", "remote.list", "remote.run", "device.open_app", "device.list_apps", "web.fetch", "undo",
             "screen.read", "screen.elements", "screen.tap", "screen.tap_point", "screen.long_press", "screen.type_text", "screen.scroll", "screen.swipe", "screen.back", "screen.nav", "screen.wait_text", "screen.read_image", "screen.capture")
@@ -312,7 +312,7 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
         }
 
         private const val MAX_RESULT = 3000
-        private val NOTICES = listOf("已停止", "出错了，已停止", "好的，先不做。")
+        private val NOTICES = listOf("已停止", "发生错误，已停止", "好的，先不做。")
 
         /** True for FDS's own stop/error replies (kept in history for the user, but meaningless to the AI). */
         internal fun isNotice(content: String): Boolean {

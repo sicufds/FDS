@@ -78,11 +78,11 @@ internal object PluginAi {
     /** 只能在后台线程调用。返回没能开始的原因，空表示已经开始。 */
     fun start(c: Context, p: Plugins.Plugin, who: String, call: PluginSession.Call? = null): String? {
         val app = c.applicationContext as FdsApp; val s = Start(p.id, p.manifest.title, who, app.runner.taskToken, NotificationDelivery.delivered.get(), call)
-        var why: String? = "没能开始，请再试一次。"; val done = CountDownLatch(1)
+        var why: String? = "未能开始，请重试。"; val done = CountDownLatch(1)
         val code = Plugins.code(c, p.id)
-        val job = Runnable { try { val old = starts.put(p.id, s); why = if (s.task != null && (app.runner.stopping || app.runner.taskToken !== s.task)) "任务已经停止，没有运行。" else PluginFloat.run(c, p, code, s) { ended(app, s) }; if (why != null) { if (old == null) starts.remove(p.id, s) else starts[p.id] = old } } finally { done.countDown() } }
+        val job = Runnable { try { val old = starts.put(p.id, s); why = if (s.task != null && (app.runner.stopping || app.runner.taskToken !== s.task)) "任务已停止，未运行。" else PluginFloat.run(c, p, code, s) { ended(app, s) }; if (why != null) { if (old == null) starts.remove(p.id, s) else starts[p.id] = old } } finally { done.countDown() } }
         ui.post(job)
-        if (!done.await(10, TimeUnit.SECONDS)) { ui.removeCallbacks(job); return "手机这会儿太忙，没能开始。" }
+        if (!done.await(10, TimeUnit.SECONDS)) { ui.removeCallbacks(job); return "手机这会儿太忙，未能开始。" }
         // 用户要看得见它在跑，也要能随手停。一下子就跑完的不用
         if (why == null) ui.postDelayed({ if (starts[p.id] === s && PluginConsole.of(p.id).running) PluginFloatService.show(c, p.id) }, 1_200)
         return why
@@ -106,11 +106,11 @@ internal object PluginAi {
         if (role !in Characters.ids(prefs)) return
         val talk = if (Characters.activeId(prefs) == role) app.conversation else ConversationStore(Characters.chatFile(app.filesDir, role))
         // 可能含通知内容的照常给用户看，但不写进文件，也不进后面的上下文
-        if (clear) talk.add(note(s.title), emptyList(), text) else talk.add(note(s.title), emptyList(), "（插件「${s.title}」的输出可能含有通知或个人信息，没有保存。）", shown = text)
+        if (clear) talk.add(note(s.title), emptyList(), text) else talk.add(note(s.title), emptyList(), "（插件「${s.title}」的输出可能含有通知或个人信息，未保存。）", shown = text)
     }
 
     fun report(title: String, r: PluginSession.Outcome, lines: List<String>): String =
-        "插件「$title」" + (if (r.ok) "运行完成。" else "出错了" + (if (r.line > 0) "（第 ${r.line} 行）" else "") + "：" + r.message) +
+        "插件「$title」" + (if (r.ok) "运行完成。" else "发生错误" + (if (r.line > 0) "（第 ${r.line} 行）" else "") + "：" + r.message) +
             (if (r.value == null || r.value == "null") "" else "\n结果：" + r.value.take(CHARS)) + (if (lines.isEmpty()) "" else "\n它的输出：\n" + lines.joinToString("\n"))
     /** 对话里这一条不是用户说的话。 */
     fun note(title: String) = "（插件「$title」运行结束）"
@@ -142,7 +142,7 @@ internal class PluginTool private constructor(context: Context, private val op: 
     private fun no(why: String): Nothing = throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, why)
 
     override fun execute(arguments: JsonObject): JsonObject {
-        val app = c as? FdsApp ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "FDS 还没准备好")
+        val app = c as? FdsApp ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "FDS 尚未准备好")
         val who = person(app) ?: no("只有用户在手机上直接交代的任务，才能用插件。")
         val all = Plugins.all(c)
         if (op == "list") return NotificationFrame.markClear(buildJsonObject {
@@ -150,9 +150,9 @@ internal class PluginTool private constructor(context: Context, private val op: 
                 put("name", p.manifest.title); put("allowed", on)
                 // 没允许的只给名字
                 if (on) { put("about", p.manifest.summary); PluginTools.of(c, p).tools.takeIf { it.isNotEmpty() }?.let { l -> put("tools", JsonArray(l.map { JsonPrimitive(it.name + "：" + it.about.take(80)) })) }; put("running", app.runner.plugins.has(p.id)); if (PluginPermission.SCREEN in p.manifest.permissions) put("uses_screen", true) } } }))
-            put("note", if (all.isEmpty()) "手机里还没有插件。用户可以在「设置 → 插件与扩展」里写一个或导入。" else "allowed=false 的不能运行，$HOW") })
+            put("note", if (all.isEmpty()) "手机里暂无插件。用户可以在「设置 → 插件与扩展」里写一个或导入。" else "allowed=false 的不能运行，$HOW") })
         val id = PluginAi.match(all.map { it.id to it.manifest.title }, name(arguments))
-        val p = all.firstOrNull { it.id == id } ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, if (all.isEmpty()) "手机里还没有插件。" else "没有找到唯一对得上的插件。先用 plugin.list 看名字。")
+        val p = all.firstOrNull { it.id == id } ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, if (all.isEmpty()) "手机里暂无插件。" else "未找到唯一对得上的插件。先用 plugin.list 看名字。")
         val title = p.manifest.title
         if (!PluginAllow.on(c, p.id)) no("用户没有允许 AI 运行这个插件。$HOW")
         val wait = ((arguments["wait"] as? JsonPrimitive)?.intOrNull ?: WAIT).coerceIn(0, MAX_WAIT)
@@ -191,14 +191,14 @@ internal class PluginTool private constructor(context: Context, private val op: 
 
     companion object {
         private const val MAX_VALUE = 20_000; private const val WAIT = 40; private const val MAX_WAIT = 60
-        private const val HOW = "要用户自己打开：设置 → 插件与扩展 → 点这个插件 → 使用 → 「允许 AI 运行」。你不能替他打开，也不要换别的办法代替。"
+        private const val HOW = "要用户自己打开：设置 → 插件与扩展 → 点这个插件 → 使用 → 「允许 AI 运行」。你不能替他打开，也不要换其他办法代替。"
         val IDS = setOf("plugin.list", "plugin.run", "plugin.result", "plugin.stop", "plugin.call") + PluginMaker.IDS
         /** 是不是用户在手机上直接交代的本机任务；是就返回那个智能体。权限核心已经拦过一次，这里再认一遍是谁：外面的 AI 派给手机里智能体的活，也不能借它来做。 */
         fun person(app: FdsApp): String? = CageRuntime.caller()?.subject?.takeIf { who -> who.startsWith("local:") && !Plugins.isRole(who.removePrefix("local:")) && !RemoteCaller.active && !(app.runner.taskBusy && app.runner.far) }
         fun all(c: Context) = listOf(
-            PluginTool(c, "list", "列出插件", "列出用户手机里的插件，和哪些允许你运行。", plugin = false, wait = false, reads = true),
-            PluginTool(c, "run", "运行插件", "运行用户手机里的一个插件，并等它的结果。用户说「运行某某」「用某某插件」时用。它用自己的权限，要问用户的会自己弹窗。uses_screen 的插件操作前面那个应用，要先用 device.open_app 打开那个应用。", plugin = true, wait = true, reads = false),
-            PluginTool(c, "call", "用插件里的工具", "用用户插件里的一个工具，等它交回结果。tool 和参数见 plugin.list。平时直接用清单里 own_ 开头的工具就行，不用经过这里。", plugin = true, wait = true, reads = false),
+            PluginTool(c, "list", "列出插件", "列出用户手机中的插件，和哪些允许你运行。", plugin = false, wait = false, reads = true),
+            PluginTool(c, "run", "运行插件", "运行用户手机中的一个插件，并等它的结果。用户说「运行某某」「用某某插件」时用。它用自己的权限，要问用户的会自己弹窗。uses_screen 的插件操作前面那个应用，要先用 device.open_app 打开那个应用。", plugin = true, wait = true, reads = false),
+            PluginTool(c, "call", "用插件中的工具", "用用户插件中的一个工具，等它交回结果。tool 和参数见 plugin.list。平时直接用清单里 own_ 开头的工具就行，不用经过这里。", plugin = true, wait = true, reads = false),
             PluginTool(c, "result", "看插件的结果", "看你启动的插件做到哪了：还在运行就等一会儿，结束了就给出输出。", plugin = true, wait = true, reads = true),
             PluginTool(c, "stop", "停止插件", "停止一个正在运行的插件。", plugin = true, wait = false, reads = false))
     }

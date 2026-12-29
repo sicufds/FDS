@@ -100,7 +100,7 @@ class ScreenElementsTool : Tool {
                 }
             }
         } else {
-            ocrNote = if (scoped) "白名单读屏仅返回本应用界面结构" else "没有开启“截图识别”，只用了界面结构（图标可能没有名字）"
+            ocrNote = if (scoped) "白名单读屏仅返回本应用界面结构" else "未开启“截图识别”，只用了界面结构（图标可能没有名字）"
         }
 
         if (!app.fds.BridgeForeground.current(service, window) || ScreenPrivacy.isReadProtected(pkg)) {

@@ -65,29 +65,29 @@ object Checkpoint {
         val sb = StringBuilder()
         if (relayTo != null) {
             sb.append(RESUME_TAG).append("【任务接力】")
-            sb.append("上一个 AI").append(if (cp.by.isNotBlank()) "（" + cp.by + "）" else "").append("没能做完这个任务")
+            sb.append("上一个 AI").append(if (cp.by.isNotBlank()) "（" + cp.by + "）" else "").append("未能做完这个任务")
             sb.append(if (cp.why.isNotBlank()) "，原因：" + cp.why else "（被中断或暂停了）")
             sb.append("。现在由你（").append(relayTo).append("）接手，请接着做。").append('\n')
         } else {
-            sb.append(RESUME_TAG).append("上次的任务没做完（可能 FDS 被系统关掉了，或者暂停后离开了）。\\n".replace("\\n", "\n"))
+            sb.append(RESUME_TAG).append("上次的任务未完成（可能 FDS 被系统关闭了，或者暂停后离开了）。\\n".replace("\\n", "\n"))
         }
         sb.append("原任务：").append(cp.goal).append('\n')
-        sb.append("上次已经做到第 ").append(cp.count).append(" 步")
+        sb.append("上次已做到第 ").append(cp.count).append(" 步")
         if (cp.steps.isNotEmpty()) {
             sb.append("，最近做过的：\n")
             cp.steps.takeLast(8).forEachIndexed { i, s -> sb.append(i + 1).append(". ").append(s).append('\n') }
         } else sb.append("。\n")
         val risky = sideEffects(cp)
         if (risky.isNotEmpty()) {
-            sb.append("其中这些有副作用，已经做过，不要重复：\n")
+            sb.append("其中这些有副作用，已做过，不要重复：\n")
             risky.forEach { sb.append("- ").append(it).append('\n') }
         }
         if (cp.pending.isNotBlank()) {
-            sb.append("注意：最后一步「").append(cp.pending).append("」已经开始执行，但没来得及拿到结果就被中断了——它可能已经做成了。")
-            sb.append("必须先检查它的结果是否已经存在；如果它会发东西、删东西、传东西，而你查不清楚，就用 user.ask 问用户，不要直接重做。\n".replace("\\n", "\n"))
+            sb.append("注意：最后一步「").append(cp.pending).append("」已开始执行，但没来得及拿到结果就被中断了——它可能已做成了。")
+            sb.append("必须先检查它的结果是否已存在；如果它会发东西、删东西、传东西，而你查不清楚，就用 user.ask 问用户，不要直接重做。\n".replace("\\n", "\n"))
         }
         sb.append("如果之前列过步骤清单，先用 task.steps show 看做到第几步，从没完成的那步接着做。")
-        sb.append("请先看一下现在手机停在哪、哪些已经完成了（比如用 screen.read，或检查文件、消息是否已经存在），确认以后只做剩下的；不确定某一步有没有做过时，先检查结果，别直接重做。")
+        sb.append("请先看现在手机停在哪、哪些已完成了（比如用 screen.read，或检查文件、消息是否已存在），确认以后只做剩下的；不确定某一步有没有做过时，先检查结果，别直接重做。")
         return sb.toString()
     }
 

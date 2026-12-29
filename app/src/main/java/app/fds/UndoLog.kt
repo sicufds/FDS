@@ -65,10 +65,10 @@ object UndoLog {
     /** 这么大的东西现在能不能备份；不能就返回原因。无论怎么设，都要给手机留足空间（备份后至少还剩 1GB）。 */
     fun cannotBackup(ctx: Context, bytes: Long): String? {
         val lim = limitMb(ctx)
-        if (lim == 0L) return "你在「撤回改动」里关掉了备份"
-        if (lim < 0 && bytes > totalCap(ctx, 0)) return "超过自动备份额度（现在最多 " + (totalCap(ctx, 0) / MB) + "MB，可在「存储与数据」里调大）"
-        if (lim > 0 && bytes > lim * MB) return "有 " + (bytes / MB) + "MB，超过你设的 " + lim + "MB"
-        if (freeBytes(ctx) - bytes < 1024 * MB) return "手机剩余空间不够（备份后会少于 1GB）"
+        if (lim == 0L) return "您已在「撤回改动」中关闭备份"
+        if (lim < 0 && bytes > totalCap(ctx, 0)) return "超过自动备份额度（当前上限 " + (totalCap(ctx, 0) / MB) + "MB，可在「存储与数据」中调整）"
+        if (lim > 0 && bytes > lim * MB) return "有 " + (bytes / MB) + "MB，超过您设的 " + lim + "MB"
+        if (freeBytes(ctx) - bytes < 1024 * MB) return "手机剩余空间不足（备份后将低于 1 GB）"
         return null
     }
 
@@ -165,7 +165,7 @@ object UndoLog {
         // 1.9.167：撤回 V2——Python 由沙箱写前钩子逐个文件备份（UndoStore），不再拍整个文件夹。JS 保持原样。
         if (toolId == "code.exec" && isPython(a)) return null
         if (toolId == "code.exec") return try { synchronized(lock) { snapshotWs(ctx, "code.exec") }; null } catch (e: Throwable) {
-            "工作区备份失败（" + (e.message ?: e.javaClass.simpleName).take(40) + "），为了能撤回，这次先不跑代码。可以先清理手机空间，或在「撤回改动」里关掉备份。"
+            "工作区备份失败（" + (e.message ?: e.javaClass.simpleName).take(40) + "），为确保可撤回，未运行代码。请先清理手机空间，或在「撤回改动」中关闭备份。"
         }
         val ts = try { targets(ctx, toolId, a) } catch (e: Throwable) { emptyList() }
         var g: Int? = null
@@ -175,7 +175,7 @@ object UndoLog {
             try {
                 synchronized(lock) { val id = captureFile(ctx, f, shown, toolId, group = g); if (g == null) g = id }
             } catch (e: Throwable) {
-                return "没能备份「" + shown.take(40) + "」（" + (e.message ?: e.javaClass.simpleName).take(40) + "），为了能撤回，这次先不改。"
+                return "无法备份「" + shown.take(40) + "」（" + (e.message ?: e.javaClass.simpleName).take(40) + "），为确保可撤回，未执行修改。"
             }
         }
         return null
@@ -261,13 +261,13 @@ object UndoLog {
     private fun undoMove(ctx: Context, e: Entry): String {
         val now = File(e.path); val old = File(checkNotNull(e.from))
         fun mine(f: File) = inBin(ctx, f) || FsGuard.resolve(ctx, f.path) == f
-        if (runCatching { !mine(now) || !mine(old) }.getOrDefault(true)) return "权限已变化，没有撤回"
+        if (runCatching { !mine(now) || !mine(old) }.getOrDefault(true)) return "权限已变化，未撤回"
         // 用户已经自己从回收站恢复了：算撤回过，不能让它挡住同一个任务里别的改动
-        if (e.tool == "fs.delete" && !now.exists() && old.exists()) { val l = readIndex(ctx); l.firstOrNull { it.id == e.id }?.undone = true; save(ctx, l); return "已经在原处：" + e.shown }
-        if (!now.exists()) return "没有撤回：" + e.shown.substringAfter(" → ") + " 已经不在了"
-        if (old.exists()) return "没有撤回：原来的位置已经有同名文件"
+        if (e.tool == "fs.delete" && !now.exists() && old.exists()) { val l = readIndex(ctx); l.firstOrNull { it.id == e.id }?.undone = true; save(ctx, l); return "已在原位置：" + e.shown }
+        if (!now.exists()) return "未撤回：" + e.shown.substringAfter(" → ") + " 已不存在"
+        if (old.exists()) return "未撤回：原位置已有同名文件"
         try { recordMove(ctx, now, old, "undo") { app.fds.core.kernel.fs.FsTx.moveSafely(now, old) } }
-        catch (_: Exception) { return "没有撤回：移不回原来的位置" }
+        catch (_: Exception) { return "未撤回：无法移回原位置" }
         val after = readIndex(ctx); after.firstOrNull { it.id == e.id }?.undone = true
         save(ctx, after)
         return "已移回：" + e.shown.substringBefore(" → ")
@@ -275,8 +275,8 @@ object UndoLog {
 
     private fun undoPhone(ctx: Context, e: Entry): String {
         val msg = try { app.fds.core.kernel.fs.PhoneDirect.restore(ctx, checkNotNull(e.phone)) }
-            catch (x: IllegalStateException) { return "没有撤回：" + (x.message ?: "文件在那之后又被改过，或备份已被清理").take(80) }
-        catch (_: RuntimeException) { return "没有撤回：备份已被清理" }
+            catch (x: IllegalStateException) { return "未撤回：" + (x.message ?: "文件此后已被修改，或备份已清理").take(80) }
+        catch (_: RuntimeException) { return "未撤回：备份已被清理" }
         val list = readIndex(ctx); list.firstOrNull { it.id == e.id }?.undone = true; save(ctx, list)
         return msg + "：" + e.shown
     }
@@ -413,12 +413,12 @@ object UndoLog {
 
     private fun undoGroup(ctx: Context, id: Int, pending: Set<Int>): String = synchronized(lock) {
         val e0 = load(ctx).firstOrNull { it.id == id } ?: return "没有这条记录"
-        if (e0.undone) return "这条已经撤回过了"
+        if (e0.undone) return "该条改动已撤回"
         if (e0.from != null) return undoMove(ctx, e0)
         if (e0.phone != null) return undoPhone(ctx, e0)
         val members = load(ctx).filter { it.group == e0.group && !it.undone }.sortedByDescending { it.id }
         if (members.any { !matchesCreated(ctx, it) }) return "新建文件已变化或权限失效，未撤回"
-        if (members.any { !it.existed && File(it.path).isDirectory }) return "没有撤回：当时新建的是文件夹。不要了可以删除，会进回收站"
+        if (members.any { !it.existed && File(it.path).isDirectory }) return "未撤回：当时新建的是文件夹，如不需要可删除（进入回收站）"
         if (pending.isNotEmpty() && members.any { it.id !in pending }) return "改动组已变化，请重新核对"
         if (members.any { it.existed && !bakDir(ctx, it.id).isDirectory && !bak(ctx, it.id).isFile })
             return "缺少备份，已停止撤回"
@@ -440,7 +440,7 @@ object UndoLog {
                 // 整个文件夹回到快照：之后新出现的文件删掉，改过的改回去
                 f.deleteRecursively(); f.mkdirs()
                 snap.copyRecursively(f, overwrite = true)
-                msgs.add("工作区/files 已回到跑代码之前的样子")
+                msgs.add("工作区/files 已恢复至运行代码前的状态")
             } else if (m.existed) {
                 val b = bak(ctx, m.id)
                 if (!b.isFile) { msgs.add("备份已被清理：" + m.shown); continue }
@@ -450,7 +450,7 @@ object UndoLog {
             } else {
                 if (!matchesCreated(ctx, m)) return "新建文件已变化或权限失效，未撤回"
                 if (f.isFile && !f.delete()) return "无法删除新建文件"
-                msgs.add("已删掉 AI 新建的：" + m.shown)
+                msgs.add("已删除 AI 新建的：" + m.shown)
             }
             list.firstOrNull { it.id == m.id }?.undone = true
         } } finally { save(ctx, list) }
@@ -525,8 +525,8 @@ object UndoLog {
     }
 
     fun verb(e: Entry): String = when {
-        e.tool == "code.exec" -> "跑代码前的样子"
-        e.tool == "undo" -> "撤回前的样子"
+        e.tool == "code.exec" -> "运行代码前的状态"
+        e.tool == "undo" -> "撤回前的状态"
         e.tool == "fs.delete" -> "删除"
         e.from != null -> "移动/改名"
         !e.existed -> "新建"
@@ -552,7 +552,7 @@ object UndoLog {
 class UndoTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "undo", version = 1, name = "撤回改动",
-        description = "AI 改、写、删、移动文件前 FDS 都自动备份了。action=list 列出最近的改动（编号、时间、动了哪个文件）；restore 按 id 撤回一条（恢复成改之前；是新建的就删掉）；restore_task 把上个任务的改动全部撤回（删除的、Python 改的也算）。改坏了、用户说“改回去”时用。",
+        description = "AI 改、写、删、移动文件前 FDS 都自动备份了。action=list 列出最近的改动（编号、时间、动了哪个文件）；restore 按 id 撤回一条（恢复成改之前；是新建的就删除）；restore_task 把上个任务的改动全部撤回（删除的、Python 改的也算）。改坏了、用户说“改回去”时用。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
@@ -597,13 +597,13 @@ fun UndoPanel() {
     val confirm = rememberConfirm()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("撤回改动", style = MaterialTheme.typography.titleMedium)
-        Text("这里列出已备份的改动。撤回新建文件会删除该文件。只存进回收站的旧版本，到「设置 → 文件与备份 → 回收站」里找。", style = MaterialTheme.typography.bodySmall)
+        Text("列出已备份的改动。撤回新建文件将删除该文件。仅保存在回收站的旧版本，请在「设置 → 文件与备份 → 回收站」中查找。", style = MaterialTheme.typography.bodySmall)
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         var lim by remember { mutableStateOf(UndoLog.limitMb(context)) }
-        Text("备份上限（一次最多备份多大）：手机还剩 " + (UndoLog.freeBytes(context) / (1024L * 1024 * 1024)) + "GB。自动模式按剩余空间定，总共 100–500 MB，超过时最早的改动先不能撤回。", style = MaterialTheme.typography.bodySmall)
+        Text("备份上限（单次）：本机剩余 " + (UndoLog.freeBytes(context) / (1024L * 1024 * 1024)) + " GB。自动模式按剩余空间确定，总量 100–500 MB，超出后最早的改动将无法撤回。", style = MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for ((v, label) in UndoLog.LIMIT_CHOICES) TextButton(onClick = {
-                if (lim != v) confirm.ask("备份上限改为「$label」？", if (v == 0L) "关闭后不再保存撤回备份。手机文件覆盖时仍会尝试把旧版放进回收站。" else "超过该大小不保留撤回备份，覆盖手机文件时会尝试改用回收站。") {
+                if (lim != v) confirm.ask("备份上限改为「$label」？", if (v == 0L) "关闭后不再保存撤回备份。手机文件覆盖时仍会尝试把旧版放进回收站。" else "超过该大小时不保留撤回备份，覆盖手机文件时将尝试使用回收站。") {
                     UndoLog.setLimitMb(context, v); lim = v; done(context, "备份上限已改为：" + label)
                 }
             }) {
@@ -613,7 +613,7 @@ fun UndoPanel() {
         val taskSet = remember(tick) { UndoLog.taskSet(context) }
         val taskN = taskSet.size
         if (taskN > 0) app.fds.Button(onClick = {
-            confirm.ask("撤回上个任务的全部改动？", "共 $taskN 处。将恢复旧内容，并删除任务新建的文件。遇到失败会停止。") {
+            confirm.ask("撤回上个任务的全部改动？", "共 $taskN 处。将恢复旧内容，并删除任务新建的文件。失败时停止。") {
                 msg = UndoLog.rollback(context, taskSet).message; done(context, msg.take(60)); tick++
             }
         }) {
@@ -621,11 +621,11 @@ fun UndoPanel() {
         }
         val pluginSet = remember(tick) { UndoLog.taskSet(context, plugin = true) }
         if (pluginSet.size > 0) TextButton(onClick = {
-            confirm.ask("撤回插件上次运行的全部改动？", "共 ${pluginSet.size} 处。将恢复旧内容，并删除插件新建的文件。遇到失败会停止。") {
+            confirm.ask("撤回插件上次运行的全部改动？", "共 ${pluginSet.size} 处。将恢复旧内容，并删除插件新建的文件。失败时停止。") {
                 msg = UndoLog.rollback(context, pluginSet, plugin = true).message; done(context, msg.take(60)); tick++
             }
         }) { Text("撤回插件上次运行的全部改动（${pluginSet.size} 处）") }
-        if (list.isEmpty()) Text("还没有改动记录。", style = MaterialTheme.typography.bodySmall)
+        if (list.isEmpty()) Text("暂无改动记录。", style = MaterialTheme.typography.bodySmall)
         Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             for (e in list) Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(UndoLog.describe(e), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))

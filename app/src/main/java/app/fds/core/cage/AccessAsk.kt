@@ -25,7 +25,7 @@ internal data class AccessAsk(
         lists.empty || !lists.valid -> "请写明要用到的应用、文件夹、仓库或网站。"
         !CageGate.acceptsTemp(record, lists) -> "这个范围与用户的禁令重叠，不能申请，也不要申请解除禁令。"
         lists.apps.any { it in declined } -> Declined.why(lists.apps.first { it in declined }, "trust.request")
-        level != null && next(record, current, limited = false) == settled(record, current) -> "已经有这些权限，直接使用即可。"
+        level != null && next(record, current, limited = false) == settled(record, current) -> "已有这些权限，直接使用即可。"
         else -> null
     }
 

@@ -177,15 +177,15 @@ internal fun SettingsPage(
             val ws = try { workspaceFiles(java.io.File(context.filesDir, "code_ws")).size } catch (e: Throwable) { 0 }
             "文件 $my 个 · 工作区 $ws 个"
         }) { showFiles = true },
-        Entry(I.Edit, "直接改手机文件", "不复制到工作区，改前看差异，随时撤回") { showEdit = true },
+        Entry(I.Edit, "直接编辑手机文件", "无需复制到工作区，保存前显示差异，可随时撤回") { showEdit = true },
         Entry(I.Refresh, "撤回改动与备份", remember(showUndo) {
             val n = try { UndoLog.load(context).count { !it.undone } } catch (e: Throwable) { 0 }
             val lim = UndoLog.LIMIT_CHOICES.firstOrNull { it.first == UndoLog.limitMb(context) }?.second ?: "自动"
             "$n 条可撤回 · 备份上限：$lim"
         }) { showUndo = true },
-        Entry(I.Delete, "回收站", remember(showBin) { Recycle.list(app.fds.tools.files.FsGuard.recycleDir(context)).size.let { if (it == 0) "空的" else "$it 项，可以恢复" } }) { showBin = true },
-        Entry(I.Build, "存储占用与上限", "看 FDS 各部分占了多少、一键清理、自己定上限") { showStorage = true }
-    ), "AI 存的清单、表格、代码都在这里")
+        Entry(I.Delete, "回收站", remember(showBin) { Recycle.list(app.fds.tools.files.FsGuard.recycleDir(context)).size.let { if (it == 0) "空" else "$it 项，可以恢复" } }) { showBin = true },
+        Entry(I.Build, "存储占用与上限", "查看各部分占用、清理空间、设置上限") { showStorage = true }
+    ), "AI 生成的清单、表格和代码均保存在此处")
     PopPanel(visible = showFiles, onDismiss = { showFiles = false }) { MyFilesPanel() }
     PopPanel(visible = showEdit, onDismiss = { showEdit = false }) { PhoneEditPanel() }
     if (showMods) app.fds.plugin.PluginsPage { showMods = false }
@@ -194,44 +194,44 @@ internal fun SettingsPage(
     // 1.9.165：存储与数据——占了多少、在哪、上限多少，都由用户看和定
     PopPanel(visible = showStorage, onDismiss = { showStorage = false }) { StorageCard() }
     collectSection("AI 模型", listOf(
-        Entry(I.Lock, "钥匙钱包 · API 密钥", remember(showWallet) { "有 " + KeyWallet.load(context).size + " 把钥匙 · 切换、查余额、添加" }) { showWallet = true },
+        Entry(I.Lock, "密钥管理 · API 密钥", remember(showWallet) { "共 " + KeyWallet.load(context).size + " 个密钥 · 切换、查询余额、添加" }) { showWallet = true },
         Entry(I.Star, "AI 模型与接入", remember(showWallet) { try { currentAiLabel(context, (context.applicationContext as FdsApp).core) } catch (e: Throwable) { "" } }) { onOpen("model") },
         // 公测版关闭外部连接（只是入口，执行层由安全内核封锁）
         Entry(I.Send, "外部 AI 连接", app.fds.relay.relaySummaryState(context)) { onOpen("relay") },
         Entry(I.Send, "我的设备", remember(refreshTick, showDevices) { devicesSummary(context) }) { showDevices = true },
         Entry(I.Person, "AI 团队", remember { teamLabel(context) }) { onOpen("team") },
-        Entry(I.Edit, "记忆", "人设、铁律、AI 记下的事") { onOpen("memory") }
-    ), "余额不足、钥匙失效、想换一家 AI，都在这里")
+        Entry(I.Edit, "记忆", "人设、固定规则、AI 记录的信息") { onOpen("memory") }
+    ), "处理余额不足、密钥失效和更换服务商")
     PopPanel(visible = showWallet, onDismiss = { showWallet = false }) { KeyWalletPanel() }
     PopPanel(visible = showUndo, onDismiss = { showUndo = false }) { UndoPanel() }
     // 1.9.97：原来行动页「更多」里的入口，按用途归到这里
     collectSection("自动化与开发", listOf(
         Entry(I.DateRange, "定时任务", remember(showSched) { val flows = app.fds.Workflows.load(context); val own = flows.map { it.schedId }.toSet(); val n = Sched.load(context).count { it.id !in own }
-            if (n + flows.size == 0) "到点自动做事；常做的事存成工作流" else "定时 $n 个 · 工作流 ${flows.size} 个" }) { showSched = true },
-        Entry(I.Create, "我的工具", "AI 为你制作的小工具") { onOpen("webtools") },
-        Entry(Glyph.copy, "专注台", "把一份文件摆上台，和 AI 逐处改") { onOpen("focus") },
+            if (n + flows.size == 0) "定时执行任务；常用任务可保存为工作流" else "定时 $n 个 · 工作流 ${flows.size} 个" }) { showSched = true },
+        Entry(I.Create, "我的工具", "AI 为您制作的小工具") { onOpen("webtools") },
+        Entry(Glyph.copy, "专注台", "添加文件，与 AI 逐项修改") { onOpen("focus") },
         Entry(I.Share, "GitHub", remember { if (app.fds.core.ai.KeyVault(context).hasKey(app.fds.tools.dev.GitHub.SLOT)) "已连接" else "未连接" } + " · 无电脑构建应用") { onOpen("gh") },
         // 公测版关闭代码执行：不显示编程环境入口
         *(if (BuildConfig.FDS_PUBLIC_BETA) emptyArray<Entry>() else arrayOf(Entry(I.Build, "编程环境与开发模式", "代码检查、Python 扩展包，开发模式开关") { onOpen("env") }))
-    ), "让 AI 做出能留下来的东西")
+    ), "AI 生成的内容可长期保存和使用")
     collectSection("手机控制", listOf(
         Entry(I.Lock, "高级权限", "Shizuku / Root") { onOpen("shizuku") },
         Entry(I.Lock, "AI 权限", remember(refreshTick) {
             val p = context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
             (if (Tiers.current(p) == Tiers.ALL) "完全控制" else "外部 AI 信任、档位") + " · 防误触、文件访问"
         }) { onOpen("toolbox") },
-        Entry(I.Home, "内置浏览器", "电脑版网页，登录一次，智能体就能在里面做事") { context.startActivity(android.content.Intent(context, app.fds.browse.BrowserActivity::class.java)) },
-        Entry(I.Build, "插件与扩展", remember(showMods) { val n = app.fds.plugin.Plugins.all(context).size; if (n == 0) "写一个，或者导入别人的" else "$n 个插件" }) { showMods = true }
-    ), "AI 在这台手机上能做什么")
+        Entry(I.Home, "内置浏览器", "桌面版网页，登录一次后智能体可在其中操作") { context.startActivity(android.content.Intent(context, app.fds.browse.BrowserActivity::class.java)) },
+        Entry(I.Build, "插件与扩展", remember(showMods) { val n = app.fds.plugin.Plugins.all(context).size; if (n == 0) "编写插件，或导入他人的插件" else "$n 个插件" }) { showMods = true }
+    ), "AI 在本机的操作范围")
     collectSection("隐私与安全", listOf(
-        Entry(I.Lock, "隐私", "敏感词、聊天走云端还是本地") { showPrivacy = true },
+        Entry(I.Lock, "隐私", "敏感词、对话使用云端或本地模型") { showPrivacy = true },
         Entry(I.Person, "账号、安全与备份", remember { if (app.fds.account.CloudAccount.loggedIn(context)) "已登录 · 锁屏、导出和恢复" else "恢复码账号 · 锁屏、导出和恢复" }) { onOpen("account") }
-    ), "你的数据都在这台手机上")
+    ), "数据保存在本机")
     PrivacyPanel(showPrivacy) { showPrivacy = false }
     if (askClear) AlertDialog(
         onDismissRequest = { askClear = false },
         title = { Text("清空记忆？") },
-        text = { Text("长期记忆全部存在这台手机上，换 AI 公司也不会丢。清空会忘掉近期对话、所有往事和 AI 记下的关于你的事，不能恢复。你自己写的铁律会保留。") },
+        text = { Text("长期记忆全部保存在本机，更换 AI 服务商不会丢失。清空后将删除近期对话、历史记录和 AI 记录的个人信息，无法恢复。您编写的固定规则将保留。") },
         confirmButton = { TextButton(onClick = {
             onClearMemory(); askClear = false
         }) { Text("清空") } },
@@ -246,11 +246,11 @@ internal fun SettingsPage(
         }
     }
     collectSection("帮助", listOf(
-        Entry(I.Info, "FDS 能做什么", "当前可用的能力、缺少的条件") { showCaps = true },
-        Entry(I.Build, "一键自检", "钥匙、读屏、文件、撤回是否正常，还有 AI 能力测试") { showCheck = true },
+        Entry(I.Info, "FDS 功能说明", "当前可用的功能和缺少的条件") { showCaps = true },
+        Entry(I.Build, "一键自检", "检查密钥、读屏、文件、撤回状态，并可测试 AI 能力") { showCheck = true },
         Entry(I.PlayArrow, "新手引导", "") { onOpen("onboarding") },
-        Entry(I.List, "任务记录", "AI 每一步做了什么，还有长期项目") { onOpen("log") },
-        Entry(I.Info, "关于", "版本、分享 FDS、反馈问题") { onOpen("about") }
+        Entry(I.List, "任务记录", "AI 的执行步骤和长期项目") { onOpen("log") },
+        Entry(I.Info, "关于", "版本、分享、反馈") { onOpen("about") }
     ))
     PopPanel(visible = showBench, onDismiss = { showBench = false }) { BenchPanel() }
     PopPanel(visible = showCaps, onDismiss = { showCaps = false }) { CapabilityPanel { showCaps = false; onOpen(it) } }
@@ -265,15 +265,15 @@ internal fun SettingsPage(
         if (!showAll) {
             // 「我的」：日常用的。AI 模型整组放这里；权限类只在设置里
             fun pick(vararg n: String) = n.mapNotNull { name -> all.firstOrNull { it.title == name } }
-            val model = all.firstOrNull { it.title == "AI 模型与接入" }; val keys = all.firstOrNull { it.title.startsWith("钥匙钱包") }
+            val model = all.firstOrNull { it.title == "AI 模型与接入" }; val keys = all.firstOrNull { it.title.startsWith("密钥管理") }
             val links = all.firstOrNull { it.title == "外部 AI 连接" }; val team = all.firstOrNull { it.title == "AI 团队" }
             if (model != null && keys != null && links != null && team != null) {
                 val count = remember(showWallet) { KeyWallet.load(context).size }; val teamOn = remember(refreshTick) { Team.enabled(prefs) }
-                Split({ m -> ModelCard(model.status.ifBlank { "还没接入 AI" }, m, model.onClick) },
+                Split({ m -> ModelCard(model.status.ifBlank { "未接入 AI" }, m, model.onClick) },
                     { m -> TileBox(m, "外部 AI 连接", 14.dp, Alignment.Start, links.onClick) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { if (androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp >= 270 * it.fontScale }) GlyphIcon(Glyph.plug, LocalSkin.current.primary, 22); Text("外部 AI", style = Type.bodyStrong, maxLines = 1) }
                         Text(links.status, Modifier.padding(top = 4.dp), style = Type.small, color = Color(LocalSkin.current.muted), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } },
-                    { m -> NumTile("钥匙", count.toString(), m, label = "钥匙钱包，API 密钥", onClick = keys.onClick) },
+                    { m -> NumTile("钥匙 密钥", count.toString(), m, label = "密钥管理，API 密钥", onClick = keys.onClick) },
                     { m -> NumTile(if (teamOn) team.status else "团队", null, m, Glyph.people, teamOn, "AI 团队：" + team.status, team.onClick) })
             }
             LinkGroup("文件与扩展", pick("我的工具", "我的文件", "插件与扩展"), listOf(Glyph.tools, Glyph.folder, Glyph.app))
@@ -306,7 +306,7 @@ internal fun SettingsPage(
                 } }
             } }
             EntryGroup("", listOf(
-                Entry(Glyph.act, "AI 模型", "换 AI、钥匙、外部 AI、我的设备") { sub = "ai" },
+                Entry(Glyph.act, "AI 模型", "更换 AI、密钥、外部 AI、我的设备") { sub = "ai" },
                 Entry(Glyph.folder, "文件与备份", status("files").ifBlank { "文件、撤回、存储" }) { sub = "files" },
                 Entry(Glyph.plug, "工具与扩展", "定时任务、插件、GitHub、高级权限") { sub = "tools" },
                 Entry(Glyph.eye, "记忆与隐私", "记忆、隐私、账号与备份") { sub = "memory" },
@@ -315,11 +315,11 @@ internal fun SettingsPage(
             ))
         } else {
             val groups = mapOf(
-                "ai" to listOf("AI 模型与接入", "钥匙钱包 · API 密钥", "外部 AI 连接", "我的设备", "AI 团队"),
-                "files" to listOf("我的文件", "直接改手机文件", "撤回改动与备份", "回收站", "存储占用与上限"),
+                "ai" to listOf("AI 模型与接入", "密钥管理 · API 密钥", "外部 AI 连接", "我的设备", "AI 团队"),
+                "files" to listOf("我的文件", "直接编辑手机文件", "撤回改动与备份", "回收站", "存储占用与上限"),
                 "tools" to listOf("定时任务", "我的工具", "专注台", "插件与扩展", "GitHub", "编程环境与开发模式", "高级权限"),
                 "memory" to listOf("记忆", "隐私", "账号、安全与备份"),
-                "help" to listOf("FDS 能做什么", "新手引导", "一键自检", "任务记录", "关于")
+                "help" to listOf("FDS 功能说明", "新手引导", "一键自检", "任务记录", "关于")
             )
             val names = groups[sub].orEmpty()
             val items = names.mapNotNull { n -> all.firstOrNull { it.title == n } }
@@ -334,46 +334,46 @@ internal fun SettingsPage(
     val appearance = matches("外观 动画 背景 头像 省电")
     val clearMemory = matches("清空记忆")
     if (sections.isEmpty() && !listOf(permissions, look, updates, common, token, limits, appearance, clearMemory).any { it })
-        Text("没有找到相关设置，试试更短的关键词。")
+        Text("未找到相关设置，请使用更短的关键词。")
 
     if (updates && (term.isNotEmpty() || !showAll || sub == "help")) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("版本", style = Type.bodyStrong)
-        SkinCard { UpdateCard(); SkinLink("更新公告", value = "每个版本改了什么", icon = Glyph.records) { onOpen("notes") } }
+        SkinCard { UpdateCard(); SkinLink("更新公告", value = "各版本更新内容", icon = Glyph.records) { onOpen("notes") } }
     }
     // 「外观与通用」子页或搜索时才显示下面这些；「记忆与隐私」里只显示清空记忆
     if (term.isEmpty() && showAll && sub == "memory" && clearMemory) EntryGroup("", listOf(
-        Entry(I.Delete, "清空记忆", "本机记着 $memCount 条") { askClear = true }))
+        Entry(I.Delete, "清空记忆", "本机已记录 $memCount 条") { askClear = true }))
     val more = term.isNotEmpty() || (showAll && sub == "look")
     if (!more) return
     if (look) LookPicker()
     if (common) FdsCard {
         Text("常用", style = MaterialTheme.typography.titleMedium)
         // 1.9.193：陪伴移出常用设置，只在「可选功能」里开关；之后整个做成可下载模块
-        SwitchRow("悬浮球（在别的应用里也能叫${PersonaStore.shown}）", ballOn) { onBall(it) }
-        if (ballOn) SwitchRow("长按${PersonaStore.shown}说话（语音输入）", voiceOn) { onVoice(it) }
+        SwitchRow("悬浮球（可在其他应用中唤起${PersonaStore.shown}）", ballOn) { onBall(it) }
+        if (ballOn) SwitchRow("长按${PersonaStore.shown}进行语音输入", voiceOn) { onVoice(it) }
     }
 
     if (token) FdsCard {
         val vault = remember { app.fds.core.ai.KeyVault(context) }
         var hasHf by remember { mutableStateOf(vault.hasKey(app.fds.tools.ext.WebCallTool.HF_SLOT)) }
         var hfText by remember { mutableStateOf("") }
-        TitleHint("Hugging Face 令牌（可选）", "AI 会自己去 Hugging Face 找免费的开源工具（3D、去背景、放大……）。不填也能用，填了免费额度更多。令牌只加密存在这台手机上，AI 看不到，只在访问 Hugging Face 时带上。")
+        TitleHint("Hugging Face 令牌（可选）", "AI 可在 Hugging Face 查找免费的开源工具（3D、去除背景、图像放大等）。令牌为可选项，填写后免费额度更高。令牌仅加密保存在本机，AI 无法查看，仅在访问 Hugging Face 时使用。")
         if (hasHf) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("已保存", style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = { vault.clear(app.fds.tools.ext.WebCallTool.HF_SLOT); hasHf = false }) { Text("清除") }
         } else {
-            androidx.compose.material3.OutlinedTextField(value = hfText, onValueChange = { hfText = it.trim() }, label = { Text("hf_ 开头的令牌") }, singleLine = true,
+            androidx.compose.material3.OutlinedTextField(value = hfText, onValueChange = { hfText = it.trim() }, label = { Text("以 hf_ 开头的令牌") }, singleLine = true,
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             TextButton(enabled = hfText.startsWith("hf_"), onClick = { vault.save(hfText, app.fds.tools.ext.WebCallTool.HF_SLOT); hfText = ""; hasHf = true }) { Text("保存") }
         }
     }
-    if (clearMemory && term.isNotEmpty()) EntryGroup("不常用", listOf(
-        Entry(I.Delete, "清空记忆", "本机记着 $memCount 条") { askClear = true }
+    if (clearMemory && term.isNotEmpty()) EntryGroup("其他", listOf(
+        Entry(I.Delete, "清空记忆", "本机已记录 $memCount 条") { askClear = true }
     ))
     var maxStepsText by remember { mutableStateOf(prefs.getInt("max_steps", 0).toString()) }
     var maxMinText by remember { mutableStateOf(prefs.getInt("max_minutes", 0).toString()) }
     if (limits) FdsCard {
-        TitleHint("任务限制", "默认不限制：AI 想做多久、做多少步都行，直到做完或你点${PersonaStore.shown}停止。想控制费用的话，可以在这里设上限；0 表示不限制。步数越多越费 token。")
+        TitleHint("任务限制", "默认不限制步数和时长，直至任务完成或您点击${PersonaStore.shown}停止。如需控制费用，可在此设置上限；0 表示不限制。步数越多，token 消耗越高。")
         androidx.compose.material3.OutlinedTextField(
             value = maxStepsText,
             onValueChange = { v ->
@@ -381,7 +381,7 @@ internal fun SettingsPage(
                 maxStepsText = d
                 prefs.edit().putInt("max_steps", d.toIntOrNull() ?: 0).apply()
             },
-            label = { Text("每个任务最多执行多少步（0 = 不限制）") },
+            label = { Text("单个任务的最大步数（0 = 不限制）") },
             singleLine = true,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
@@ -393,7 +393,7 @@ internal fun SettingsPage(
                 maxMinText = d
                 prefs.edit().putInt("max_minutes", d.toIntOrNull() ?: 0).apply()
             },
-            label = { Text("每个任务最长运行多少分钟（0 = 不限制）") },
+            label = { Text("单个任务的最长时间，单位分钟（0 = 不限制）") },
             singleLine = true,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
@@ -401,9 +401,9 @@ internal fun SettingsPage(
     }
     if (appearance) FdsCard {
     Text("外观细节", style = MaterialTheme.typography.titleMedium)
-    SwitchRow("背景慢慢动（圆弧、星星、菱形轻轻变化；关掉更省电）", Backdrop.motion.value) { Backdrop.set(context, it) }
+    SwitchRow("背景动态效果（关闭可省电）", Backdrop.motion.value) { Backdrop.set(context, it) }
     var avatarOn by remember { mutableStateOf(prefs.getBoolean(Avatar.KEY, true)) }
-    SwitchRow("界面里显示${PersonaStore.shown}（页面顶上的小头像和问候）", avatarOn) {
+    SwitchRow("在界面中显示${PersonaStore.shown}（页面顶部的头像和问候）", avatarOn) {
     avatarOn = it
     prefs.edit().putBoolean(Avatar.KEY, it).apply()
     }
@@ -413,14 +413,14 @@ internal fun SettingsPage(
     if (permissions) SectionTitle("系统状态")
     if (permissions) FdsCard {
     val a11yBroken = remember(refreshTick, a11yOn) { !a11yOn && app.fds.tools.screen.A11yHealth.state(context) == app.fds.tools.screen.A11yHealth.BROKEN }
-    Text("读屏幕（无障碍服务）：" + if (a11yOn) "已开启" else if (a11yBroken) "出故障了（关掉再打开就好）" else "未开启")
+    Text("读取屏幕（无障碍服务）：" + if (a11yOn) "已开启" else if (a11yBroken) "故障（请关闭后重新开启）" else "未开启")
     if (!a11yOn) {
-    if (!a11yBroken) Text("开启后，系统可能提示“受限制的设置”，需先到 设置 → 应用 → FDS → 右上角⋮ → 允许受限制的设置。")
+    if (!a11yBroken) Text("开启后如系统提示「受限制的设置」，请依次打开 设置 → 应用 → FDS → 右上角⋮ → 允许受限制的设置。")
     TextButton(onClick = {
     app.fds.tools.screen.A11yHealth.openSettings(context)
-    }) { Text(if (a11yBroken) "去关掉再打开" else "去开启") }
+    }) { Text(if (a11yBroken) "前往重新开启" else "前往开启") }
     }
-    Text("后台运行权限（悬浮窗）：" + if (overlayGranted) "已授予" else "未授予")
+    Text("悬浮窗权限：" + if (overlayGranted) "已授予" else "未授予")
     if (!overlayGranted) {
     TextButton(onClick = {
     context.startActivity(
@@ -429,7 +429,7 @@ internal fun SettingsPage(
             Uri.parse("package:" + context.packageName)
         )
     )
-    }) { Text("去授予") }
+    }) { Text("前往授予") }
     }
 
     }

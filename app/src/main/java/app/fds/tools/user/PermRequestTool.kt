@@ -116,7 +116,7 @@ class PermRequestTool(private val context: Context, private val asker: (String, 
             put("enabled", enabled.joinToString(","))
             if (want.isNotEmpty()) put("user_said", if (answer.isEmpty()) "没回答" else answer)
             if (manual.isNotEmpty()) put("manual", manual.joinToString("；") { it.title + "：" + it.where })
-            put("note", if (want.isNotEmpty() && answer != "开启") "用户没同意，别再追问，换不需要这个功能的办法，或告诉用户缺了它做不了哪一步"
+            put("note", if (want.isNotEmpty() && answer != "开启") "用户没同意，别再追问，换不需要这个功能的办法，或告诉用户缺了它无法执行哪一步"
                 else "enabled 只列已开启的功能开关，手动项未自动开启。具体操作仍需通过当前角色的权限检查")
         }
     }

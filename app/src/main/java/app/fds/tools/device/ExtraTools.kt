@@ -91,7 +91,7 @@ class CalcTool(private val context: Context) : Tool {
         } catch (e: ToolException) {
             throw e
         } catch (e: Exception) {
-            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "算式看不懂：" + expr)
+            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "算式无法解析：" + expr)
         }
         if (v.isNaN() || v.isInfinite()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "结果无效（可能除以零）")
         val text = if (v == Math.rint(v) && Math.abs(v) < 1e15) v.toLong().toString() else String.format(java.util.Locale.US, "%.8f", v).trimEnd('0').trimEnd('.')
@@ -120,7 +120,7 @@ class FlashlightTool(context: Context) : Tool {
             val id = cm.cameraIdList.firstOrNull {
                 cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
                     cm.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
-            } ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "这台手机没有可用的闪光灯")
+            } ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "本机没有可用的闪光灯")
             cm.setTorchMode(id, on)
         } catch (e: ToolException) {
             throw e
@@ -214,7 +214,7 @@ class FilesWriteTool(private val context: Context) : Tool {
     override val descriptor = desc(
         "files.write", "保存文件",
         "把文字保存到 FDS 的“我的文件”里（清单、方案、草稿等），name 是文件名，content 是内容（一次最多 20000 字）。同名会覆盖。" +
-            "长文档请分几次写：第一次正常写开头，之后每次写一节、带 append=true 接在后面，免得一次写太长被截断。只能存在 FDS 自己的文件夹，碰不到手机其他文件。",
+            "长文档请分几次写：第一次正常写开头，之后每次写一节、带 append=true 接在后面，免得一次写过长被截断。只能存在 FDS 自己的文件夹，无法访问手机其他文件。",
         schema(buildJsonObject {
             put("name", str(80)); put("content", str(20000))
             put("append", buildJsonObject { put("type", "boolean") })
@@ -227,11 +227,11 @@ class FilesWriteTool(private val context: Context) : Tool {
         val f = UserFiles.file(context, arg(arguments, "name"))
         val content = arg(arguments, "content") ?: ""
         if (UserFiles.dir(context).listFiles()?.size?.let { it >= 100 } == true && !f.exists()) {
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件太多了（上限 100 个），请先让用户清理")
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件过多（上限 100 个），请先让用户清理")
         }
         val append = (arguments["append"] as? JsonPrimitive)?.booleanOrNull == true
         if (append && f.exists()) {
-            if (f.length() + content.length * 3L > MAX_FILE_BYTES) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这个文件已经太大了（上限约 40 万字），请换一个文件名接着写")
+            if (f.length() + content.length * 3L > MAX_FILE_BYTES) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这个文件已过大（上限约 40 万字），请换一个文件名接着写")
             f.appendText(content)
         } else {
             f.writeText(content)
@@ -252,7 +252,7 @@ class FilesWriteTool(private val context: Context) : Tool {
 class FilesReadTool(private val context: Context) : Tool {
     override val descriptor = desc(
         "files.read", "读取文件",
-        "读取 FDS“我的文件”里的文件内容（一次 6000 字）；不传 name 就列出所有文件名和字数。文件更长时结果里有 next_offset，带上 offset 接着读。",
+        "读取 FDS“我的文件”中的文件内容（一次 6000 字）；不传 name 就列出所有文件名和字数。文件更长时结果里有 next_offset，带上 offset 接着读。",
         schema(buildJsonObject {
             put("name", str(80))
             put("offset", buildJsonObject { put("type", "integer"); put("minimum", 0) })

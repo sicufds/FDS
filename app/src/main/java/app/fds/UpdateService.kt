@@ -75,12 +75,12 @@ class UpdateService : Service() {
         try {
             startForeground(
                 NOTE_ID,
-                builder("FDS 更新 " + (ver ?: ""), "准备下载……").setOngoing(true).build(),
+                builder("FDS 更新 " + (ver ?: ""), "准备下载…").setOngoing(true).build(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             )
         } catch (e: Exception) {
             // 系统给后台下载的时间用完了；打开 FDS 后会重新给
-            message = "系统暂时不让在后台下载，回到 FDS 再试"
+            message = "系统暂不允许后台下载，请返回 FDS 重试"
             p.edit().putBoolean("update_dl_failed", true).apply()
             stopSelf()
             return START_NOT_STICKY
@@ -121,14 +121,14 @@ class UpdateService : Service() {
                 } else {
                     if (!ok) p.edit().putBoolean("update_dl_failed", true).apply()
                     stopForeground(STOP_FOREGROUND_DETACH)
-                    val n = if (ok) builder("FDS " + ver + " 下载好了", "点这里回到 FDS，在“设置”页点“安装”")
-                    else builder("FDS 更新没下载成功", "回到 FDS 的“设置”页，点“重新下载”")
+                    val n = if (ok) builder("FDS " + ver + " 下载完成", "点击返回 FDS，在「设置」页安装")
+                    else builder("FDS 更新下载失败", "请返回 FDS 的「设置」页重新下载")
                     nm.notify(
                         NOTE_ID,
                         n.setSmallIcon(android.R.drawable.stat_sys_download_done).setOngoing(false).setAutoCancel(true).build()
                     )
                 }
-                if (half) nm.notify(NOTE_ID, builder("FDS 更新下到一半", "点这里回到 FDS，会从断的地方接着下").setAutoCancel(true).build())
+                if (half) nm.notify(NOTE_ID, builder("FDS 更新下载已中断", "点击返回 FDS，将自动续传").setAutoCancel(true).build())
                 stopSelf()
                 if (gone && p.getString("update_dl_ver", null) != null && !paused(p)) try { start(applicationContext) } catch (_: Exception) { }
             }
@@ -196,7 +196,7 @@ class UpdateService : Service() {
                                     val pct = if (total > 0) (done * 100 / total).toInt() else 0
                                     nm.notify(
                                         NOTE_ID,
-                                        builder("FDS 更新 $ver", if (total > 0) "下载中 $pct%" else "下载中……")
+                                        builder("FDS 更新 $ver", if (total > 0) "下载中 $pct%" else "下载中…")
                                             .setOngoing(true).setProgress(100, pct, total <= 0).build()
                                     )
                                 }

@@ -159,13 +159,13 @@ internal fun ToolboxPage(
             title = { Text("开启「完全控制」？") },
             text = {
                 Text(
-                    "会放开：看屏幕、点击、打字、调系统设置、剪贴板、通知、文件管理、联网，仅返回和滚动可跳过动作确认。\n\n" +
-                        "不会变：AI 不替你输入密码；付款、发送由你按；银行和支付页拦截；删除文件进回收站；系统核心文件和输入法等受保护；" +
-                        "含“删除/支付”等字样的动作、root 命令、卸载应用仍然会先问你。\n\n" +
-                        "Root 和 Shizuku 仍在高级权限页单独开。随时可以在这里改回别的档。"
+                    "将开放：读取屏幕、点击、输入、修改系统设置、剪贴板、通知、文件管理、联网；仅返回和滚动可跳过操作确认。\n\n" +
+                        "保持不变：AI 不代为输入密码；付款、发送由您操作；银行和支付页面拦截；删除的文件进入回收站；核心系统文件和输入法等受保护；" +
+                        "含「删除」「支付」等字样的操作、root 命令、卸载应用仍需确认。\n\n" +
+                        "Root 和 Shizuku 需在高级权限页单独开启。可随时在此更改。"
                 )
             },
-            confirmButton = { TextButton(onClick = { applyTier(Tiers.ALL); confirmAll = false }) { Text("我明白，开启") } },
+            confirmButton = { TextButton(onClick = { applyTier(Tiers.ALL); confirmAll = false }) { Text("确认开启") } },
             dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("取消") } }
         )
     }
@@ -180,7 +180,7 @@ internal fun ToolboxPage(
             "myfiles" -> MyFilesPanel()
             "personal" -> {
                 PanelTitle("通讯录和日程")
-                Text("让 AI 能查联系人电话、查日程（每次查都会先问你，内容只在需要时发给你选的 AI）。通讯录：" +
+                Text("允许 AI 查询联系人和日程（每次查询均需确认，内容仅在必要时发送至您选择的 AI）。通讯录：" +
                     (if (contactsOk) "已授权" else "未授权") + "；日程：" + (if (calendarOk) "已授权" else "未授权"),
                     style = MaterialTheme.typography.bodySmall)
                 if (!contactsOk || !calendarOk) {
@@ -193,7 +193,7 @@ internal fun ToolboxPage(
     }
     if (showCustom) {
     FdsCard {
-        TitleHint("文件管理", "让 AI 能整理、复制、移动文件，或帮你把文件分享出去（发送由你按）。删除不会真删，只是进回收站，30 天内可恢复。AI 碰不到其他应用的数据。读取、写入、移动、删除每次都会先问你。")
+        TitleHint("文件管理", "允许 AI 整理、复制、移动文件，或协助分享（由您发送）。删除的文件进入回收站，30 天内可恢复。读取、写入、移动、删除均需确认。")
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val modes = listOf("off" to "关闭", "folders" to "部分文件夹", "all" to "所有文件")
             for ((id, label) in modes) {
@@ -216,7 +216,7 @@ internal fun ToolboxPage(
             }
         }
         if (filesMode != "off" && !allFilesOk) {
-            Text("还没有授予系统的“所有文件访问”权限。点上面任意档位会跳转到系统页，打开 FDS 的开关即可。回到这里会自动刷新。", style = MaterialTheme.typography.bodySmall)
+            Text("未授予系统的「所有文件访问」权限。选择任意档位将跳转至系统页面，开启 FDS 的开关即可，返回后自动刷新。", style = MaterialTheme.typography.bodySmall)
         }
         if (filesMode == "folders") {
             // 1.9.175：以前只能从 6 个固定名字里选，MyDocuments 这类自己建的文件夹根本选不了。现在列出手机存储里真实的文件夹。
@@ -235,8 +235,8 @@ internal fun ToolboxPage(
                 return if (left + right == 0) name else "「$name」（开头空白 $left，末尾空白 $right）"
             }
             if (realDirs.any { it != it.trim() })
-                Text("首尾空格属于文件夹名称。旧授权有歧义时，请重新选择。")
-            Text(if (filesDirs.isEmpty()) "还没选文件夹，点下面的名字就能授权：" else "已授权：" + filesDirs.sorted().joinToString("、") { label(it) } + "（再点一下取消）",
+                Text("首尾空格属于文件夹名称。旧授权存在歧义时，请重新选择。")
+            Text(if (filesDirs.isEmpty()) "未选择文件夹，点击名称进行授权：" else "已授权：" + filesDirs.sorted().joinToString("、") { label(it) } + "（再次点击取消）",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             for (rowNames in (realDirs + filesDirs).distinct().chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (name in rowNames) {
@@ -249,7 +249,7 @@ internal fun ToolboxPage(
             }
         }
         if (filesMode == "all") {
-            Text("“所有文件”指手机存储（/sdcard）里的全部内容，仍然碰不到 Android 文件夹（其他应用的数据）。", style = MaterialTheme.typography.bodySmall)
+            Text("「所有文件」指手机存储（/sdcard）中的全部内容，不含 Android 文件夹（其他应用的数据）。", style = MaterialTheme.typography.bodySmall)
         }
         var recycleTick by remember { mutableStateOf(0) }; var showBin by remember { mutableStateOf(false) }
         if (showBin) RecyclePage { showBin = false; recycleTick++ }
@@ -262,18 +262,18 @@ internal fun ToolboxPage(
         }
     }
     FdsCard {
-        Text("联网查资料", style = MaterialTheme.typography.titleMedium)
-        SwitchRow("允许 AI 读取公开网页文字（查天气、新闻、资料）。只读公开网页、不带任何登录信息、不能访问局域网；每次读取的网址都会写进日志；读到的文字会发给你选的云端 AI。", allowWeb) {
+        Text("联网查询", style = MaterialTheme.typography.titleMedium)
+        SwitchRow("允许 AI 读取公开网页（天气、新闻、资料）。仅读取公开网页，不携带登录信息，不访问局域网；读取的网址均记入日志，读取的文字将发送至您选择的云端 AI。", allowWeb) {
             allowWeb = it
             prefs.edit().putBoolean("allow_web", it).apply()
         }
     }
     FdsCard {
     // ---- AI 能做什么 ----
-    Text("AI 能做什么", style = MaterialTheme.typography.titleMedium)
+    Text("AI 操作范围", style = MaterialTheme.typography.titleMedium)
     val screenAll = allowRead && allowType && allowTouch && allowOcr
     val deviceAll = allowSettings && allowClipboard && allowNotif
-    SwitchRow("操作屏幕（读屏、打字、点击滑动、截图识别）", screenAll) { on ->
+    SwitchRow("操作屏幕（读取、输入、点击滑动、截图识别）", screenAll) { on ->
     allowRead = on
     allowType = on
     allowTouch = on
@@ -296,7 +296,7 @@ internal fun ToolboxPage(
     .apply()
     }
     Text(
-    "点击屏幕每次都会先弹窗问你；读取剪贴板每次也会问你。银行、支付类应用不会被读取或点击。",
+    "点击屏幕和读取剪贴板每次均需确认。不读取或点击银行、支付类应用。",
     style = MaterialTheme.typography.bodySmall
     )
     ExpandHeader(showAdvanced, if (showAdvanced) "收起高级设置" else "高级：逐项设置") { showAdvanced = !showAdvanced }
@@ -306,11 +306,11 @@ internal fun ToolboxPage(
     exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)) + androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(200))
     ) {
     Column {
-    SwitchRow("拟人点击滑动（落点、速度有随机误差，像真人手指）", humanTouch) {
+    SwitchRow("拟人化点击滑动（位置和速度带随机偏差）", humanTouch) {
     humanTouch = it
     prefs.edit().putBoolean("human_touch", it).apply()
     }
-    SwitchRow("AI 操作手机时屏幕边缘发光、顶上提示“AI 正在操作手机”，做完会告诉你", workGlow) {
+    SwitchRow("AI 操作手机时显示屏幕边缘光效和顶部提示，完成后通知", workGlow) {
     workGlow = it
     prefs.edit().putBoolean(WorkingGlow.KEY, it).apply()
     }
@@ -318,7 +318,7 @@ internal fun ToolboxPage(
     allowRead = it
     prefs.edit().putBoolean("allow_read", it).apply()
     }
-    SwitchRow("在输入框打字", allowType) {
+    SwitchRow("在输入框中输入文字", allowType) {
     allowType = it
     prefs.edit().putBoolean("allow_type", it).apply()
     }
@@ -326,11 +326,11 @@ internal fun ToolboxPage(
     allowTouch = it
     prefs.edit().putBoolean("allow_touch", it).apply()
     }
-    SwitchRow("截图识别屏幕（游戏、微信等读不到文字的界面；识别在手机本地，识别出的文字会发给云端 AI）", allowOcr) {
+    SwitchRow("截图识别屏幕（用于无法读取文字的界面；在本机识别，结果将发送至云端 AI）", allowOcr) {
     allowOcr = it
     prefs.edit().putBoolean("allow_ocr", it).apply()
     }
-    SwitchRow("调系统设置（音量、亮度、勿扰）", allowSettings) {
+    SwitchRow("调整系统设置（音量、亮度、勿扰）", allowSettings) {
     allowSettings = it
     prefs.edit().putBoolean("allow_settings", it).apply()
     }

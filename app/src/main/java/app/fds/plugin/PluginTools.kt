@@ -40,7 +40,7 @@ internal object PluginTools {
     private class Bad(message: String) : Exception(message)
 
     fun parse(json: String, code: String): Menu {
-        val o = try { Json.parseToJsonElement(json) as JsonObject } catch (_: Exception) { return Menu(emptyList(), "读不出它声明了哪些工具") }
+        val o = try { Json.parseToJsonElement(json) as JsonObject } catch (_: Exception) { return Menu(emptyList(), "无法读取它声明了哪些工具") }
         fun s(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val tools = try { (o["tools"] as? JsonArray).orEmpty().map { spec(it as JsonObject) } } catch (e: Bad) { return Menu(emptyList(), e.message.orEmpty()) }
         if (tools.size > MAX) return Menu(emptyList(), "一个插件最多 $MAX 个工具")
@@ -55,7 +55,7 @@ internal object PluginTools {
         val name = s("name"); if (!NAME.matches(name)) throw Bad("工具名「${name.take(40)}」不能用：只能是小写英文字母、数字和下划线，2 到 40 个字，比如 find_package")
         val about = s("about"); if (about.isEmpty()) throw Bad("工具 $name 没有写 about。用一句话说明它做什么、什么时候用，AI 才会用它")
         val args = o["args"] as? JsonObject ?: throw Bad("工具 $name 的 args 要写成 { 名字: \"说明\" }")
-        if (args.size > MAX_ARGS) throw Bad("工具 $name 的参数太多，最多 $MAX_ARGS 个")
+        if (args.size > MAX_ARGS) throw Bad("工具 $name 的参数过多，最多 $MAX_ARGS 个")
         val need = ArrayList<String>(); val props = LinkedHashMap<String, JsonElement>()
         for ((k, v) in args) {
             if (!ARG.matches(k)) throw Bad("工具 $name 的参数名「${k.take(40)}」不能用：只能是英文字母、数字和下划线")
@@ -97,7 +97,7 @@ internal object PluginTools {
 
     /** 只能在后台线程调用。 */
     fun of(c: Context, p: Plugins.Plugin): Menu {
-        val code = try { Plugins.code(c, p.id) } catch (_: Exception) { return Menu(emptyList(), "插件已经不在了") }
+        val code = try { Plugins.code(c, p.id) } catch (_: Exception) { return Menu(emptyList(), "插件已不在了") }
         val m = ContentArchive.digest(code.toByteArray()); seen[p.id]?.takeIf { it.first == m }?.let { return it.second }
         val got = read(c, code)
         // 手机一时开不了环境不算数，下次再读

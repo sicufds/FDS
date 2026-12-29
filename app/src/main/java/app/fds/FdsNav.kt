@@ -32,13 +32,13 @@ object FdsNav {
 
     /** 页面 id → 给 AI 看的说明。 */
     val PAGES = linkedMapOf(
-        "act" to "行动页（发任务）",
+        "act" to "行动页（发布任务）",
         "chat" to "对话页",
         "records" to "记录页",
         "me" to "我的（设置）",
         "bench" to "能力测试",
         "model" to "模型与接入方式",
-        "wallet" to "钥匙钱包",
+        "wallet" to "密钥管理",
         "undo" to "撤回改动",
         "selfcheck" to "一键自检",
         "caps" to "FDS 能做什么",

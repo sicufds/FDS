@@ -39,7 +39,7 @@ import app.fds.core.ai.Providers
 fun AiSetupCard(
     core: FdsCore,
     startOpen: Boolean,
-    title: String = "接入一个 AI",
+    title: String = "接入 AI",
     makeCurrent: Boolean = true,
     /** 外面已经是弹层时，直接显示步骤，不再套一层。 */
     bare: Boolean = false,
@@ -71,12 +71,12 @@ fun AiSetupCard(
     }
 
     fun openUrl(u: String) {
-        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { msg = "打不开浏览器：$u" }
+        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { msg = "无法打开浏览器：$u" }
     }
 
     val steps: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         PanelTitle(title)
-        Text("第 1 步：选一家", style = MaterialTheme.typography.titleSmall)
+        Text("第 1 步：选择服务商", style = MaterialTheme.typography.titleSmall)
         for (p in Providers.ALL) {
             if (p.id == Providers.CUSTOM) continue
             Row(
@@ -95,37 +95,37 @@ fun AiSetupCard(
 
         val p = Providers.byId(pick)
         val l = Providers.links(pick)
-        Text("第 2 步：去官网拿钥匙", style = MaterialTheme.typography.titleSmall)
+        Text("第 2 步：在官网创建密钥", style = MaterialTheme.typography.titleSmall)
         if (l != null) {
             Text(l.tip, style = MaterialTheme.typography.bodySmall)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(onClick = { openUrl(l.site) }, label = { Text("① 注册 / 登录") })
                 if (l.topUp != null) AssistChip(onClick = { openUrl(l.topUp) }, label = { Text("② 充值") })
-                AssistChip(onClick = { openUrl(l.keys) }, label = { Text(if (l.topUp != null) "③ 创建钥匙" else "② 创建钥匙") })
+                AssistChip(onClick = { openUrl(l.keys) }, label = { Text(if (l.topUp != null) "③ 创建密钥" else "② 创建密钥") })
             }
             Text(
-                "在“API Key / 密钥”页面点“创建”，名字随便填（比如 FDS）。生成的一串字只显示一次，马上长按复制。官网改版找不到的话，在官网里找“API Key”。",
+                "在「API Key / 密钥」页面点击「创建」，名称可自定义（如 FDS）。密钥仅显示一次，请立即复制。如页面有变动，请在官网查找「API Key」。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        Text("第 3 步：粘贴钥匙，检查一下", style = MaterialTheme.typography.titleSmall)
+        Text("第 3 步：粘贴密钥并验证", style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(
             value = key, onValueChange = { key = it.trim().take(400); msg = ""; good = false; models = emptyList() },
-            label = { Text("粘贴 " + p.name + " 的钥匙") },
+            label = { Text("粘贴 " + p.name + " 的密钥") },
             visualTransformation = PasswordVisualTransformation(),
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
         val guessed = Providers.guessFromKey(key)
         if (guessed != null && guessed != pick) {
-            Text("这把钥匙看起来是 " + Providers.byId(guessed).name + " 的，和上面选的不一样，请确认。",
+            Text("该密钥疑似属于 " + Providers.byId(guessed).name + "，与所选服务商不一致，请确认。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         OutlinedButton(enabled = !busy && key.length >= 10, onClick = {
             val k = key
             val prov = p
             busy = true
-            msg = "正在检查钥匙、查这家有哪些模型…"
+            msg = "正在验证密钥并获取模型列表…"
             Thread {
                 val r = AiCheck.listModels(prov.url, k, prov.openAiStyle)
                 ui.post {
@@ -140,12 +140,12 @@ fun AiSetupCard(
                     }
                 }
             }.start()
-        }) { Text("检查钥匙") }
+        }) { Text("验证密钥") }
 
-        Text("第 4 步：选一个模型", style = MaterialTheme.typography.titleSmall)
+        Text("第 4 步：选择模型", style = MaterialTheme.typography.titleSmall)
         Text(
-            if (models.isEmpty()) "先点上面“检查钥匙”，会列出这家能用的模型；也可以直接填官网上的模型名。"
-            else "这家有 " + models.size + " 个模型，点一个就行（不知道选哪个就用已选好的）：",
+            if (models.isEmpty()) "请先点击「验证密钥」获取可用模型，也可直接填写官网的模型名称。"
+            else "共 " + models.size + " 个模型，可保留默认选择：",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (models.isNotEmpty()) {
@@ -157,14 +157,14 @@ fun AiSetupCard(
         }
         OutlinedTextField(
             value = model, onValueChange = { model = it.trim().take(120); good = false },
-            label = { Text("模型名") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+            label = { Text("模型名称") }, singleLine = true, modifier = Modifier.fillMaxWidth()
         )
         Button(enabled = !busy && key.length >= 10 && model.isNotBlank(), onClick = {
             val k = key
             val prov = p
             val chosen = model
             busy = true
-            msg = "正在试…"
+            msg = "正在验证…"
             Thread {
                 val r = AiCheck.ping(prov.url, k, chosen, prov.openAiStyle)
                 ui.post {
@@ -184,18 +184,18 @@ fun AiSetupCard(
                     }
                 }
             }.start()
-        }) { Text(if (busy) "正在试…" else "保存并试一下") }
+        }) { Text(if (busy) "正在验证…" else "保存并验证") }
 
         if (msg.isNotEmpty()) Text(
             msg, style = MaterialTheme.typography.bodySmall,
             color = if (good) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
         )
         if (good) Text(
-            if (makeCurrent) "接好了，之后的任务都用它。到「行动」里说一句试试。"
-            else "接好了，先作备用。想换成它：在「AI 模型」里点它的名字，再点「使用它」。想让几家分工：「我的」→ AI 团队。",
+            if (makeCurrent) "接入成功，后续任务将使用该模型。可前往「行动」页开始任务。"
+            else "接入成功，已设为备用。如需切换，请在「AI 模型」中选择该服务商并点击「使用」；如需多模型分工，请前往「我的 → AI 团队」。",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 2.dp))
-        Text("不在列表里的 AI：在「我的」→ 当前模型里点「自定义接口」，填它的接口地址和钥匙。", style = MaterialTheme.typography.bodySmall,
+        Text("如列表中没有所需服务，请在「我的 → 当前模型」中选择「自定义接口」，填写接口地址和密钥。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (bare) { Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = steps); return }
@@ -205,14 +205,14 @@ fun AiSetupCard(
             Column(modifier = Modifier.weight(1f)) {
                 TitleInfo(
                     title,
-                    "FDS 自己不带 AI，要接 AI 服务（用你自己的钥匙；智谱 GLM-4.7-Flash 可以免费用，其他家按用量计费、钱直接付给那家）。" +
-                        "选一家 → 去官网拿钥匙 → 粘贴回来，FDS 会马上试一下能不能用。钥匙只加密存在这部手机上。\n" +
-                        "可以接好几家：在“AI 团队”里一键组队，聪明的当主管拍板，便宜的负责执行。"
+                    "FDS 不内置 AI，需使用您的密钥接入 AI 服务（智谱 GLM-4.7-Flash 可免费使用，其他服务按用量计费，费用由服务商收取）。" +
+                        "选择服务商，在官网创建密钥并粘贴，FDS 将立即验证。密钥仅加密保存在本机。\n" +
+                        "可接入多个服务商，并在「AI 团队」中组建团队，由不同模型分工协作。"
                 )
                 if (connected.isNotEmpty()) Text("已接入：" + connected.joinToString("、"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(if (open) "收起" else (if (connected.isEmpty()) "开始" else "再接一家"), color = MaterialTheme.colorScheme.primary)
+            Text(if (open) "收起" else (if (connected.isEmpty()) "开始" else "继续接入"), color = MaterialTheme.colorScheme.primary)
         }
     }
 

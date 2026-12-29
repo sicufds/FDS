@@ -47,8 +47,8 @@ object Ship {
 
     /** 纯逻辑：第 round 轮构建红了之后让 AI 怎么做。 */
     fun advice(round: Int, max: Int = DevMode.MAX_FIX_ROUNDS): String =
-        if (round < max) "第 $round 轮构建没过（最多自己修 $max 轮）。按 errors 里的文件和行号先 code.read 看准，再 code.edit 修，然后再调一次 dev.ship（bump=false，版本号已经加过了）。"
-        else "已经连续 $round 轮没修好：停下来，不要再试。用大白话告诉用户卡在哪、报错关键的一两行、你试过什么。"
+        if (round < max) "第 $round 轮构建没过（最多自己修 $max 轮）。按 errors 中的文件和行号先 code.read 看准，再 code.edit 修，然后再调一次 dev.ship（bump=false，版本号已加过了）。"
+        else "已连续 $round 轮没修好：停下来，不要再试。用大白话告诉用户卡在哪、报错关键的一两行、你试过什么。"
 
     /** 在仓库副本里找版本号文件。 */
     fun gradleFile(root: File): File? =
@@ -66,7 +66,7 @@ private fun arg(args: JsonObject, k: String): String? = (args[k] as? JsonPrimiti
 class DevShipTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "dev.ship", version = 1, name = "发版：推送、等构建、装到手机",
-        description = "改完代码后用它一步发版：版本号自动加一（bump，默认开）→ 推送工作区里的改动 → 等 CI 跑完（最多等 wait_seconds，默认 300）。" +
+        description = "改完代码后用它一步发版：版本号自动加一（bump，默认开）→ 推送工作区中的改动 → 等 CI 跑完（最多等 wait_seconds，默认 300）。" +
             "构建红了：返回报错行和第几轮，按报错修好再调一次（bump=false），最多 3 轮。构建绿了：自动下载 APK 并弹出系统安装界面（install，默认开，用户点安装）。" +
             "还在跑就返回 running，用 action=status 再看。网页项目 install=false。",
         inputSchema = buildJsonObject {
@@ -146,11 +146,11 @@ class DevShipTool(private val context: Context) : Tool {
         }
         if (run == null) return buildJsonObject {
             put("state", "no_run"); put("commit", commit); put("version", version)
-            put("next", "还没看到这次推送的构建：可能仓库没有自动构建（.github/workflows），或 GitHub 还没排上。过一会儿用 action=status 再看。")
+            put("next", "尚未看到这次推送的构建：可能仓库没有自动构建（.github/workflows），或 GitHub 尚未排上。过一会儿用 action=status 再看。")
         }
         val id = GitHub.str(run, "id")
         if (GitHub.str(run, "status") != "completed") {
-            term("构建还没跑完，先把控制权交回给 AI")
+            term("构建尚未跑完，先把控制权交回给 AI")
             return buildJsonObject {
                 put("state", "running"); put("run_id", id); put("commit", commit); put("version", version)
                 put("next", "构建还在跑：用 dev.ship action=status 再等一会儿（或者 task.later 过几分钟回来看）。")
@@ -211,12 +211,12 @@ class DevShipTool(private val context: Context) : Tool {
             if (front.contains("installer", true) || front.contains("packageinstaller", true)) { seen = true; break }
         }
         val shown = asked
-        if (asked && !seen) term("安装界面没看到弹到前台（FDS 在后台时系统可能会拦），已发通知「点这里安装」")
+        if (asked && !seen) term("安装界面没看到弹到前台（FDS 在后台时系统可能会拦），已发通知「点击此处安装」")
         return buildJsonObject {
             put("state", "success"); put("run_id", id); put("commit", commit); put("version", version)
             put("apk", apk.name); put("install_dialog", seen)
-            if (asked && !seen) put("notice", "安装界面没有弹到前台（系统可能拦了后台弹窗）。已发一条通知「FDS 新版本已就绪，点这里安装」：请用户下拉通知栏点它。")
-            put("next", if (shown) "系统安装界面已弹出，等用户点“安装”。装好后自己验收：能用 display.own 就先打开你自己的屏幕（不占用户的），再 device.open_app 打开新版，用 screen.capture 看界面对不对，把这次改的功能亲手点一遍。"
+            if (asked && !seen) put("notice", "安装界面没有弹到前台（系统可能拦了后台弹窗）。已发一条通知「FDS 新版本已就绪，点击此处安装」：请用户下拉通知栏点它。")
+            put("next", if (shown) "系统安装界面已弹出，等用户点击“安装”。安装完成后自己验收：能用 display.own 就先打开你自己的屏幕（不占用户的），再 device.open_app 打开新版，用 screen.capture 看界面对不对，把这次改的功能亲手点一遍。"
                 else "要先允许 FDS 安装应用：系统设置页已打开，让用户打开开关后，再调 dev.ship action=status 安装。")
         }
     }

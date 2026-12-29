@@ -37,7 +37,7 @@ internal fun ActGreeting(log: ActivityLog, tick: Int) {
         RoleAvatar(Characters.activeId(remember { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }), PersonaStore.shown, 52, Avatar.mood(hour, false))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(Avatar.greeting(hour) + "，我是" + PersonaStore.shown.let { if (it.firstOrNull()?.code?.let { ch -> ch < 128 } == true) " $it" else it }, style = Type.strong)
-            Text(today?.let { (n, k) -> (if (n == 0) "今天还没有任务" else "今天做了 $n 个任务") + (if (k > 0) "，拦下 $k 次操作" else "") } ?: " ", style = Type.small, color = Color(s.muted))
+            Text(today?.let { (n, k) -> (if (n == 0) "今日暂无任务" else "今日完成 $n 个任务") + (if (k > 0) "，拦截 $k 次操作" else "") } ?: " ", style = Type.small, color = Color(s.muted))
         }
     }
 }
@@ -48,7 +48,7 @@ internal fun ChatOnlyNotice(tick: Int) {
     val c = LocalContext.current; var open by remember { mutableStateOf(false) }
     val id = Characters.activeId(remember { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }); val subject = Principals.localId(id)
     val level = remember(tick, open, id) { CageAccess.effective(c, subject) }
-    if (level == Level.CHAT) SkinCard { SkinLink("这个智能体只能聊天", "C 级「仅对话」，不能操作手机和查资料", "调整权限", first = true, waiting = true) { open = true } }
+    if (level == Level.CHAT) SkinCard { SkinLink("该智能体仅支持对话", "C 级「仅对话」，无法操作手机或查询资料", "调整权限", first = true, waiting = true) { open = true } }
     if (open) PrincipalPage(Principals.Principal(subject, Characters.nameOf(c, id), false)) { open = false }
 }
 
@@ -58,7 +58,7 @@ internal fun ActInput(goal: String, ready: Boolean, onGoal: (String) -> Unit, at
     val s = LocalSkin.current; var menu by remember { mutableStateOf(false) }
     SkinCard { Column(Modifier.padding(start = 16.dp, end = 14.dp, top = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // 写长了字号降一档，免得一屏只看得到几行
-        PlainField(goal, "要完成什么任务？", Modifier.fillMaxWidth().heightIn(min = 56.dp), if (goal.length > 40) Type.body else Type.strong.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), Color(s.ink), Color(s.muted), 8, onGoal)
+        PlainField(goal, "请输入任务内容", Modifier.fillMaxWidth().heightIn(min = 56.dp), if (goal.length > 40) Type.body else Type.strong.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), Color(s.ink), Color(s.muted), 8, onGoal)
         AttachChips(attach)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box { Box(Modifier.size(44.dp).clip(CircleShape).background(Color(s.bg)).clickable(role = Role.Button) { menu = true }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.plus, s.ink, 22, "添加附件") }; AttachMenu(attach, menu) { menu = false } }
@@ -90,7 +90,7 @@ internal fun ActRunning(task: String, toolNames: Map<String, String>, onBench: (
         }
     }
     val role = Characters.activeId(prefs); val done = steps.count { it.state == "done" }; val level = CageAccess.effective(c, Principals.localId(role))
-    ProgressStage(steps.map { when (it.state) { "done" -> 1; "doing" -> 2; "fail" -> 3; else -> 0 } }, if (steps.isEmpty()) "正在运行" else "进度：${steps.size} 步里完成了 $done 步") {
+    ProgressStage(steps.map { when (it.state) { "done" -> 1; "doing" -> 2; "fail" -> 3; else -> 0 } }, if (steps.isEmpty()) "正在运行" else "进度：已完成 $done / ${steps.size} 步") {
         if (steps.isNotEmpty()) { Text("$done / ${steps.size}", style = Type.title); Spacer(Modifier.height(4.dp)) }
         Text(task.ifBlank { "正在执行" }.lineSequence().first().take(80), style = Type.strong, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = if (steps.isEmpty()) 3 else 2, overflow = TextOverflow.Ellipsis)
         Text("运行中" + (if (sec > 0) " · " + LogTasks.duration(sec) else ""), Modifier.padding(top = 4.dp, bottom = 10.dp), style = Type.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color(s.running))
@@ -98,7 +98,7 @@ internal fun ActRunning(task: String, toolNames: Map<String, String>, onBench: (
             LevelIcon(level, s.primary, 14); Text(PersonaStore.shown + " · " + CageAccess.code(level) + " 级", style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    held?.let { h -> SkinCard { SkinLink("等你确认", HeldApprovals.title(h), first = true, waiting = true) { HeldApprovals.open(c, h) } } }
+    held?.let { h -> SkinCard { SkinLink("等待确认", HeldApprovals.title(h), first = true, waiting = true) { HeldApprovals.open(c, h) } } }
     SkinCard {
         if (steps.isNotEmpty()) Spacer(Modifier.height(6.dp))
         for (x in steps) Row(Modifier.fillMaxWidth().background(if (x.state == "doing") Color(s.tone.soft) else Color.Transparent).heightIn(min = 46.dp).padding(horizontal = 16.dp, vertical = 8.dp),

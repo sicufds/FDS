@@ -98,11 +98,11 @@ object PromptBridge {
     private fun notify(app: Context, title: String, intent: Intent) {
         try {
             val nm = app.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "需要你确认", NotificationManager.IMPORTANCE_HIGH))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "需要您确认", NotificationManager.IMPORTANCE_HIGH))
             val tap = PendingIntent.getActivity(app, 2, intent, PendingIntent.FLAG_IMMUTABLE)
             val n = Notification.Builder(app, CHANNEL)
                 .setContentTitle(title)
-                .setContentText("AI 在等你确认，点这里回答")
+                .setContentText("AI 正在等待确认，点击处理")
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentIntent(tap)
                 .setAutoCancel(true)

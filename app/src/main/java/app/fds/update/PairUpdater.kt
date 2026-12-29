@@ -62,7 +62,7 @@ internal object SecureComponent {
     fun label(s: State): String = when (s) {
         State.NOT_REQUIRED -> ""
         State.READY -> "安全执行组件已就绪"
-        State.MISSING -> "安全执行组件未就绪：还没安装。依赖它的功能（跑脚本、整理文件预演等）暂时不可用，普通聊天不受影响。"
+        State.MISSING -> "安全执行组件未就绪：尚未安装。依赖它的功能（跑脚本、整理文件预演等）暂时不可用，普通聊天不受影响。"
         State.INVALID -> "安全执行组件未就绪：签名、版本或协议核对没通过。依赖它的功能已停用，请重新安装修复。"
     }
 }
@@ -222,7 +222,7 @@ internal object PairUpdater {
             if (code != 200) { conn.disconnect(); throw java.io.IOException("HTTP $code") }
             return conn
         }
-        throw java.io.IOException("重定向太多")
+        throw java.io.IOException("重定向过多")
     }
     private fun fetch(c: Context, url: String, max: Int): ByteArray {
         var last: Exception? = null
@@ -237,7 +237,7 @@ internal object PairUpdater {
                 } finally { conn.disconnect() }
             } catch (e: Exception) { last = e }
         }
-        throw IllegalStateException("连不上更新服务器" + (last?.message?.let { "（$it）" } ?: ""))
+        throw IllegalStateException("无法连接更新服务器" + (last?.message?.let { "（$it）" } ?: ""))
     }
     private fun download(c: Context, a: PairRelease.Artifact, to: File, deadline: Long) {
         var last: Exception? = null
@@ -282,7 +282,7 @@ internal object PairUpdater {
 
     private fun checkAllowed(c: Context, m: PairRelease.Manifest) {
         val p = readState(c)
-        if (p.getProperty("pending.tx") != null) throw IllegalStateException("上一次安装还没核实完，先处理它")
+        if (p.getProperty("pending.tx") != null) throw IllegalStateException("上一次安装尚未核实完，先处理它")
         if (!PairRelease.allowed(m, floorOf(p, m.channel), installedVersion(c, PairRelease.HOST),
                 installedVersion(c, PairRelease.WORKER), MIN_SEQUENCE, high(p, "host"), high(p, "worker")))
             throw IllegalStateException("这份更新不比已装的新（或会降级），已拒绝")
@@ -343,12 +343,12 @@ internal object PairUpdater {
     }
 
     private fun quiesce(c: Context) {
-        val fa = c.applicationContext as? app.fds.FdsApp ?: throw IllegalStateException("FDS 还没准备好")
+        val fa = c.applicationContext as? app.fds.FdsApp ?: throw IllegalStateException("FDS 尚未准备好")
         fa.runner.stopAll()   // 停止异常不吞：抛出就不装
         // 等所有已入场的任务和工具线程真实退出（取消信号不算）
-        if (!UpgradeGate.awaitIdle(QUIESCE_MS)) throw IllegalStateException("正在进行的操作没能在 30 秒内真正结束，这次没有安装")
+        if (!UpgradeGate.awaitIdle(QUIESCE_MS)) throw IllegalStateException("正在进行的操作未能在 30 秒内真正结束，这次未安装")
         if (JournalScan.anyUnknown(app.fds.core.kernel.fs.FsProgram.txDir(c)))
-            throw IllegalStateException("有文件操作的结果还没核实（或账本损坏），先处理后再装")
+            throw IllegalStateException("有文件操作的结果尚未核实（或账本损坏），先处理后再装")
     }
 
     private fun snapshot(c: Context) = Recovery.Pair2(snap(c,PairRelease.HOST),snap(c,PairRelease.WORKER))
@@ -455,7 +455,7 @@ internal object PairUpdater {
 
     /** 用户放弃还在系统里的安装事务（只动本应用自己的会话），然后重新核实。 */
     @Synchronized fun abandon(c: Context, expectedTx: String?): String {
-        val p = pending(c) ?: return "这次安装已经结束"
+        val p = pending(c) ?: return "这次安装已结束"
         check(expectedTx != null && p.getProperty("pending.tx") == expectedTx) { "安装已变化，请重新核对" }
         val ids = (p.getProperty("pending.sessions").orEmpty().split(',') + listOf(p.getProperty("pending.session").orEmpty())).mapNotNull { it.toIntOrNull() } +
             c.packageManager.packageInstaller.mySessions.map { it.sessionId }
@@ -484,7 +484,7 @@ internal object PairUpdater {
         // 先复制留档（原件不动），再用原子替换写新记录：中途失败时原件仍在，重启仍是“损坏”而不是“首次安装”
         val bad = stateFile(c)
         try { UpdateRecord.archiveCorrupt(bad, expected, AndroidInstaller(c)) }
-        catch (e: Exception) { return "损坏的记录没能留档，没有重建" }
+        catch (e: Exception) { return "损坏的记录未能留档，没有重建" }
         val p = Properties()
         p.setProperty("high.host", installedVersion(c, PairRelease.HOST).toString())
         p.setProperty("high.worker", installedVersion(c, PairRelease.WORKER).toString())

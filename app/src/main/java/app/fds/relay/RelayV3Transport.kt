@@ -51,7 +51,7 @@ object RelayV3 {
         }
 
     val NOT_READY: JSONObject get() = JSONObject().put("ok", false).put("error", "temporarily_unavailable")
-        .put("text", "手机还没启用新的连接方式。").put("status", 503)
+        .put("text", "手机尚未启用新的连接方式。").put("status", 503)
 }
 
 /** 一次调用的回复。image 是 base64 图片，只放进单独字段，不混进文字。 */
@@ -104,7 +104,7 @@ class RelayV3Transport(
     }
     object Reject : RelayV3Handler {
         override fun oauth(kind: String, data: JSONObject, resource: String, gen: Int) = RelayV3.NOT_READY
-        override fun call(tool: String, args: JSONObject, auth: String, resource: String, gen: Int) = false to "手机还没启用新的连接方式。"
+        override fun call(tool: String, args: JSONObject, auth: String, resource: String, gen: Int) = false to "手机尚未启用新的连接方式。"
     }
 
     private val client = OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build()
@@ -154,7 +154,7 @@ class RelayV3Transport(
                 dropped(key, "已断开（$code）")
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { dropped(key, "已断开（$code）") }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { dropped(key, "连不上") }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { dropped(key, "无法连接") }
         })
     }
 

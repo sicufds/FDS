@@ -78,7 +78,7 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
                             if (op == "visionBatchRun" || op == "visionDetect") {
                                 // 最多一个在算、一个在等。再多就当场说忙，不越排越长
                                 val at = System.nanoTime()
-                                if (looking.incrementAndGet() > 2) { looking.decrementAndGet(); reply(o, false to "VISION/BUSY 上一批还没算完。等它回来再发下一批") }
+                                if (looking.incrementAndGet() > 2) { looking.decrementAndGet(); reply(o, false to "VISION/BUSY 上一批尚未算完。等它回来再发下一批") }
                                 else lane("vision").execute { val r = try { host.live(a, at) } catch (e: Throwable) { false to "VISION/INTERNAL " + e.javaClass.simpleName } finally { looking.decrementAndGet() }; try { reply(o, r) } catch (_: Exception) { } }
                             } else if (slow == null) reply(o, host.live(a)) else lane(slow).execute { try { reply(o, try { host.live(a) } catch (e: Exception) { false to "运行环境出错：" + (e.message ?: e.javaClass.simpleName).take(200) }) } catch (_: Exception) { } } }
                         "tool" -> reply(o, host.tool(Json.parseToJsonElement(text) as JsonArray, false))
@@ -192,19 +192,19 @@ object PluginErrors {
         Regex("(\\S+) is not a function") to { m: MatchResult -> "${m.groupValues[1]} 不能当命令用。检查名字有没有拼错，前面是不是少了 await" },
         Regex("Cannot read propert(?:y|ies) of (null|undefined)(?: \\(reading '([^']*)'\\))?") to { m: MatchResult -> "前面的结果是空的，取不到「${m.groupValues[2]}」" },
         Regex("Assignment to constant variable") to { _: MatchResult -> "用 const 定下的名字不能再改，要改的用 let" },
-        Regex("Identifier '([^']+)' has already been declared") to { m: MatchResult -> "${m.groupValues[1]} 已经用过这个名字了，第二次不要再写 let 或 const" },
+        Regex("Identifier '([^']+)' has already been declared") to { m: MatchResult -> "${m.groupValues[1]} 已用过这个名字了，第二次不要再写 let 或 const" },
         Regex("missing \\) after argument list") to { _: MatchResult -> "少了右括号 )，或者文字没有加引号" },
         Regex("Unexpected end of input") to { _: MatchResult -> "代码没写完，后面少了 } 或 )" },
         Regex("await is only valid") to { _: MatchResult -> "await 写在了普通函数里。在 function 前面加上 async" },
         Regex("Unexpected (?:identifier|string|number|token)(.*)") to { m: MatchResult -> "这里的写法不对" + m.groupValues[1].trim().trim('\'').let { if (it.isEmpty() || it.length > 40) "" else "，看看「$it」附近" } + "。常见原因是少了引号、逗号或括号" },
         Regex("Invalid or unexpected token") to { _: MatchResult -> "有不认识的符号，或者引号没有成对" },
-        Regex("(?i)heap|memory") to { _: MatchResult -> "用的内存太多，已经停下。检查有没有停不下来的循环" }
+        Regex("(?i)heap|memory") to { _: MatchResult -> "用的内存过多，已停下。检查有没有停不下来的循环" }
     )
 
     /** 认得的给中文说明，原文留在后面，方便上网搜或拿去问 AI。 */
     fun explain(raw: String): String {
         val first = raw.lines().firstOrNull { it.isNotBlank() }?.trim()?.removePrefix("Uncaught ")?.take(300).orEmpty()
-        val hit = KNOWN.firstNotNullOfOrNull { (re, say) -> re.find(raw)?.let(say) } ?: return first.ifEmpty { "插件出错了，没有说明原因" }
+        val hit = KNOWN.firstNotNullOfOrNull { (re, say) -> re.find(raw)?.let(say) } ?: return first.ifEmpty { "插件发生错误，没有说明原因" }
         return "$hit\n（原文：$first）"
     }
 }

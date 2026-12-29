@@ -53,7 +53,7 @@ internal object Plugins {
 
     private fun write(c: Context, p: Plugin, code: String?) {
         val d = dir(c, p.id); d.mkdirs()
-        fun put(name: String, text: String) { val t = File(d, "$name.new"); t.writeText(text); check(t.renameTo(File(d, name))) { "没有保存，存储空间可能不够" } }
+        fun put(name: String, text: String) { val t = File(d, "$name.new"); t.writeText(text); check(t.renameTo(File(d, name))) { "未保存，存储空间可能不够" } }
         if (code != null) put("main.js", code)
         val m = p.manifest
         put("meta.json", JSONObject().put("id", m.id).put("title", m.title).put("summary", m.summary).put("version", m.version)
@@ -65,7 +65,7 @@ internal object Plugins {
     private fun fresh(c: Context, subject: String) { CageAccess.remove(c, subject); Principals.put(c, subject, Principals.Policy(level = Principals.Level.ASK)) }
 
     @Synchronized fun create(c: Context, title: String): Plugin {
-        require(all(c).size < MAX) { "最多 $MAX 个插件，先删掉不用的" }
+        require(all(c).size < MAX) { "最多 $MAX 个插件，先删除不用的" }
         val key = ModuleHost.author(); var id: String
         do { id = ModuleKeyPolicy.phoneId(key, "p" + java.util.UUID.randomUUID().toString().replace("-", "").take(10)) } while (dir(c, id).exists())
         val p = Plugin(PluginManifest(id, title.trim().take(48), "", 0, emptySet(), emptySet()), true, key.fingerprint)
@@ -77,8 +77,8 @@ internal object Plugins {
      * 代码换了，用户以前给的信任级别就不算数，退回 Z：什么都能申请，每一步重新问。
      */
     @Synchronized fun keep(c: Context, old: Plugin?, title: String, about: String, permissions: Set<PluginPermission>, sites: Set<String>, code: String): Plugin {
-        require(code.isNotBlank() && code.length <= PluginManifest.MAX_CODE) { "代码是空的或太长" }
-        val base = if (old == null) create(c, title) else requireNotNull(get(c, old.id)) { "插件已经不在了" }.also { check(it.mine && it.ai) { "这个插件不是智能体写的，不能改" } }
+        require(code.isNotBlank() && code.length <= PluginManifest.MAX_CODE) { "代码是空的或过长" }
+        val base = if (old == null) create(c, title) else requireNotNull(get(c, old.id)) { "插件已不在了" }.also { check(it.mine && it.ai) { "这个插件不是智能体写的，不能改" } }
         val p = base.copy(ai = true, manifest = base.manifest.copy(title = title.trim().take(48), summary = about.trim().take(240), permissions = permissions, sites = sites))
         PluginAllow.put(c, p.id, false); PluginAuto.put(c, p.id, null); LiveShare.put(c, p.id, false); fresh(c, p.subject)
         write(c, p, code); PluginAllow.put(c, p.id, true); return p
@@ -86,7 +86,7 @@ internal object Plugins {
 
     @Synchronized fun saveCode(c: Context, id: String, code: String) {
         val p = get(c, id) ?: return
-        check(p.mine && code.length <= PluginManifest.MAX_CODE) { "代码太长，没有保存" }
+        check(p.mine && code.length <= PluginManifest.MAX_CODE) { "代码过长，未保存" }
         write(c, p, code)
     }
 
@@ -99,9 +99,9 @@ internal object Plugins {
 
     /** 分享：版本号加一，用本机的钥匙签名，返回安装包。 */
     @Synchronized fun share(c: Context, id: String): ByteArray {
-        val p = requireNotNull(get(c, id)) { "插件已经不在了" }
+        val p = requireNotNull(get(c, id)) { "插件已不在了" }
         if (!p.mine) return File(dir(c, id), "pack.fdsmod").readBytes()
-        require(p.manifest.summary.isNotBlank()) { "先在「设置」里写一句简介，别人才知道它做什么" }
+        require(p.manifest.summary.isNotBlank()) { "先在「设置」里写一句简介，他人才知道它做什么" }
         val m = p.manifest.copy(version = p.manifest.version + 1)
         return PluginPackage.pack(m, code(c, id), ModuleHost.author(), ModuleHost::signPlugin).also { write(c, p.copy(manifest = m), null) }
     }
@@ -110,9 +110,9 @@ internal object Plugins {
     @Synchronized fun problem(c: Context, o: PluginPackage.Opened): String? {
         val old = get(c, o.manifest.id)
         return when {
-            old == null -> if (all(c).size >= MAX) "最多 $MAX 个插件，先删掉不用的" else null
-            old.mine -> "这是你在这台手机上写的插件，已经在列表里了"
-            o.manifest.version < old.manifest.version -> "手机里的是更新的版本（第 ${old.manifest.version} 版），没有换成旧的"
+            old == null -> if (all(c).size >= MAX) "最多 $MAX 个插件，先删除不用的" else null
+            old.mine -> "这是你在本机写的插件，已经在列表里了"
+            o.manifest.version < old.manifest.version -> "手机中的是更新的版本（第 ${old.manifest.version} 版），没有换成旧的"
             else -> null
         }
     }

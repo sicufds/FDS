@@ -158,9 +158,9 @@ object ScreenChange {
             if (new.isEmpty() && gone.isEmpty()) out.put("note", "界面有变化（顺序或数量变了），没有新文字。")
         }
         if (!changed) out.put("note", when {
-            toasts.isNotEmpty() -> "界面没变，但弹出了提示（见 toast），按提示判断成没成功。"
+            toasts.isNotEmpty() -> "界面没变，但弹出了提示（见 toast），按提示判断成未成功。"
             noChange != null -> noChange
-            else -> "做完后界面文字没有变化：可能没点中、还在加载，或这个控件本来没反应（游戏/自绘界面看不出文字变化）。别当成已经成功，也别原样重复：换个元素或位置、先滚动找，或 screen.wait_for 等一下。"
+            else -> "做完后界面文字没有变化：可能没点中、还在加载，或这个控件本来没反应（游戏/自绘界面看不出文字变化）。别当成已成功，也别原样重复：换个元素或位置、先滚动找，或 screen.wait_for 等一下。"
         })
     }
 

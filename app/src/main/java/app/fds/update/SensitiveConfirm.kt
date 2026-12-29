@@ -150,7 +150,7 @@ class SensitiveConfirmActivity : Activity() {
         body.addView(TextView(this).apply { text = r.body; textSize = 16f; setPadding(0, pad / 2, 0, pad / 2) })
         body.addView(Button(this).apply { text = "取消"; filterTouchesWhenObscured = true; setOnClickListener { done("已取消") } })
         if (r.mode == ConfirmMode.NO_LOCK) body.addView(TextView(this).apply {
-            text = "这台手机没有设锁屏，拿到手机的人都能确认这一步。要更安全，可以在系统设置里设一个锁屏。"
+            text = "本机没有设锁屏，拿到手机的人都能确认这一步。要更安全，可以在系统设置里设一个锁屏。"
             textSize = 13f; setPadding(0, 0, 0, pad / 2)
         })
         val label = when (r.mode) {
@@ -192,7 +192,7 @@ class SensitiveConfirmActivity : Activity() {
             } else {
                 prepareAndroid10(r, c, attempt)
             }
-        } catch (e: Exception) { done("系统身份验证没能启动，未执行") }
+        } catch (e: Exception) { done("系统身份验证未能启动，未执行") }
     }
 
     private fun activePrompt(c: CancellationSignal): Boolean =
@@ -245,7 +245,7 @@ class SensitiveConfirmActivity : Activity() {
                 }.start()
             } catch (_: Exception) { done("验证未完成，未执行") }
         }
-        override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) { done("没有通过身份验证，未执行") }
+        override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) { done("未通过身份验证，未执行") }
     }
 
     private fun complete(attempt: Any) {
@@ -255,7 +255,7 @@ class SensitiveConfirmActivity : Activity() {
         finished = true
         try {
             Thread {
-                val msg = try { r.action() } catch (e: Exception) { "没有完成：" + (e.message ?: e.javaClass.simpleName) }
+                val msg = try { r.action() } catch (e: Exception) { "未完成：" + (e.message ?: e.javaClass.simpleName) }
                 PendingConfirmation.post(r, msg)
             }.start()
         } catch (_: Exception) {

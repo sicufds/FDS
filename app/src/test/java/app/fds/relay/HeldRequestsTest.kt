@@ -19,7 +19,7 @@ class HeldRequestsTest {
 
     @Test fun oneTapRunsItOnceAndTheAgentGetsTheResult() {
         val i = add()!!
-        assertTrue(h.result("ext:a", i.id, 0).let { !it.first && "还没有回应" in it.second && "约 10 分钟" in it.second })
+        assertTrue(h.result("ext:a", i.id, 0).let { !it.first && "尚未回应" in it.second && "约 10 分钟" in it.second })
         assertEquals(0, runs.get())
         assertSame(i, h.answer(i.id, ApprovalCard.ALLOW)); assertEquals(1, runs.get())
         // 再点一次、换一个答案，都不会再执行
@@ -42,7 +42,7 @@ class HeldRequestsTest {
     @Test fun silenceNeverBecomesConsent() {
         val i = add()!!; t = HeldRequests.KEEP_MS - 1; assertNotNull(h.open(i.id)); t++
         assertNull(h.open(i.id)); assertNull(h.answer(i.id, ApprovalCard.ALLOW)); assertEquals(State.EXPIRED, i.state)
-        assertTrue("已经作废" in h.result("ext:a", i.id, 0).second); assertEquals(0, runs.get())
+        assertTrue("已作废" in h.result("ext:a", i.id, 0).second); assertEquals(0, runs.get())
         // 没有回应、认不出的答案，都不是同意
         for (c in listOf(ApprovalCard.DENY, ApprovalCard.UNANSWERED, 3, 99)) { val x = add("c$c")!!; h.answer(x.id, c); assertEquals(State.REFUSED, x.state); assertEquals(false to HeldRequests.REFUSED, h.result("ext:a", x.id, 0)) }
         assertEquals(0, runs.get())

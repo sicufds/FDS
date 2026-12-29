@@ -9,7 +9,7 @@ class AvatarTest {
         assertEquals("早上好", Avatar.greeting(8))
         assertEquals("下午好", Avatar.greeting(15))
         assertEquals("晚上好", Avatar.greeting(22))
-        assertEquals("夜深了", Avatar.greeting(2))
+        assertEquals("晚上好", Avatar.greeting(2))
     }
 
     @Test fun moodFollowsWorkAndTime() {

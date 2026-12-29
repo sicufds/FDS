@@ -64,13 +64,13 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
     var askDelete by remember { mutableStateOf(false) }
 
     fun openUrl(u: String) {
-        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { msg = "打不开浏览器：$u" }
+        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { msg = "无法打开浏览器：$u" }
     }
 
     fun bg(work: () -> Unit) {
         busy = true
         Thread {
-            try { work() } catch (e: Exception) { val m = e.message ?: e.javaClass.simpleName; ui.post { msg = "没成功：$m" } }
+            try { work() } catch (e: Exception) { val m = e.message ?: e.javaClass.simpleName; ui.post { msg = "操作失败：$m" } }
             ui.post { busy = false }
         }.start()
     }
@@ -96,8 +96,8 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
     if (onDismiss == null) FdsCard {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { open = !open }) {
             Column(modifier = Modifier.weight(1f)) {
-                TitleInfo("无电脑构建应用", "一步步带你注册 GitHub、拿钥匙，一键建好你自己的安卓应用或网页项目。GitHub 会自动打包，做好了直接在这里下载安装或打开网页；之后用开发模式一句话加功能。")
-                if (repo.isNotEmpty()) Text("你的项目：$repo", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TitleInfo("无电脑构建应用", "引导注册 GitHub、获取令牌，并创建您的安卓应用或网页项目。GitHub 自动打包，完成后可在此下载安装或打开网页；后续可通过开发模式添加功能。")
+                if (repo.isNotEmpty()) Text("您的项目：$repo", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(if (open) "收起" else "开始", color = MaterialTheme.colorScheme.primary)
         }
@@ -107,24 +107,24 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
     PopPanel(visible = open, onDismiss = { open = false; onDismiss?.invoke() }) {
         PanelTitle("无电脑构建应用")
         if (!hasToken) {
-            Text("第 1 步：注册 GitHub（已经有账号就跳过）", style = MaterialTheme.typography.titleSmall)
+            Text("第 1 步：注册 GitHub（已有账号可跳过）", style = MaterialTheme.typography.titleSmall)
             Text(
-                "GitHub 是免费存代码、帮你自动打包应用的地方。注册要你自己来：填邮箱、设密码、起个用户名，再输入邮箱收到的验证码。" +
-                    "国内有时打开很慢，多等一会儿或换个网络。",
+                "GitHub 提供免费的代码托管和自动打包服务。注册需由您本人完成：填写邮箱、设置密码和用户名，并输入邮箱验证码。" +
+                    "部分地区访问较慢，请耐心等待或更换网络。",
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedButton(onClick = { openUrl("https://github.com/signup") }) { Text("打开 GitHub 注册页") }
 
-            Text("第 2 步：拿钥匙（令牌），只要做一次", style = MaterialTheme.typography.titleSmall)
+            Text("第 2 步：获取令牌（仅需一次）", style = MaterialTheme.typography.titleSmall)
             Text(
-                "点下面的按钮会打开已经勾好权限的页面（登录后）：Expiration 选 90 days 或 No expiration，拉到最底点绿色的 Generate token，" +
-                    "复制那串 ghp_ 开头的字，回来粘贴。钥匙加密存在手机里，只发给 GitHub，别给任何人看。",
+                "点击下方按钮，登录后打开已预选权限的页面：Expiration 选择 90 days 或 No expiration，点击页面底部的 Generate token，" +
+                    "复制以 ghp_ 开头的字符串并返回粘贴。令牌加密保存在本机，仅发送至 GitHub，请勿提供给他人。",
                 style = MaterialTheme.typography.bodySmall
             )
-            OutlinedButton(onClick = { openUrl("https://github.com/settings/tokens/new?scopes=repo,workflow&description=FDS") }) { Text("打开拿钥匙的页面") }
+            OutlinedButton(onClick = { openUrl("https://github.com/settings/tokens/new?scopes=repo,workflow&description=FDS") }) { Text("打开令牌页面") }
             OutlinedTextField(
                 value = tokenInput, onValueChange = { tokenInput = it.trim().take(300) },
-                label = { Text("粘贴钥匙（ghp_ 开头）") },
+                label = { Text("粘贴令牌（以 ghp_ 开头）") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
@@ -133,16 +133,16 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
                 bg {
                     val miss = Starter.missingScopes(t)
                     if (miss.isNotEmpty()) {
-                        ui.post { msg = "这把钥匙少勾了：" + miss.joinToString("、") + "。请重新打开拿钥匙的页面，按默认勾好的生成一把新的" }
+                        ui.post { msg = "该令牌缺少权限：" + miss.joinToString("、") + "。请重新打开令牌页面，按默认选项生成新令牌" }
                         return@bg
                     }
                     val login = GitHub.whoami(t)
                     vault.save(t, GitHub.SLOT)
-                    ui.post { hasToken = true; tokenInput = ""; msg = "钥匙能用，你好 $login！" }
+                    ui.post { hasToken = true; tokenInput = ""; msg = "令牌有效，账号：$login" }
                 }
-            }) { Text(if (busy) "正在检查…" else "保存并检查") }
+            }) { Text(if (busy) "正在检查…" else "保存并验证") }
         } else {
-            Text("第 3 步：选一个起点", style = MaterialTheme.typography.titleSmall)
+            Text("第 3 步：选择起始模板", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (k in Starter.Kind.values()) {
                     FilterChip(selected = kind == k, onClick = {
@@ -152,13 +152,13 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
                 }
             }
             Text(
-                if (kind == Starter.Kind.ANDROID) "一个能装在手机上的应用。每次改动 GitHub 会自动打包，第一次大约 5 分钟。仓库是私有的，只有你看得到。"
-                else "一个有网址的网页（清单小工具），发给朋友就能打开。几十秒就好。网页和代码是公开的，别放隐私。",
+                if (kind == Starter.Kind.ANDROID) "可安装的安卓应用。每次改动由 GitHub 自动打包，首次约需 5 分钟。仓库为私有，仅您可见。"
+                else "具有独立网址的网页（清单工具），可分享访问，数十秒即可完成。网页和代码为公开状态，请勿包含隐私信息。",
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedTextField(
                 value = name, onValueChange = { name = it.take(60) },
-                label = { Text("项目名（英文、数字、-）") },
+                label = { Text("项目名称（英文、数字、-）") },
                 isError = name.isNotEmpty() && Starter.safeName(name) == null,
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
@@ -173,21 +173,21 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
                         val c = Starter.create(ctx, token, k, n) { line -> ui.post { msg = line + "…" } }
                         ui.post {
                             repo = c.repo; lastKind = c.kind.id; pages = c.pagesUrl
-                            msg = "项目建好了：${c.repo}。开发模式已经指向它。"
+                            msg = "项目已创建：${c.repo}。开发模式已指向该仓库。"
                         }
                     } catch (e: Starter.RepoExists) {
                         ui.post { exists = e; msg = "" }
                     }
                 }
-            }) { Text(if (busy) "正在建…" else "建好我的项目") }
+            }) { Text(if (busy) "正在创建…" else "创建项目") }
             exists?.let { ex ->
                 Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("你的 GitHub 上已经有 " + ex.repo + " 了", style = MaterialTheme.typography.titleSmall)
+                        Text("您的 GitHub 中已存在 " + ex.repo + "!|", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            if (ex.fromFds) "看起来是以前用 FDS 建的项目，可以直接接着用。"
-                            else if (ex.empty) "它几乎是空的（只有说明文件），多半是上次没建完。点“放进起步代码”就能接着建好，不用删。"
-                            else "它不像是 FDS 建的项目：直接用的话，自动打包和“看成果”可能用不了。",
+                            if (ex.fromFds) "该仓库可能由 FDS 创建，可直接使用。"
+                            else if (ex.empty) "该仓库仅含说明文件，可能是上次创建未完成。点击「写入起始代码」可继续，无需删除。"
+                            else "该仓库可能并非由 FDS 创建，直接使用时，自动打包和「查看成果」可能不可用。",
                             style = MaterialTheme.typography.bodySmall
                         )
                         if (ex.empty) Button(enabled = !busy, onClick = {
@@ -197,10 +197,10 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
                                 ui.post {
                                     exists = null
                                     repo = c.repo; lastKind = c.kind.id; pages = c.pagesUrl
-                                    msg = "起步代码放好了：${c.repo}。开发模式已经指向它。"
+                                    msg = "起始代码已写入：${c.repo}。开发模式已指向该仓库。"
                                 }
                             }
-                        }) { Text("放进起步代码") }
+                        }) { Text("写入起始代码") }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(enabled = !busy, onClick = {
                                 val k = kind
@@ -209,19 +209,19 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
                                     ui.post {
                                         exists = null
                                         repo = c.repo; lastKind = c.kind.id; pages = c.pagesUrl
-                                        msg = "好了，接着用 ${c.repo}。开发模式已经指向它。"
+                                        msg = "已选用 ${c.repo}。开发模式已指向该仓库。"
                                     }
                                 }
-                            }) { Text("直接用它") }
-                            OutlinedButton(enabled = !busy, onClick = { askDelete = true }) { Text("删掉重建") }
+                            }) { Text("直接使用") }
+                            OutlinedButton(enabled = !busy, onClick = { askDelete = true }) { Text("删除并重建") }
                         }
-                        TextButton(onClick = { exists = null; name = "" }) { Text("换个名字") }
+                        TextButton(onClick = { exists = null; name = "" }) { Text("更换名称") }
                     }
                 }
                 if (askDelete) AlertDialog(
                     onDismissRequest = { askDelete = false },
                     title = { Text("永久删除 " + ex.repo + "？") },
-                    text = { Text("GitHub 上这个仓库里的代码、提交记录、打包结果会全部删掉，不能恢复。删完会用同样的名字重新建一个干净的起步项目。\n\n第一次删可能会提示令牌缺“删除仓库”权限，按提示开一下就行。") },
+                    text = { Text("该仓库的代码、提交记录和打包结果将全部删除，无法恢复。随后将以相同名称重新创建项目。\n\n首次删除时如提示令牌缺少「删除仓库」权限，请按提示开启。") },
                     confirmButton = { TextButton(onClick = {
                         askDelete = false
                         val k = kind
@@ -231,17 +231,17 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
                             ui.post {
                                 exists = null
                                 repo = c.repo; lastKind = c.kind.id; pages = c.pagesUrl
-                                msg = "已经删掉旧的、重新建好了：${c.repo}。"
+                                msg = "已删除并重新创建：${c.repo}。"
                             }
                         }
                     }) { Text("删除并重建", color = MaterialTheme.colorScheme.error) } },
                     dismissButton = { TextButton(onClick = { askDelete = false }) { Text("取消") } }
                 )
                 if (msg.contains("delete_repo")) {
-                    TextButton(onClick = { openUrl(Starter.TOKEN_URL_WITH_DELETE) }) { Text("去开删除权限") }
+                    TextButton(onClick = { openUrl(Starter.TOKEN_URL_WITH_DELETE) }) { Text("前往开启删除权限") }
                     OutlinedTextField(
                         value = tokenInput, onValueChange = { tokenInput = it.trim().take(300) },
-                        label = { Text("粘贴新钥匙（勾了 delete_repo 的）") },
+                        label = { Text("粘贴新令牌（含 delete_repo 权限）") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
@@ -250,23 +250,23 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
                         bg {
                             GitHub.whoami(t)
                             vault.save(t, GitHub.SLOT)
-                            ui.post { tokenInput = ""; msg = "新钥匙存好了，再点一次“删掉重建”" }
+                            ui.post { tokenInput = ""; msg = "新令牌已保存，请再次点击「删除并重建」" }
                         }
-                    }) { Text("换上新钥匙") }
+                    }) { Text("更换令牌") }
                 }
             }
         }
 
         if (repo.isNotEmpty()) {
-            Text("第 4 步：看成果", style = MaterialTheme.typography.titleSmall)
+            Text("第 4 步：查看成果", style = MaterialTheme.typography.titleSmall)
             val line = when {
-                !hasToken -> "先完成第 2 步，才能看到打包状态"
-                lastKind == "web" && state == "success" -> "网页已经上线：$pages"
-                lastKind == "web" -> "网页正在开通（第一次一般 1～2 分钟）…"
-                state == "success" -> "打包成功，可以下载安装了"
-                state == "failure" -> "打包失败了。打开下面的开发模式，回到对话说“构建失败了，帮我修”，AI 会读报错修好"
-                state == "running" -> "GitHub 正在打包（第一次大约 5 分钟），这里会自动刷新…"
-                else -> "正在查看打包状态…"
+                !hasToken -> "请先完成第 2 步，再查看打包状态"
+                lastKind == "web" && state == "success" -> "网页已上线：$pages"
+                lastKind == "web" -> "网页正在开通（首次约需 1~2 分钟）…"
+                state == "success" -> "打包成功，可下载安装"
+                state == "failure" -> "打包失败。请开启下方的开发模式，返回对话输入「构建失败，请修复」，AI 将读取报错并处理"
+                state == "running" -> "GitHub 正在打包（首次约需 5 分钟），状态将自动刷新…"
+                else -> "正在查询打包状态…"
             }
             Text(line, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -279,15 +279,15 @@ fun StarterCard(openNow: Boolean = false, onDismiss: (() -> Unit)? = null) {
                             val f = Starter.downloadApk(ctx, GitHub.token(ctx), r)
                             ui.post {
                                 msg = "已下载：" + f.name
-                                if (!Updater.install(ctx, f)) msg = "先在系统里允许 FDS 安装应用，回来再点一次"
+                                if (!Updater.install(ctx, f)) msg = "请先在系统中允许 FDS 安装应用，再返回重试"
                             }
                         }
                     }) { Text("下载并安装") }
                 }
                 OutlinedButton(onClick = { openUrl("https://github.com/$repo") }) { Text("在 GitHub 打开") }
             }
-            Text("第 5 步：加功能", style = MaterialTheme.typography.titleSmall)
-            Text("打开开发模式，再回到对话里直接说，比如“加一个记账页面”。不改代码时记得关掉。", style = MaterialTheme.typography.bodySmall,
+            Text("第 5 步：添加功能", style = MaterialTheme.typography.titleSmall)
+            Text("开启开发模式后，返回对话说明需求，例如「添加记账页面」。不修改代码时请关闭。", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             DevModeRow(how = false)
         }

@@ -35,7 +35,7 @@ internal class PairReconciler(private val installer: InstallerPort, private val 
             // 从未提交：清掉记录的和未记录的全部自有会话，复查无残留才清待定
             if (!PairTransaction.cleanup(installer, ids)) return "上次没装完的会话清理不掉，任务保持暂停"
             clearPending(p)
-            return "上次安装没有提交，已清理"
+            return "上次安装未提交，已清理"
         }
         val sid = p.getProperty("pending.session")?.toIntOrNull() ?: return "更新记录不完整，任务保持暂停"
         // committing / unknown：会话还在就等，不重提、不推断
@@ -59,10 +59,10 @@ internal class PairReconciler(private val installer: InstallerPort, private val 
                 clearPending(p)
                 "更新已安装并核对完成"
             }
-            Recovery.Result.CANCELLED -> { clearPending(p); "这次安装没有完成（取消或失败），两个程序都和安装前一样" }
+            Recovery.Result.CANCELLED -> { clearPending(p); "这次安装未完成（取消或失败），两个程序都和安装前一样" }
             Recovery.Result.UNKNOWN -> {
                 p.setProperty("pending.status", "unknown"); state.replace(p)
-                "安装结果和预期不一致，任务已暂停。请核对后点「我已核对，解除」"
+                "安装结果和预期不一致，任务已暂停。请核对后点击「我已核对，解除」"
             }
         }
     }

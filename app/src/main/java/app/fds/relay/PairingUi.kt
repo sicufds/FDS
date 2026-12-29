@@ -44,7 +44,7 @@ interface ExternalPairing {
         override fun cancelCode() {}
         override fun connections() = emptyList<Conn>()
         override fun pending() = emptyList<Pending>()
-        override fun approve(context: android.content.Context, pendingId: String, onResult: (String) -> Unit) = onResult("还没启用")
+        override fun approve(context: android.content.Context, pendingId: String, onResult: (String) -> Unit) = onResult("未启用")
         override fun deny(pendingId: String) {}
         override fun revoke(id: String) {}
         override fun revokeAll() {}
@@ -77,7 +77,7 @@ class PairingModel(private val p: ExternalPairing, private val clock: () -> Long
         pending = try { p.pending() } catch (e: Exception) { emptyList() }
         liveCode(); version++
     }
-    fun generate() { code = p.newCode()?.takeIf { it.second > clock() }; if (code == null) msg = "没生成成功，稍后再试"; refresh() }
+    fun generate() { code = p.newCode()?.takeIf { it.second > clock() }; if (code == null) msg = "生成失败，请稍后重试"; refresh() }
     fun cancel() { p.cancelCode(); code = null; refresh() }
     fun deny(id: String) { p.deny(id); refresh() }
     fun revoke(c: ExternalPairing.Conn) {
@@ -93,7 +93,7 @@ class PairingModel(private val p: ExternalPairing, private val clock: () -> Long
     /** 请求已经过期/被处理就不再发起验证。返回是否真的发起了。 */
     fun approve(id: String, start: ((String) -> Unit) -> Unit): Boolean {
         refresh()
-        if (pending.none { it.id == id }) { msg = "这个请求已经过期，让对方重新发起"; version++; return false }
+        if (pending.none { it.id == id }) { msg = "该请求已过期，请对方重新发起"; version++; return false }
         start { r -> msg = r; refresh() }
         return true
     }
@@ -113,11 +113,11 @@ fun ExternalPairingCard(p: ExternalPairing = ExternalPairing.current) {
 
     Text("配对新的外部 AI", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
     if (!p.enabled) {
-        Text("新的配对方式还在做安全验收，暂时没启用。现在还是用上面的地址连接。", style = MaterialTheme.typography.bodySmall,
+        Text("新的配对方式正在进行安全验收，暂未启用。请使用上方的地址连接。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    Text("1. 在 ChatGPT / Claude 里添加 FDS 连接器；2. 它会打开一个网页要配对码；3. 在这里点「生成配对码」，把码填进网页；4. 回到这里确认。",
+    Text("1. 在 ChatGPT / Claude 中添加 FDS 连接器；2. 其将打开网页并要求输入配对码；3. 在此点击「生成配对码」并填入网页；4. 返回此处确认。",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val cur = m.liveCode()
     if (cur == null) {
@@ -126,18 +126,18 @@ fun ExternalPairingCard(p: ExternalPairing = ExternalPairing.current) {
         Text(ExternalPairing.pretty(cur.first), fontFamily = FontFamily.Monospace, fontSize = 34.sp, fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("" + m.secondsLeft() + " 秒后失效，只能用一次", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text("" + m.secondsLeft() + " 秒后失效，仅可使用一次", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             TextButton(onClick = { m.cancel(); bump() }) { Text("作废") }
         }
-        Text("只在 FDS 自己的配对网页里输入，不要告诉任何人或 AI。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        Text("仅在 FDS 官方配对网页中输入，请勿告知任何人或 AI。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
     for (x in m.pending) Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Column(Modifier.padding(12.dp)) {
-            Text("有 AI 请求连接你的手机", fontWeight = FontWeight.Bold)
-            Text("对方自称：" + x.name.ifBlank { "（未填）" } + "（自称的名字不一定可信）", style = MaterialTheme.typography.bodySmall)
-            Text("确认后跳回：" + x.redirectHost, style = MaterialTheme.typography.bodySmall)
-            Text("配对只证明身份；它每次动手机仍然按权限问你。", style = MaterialTheme.typography.bodySmall,
+            Text("有 AI 请求连接您的手机", fontWeight = FontWeight.Bold)
+            Text("对方名称：" + x.name.ifBlank { "（未填）" } + "（名称由对方提供，未经核实）", style = MaterialTheme.typography.bodySmall)
+            Text("确认后跳转至：" + x.redirectHost, style = MaterialTheme.typography.bodySmall)
+            Text("配对仅证明身份，操作手机仍按权限确认。", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row {
                 Button(onClick = { m.approve(x.id) { done -> p.approve(c, x.id) { r -> main.post { done(r); bump() } } }; bump() }) { Text("验证并允许") }
@@ -147,7 +147,7 @@ fun ExternalPairingCard(p: ExternalPairing = ExternalPairing.current) {
         }
     }
     Text("已配对的外部 AI", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-    if (m.conns.isEmpty()) Text("还没有。", style = MaterialTheme.typography.bodySmall)
+    if (m.conns.isEmpty()) Text("暂无。", style = MaterialTheme.typography.bodySmall)
     val confirm = app.fds.rememberConfirm()
     for (x in m.conns) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.weight(1f)) {
@@ -155,12 +155,12 @@ fun ExternalPairingCard(p: ExternalPairing = ExternalPairing.current) {
             Text("配对于 " + df.format(Date(x.createdAt)) + " · 最近使用 " + df.format(Date(x.lastUsed)), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TextButton(onClick = { confirm.ask("撤销「${x.name}」的配对？", "它会立刻断开，权限一起收回。以后要用得重新配对。") { m.revoke(x); bump() } }) { Text("撤销", color = MaterialTheme.colorScheme.error) }
+        TextButton(onClick = { confirm.ask("撤销「${x.name}」的配对？", "连接将立即断开，权限同时收回。再次使用需重新配对。") { m.revoke(x); bump() } }) { Text("撤销", color = MaterialTheme.colorScheme.error) }
     }
     if (m.conns.size > 1) TextButton(onClick = { askAll = true }) { Text("全部撤销", color = MaterialTheme.colorScheme.error) }
     if (m.msg.isNotEmpty()) Text(m.msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     if (askAll) AlertDialog(onDismissRequest = { askAll = false }, title = { Text("撤销全部外部 AI？") },
-        text = { Text("它们会立刻断开，要再用得重新配对。") },
+        text = { Text("全部连接将立即断开，再次使用需重新配对。") },
         confirmButton = { TextButton(onClick = { m.revokeAll(); askAll = false; bump() }) { Text("撤销", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { askAll = false }) { Text("取消") } })
 }

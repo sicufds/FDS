@@ -83,14 +83,14 @@ internal class ShellTouch(private val i: DataInputStream, private val o: DataOut
                 val quiet = (System.nanoTime() - heard) / 1_000_000 > TouchWire.SILENT; val should = want && !quiet && w > 0
                 if (should && !joined && devs.all { it.hands.clear }) join(devs) else if (!should && joined) leave(devs)
             }
-        } catch (e: Throwable) { System.err.println("$e"); joined(false, "触摸屏读到一半出错了：" + (e.message ?: e.javaClass.simpleName).take(120)) }
+        } catch (e: Throwable) { System.err.println("$e"); joined(false, "触摸屏读到一半发生错误：" + (e.message ?: e.javaClass.simpleName).take(120)) }
         finally { over = true; synchronized(lock) { try { send(merge.drop()) } catch (_: Throwable) { }; joined = false }; devs.forEach { try { Os.close(it.fd) } catch (_: Exception) { } } }
     }
 
     private fun join(devs: List<Dev>) {
         val got = ArrayList<FileDescriptor>()
         try { for (d in devs) { val f = open(d.panel.path); got.add(f); take(f) } } catch (e: Throwable) { got.forEach { try { Os.close(it) } catch (_: Exception) { } }; want = false
-            joined(false, "这台手机的系统不让两边一起操作（" + (generateSequence(e) { it.cause }.last().message ?: "").take(80) + "）"); return }
+            joined(false, "本机的系统不让两边一起操作（" + (generateSequence(e) { it.cause }.last().message ?: "").take(80) + "）"); return }
         for ((d, f) in devs.zip(got)) { Os.close(d.fd); d.fd = f }
         synchronized(lock) { joined = true; send(merge.set("plugin", mine)) }; joined(true, "")
     }

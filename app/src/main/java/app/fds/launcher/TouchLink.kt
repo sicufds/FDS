@@ -50,10 +50,10 @@ internal object TouchLink {
         if (!BuiltInShell.ready()) throw IllegalStateException(NEED)
         val l = CountDownLatch(1); arrived = l
         try { BuiltInShell.touch() } catch (e: java.io.IOException) { throw IllegalStateException(e.message ?: NEED) }
-        if (!l.await(8, TimeUnit.SECONDS)) throw IllegalStateException("读触摸屏的那一头没有连上，再试一次")
-        val v = live ?: throw IllegalStateException("没有连上，再试一次")
+        if (!l.await(8, TimeUnit.SECONDS)) throw IllegalStateException("读触摸屏的那一头没有连上，重试")
+        val v = live ?: throw IllegalStateException("没有连上，重试")
         ctx.getSystemService(DisplayManager::class.java).registerDisplayListener(turns, out); screen()
-        v.told.await(5, TimeUnit.SECONDS); if (v.why.isNotEmpty() || v.over) { val w = v.why; stop(); throw IllegalStateException(w.ifEmpty { "没有连上，再试一次" }) }
+        v.told.await(5, TimeUnit.SECONDS); if (v.why.isNotEmpty() || v.over) { val w = v.why; stop(); throw IllegalStateException(w.ifEmpty { "没有连上，重试" }) }
     }
 
     /** 由 [BuiltInShell] 核对过身份后交过来。 */

@@ -25,7 +25,7 @@ internal object Pictures {
     /** 只在外部 AI 调用时才编码。编码不了返回说明，由调用方报错。 */
     fun bind(result: JsonObject, bytes: ByteArray, side: Int?): JsonObject {
         if (!app.fds.RemoteCaller.active) return result
-        val (data, mime) = encode(bytes, side) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片没能编码，可以把 max_side 调小再试。")
+        val (data, mime) = encode(bytes, side) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片未能编码，可以把 max_side 调小再试。")
         synchronized(bound) {
             bound.removeAll { it.first.get() == null }
             if (bound.size >= 4) bound.removeAt(0)
@@ -86,7 +86,7 @@ internal object Pictures {
 class ScreenCaptureTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "screen.capture", version = 1, name = "截图",
-        description = "截取当前屏幕，存进工作区并返回路径（files/screenshots/…）。外部 AI 会同时收到这张图；手机里的 AI 再用 vision.look 看。" +
+        description = "截取当前屏幕，存进工作区并返回路径（files/screenshots/…）。外部 AI 会同时收到这张图；手机中的 AI 再用 vision.look 看。" +
             "要看布局、颜色、图形时用它；只要文字用 screen.read，要点击用 screen.elements。画面里露出通知时不会截。",
         inputSchema = buildJsonObject { put("type", "object"); put("properties", buildJsonObject {
             put("max_side", buildJsonObject { put("type", "integer"); put("description", "回传图片的最长边像素，256-1600，默认 1024；存下来的是原尺寸") })
@@ -97,7 +97,7 @@ class ScreenCaptureTool(private val context: Context) : Tool {
     override fun describeAction(arguments: JsonObject): String = "截取当前屏幕并存进工作区"
 
     override fun execute(arguments: JsonObject): JsonObject {
-        val service = FdsAccessibilityService.instance ?: throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "无障碍服务没有运行")
+        val service = FdsAccessibilityService.instance ?: throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "无障碍服务未运行")
         if (Build.VERSION.SDK_INT < 30) throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "截图需要 Android 11 或更高版本")
         val pkg = service.rootInActiveWindow?.packageName?.toString().orEmpty()
         if (pkg.isNotEmpty() && !ScreenPrivacy.requestIfNeeded(pkg)) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "这个应用的画面受保护，不能截图")
@@ -122,7 +122,7 @@ class ScreenCaptureTool(private val context: Context) : Tool {
 class ImageViewTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "image.view", version = 1, name = "查看图片",
-        description = "把一张图直接返回给外部 AI 看。path 填工作区的 files/… 或手机存储路径（如 Download/a.png）。手机里的 AI 请用 vision.look。",
+        description = "把一张图直接返回给外部 AI 看。path 填工作区的 files/… 或手机存储路径（如 Download/a.png）。手机中的 AI 请用 vision.look。",
         inputSchema = buildJsonObject { put("type", "object"); put("properties", buildJsonObject {
             put("path", buildJsonObject { put("type", "string") })
             put("max_side", buildJsonObject { put("type", "integer"); put("description", "最长边像素，256-1600，默认 1024；很小的图会放大") })

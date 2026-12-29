@@ -104,18 +104,18 @@ object Envelopes {
             "script", "program" -> {
                 if (e.code.isBlank()) p.add("kind=" + e.kind + " 但没有 code")
                 if (e.kind == "program" && !Regex("(from|import)\\s+phone").containsMatchIn(e.code)) p.add("kind=program 的代码要用 from phone import files")
-                if (e.code.length > MAX_CODE) p.add("code 太长（超过 $MAX_CODE 字），拆小或精简")
+                if (e.code.length > MAX_CODE) p.add("code 过长（超过 $MAX_CODE 字），拆小或精简")
             }
             "plan" -> {
                 if (e.steps.isEmpty()) p.add("kind=plan 但没有 steps")
-                if (e.steps.size > MAX_STEPS) p.add("steps 太多（超过 $MAX_STEPS 步）")
+                if (e.steps.size > MAX_STEPS) p.add("steps 过多（超过 $MAX_STEPS 步）")
                 lintSteps(e.steps, known, p, 0)
             }
             "answer" -> if (e.answer.isBlank()) p.add("kind=answer 但没有 answer")
             else -> p.add("kind 只能是 program、script、plan 或 answer")
         }
-        for (t in e.tools) if (t !in known) p.add("tools 里的 $t 不存在或这次不能用")
-        for (o in e.outputs) if (!safeRel(o)) p.add("outputs 里的 $o 必须是工作区里的相对路径")
+        for (t in e.tools) if (t !in known) p.add("tools 中的 $t 不存在或这次不能用")
+        for (o in e.outputs) if (!safeRel(o)) p.add("outputs 中的 $o 必须是工作区中的相对路径")
         return p
     }
 

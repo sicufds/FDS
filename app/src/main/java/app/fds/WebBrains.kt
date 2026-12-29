@@ -81,26 +81,26 @@ fun WebSitesPanel(onUse: (String) -> Unit = {}) {
     /** 网页放在悬浮窗里。没有权限就直接带用户去打开，不只是说一句。 */
     fun needOverlay(id: String): Boolean {
         if (android.provider.Settings.canDrawOverlays(context)) return false
-        after = id; out = "请打开「显示在其他应用上层」，再返回这里，网页会自动打开。"
+        after = id; out = "请开启「显示在其他应用上层」并返回此处，网页将自动打开。"
         try { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + context.packageName))) }
-        catch (e: Exception) { after = null; out = "打不开系统设置。请到「设置 → 应用 → FDS」里打开悬浮窗权限。" }
+        catch (e: Exception) { after = null; out = "无法打开系统设置，请在「设置 → 应用 → FDS」中开启悬浮窗权限。" }
         return true
     }
     androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused.let { on ->
         androidx.compose.runtime.LaunchedEffect(on) {
             val id = after
-            if (on && id != null) { after = null; if (android.provider.Settings.canDrawOverlays(context)) login(id) else out = "悬浮窗权限还没有打开，网页打不开。再点一次「① 登录」。" }
+            if (on && id != null) { after = null; if (android.provider.Settings.canDrawOverlays(context)) login(id) else out = "悬浮窗权限未开启，无法打开网页。请重新点击「① 登录」。" }
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "不用钥匙、不按用量付费：用你自己在 ChatGPT、DeepSeek、Kimi 等网站上的账号（有会员就用会员）。" +
-                "第一次要登录并做一次检测，通过后就能让它执行任务、进 AI 议会。比用钥匙慢一些。",
+            "无需密钥，不按用量计费：使用您在 ChatGPT、DeepSeek、Kimi 等网站的账号和会员。" +
+                "首次使用需登录并检测，通过后可执行任务并参与 AI 议会。速度低于 API 密钥方式。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (sites.isEmpty()) Text("没有可用的网站配方，点下面“更新网站配方”。", style = MaterialTheme.typography.bodySmall)
+        if (sites.isEmpty()) Text("没有可用的网站配方，请点击「更新网站配方」。", style = MaterialTheme.typography.bodySmall)
         val main = if ((prefs.getString("ai_source", "cloud") ?: "cloud") == "web") prefs.getString("web_site", "") ?: "" else ""
         tick.let { }
         for (a in sites) {
@@ -117,7 +117,7 @@ fun WebSitesPanel(onUse: (String) -> Unit = {}) {
                         Text(a.config.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         Text(
                             when {
-                                id == main -> "正在用"
+                                id == main -> "使用中"
                                 ok -> "✓ 检测通过"
                                 else -> "未登录或未检测"
                             },
@@ -132,20 +132,20 @@ fun WebSitesPanel(onUse: (String) -> Unit = {}) {
                             else Button(enabled = !busy, onClick = { if (!needOverlay(id)) login(id) }) { Text("① 登录") }
                             OutlinedButton(enabled = !busy, onClick = {
                                 val s = app.fds.webai.WebAiManager.session(context, id)
-                                if (s != null && !needOverlay(id)) runBg("正在检测，最多等 2 分钟…") { app.fds.webai.WebHealth.check(context, id, s).report }
+                                if (s != null && !needOverlay(id)) runBg("正在检测，最长 2 分钟…") { app.fds.webai.WebHealth.check(context, id, s).report }
                             }) { Text("② 检测") }
                         }
                         val useIt = {
                             WebBrains.use(context, id)
                             tick++
-                            out = if (ok) "好了，之后的任务用 " + a.config.name + " 来做。" else "已选它执行任务。还没检测通过，第一次用时如果要登录，会把网页展开给你。"
+                            out = if (ok) "设置完成，后续任务使用 " + a.config.name + " 执行。" else "已设为执行任务的 AI。尚未通过检测，首次使用时如需登录，将显示网页。"
                             onUse(id)
                         }
-                        val label = if (id == main) "正在用它执行" else "③ 用它执行"
+                        val label = if (id == main) "正在使用" else "③ 设为执行 AI"
                         if (ok) Button(enabled = !busy && id != main, onClick = useIt, modifier = Modifier.fillMaxWidth()) { Text(label) }
                         else OutlinedButton(enabled = !busy && id != main, onClick = useIt, modifier = Modifier.fillMaxWidth()) { Text(label) }
                         if (out.isNotBlank()) SelectionContainer { Text(out, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
-                        else if (!ok) Text("先点①，在弹出的网页里登录，登好点「收起」，再点②检测。", style = MaterialTheme.typography.bodySmall,
+                        else if (!ok) Text("请先点击 ①，在网页中登录后点击「收起」，再点击 ② 检测。", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -159,7 +159,7 @@ fun WebSitesPanel(onUse: (String) -> Unit = {}) {
             if (open.isNotEmpty()) TextButton(enabled = !busy, onClick = {
                 val s = app.fds.webai.WebAiManager.session(context, open)
                 if (s != null) runBg("正在诊断…") { s.diagnose() }
-            }) { Text("诊断（出问题时发给开发者）") }
+            }) { Text("诊断（用于向开发者反馈）") }
         }
     }
 }
@@ -171,15 +171,15 @@ fun WebStartCard(onUse: (String) -> Unit) {
     FdsCard {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { open = true }) {
             Column(Modifier.weight(1f)) {
-                TitleInfo("没有钥匙？用网页版", "用你自己在 ChatGPT、DeepSeek、Kimi 等网站上的账号当 AI，不用 API 钥匙，不按用量付费。登录一次、检测通过就能用。")
-                Text("用你自己的 AI 网站账号，不另外花钱", style = MaterialTheme.typography.bodySmall,
+                TitleInfo("没有密钥？使用网页版", "使用您在 ChatGPT、DeepSeek、Kimi 等网站的账号，无需 API 密钥，不按用量计费。登录并通过检测后即可使用。")
+                Text("使用您的 AI 网站账号，不另行收费", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("开始", color = MaterialTheme.colorScheme.primary)
         }
     }
     PopPanel(open, { open = false }) {
-        PanelTitle("用网页版当 AI")
+        PanelTitle("使用网页版 AI")
         WebSitesPanel { id -> onUse(id) }
     }
 }

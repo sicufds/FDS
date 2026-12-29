@@ -81,13 +81,13 @@ object RecipeUpdater {
     /** Returns a one-paragraph result for the screen. Run off the main thread. */
     fun update(c: Context): String {
         val app = c.applicationContext
-        val indexText = fetch(app, "index.json") ?: return "连不上配方服务器（国内网络可能连不上 GitHub，已试过镜像）。稍后再试。"
+        val indexText = fetch(app, "index.json") ?: return "无法连接配方服务器（国内网络可能无法连接 GitHub，已试过镜像）。请稍后重试。"
         val ids = try {
             val el = Json.parseToJsonElement(indexText)
             val arr = (el as? JsonArray) ?: ((el as? JsonObject)?.get("sites") as? JsonArray)
             arr?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
         } catch (e: Exception) { emptyList() }
-        if (ids.isEmpty()) return "服务器上还没有可用的配方。"
+        if (ids.isEmpty()) return "服务器上暂无可用的配方。"
         val known = WebAiAdapters.load(app).associate { it.config.id to it.config }
         val dir = File(app.filesDir, "webai")
         dir.mkdirs()

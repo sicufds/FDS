@@ -80,7 +80,7 @@ class ScrollTool : Tool {
         if (!done) done = area.guardedAction(action)
         return buildJsonObject {
             put("scrolled", done)
-            if (done) ScreenChange.report(service, before, this, "滚不动了：多半已经到" + (if (direction == "down") "底" else "顶") + "，别再往这个方向滚。要找的东西不在这一页，就换个入口或用搜索。")
+            if (done) ScreenChange.report(service, before, this, "滚不动了：多半已到" + (if (direction == "down") "底" else "顶") + "，别再往这个方向滚。要找的东西不在这一页，就换个入口或用搜索。")
             else put("verified", false)
         }
     }

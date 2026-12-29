@@ -53,7 +53,7 @@ internal object ShellScreens {
 
     @Synchronized fun open(w: Int, h: Int, dpi: Int): Int {
         require(w in 200..4000 && h in 200..4000 && dpi in 100..800) { "尺寸不对" }
-        check(all.size < 2) { "屏幕已经够多了" }
+        check(all.size < 2) { "屏幕已够多了" }
         val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
         val manager = DisplayManager::class.java.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }.newInstance(context)
         val display = try { manager.createVirtualDisplay("FDS", w, h, dpi, reader.surface, flags()) } catch (e: Throwable) { reader.close(); throw e }
@@ -73,7 +73,7 @@ internal object ShellScreens {
     /** 最近一张画面。空：还没有画过东西。 */
     fun frame(id: Int, quality: Int): ByteArray? {
         val bmp = synchronized(this) {
-            val one = all[id] ?: throw java.io.IOException("屏幕已经关了"); val i = one.last ?: return null
+            val one = all[id] ?: throw java.io.IOException("屏幕已关了"); val i = one.last ?: return null
             val p = i.planes[0]; val wide = Bitmap.createBitmap(p.rowStride / p.pixelStride, i.height, Bitmap.Config.ARGB_8888)
             p.buffer.rewind(); wide.copyPixelsFromBuffer(p.buffer)
             if (wide.width == i.width) wide else Bitmap.createBitmap(wide, 0, 0, i.width, i.height).also { wide.recycle() }

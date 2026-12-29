@@ -53,13 +53,13 @@ internal object PageRules {
     private val PAY = Regex("付款|支付|转账|充值|购买|下单|结算|提交订单|提现|立即开通|\\b(pay|buy|purchase|checkout|place order|subscribe now|transfer|donate)\\b", RegexOption.IGNORE_CASE)
     private val SEND_ZH = listOf("发送", "发布", "发表", "发帖", "发推", "投稿", "转推", "转发", "点赞", "喜欢", "关注", "订阅", "收藏", "加好友", "好友申请", "投币", "三连", "打赏", "充电", "送礼", "赞赏", "回复", "评论", "私信", "举报", "拉黑", "屏蔽", "删除")
     private val SEND_EN = setOf("send", "post", "tweet", "repost", "retweet", "like", "unlike", "follow", "unfollow", "share", "reply", "comment", "subscribe", "bookmark", "block", "mute", "report", "delete", "upvote", "downvote", "join", "connect", "react")
-    const val VIEW_ONLY = "这是用户自己的社交账号，内置浏览器里只看不发：发送、发布、点赞、关注、评论都由用户自己按。告诉用户要做什么、内容是什么，请他打开内置浏览器自己来。不要换别的办法点"
+    const val VIEW_ONLY = "这是用户自己的社交账号，内置浏览器里只看不发：发送、发布、点赞、关注、评论都由用户自己按。告诉用户要做什么、内容是什么，请他打开内置浏览器自己来。不要换其他办法点"
 
     /** 点这个东西行不行。返回不行的理由。 */
     fun click(host: String, i: Item): String? {
         if (i.off) return "它现在不能点（灰色）"
         if (i.secret) return "密码和验证码只能由用户自己填"
-        if (i.kind == "选文件") return "这里要选手机里的文件，用 browser.upload 写上编号和文件"
+        if (i.kind == "选文件") return "这里要选手机中的文件，用 browser.upload 写上编号和文件"
         if (i.kind == "下拉") return "下拉用 browser.type 写选项的名字，不用点开"
         // 链接只是换个页面；到了那边再按那边的规矩判断
         val goes = i.kind == "链接" && i.to.isNotEmpty() && !i.to.startsWith("javascript", true)
@@ -67,7 +67,7 @@ internal object PageRules {
         if (goes && i.label.length <= 20 && PAY.containsMatchIn(i.label) && Regex("pay|checkout|order|cashier", RegexOption.IGNORE_CASE).containsMatchIn(i.to)) return "涉及付款或购买，请用户自己来"
         if (!social(host) || goes) return null
         if (i.kind == "输入框") return null
-        val l = i.label.lowercase(); if (l.isEmpty()) return "$VIEW_ONLY（这个按钮没有文字，认不出是做什么的）"
+        val l = i.label.lowercase(); if (l.isEmpty()) return "$VIEW_ONLY（这个按钮没有文字，无法识别是做什么的）"
         if (l.length > 40) return null
         val w = l.split(Regex("[^a-z]+")).filter { it.isNotEmpty() }.toSet()
         return if (i.submit && !Regex("搜|search|查").containsMatchIn(l) || SEND_ZH.any { it in l } || SEND_EN.any { it in w }) VIEW_ONLY else null

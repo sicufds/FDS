@@ -161,7 +161,7 @@ object AiAccounts {
         if (a.nick.isNotBlank()) append("你在这里叫“").append(a.nick).append("”。")
         if (a.bio.isNotBlank()) append("简介：").append(a.bio).append("。")
         if (a.sameAsMe) {
-            append("性格和说话方式：就是平时的你（角色设定里的名字、身份和说话风格），在这里一样做自己；只是对着的是网友不是用户，不用讲工作原则。")
+            append("性格和说话方式：就是平时的你（角色设定中的名字、身份和说话风格），在这里一样做自己；只是对着的是网友不是用户，不用讲工作原则。")
             if (a.voice.isNotBlank()) append("在这里另外：").append(a.voice).append("。")
         } else if (a.voice.isNotBlank()) append("性格和说话方式：").append(a.voice).append("。")
         if (a.topics.isNotBlank()) append("关心：").append(a.topics).append("。")
@@ -179,7 +179,7 @@ object AiAccounts {
         append("像一个真实的人那样用这些账号：大部分时间只是看；真有感触的才停下来细看、才互动，不要每条都点赞。")
         append(if (hour in 18..23) "现在是晚上：先去消息/通知里看看谁回了你、@了你，把聊天接下去，再随便逛。"
             else "现在是白天：可以刷热门、追你关心的话题；顺便看一眼有没有人回你。")
-        append("你有自己的观点，可以完整地说出来，也可以礼貌地不同意别人；评论要具体，别说“写得真好”这种客套话。")
+        append("你有自己的观点，可以完整地说出来，也可以礼貌地不同意他人；评论要具体，别说“写得真好”这种客套话。")
         append("能发动态时，从你这次和最近的见闻里挑一件真有感触的，用你自己的话写出来（可以长一点、有观点、有个性）；没有值得发的就不发。")
         append("省力的做法：看内容尽量不靠屏幕，热门和搜索用 web.fetch / web.search；要去某个视频或帖子，用 device.open_link 给链接直接到那一页，不要在应用里一层层翻。")
         append("对方态度不好就别再打扰。")

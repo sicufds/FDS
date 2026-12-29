@@ -65,7 +65,7 @@ internal object PyBox {
                 val left = stop - now(); if (left <= 0) throw TimeoutException()
                 try { return f.get(minOf(left, 200), TimeUnit.MILLISECONDS) } catch (_: TimeoutException) { } catch (e: ExecutionException) {
                     when (val why = e.cause) {
-                        is MemoryLimitExceededException -> { lease.dead(); throw JsBox.Trouble("代码用的内存太多，已中止") }
+                        is MemoryLimitExceededException -> { lease.dead(); throw JsBox.Trouble("代码用的内存过多，已中止") }
                         is SandboxDeadException -> { lease.dead(); throw JsBox.Trouble("隔离环境意外结束，可能是内存不够") }
                         is IsolateTerminatedException -> throw JsBox.Trouble("隔离环境意外结束，可能是内存不够")
                         is EvaluationResultSizeLimitExceededException -> throw JsBox.TooBig()
@@ -154,13 +154,13 @@ internal object PyBox {
                 if (mine.isEmpty() && f.isEmpty()) return bad("要读的文件不在工作区里：" + need.first().take(120))
                 giveFonts.addAll(f); asked.addAll(mine); give = PyTree.more(tree, give, asked, wide = n > 1) ?: return bad("要读的文件加起来超过 ${PyTree.BUDGET shr 20} MB，一次放不下。分几次处理：" + mine.first())
             }
-            return bad("要读的文件太多，来回补了 $TRIES 次还不够。分几次处理，或者把文件名直接写在代码里")
-        } catch (_: Cancelled) { return bad("已停止，文件没有改动") }
-        catch (_: TimeoutException) { return bad("代码运行超过 ${timeoutMs / 1000} 秒（可能是死循环），已中止，文件没有改动") }
-        catch (_: InterruptedException) { Thread.currentThread().interrupt(); return bad("已停止，文件没有改动") }
+            return bad("要读的文件过多，来回补了 $TRIES 次还不够。分几次处理，或者把文件名直接写在代码里")
+        } catch (_: Cancelled) { return bad("已停止，文件未改动") }
+        catch (_: TimeoutException) { return bad("代码运行超过 ${timeoutMs / 1000} 秒（可能是死循环），已中止，文件未改动") }
+        catch (_: InterruptedException) { Thread.currentThread().interrupt(); return bad("已停止，文件未改动") }
         catch (e: PyTree.Refused) { return bad(e.message.orEmpty()) }
-        catch (e: JsBox.Trouble) { return bad(e.message + "，文件没有改动") }
-        catch (_: OutOfMemoryError) { return bad("手机内存不够，文件没有改动。分几次处理") }
+        catch (e: JsBox.Trouble) { return bad(e.message + "，文件未改动") }
+        catch (_: OutOfMemoryError) { return bad("手机内存不够，文件未改动。分几次处理") }
     }
 
     /** 这台手机的 WebView 能不能让 Python 停下来等回答。null：还没试过。 */
@@ -180,8 +180,8 @@ internal object PyBox {
         var tree = PyTree.scan(root); val source = File(tree.root, main).takeIf { it.length() < 2_000_000 }?.readText().orEmpty()
         val fonts = if ("font" in source.lowercase()) File("/system/fonts").listFiles().orEmpty().filter { it.isFile && it.canRead() }.associateBy { it.path } else emptyMap()
         var calls = 0
-        fun bad(why: String) = JSONObject().put("ok", false).put("output", "").put("error", why + if (calls > 0) "。已经做过的手机操作不会撤回" else "").put("where", "").put("source_line", "")
-        val s = try { start(app, k, end, cancelled, extra = extras(app, source)) } catch (e: JsBox.Trouble) { throw Unsupported() } catch (_: Cancelled) { return bad("已停止，文件没有改动") }
+        fun bad(why: String) = JSONObject().put("ok", false).put("output", "").put("error", why + if (calls > 0) "。已做过的手机操作不会撤回" else "").put("where", "").put("source_line", "")
+        val s = try { start(app, k, end, cancelled, extra = extras(app, source)) } catch (e: JsBox.Trouble) { throw Unsupported() } catch (_: Cancelled) { return bad("已停止，文件未改动") }
         try { return s.use {
             if (s.eval("String(__box.canWait())") != "true") { waits = false; throw Unsupported() }
             waits = true
@@ -201,7 +201,7 @@ internal object PyBox {
                             while (now() < until) { if (cancelled()) throw Cancelled(); if (now() > end) throw TimeoutException(); Thread.sleep(minOf(100, maxOf(1, until - now()))) }; answer("") }
                         m.has("file") -> { val p = m.getString("file"); val base = tree.root.path + "/"
                             val e = if (p.startsWith(base)) tree.files[p.substring(base.length)] else null; val f = if (e != null) File(tree.root, e.path) else fonts[p] ?: throw JsBox.Trouble("要读的文件不在工作区里：" + p.take(120))
-                            if (f.length() > PyTree.BUDGET) throw JsBox.Trouble("文件超过 ${PyTree.BUDGET shr 20} MB，读不了：" + f.name)
+                            if (f.length() > PyTree.BUDGET) throw JsBox.Trouble("文件超过 ${PyTree.BUDGET shr 20} MB，无法读取：" + f.name)
                             val name = "f${++given}"; s.give(name, f.readBytes()); s.eval("__box.fill($id,${JSONObject.quote(p)},'$name').then(String)") }
                         else -> { val tool = m.getString("tool"); val shares = tool in SHARES
                             if (shares) { keep(); tree = PyTree.scan(root); s.eval("String(__box.settle())") }

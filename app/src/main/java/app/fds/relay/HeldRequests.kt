@@ -68,7 +68,7 @@ internal class HeldRequests(private val now: () -> Long, private val keepMs: Lon
             }
             i.state = State.RUNNING; i
         }
-        val r = try { item.run(choice) } catch (e: Exception) { false to ("FDS 出错了：" + (e.message ?: e.javaClass.simpleName).take(120)) }
+        val r = try { item.run(choice) } catch (e: Exception) { false to ("FDS 发生错误：" + (e.message ?: e.javaClass.simpleName).take(120)) }
         synchronized(lock) { item.result = r; item.state = State.DONE; item.endedAt = now(); lock.notifyAll() }
         return item
     }
@@ -78,16 +78,16 @@ internal class HeldRequests(private val now: () -> Long, private val keepMs: Lon
         val end = now() + waitMs
         while (true) {
             sweep()
-            val i = items[id]?.takeIf { it.owner == owner } ?: return false to "没有 $id 号请求，或结果已经过期。"
+            val i = items[id]?.takeIf { it.owner == owner } ?: return false to "没有 $id 号请求，或结果已过期。"
             when (i.state) {
                 State.DONE -> { i.told = true; return i.result ?: (false to "结果不明，请先查看再决定。") }
                 State.REFUSED -> return false to REFUSED
-                State.EXPIRED -> return false to "$id 号请求已经作废，没有执行：用户一直没有回应，或连接、权限有变化。请直接问用户。"
+                State.EXPIRED -> return false to "$id 号请求已作废，未执行：用户一直没有回应，或连接、权限有变化。请直接问用户。"
                 else -> {}
             }
             val left = end - now()
-            if (left <= 0) return false to if (i.state == State.RUNNING) "用户已同意，$id 号请求正在执行，还没有结果。稍后再执行 fds wait $id。"
-                else "用户还没有回应，$id 号请求仍在手机通知栏里，还有约 ${(i.until - now() + 59_999L) / 60_000L} 分钟有效。请告诉用户去看手机，不要重复提交。"
+            if (left <= 0) return false to if (i.state == State.RUNNING) "用户已同意，$id 号请求正在执行，尚未结果。稍后再执行 fds wait $id。"
+                else "用户尚未回应，$id 号请求仍在手机通知栏里，还有约 ${(i.until - now() + 59_999L) / 60_000L} 分钟有效。请告诉用户去看手机，不要重复提交。"
             lock.wait(minOf(left, 1_000L))
         }
         @Suppress("UNREACHABLE_CODE") (false to "")
@@ -96,9 +96,9 @@ internal class HeldRequests(private val now: () -> Long, private val keepMs: Lon
     companion object {
         const val KEEP_MS = 10 * 60_000L
         const val REFUSED = "用户在手机上拒绝了这个操作。请停下来问用户，不要换个方法重试。"
-        const val SILENT = "用户 60 秒内没有回应，这一步没有执行。请告诉用户去看手机，等用户说好了再试。"
+        const val SILENT = "用户 60 秒内没有回应，这一步未执行。请告诉用户去看手机，等用户说好了再试。"
 
-        fun waiting(id: Int) = "用户 60 秒内没有回应（不是拒绝），这一步还没有执行。请求留在手机通知栏里，10 分钟内用户点允许就会自动执行，编号 $id。" +
+        fun waiting(id: Int) = "用户 60 秒内没有回应（不是拒绝），这一步尚未执行。请求留在手机通知栏里，10 分钟内用户点允许就会自动执行，编号 $id。" +
             "不要重复提交；用 fds wait $id 等结果，或告诉用户去看手机。"
 
         /**

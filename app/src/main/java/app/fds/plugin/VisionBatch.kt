@@ -82,7 +82,7 @@ internal object VisionBatch {
                 "columns" -> Columns(key, area, w, h, o.int(who, "threshold", 0..255))
                 else -> { val names = (o["templates"] as? JsonArray)?.map { key(it) } ?: arg("$who 的 templates 写成模板名字的清单"); if (names.isEmpty()) arg("$who 没有写用哪个模板"); if (names.size > PER_NCC) limit("$who 最多用 $PER_NCC 个模板")
                     Ncc(key, area, w, h, names.map { n -> val t = templates[n] ?: arg("$who 要的模板「$n」没有登记过"); if (t.w > w || t.h > h) arg("模板「$n」比 $who 的网格大")
-                        work += (w - t.w + 1L) * (h - t.h + 1L) * t.w * t.h; if (work > WORK) limit("比对的次数太多，把网格或模板改小"); n to t }) }
+                        work += (w - t.w + 1L) * (h - t.h + 1L) * t.w * t.h; if (work > WORK) limit("比对的次数过多，把网格或模板改小"); n to t }) }
             })
         }
         return out

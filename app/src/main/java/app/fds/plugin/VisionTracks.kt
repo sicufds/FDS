@@ -32,7 +32,7 @@ internal class VisionTracks(e: JsonElement?) {
 
     /** at：这一帧的时刻，毫秒。 */
     fun update(at: Double, bounds: Frame.Area, seen: List<Seen>, shiftX: Double, shiftY: Double, ahead: Double): JsonArray {
-        if (at <= last) throw VisionError("ORDER", "这一帧已经算过，或者比上一帧还早。画面没动时（f.still）跳过它")
+        if (at <= last) throw VisionError("ORDER", "这一帧已算过，或者比上一帧还早。画面没动时（f.still）跳过它")
         val dt = if (last.isInfinite()) 0.0 else (at - last) / 1000; last = at
         live.removeAll { at - it.seen > lost }
         // 先按速度推到现在的位置，再找离得最近的

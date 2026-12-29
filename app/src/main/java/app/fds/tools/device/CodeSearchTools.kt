@@ -101,7 +101,7 @@ class CodeGrepTool(private val context: Context) : Tool {
             put("count", hits.size)
             put("searched_files", files)
             put("hits", JsonArray(hits.map { JsonPrimitive(it) }))
-            if (hits.size >= max) put("note", "结果太多只给了前 $max 条，用 path / glob 缩小范围")
+            if (hits.size >= max) put("note", "结果过多只给了前 $max 条，用 path / glob 缩小范围")
         }
     }
 }
@@ -109,7 +109,7 @@ class CodeGrepTool(private val context: Context) : Tool {
 class CodeRemoveTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "code.rm", version = 1, name = "删工作区文件",
-        description = "删掉编程工作区里不要的文件或文件夹（临时脚本、没用的副本、大文件）。只管工作区，碰不到手机文件。" +
+        description = "删除编程工作区里不要的文件或文件夹（临时脚本、没用的副本、大文件）。只管工作区，无法访问手机文件。" +
             "paths 给数组，一次最多 30 个。收集箱（files/inbox）和 repos/ 整个文件夹不能删。会先问用户。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -127,7 +127,7 @@ class CodeRemoveTool(private val context: Context) : Tool {
 
     override fun describeAction(arguments: JsonObject): String {
         val ps = paths(arguments)
-        return "删掉编程工作区里的 " + ps.size + " 项（只是 FDS 自己的工作区，不碰手机文件）：" + ps.joinToString("、").take(300)
+        return "删除编程工作区中的 " + ps.size + " 项（只是 FDS 自己的工作区，不碰手机文件）：" + ps.joinToString("、").take(300)
     }
 
     override fun execute(arguments: JsonObject): JsonObject {

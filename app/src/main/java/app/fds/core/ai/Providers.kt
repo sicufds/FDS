@@ -83,14 +83,14 @@ object Providers {
                 while (true) {
                     val n = input.read(buf); if (n < 0) break
                     out.write(buf, 0, n)
-                    check(out.size() <= limit) { "服务商回复太大，请从常用里选或手填" }
+                    check(out.size() <= limit) { "服务商回复过大，请从常用里选或手填" }
                 }
                 out.toByteArray()
             }
             val body = String(bytes, Charsets.UTF_8)
             val data = kotlinx.serialization.json.Json.parseToJsonElement(body)
                 .let { (it as? kotlinx.serialization.json.JsonObject)?.get("data") as? kotlinx.serialization.json.JsonArray }
-                ?: error("看不懂服务商的回复，请从常用里选或手填")
+                ?: error("无法解析服务商的回复，请从常用里选或手填")
             return data.mapNotNull { e ->
                 ((e as? kotlinx.serialization.json.JsonObject)?.get("id") as? kotlinx.serialization.json.JsonPrimitive)?.content
             }.filter { it.length in 1..120 && it.none { ch -> ch.isISOControl() } }.distinct().sorted().take(500)

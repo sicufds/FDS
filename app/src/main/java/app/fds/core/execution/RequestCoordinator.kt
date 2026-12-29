@@ -484,7 +484,7 @@ class RequestCoordinator(
         val expected = pending.decision
         if (expected != null) {
             val why = app.fds.CageRuntime.settle(expected, 2_000) { verdict(pending.authorization, call, tool) ?: CageDecision(Verdict.DENY, "权限判断不可用") }
-            if (why != null) return finish(call, ToolResult.Failure(requestId, ErrorCodes.TARGET_NOT_ALLOWED, "这一步没有执行：$why。请先看一下屏幕，再重新提交。"))
+            if (why != null) return finish(call, ToolResult.Failure(requestId, ErrorCodes.TARGET_NOT_ALLOWED, "这一步未执行：$why。请先看屏幕，再重新提交。"))
         }
         val result = run(pending.origin, call, tool, pending.epoch, pending.inputGeneration,
             pending.authorization, pending.screenAllowed, approved = true, expected = expected)
@@ -517,7 +517,7 @@ class RequestCoordinator(
             computeAdmission.get()?.takeIf { it.live() }?.let { it::live }
 
         const val MAX_THREADS = 24
-        private const val CHANGED = "前台应用或权限刚刚变化，这一步没有执行。请先看一下屏幕，再重新提交。"
+        private const val CHANGED = "前台应用或权限刚变化，这一步未执行。请先看屏幕，再重新提交。"
 
         /** 每个工具真正开始执行前调用（FDS 用它在 AI 动手机时亮起屏幕边缘的光）。 */
         @Volatile
@@ -553,7 +553,7 @@ class RequestCoordinator(
             synchronized(all) { stopEpoch++ }
             val list = synchronized(all) { all.toList() }
             for (c in list) try { c.cancelAll() } catch (e: Throwable) { }
-            app.fds.side.SideScreen.closeAll("用户按了停止，你自己的屏幕已经关了")
+            app.fds.side.SideScreen.closeAll("用户按了停止，你自己的屏幕已关了")
         }
     }
 
@@ -608,11 +608,11 @@ class RequestCoordinator(
         currentDecision?.let { v ->
             if (v.verdict == Verdict.DENY) return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.TARGET_NOT_ALLOWED, v.reason))
             if (v.verdict == Verdict.ASK && !approved) return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.TARGET_NOT_ALLOWED,
-                "权限或前台应用刚刚变化，这一步没有执行，请重新提交。"))
+                "权限或前台应用刚变化，这一步未执行，请重新提交。"))
         }
         try { onRun?.invoke(call.toolId) } catch (e: Throwable) { }
         try { onDetail?.invoke(call.toolId, tool.describeAction(call.arguments)) } catch (e: Throwable) { }
-        val veto = try { app.fds.Doer.run(subjectOf(authorization)?.id) { guard?.invoke(call.toolId, call.arguments) } } catch (e: Throwable) { "执行前的准备（备份）出错了，为了能撤回这次先不执行" }
+        val veto = try { app.fds.Doer.run(subjectOf(authorization)?.id) { guard?.invoke(call.toolId, call.arguments) } } catch (e: Throwable) { "执行前的准备（备份）发生错误，为了能撤回这次先不执行" }
         if (veto != null) {
             try { afterRun?.invoke(call.toolId, false) } catch (e: Throwable) { }
             return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.TARGET_NOT_ALLOWED, veto))
@@ -670,7 +670,7 @@ class RequestCoordinator(
                         (authorization is RelayAdmission && authorization.folders == null && screenAllowed == null)) {
                         val data = caged { tool.execute(call.arguments) }
                         if (cancelEpoch != epoch || !authorized(authorization))
-                            throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "角色权限已变化，可能已经执行；请核验结果，不要自动重试")
+                            throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "角色权限已变化，可能已执行；请核验结果，不要自动重试")
                         data
                     } else ScopedResourceContext.withScope(roleReadScope ?: screenAllowed,
                         (authorization as? RelayAdmission)?.folders, roleInputScope) {
@@ -688,7 +688,7 @@ class RequestCoordinator(
             } finally { app.fds.update.UpgradeGate.exit() }
         } } } } catch (e: java.util.concurrent.RejectedExecutionException) {
             if (claim.compareAndSet(false, true)) app.fds.update.UpgradeGate.exit()
-            return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.EXECUTION_FAILED, "同时在跑的工具太多，稍后再试"))
+            return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.EXECUTION_FAILED, "同时在跑的工具过多，请稍后重试"))
         }
         runningLane[call.requestId] = lane(); running[call.requestId] = future
         if (cancelEpoch != epoch) future.cancel(true)
@@ -762,7 +762,7 @@ class RequestCoordinator(
             while (pendingCalls.size > 50) {
                 val old = pendingCalls.keys.first()
                 val pending = pendingCalls.remove(old)
-                results[old] = CachedResult(expired(old, "等待审批的请求太多，这个已过期"),
+                results[old] = CachedResult(expired(old, "等待审批的请求过多，这个已过期"),
                     (pending?.authorization as? RoleAdmission)?.role)
             }
             terminal

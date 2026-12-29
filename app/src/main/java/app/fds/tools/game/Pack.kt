@@ -25,7 +25,7 @@ internal object Pack {
         val at = ZipSlice.find(file, inner) ?: throw Broken("里面没有 $inner")
         if (at.stored) return Npk.open(file, at.offset, at.size)
         // 压缩着的不能跳着读，先解到临时文件，关掉时删
-        if (at.size > 512L * 1048576) throw Unsupported("$inner 在里面是压缩着的，又超过 512 MB，读不了")
+        if (at.size > 512L * 1048576) throw Unsupported("$inner 在里面是压缩着的，又超过 512 MB，无法读取")
         val t = File.createTempFile("pack", ".npk", c.cacheDir)
         return try { java.util.zip.ZipFile(file).use { z -> z.getInputStream(z.getEntry(inner)).use { i -> t.outputStream().use { i.copyTo(it, 1 shl 16) } } }; Npk.open(t).also { it.temp = t } } catch (e: Throwable) { t.delete(); throw e }
     }
@@ -70,13 +70,13 @@ internal object Pack {
             val t = DocText.decode(d); if (t.take(4000).count { it == '\uFFFD' } <= 4) { val from = offset.coerceIn(0, t.length); val end = minOf(t.length, from + 6000)
                 put("format", Tex.sniff(d).first.let { if (it == "bin") "txt" else it }); put("total_chars", t.length); put("offset", from); put("text", t.substring(from, end)); if (end < t.length) put("next_offset", end); if (size > d.size) put("note", "只读了前 ${d.size} 字节"); return }
         }
-        put("format", Packs.name(d).ifEmpty { "认不出" }); try { val t = Tex.parse(d); with(Game) { texture(t) } } catch (_: Unsupported) { } catch (_: Broken) { }
+        put("format", Packs.name(d).ifEmpty { "无法识别" }); try { val t = Tex.parse(d); with(Game) { texture(t) } } catch (_: Unsupported) { } catch (_: Broken) { }
         val at = offset.coerceIn(0, d.size); put("hex", Packs.hex(d.copyOfRange(at, minOf(d.size, at + 256)), at.toLong()))
     }
 
     fun extract(c: Context, p: Npk, a: JsonObject, title: String): JsonObject {
         val ids = Game.ids(a); val only = Game.s(a, "format").lowercase().trimStart('.'); val q = Game.s(a, "query").lowercase()
-        if (ids.isEmpty() && only.isEmpty() && q.isEmpty()) Game.bad("写 ids（要导出的编号）、format（如 ktx）或 query（文件名里的字）")
+        if (ids.isEmpty() && only.isEmpty() && q.isEmpty()) Game.bad("写 ids（要导出的编号）、format（如 ktx）或 query（文件名中的字）")
         val to = Game.s(a, "out").trimEnd('/').ifEmpty { "files/unpacked/" + Game.folder(title) }; val dir = Game.workspace(c, to, "out"); if (dir.isFile) Game.bad("out 要写文件夹")
         val all = if (ids.isNotEmpty()) ids.distinct().map { p.entries.getOrNull(it) ?: Game.bad("包里没有第 $it 个资源（共 ${p.count} 个，从 0 开始）") }
             else p.entries.filter { if (it.id % 256 == 0) Game.stopped(); it.problem == null && (q.isEmpty() || it.key.lowercase().contains(q)) && (only.isEmpty() || (if (it.name != null) it.name.endsWith(".$only", true) else Tex.sniff(p.head(it)).first == only)) }
@@ -98,8 +98,8 @@ internal object Pack {
 
     /** 普通压缩包：名字含 query 的全部取到工作区，保留里面的文件夹。 */
     fun unpack(c: Context, src: File, kind: String, a: JsonObject): JsonObject {
-        val q = Game.s(a, "query").lowercase(); val only = Game.s(a, "format").lowercase().trimStart('.'); if (Game.ids(a).isNotEmpty()) Game.bad("这是 $kind 压缩包，没有编号。用 query 写文件名里的字，或用 format 写扩展名；全部取出写 query=\"*\"")
-        if (q.isEmpty() && only.isEmpty()) Game.bad("写 query（文件名里的字，全部取出写 *）或 format（扩展名）"); val out = Game.s(a, "out").trimEnd('/')
+        val q = Game.s(a, "query").lowercase(); val only = Game.s(a, "format").lowercase().trimStart('.'); if (Game.ids(a).isNotEmpty()) Game.bad("这是 $kind 压缩包，没有编号。用 query 写文件名中的字，或用 format 写扩展名；全部取出写 query=\"*\"")
+        if (q.isEmpty() && only.isEmpty()) Game.bad("写 query（文件名中的字，全部取出写 *）或 format（扩展名）"); val out = Game.s(a, "out").trimEnd('/')
         val folder = Game.folder(src.nameWithoutExtension); val dir = if (out.isEmpty()) File(CodeWorkspace.root(c), "files/unz/$folder") else Game.workspace(c, out, "out"); if (dir.isFile) Game.bad("out 要写文件夹")
         val limit = 500L * 1048576; Game.room(c, minOf(limit, src.length())); val got = ArrayList<String>(); val skipped = ArrayList<String>(); val home = dir.canonicalFile
         val n = Packs.save(src, kind, { (q == "*" || q.isEmpty() || it.name.lowercase().contains(q)) && (only.isEmpty() || it.name.endsWith(".$only", true)) }, { i ->

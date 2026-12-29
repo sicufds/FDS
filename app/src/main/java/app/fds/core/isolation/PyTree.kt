@@ -88,7 +88,7 @@ internal object PyTree {
     fun parse(json: String): Pair<List<Change>, Int> {
         val o = JSONObject(json); val total = o.getLong("size"); val a = o.getJSONArray("list")
         if (total !in 0..BUDGET) throw Refused("要写的内容超过 ${BUDGET shr 20} MB，没有写入。分成几次做")
-        if (a.length() > MAX_FILES) throw Refused("改动的文件太多，没有写入")
+        if (a.length() > MAX_FILES) throw Refused("改动的文件过多，没有写入")
         return (0 until a.length()).map { i ->
             val c = a.getJSONObject(i); val p = c.getString("p"); val from = c.optString("from")
             if (!safe(p) || (from.isNotEmpty() && !safe(from))) throw Refused("文件名不能用，没有写入：" + p.take(80))
@@ -111,8 +111,8 @@ internal object PyTree {
         /** 运行这段时间里，别的智能体或用户可能也在改。 */
         fun untouched(p: String) {
             val f = at(p); val was = tree.files[p]
-            if (was == null) { if (f.exists() && !tree.cut) throw Refused("运行的时候 $p 被别人新建了，没有覆盖。先看看它，再重新运行") else if (f.isDirectory) throw Refused("$p 是文件夹，不能写成文件") }
-            else if (!f.isFile || f.length() != was.size || f.lastModified() != was.time) throw Refused("运行的时候 $p 被别人改过，没有覆盖。先看看它，再重新运行")
+            if (was == null) { if (f.exists() && !tree.cut) throw Refused("运行的时候 $p 被他人新建了，未覆盖。先看看它，再重新运行") else if (f.isDirectory) throw Refused("$p 是文件夹，不能写成文件") }
+            else if (!f.isFile || f.length() != was.size || f.lastModified() != was.time) throw Refused("运行的时候 $p 被他人改过，未覆盖。先看看它，再重新运行")
         }
         val moves = changes.filter { it.kind == Kind.MOVE }; val dead = changes.filter { it.kind == Kind.GONE && it.path in tree.files }
         val writes = changes.filter { c -> c.kind == Kind.WRITE && !same(at(c.path), data, c.at, c.size) }

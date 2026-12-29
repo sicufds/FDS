@@ -41,8 +41,8 @@ class BrowserActivity : Activity() {
         setContentView(layout())
         val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         window.insetsController?.setSystemBarsAppearance(if (androidx.core.graphics.ColorUtils.calculateLuminance(k.bg) > 0.5) light else 0, light)
-        try { show(intent.getStringExtra("page")?.let(Browser::of) ?: Browser.list().firstOrNull() ?: Browser.open(this, Browser.USER, "我")) }
-        catch (e: Exception) { say("浏览器打不开：" + (e.message ?: "")); finish() }
+        try { show(intent.getStringExtra("page")?.let(Browser::of) ?: Browser.list().firstOrNull() ?: Browser.open(this, Browser.USER, "用户")) }
+        catch (e: Exception) { say("浏览器无法打开：" + (e.message ?: "")); finish() }
     }
 
     /** 已经开着时再打开一次：还是这一个页面，换到要看的那一页。 */
@@ -65,12 +65,12 @@ class BrowserActivity : Activity() {
         addressRow = LinearLayout(this@BrowserActivity).apply { setPadding(0, dp(8), 0, dp(8)); addView(address, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("前往", true) { go() }, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(8) }) }; addView(addressRow)
         screen = Screen(this@BrowserActivity); addView(android.widget.FrameLayout(this@BrowserActivity).apply { addView(screen, android.widget.FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)) }, LinearLayout.LayoutParams(-1, 0, 1f))
         state = label("", 13f, k.muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)) }; addView(state)
-        field = input("点网页里的框，再在这里打字", EditorInfo.IME_ACTION_DONE, Typing(this@BrowserActivity)).apply { setOnEditorActionListener { _, _, _ -> fill(false); true } }
-        fieldRow = LinearLayout(this@BrowserActivity).apply { addView(field, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("填进去", true) { fill(false) }, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(8) }) }; addView(fieldRow)
+        field = input("点击网页输入框，在此输入", EditorInfo.IME_ACTION_DONE, Typing(this@BrowserActivity)).apply { setOnEditorActionListener { _, _, _ -> fill(false); true } }
+        fieldRow = LinearLayout(this@BrowserActivity).apply { addView(field, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("填写", true) { fill(false) }, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(8) }) }; addView(fieldRow)
         buttonRow = LinearLayout(this@BrowserActivity).apply { setPadding(0, dp(8), 0, 0)
             fun add(v: View) = addView(v, LinearLayout.LayoutParams(0, dp(48), 1f).apply { if (childCount > 0) leftMargin = dp(6) }).also { v.setPadding(0, 0, 0, 0) }
             add(button("后退") { mine { p -> if (p.web.canGoBack()) p.web.goBack() } }); add(button("回车") { fill(true) }); add(button("刷新") { mine { it.web.reload() } })
-            add(button("常驻") { page?.let { Browser.keep(it, !it.keep); say(if (it.keep) "它会一直开着，手机重启后也会自己打开。会多用一点电" else "空闲半小时会收起来，登录还在"); header() } }); add(button("关掉") { page?.let { Browser.close(it.subject) }; Browser.list().firstOrNull()?.let(::show) ?: finish() }) }; addView(buttonRow)
+            add(button("常驻") { page?.let { Browser.keep(it, !it.keep); say(if (it.keep) "页面保持打开，手机重启后自动恢复，耗电略有增加" else "空闲半小时后自动收起，登录状态保留"); header() } }); add(button("关闭") { page?.let { Browser.close(it.subject) }; Browser.list().firstOrNull()?.let(::show) ?: finish() }) }; addView(buttonRow)
         address.setOnFocusChangeListener { _, _ -> arrange() }
     }
 
@@ -82,28 +82,28 @@ class BrowserActivity : Activity() {
     private fun header() { val p = page ?: return; tabs.removeAllViews()
         for (x in Browser.list()) tabs.addView(button((if (x.keep) "● " else "") + x.name + "：" + x.host.ifEmpty { "空白页" }, x === p) { show(x) }, LinearLayout.LayoutParams(-2, dp(48)).apply { rightMargin = dp(8) })
         if (!address.isFocused) address.setText(p.url.takeIf { it.startsWith("http") }.orEmpty())
-        state.text = when { blind > 3 -> "画面出不来，点「刷新」试试"; p.url.isEmpty() || p.url == "about:blank" -> "在上面写网址，或者要搜的词，再点「前往」"; p.subject == Browser.USER -> "登录一次，以后智能体也能用这个账号打开这个网站"; p.yours -> "你在操作，${p.name} 停下了。离开这个页面它就接着做"; else -> "${p.name} 在用。想自己来，直接点网页" } }
+        state.text = when { blind > 3 -> "无法显示画面，请点击「刷新」"; p.url.isEmpty() || p.url == "about:blank" -> "输入网址或关键词，点击「前往」"; p.subject == Browser.USER -> "登录后，智能体可使用该账号访问此网站"; p.yours -> "您正在操作，${p.name} 已暂停。离开本页后继续"; else -> "${p.name} 正在使用。如需自行操作，请直接点击网页" } }
     private fun show(p: Browser.Page) { page?.takeIf { it !== p }?.let(::leave); page = p; take(p); screen.start(); header() }
     private fun take(p: Browser.Page) { p.viewer = this; p.seen(true); help(p) }
     private fun leave(p: Browser.Page) { if (p.viewer !== this) return; p.viewer = null; p.seen(false); p.used = System.currentTimeMillis(); if (chosen == null) { p.yours = false; /* 正在选文件时还算用户在用 */ free(p) } }
     private fun help(p: Browser.Page) { p.asker = ::asked; p.taker = ::offered; p.picker = ::choose }
     private fun free(p: Browser.Page) { p.asker = null; p.taker = null; p.picker = null }
     /** 用户动手了。 */
-    private fun mine(act: (Browser.Page) -> Unit) { val p = page ?: return; if (!p.yours) { p.yours = true; header() }; p.used = System.currentTimeMillis(); if (!p.dead) act(p) else { say("这个页面崩溃了，关掉再打开"); } }
+    private fun mine(act: (Browser.Page) -> Unit) { val p = page ?: return; if (!p.yours) { p.yours = true; header() }; p.used = System.currentTimeMillis(); if (!p.dead) act(p) else { say("该页面已崩溃，请关闭后重新打开"); } }
     private fun go() { val u = BrowserTool.address(address.text.toString().let { if ('.' !in it && it.isNotBlank()) "https://cn.bing.com/search?q=" + android.net.Uri.encode(it) else it })
-        if (CageHost.of(u).isEmpty() || PageRules.inside(CageHost.of(u))) { say("网址不对"); return }; address.clearFocus(); hide(); mine { it.web.loadUrl(u) } }
+        if (CageHost.of(u).isEmpty() || PageRules.inside(CageHost.of(u))) { say("网址无效"); return }; address.clearFocus(); hide(); mine { it.web.loadUrl(u) } }
     private fun asked(m: String, done: (Boolean) -> Unit) { if (isFinishing) return done(false); android.app.AlertDialog.Builder(this).setMessage(m).setPositiveButton("确定") { _, _ -> done(true) }.setNegativeButton("取消") { _, _ -> done(false) }.setOnCancelListener { done(false) }.show() }
 
     // ---- 网页要文件、给文件，和它的下拉、日期 ----
 
     private var chosen: ((Array<android.net.Uri>?) -> Unit)? = null
     private fun choose(i: android.content.Intent, done: (Array<android.net.Uri>?) -> Unit): Boolean { chosen?.invoke(null); chosen = done
-        return try { @Suppress("DEPRECATION") startActivityForResult(i, 1); true } catch (_: Exception) { chosen = null; say("手机上没有能选文件的应用"); false } }
+        return try { @Suppress("DEPRECATION") startActivityForResult(i, 1); true } catch (_: Exception) { chosen = null; say("未找到可选择文件的应用"); false } }
     @Deprecated("Deprecated in Java") override fun onActivityResult(r: Int, code: Int, d: android.content.Intent?) { val f = chosen ?: return; chosen = null
         val many = d?.clipData?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty(); val l = many.ifEmpty { listOfNotNull(d?.data) }
         f(if (code == RESULT_OK && l.isNotEmpty()) l.toTypedArray() else null) }
-    private fun offered(o: PageFiles.Offer) { val p = page ?: return; if (o === PageFiles.NONE) return say("这个文件拿不出来，存不下来"); val agent = p.web.settings.userAgentString; val from = p.place; val c = applicationContext
-        asked("下载「${o.name}」${o.sized()}，存到手机的「下载/FDS」？") { yes -> if (yes && !o.made) { app.fds.net.Downloads.start(c, PageFiles.job(o, agent, from, emptySet(), false)); say("正在后台下载，进度在通知栏里看") } else if (yes) { say("开始下载"); Thread { val t = try { p.save(o).let { "已存到「下载/FDS/${it.first}」（${PageFiles.human(it.second)}）" } } catch (e: Exception) { e.message ?: "没有下载成" }
+    private fun offered(o: PageFiles.Offer) { val p = page ?: return; if (o === PageFiles.NONE) return say("该文件无法获取或保存"); val agent = p.web.settings.userAgentString; val from = p.place; val c = applicationContext
+        asked("下载「${o.name}」${o.sized()}，保存至手机「下载/FDS」？") { yes -> if (yes && !o.made) { app.fds.net.Downloads.start(c, PageFiles.job(o, agent, from, emptySet(), false)); say("正在后台下载，进度见通知栏") } else if (yes) { say("开始下载"); Thread { val t = try { p.save(o).let { "已保存至「下载/FDS/${it.first}」（${PageFiles.human(it.second)}）" } } catch (e: Exception) { e.message ?: "下载失败" }
             Browser.main.post { android.widget.Toast.makeText(c, t, android.widget.Toast.LENGTH_LONG).show() } }.start() } } }
     /** 手点到了下拉或日期：给一个能点的，选好再写回网页。 */
     private fun pick(x: Float, y: Float) { val p = page ?: return; work.execute { val (at, r) = try { p.deep("pick", JsonPrimitive(x), JsonPrimitive(y)) } catch (_: Exception) { return@execute }; if (r.yes("none")) return@execute
@@ -112,14 +112,14 @@ class BrowserActivity : Activity() {
         val title = r.str("label").ifEmpty { "请选择" }; val b = android.app.AlertDialog.Builder(this).setTitle(title).setNegativeButton("取消", null); val l = (r["list"] as? kotlinx.serialization.json.JsonArray)?.map { it as kotlinx.serialization.json.JsonObject }
         if (l != null) { val names = l.map { it.str("t") + if (it.yes("off")) "（不能选）" else "" }.toTypedArray(); val on = l.map { it.yes("on") }.toBooleanArray()
             if (r.yes("many")) b.setMultiChoiceItems(names, on) { d, n, v -> if (l[n].yes("off")) (d as android.app.AlertDialog).listView.setItemChecked(n, !v) else on[n] = v }.setPositiveButton("确定") { _, _ -> put(on.indices.filter { on[it] }.toString()) }.show()
-            else b.setSingleChoiceItems(names, on.indexOf(true)) { d, n -> if (l[n].yes("off")) say("这一项不能选") else { put("[$n]"); d.dismiss() } }.show()
+            else b.setSingleChoiceItems(names, on.indexOf(true)) { d, n -> if (l[n].yes("off")) say("该选项不可用") else { put("[$n]"); d.dismiss() } }.show()
             return }
         val c = java.util.Calendar.getInstance(); val now = r.str("now"); val f = java.util.Locale.US
         Regex("(\\d{4})-(\\d{2})-(\\d{2})").find(now)?.let { c.set(it.groupValues[1].toInt(), it.groupValues[2].toInt() - 1, it.groupValues[3].toInt()) }; Regex("(\\d{2}):(\\d{2})").find(now)?.let { c.set(java.util.Calendar.HOUR_OF_DAY, it.groupValues[1].toInt()); c.set(java.util.Calendar.MINUTE, it.groupValues[2].toInt()) }
         fun time(go: (String) -> Unit) = android.app.TimePickerDialog(this, { _, h, m -> go(String.format(f, "%02d:%02d", h, m)) }, c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE), true).show()
         fun day(go: (String) -> Unit) = android.app.DatePickerDialog(this, { _, y, m, d -> go(String.format(f, "%04d-%02d-%02d", y, m + 1, d)) }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).show()
         when (r.str("when")) { "date" -> day { put("\"$it\"") }; "time" -> time { put("\"$it\"") }; "datetime-local" -> day { d -> time { t -> put("\"${d}T$t\"") } }; "month" -> day { put("\"${it.take(7)}\"") }
-            else -> say("这个框暂时只能让智能体填") }
+            else -> say("该输入框暂时仅支持由智能体填写") }
     }
     private fun hide() = getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
     /** 下面的框里是从网页哪个框拿来的字（空 = 不是拿来的），和拿来时的样子。没动过就跟着网页走，动过就等用户点「填进去」。 */
@@ -129,7 +129,7 @@ class BrowserActivity : Activity() {
     private fun fill(enter: Boolean) { val t = field.text.toString(); val id = from; val send = if (id.isEmpty()) t.isNotEmpty() else t != base; if (!send && !enter) return
         mine { p -> work.execute { val r = try { if (send) p.deep("fill", JsonPrimitive(t), JsonPrimitive(id)).second else null } catch (_: Exception) { null }; val ok = !send || r?.yes("ok") == true
             if (enter && ok) p.key(KeyEvent.KEYCODE_ENTER)
-            runOnUiThread { if (!ok) say("先点一下网页里要填的地方") else if (id.isEmpty()) put("", "") else if (from == id) base = t; if (ok) field.postDelayed(::aim, 300) } } } }
+            runOnUiThread { if (!ok) say("请先点击网页中的输入位置") else if (id.isEmpty()) put("", "") else if (from == id) base = t; if (ok) field.postDelayed(::aim, 300) } } } }
     /** 下面的框已经空了还按删除：删网页里光标前面的一个字。密码、带格式的长文章这样删。 */
     private fun erase() { if (from.isEmpty()) mine { p -> work.execute { try { p.key(KeyEvent.KEYCODE_DEL) } catch (_: Exception) { } } } }
     private inner class Typing(c: Context) : EditText(c) {
@@ -149,9 +149,9 @@ class BrowserActivity : Activity() {
         if (now == base) { if (on || id.isEmpty()) put("", "") else if (id != from || r.str("text") != base) put(id, r.str("text")) } else if (id != from) from = ""
         if (on != secret && (on || field.text.isEmpty() || from.isNotEmpty())) { secret = on; val text = android.text.InputType.TYPE_CLASS_TEXT
             field.inputType = if (on) text or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else text; field.typeface = android.graphics.Typeface.DEFAULT; field.setSelection(field.text.length)
-            field.hint = if (on) "在这里填密码，只交给这个网页" else "点网页里的框，再在这里打字" } }
+            field.hint = if (on) "在此输入密码，仅提交给该网页" else "点击网页输入框，在此输入" } }
 
-    private val watch = object : Runnable { override fun run() { val p = page; if (p != null && Browser.of(p.subject) !== p) { say("这个页面已经关了"); Browser.list().firstOrNull()?.let(::show) ?: run { finish(); return } }; header(); aim(); Browser.main.postDelayed(this, 1_000) } }
+    private val watch = object : Runnable { override fun run() { val p = page; if (p != null && Browser.of(p.subject) !== p) { say("该页面已关闭"); Browser.list().firstOrNull()?.let(::show) ?: run { finish(); return } }; header(); aim(); Browser.main.postDelayed(this, 1_000) } }
     override fun onStart() { super.onStart(); Browser.lookers.add(this); page?.let { take(it); screen.start() }; Browser.main.post(watch) }
     override fun onStop() { Browser.lookers.remove(this); Browser.main.removeCallbacks(watch); screen.stop(); page?.let(::leave); super.onStop() }
     override fun onDestroy() { chosen?.let { it(null) }; chosen = null; page?.takeIf { !it.watched }?.let { it.yours = false; free(it) }; work.shutdown(); super.onDestroy() }

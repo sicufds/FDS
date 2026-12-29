@@ -87,15 +87,15 @@ fun LogScreen(log: ActivityLog, initialTask: Pair<String, String>? = null, canAs
         if (managing && focus == null) Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(enabled = tasks.isNotEmpty(), onClick = {
                 val all = tasks.reversed().joinToString("\n\n" + "═".repeat(20) + "\n\n") { LogTasks.export(it, ver) }
-                if (!shareTxt(context, "FDS日志_" + listOf("全部", "执行", "闲聊")[kind], all)) msg = "导出失败"
-            }) { Text("导出" + listOf("全部", "执行", "闲聊")[kind]) }
+                if (!shareTxt(context, "FDS日志_" + listOf("全部", "执行", "对话")[kind], all)) msg = "导出失败"
+            }) { Text("导出" + listOf("全部", "执行", "对话")[kind]) }
             if (!askClear) TextButton(onClick = { askClear = true }) { Text("清空日志") }
             else TextButton(onClick = { log.clear(); text = ""; askClear = false; open = -1 }) {
-                Text("确定清空", color = MaterialTheme.colorScheme.error)
+                Text("确认清空", color = MaterialTheme.colorScheme.error)
             }
         }
         if (focus == null) Row(Modifier.horizontalScroll(rememberScrollState())) {
-            for ((k, label) in listOf("全部", "执行", "闲聊").withIndex()) androidx.compose.material3.FilterChip(
+            for ((k, label) in listOf("全部", "执行", "对话").withIndex()) androidx.compose.material3.FilterChip(
                 selected = kind == k, onClick = { kind = k; open = -1; askDel = null },
                 label = { Text(label) }, modifier = Modifier.padding(end = 6.dp)
             )
@@ -129,14 +129,14 @@ fun LogScreen(log: ActivityLog, initialTask: Pair<String, String>? = null, canAs
                         else TextButton(onClick = {
                             if (t.parts.isEmpty()) log.removeTask(t.start, t.title) else t.parts.forEach { p -> log.removeTask(p.start, p.title) }
                             text = log.readAll(); askDel = null; open = -1
-                        }) { Text("确定删除", color = MaterialTheme.colorScheme.error) }
+                        }) { Text("确认删除", color = MaterialTheme.colorScheme.error) }
                     }
                     val shown = t.entries.takeLast(300)
-                    if (t.entries.size > shown.size) Text("只显示最后 300 条，全部内容请导出", style = MaterialTheme.typography.labelSmall)
+                    if (t.entries.size > shown.size) Text("仅显示最近 300 条，完整内容请导出", style = MaterialTheme.typography.labelSmall)
                     SelectionContainer {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             for (e in shown) Text(e.stamp.substringAfter(' ') + "  " + e.text.take(400), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp,
-                                color = if (e.text.contains(" → 失败") || e.text.contains("没等到")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                                color = if (e.text.contains(" → 失败") || e.text.contains("未响应")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }

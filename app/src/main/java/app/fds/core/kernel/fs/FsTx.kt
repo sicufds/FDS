@@ -66,7 +66,7 @@ object FsTx {
         val parts = rel.split('/')
         if (parts.any { it == ".." }) return "路径里不能有 .."
         val top = parts[0]
-        if (top.equals("Android", true)) return "不能动 Android 文件夹（别的应用的数据）"
+        if (top.equals("Android", true)) return "不能动 Android 文件夹（其他应用的数据）"
         if (top.startsWith(".")) return "不能动隐藏的系统文件夹"
         return null
     }
@@ -119,7 +119,7 @@ object FsTx {
                 }
                 "write_text" -> {
                     if (ex(o.path)) p.add("$n：文件已存在，不覆盖")
-                    else if (o.text.length > MAX_TEXT) p.add("$n：内容太长")
+                    else if (o.text.length > MAX_TEXT) p.add("$n：内容过长")
                     else if (o.path.contains('/') && !ex(o.path.substringBeforeLast('/'))) p.add("$n：文件夹不存在（先 mkdir）")
                     else exists[o.path] = true
                 }
@@ -138,7 +138,7 @@ object FsTx {
             val l = by[op] ?: return
             sb.append("• ").append(title).append(" ").append(l.size).append(" 个\n")
             l.take(8).forEach { sb.append("   ").append(line(it)).append('\n') }
-            if (l.size > 8) sb.append("   ……还有 ").append(l.size - 8).append(" 个（完整清单在执行记录里）\n")
+            if (l.size > 8) sb.append("   …还有 ").append(l.size - 8).append(" 个（完整清单在执行记录里）\n")
         }
         show("trash", "放进回收站（30 天内可恢复）") { it.path }
         show("move", "移动") { it.path + " → " + it.to }
@@ -196,12 +196,12 @@ object FsTx {
         // 1.9.143：前置检查失败是终结的——这张许可作废，不允许自动重试，要重新预演、重新审批。
         // 只作废仍是 READY 的：用 start 原子拿下再 close；start 失败说明别人在用或已失效，不碰。
         fun refuse(why: String): Result { if (gate.start()) gate.close(app.fds.core.kernel.grant.Outcome.FAILED); return Result(0, 0, why) }
-        if (permit.manifestHash != m.fingerprint) return refuse("清单和你批准的不是同一份，没有执行")
-        if (!permit.scope.keys.containsAll(writeKeys(m))) return refuse("许可范围和清单不符，没有执行")
+        if (permit.manifestHash != m.fingerprint) return refuse("清单和你批准的不是同一份，未执行")
+        if (!permit.scope.keys.containsAll(writeKeys(m))) return refuse("许可范围和清单不符，未执行")
         val problems = validate(m, root, scope)
-        if (problems.isNotEmpty()) return refuse("执行前重新检查没通过，没有执行：" + problems.first())
-        if (!journal.exists() && !journalRoom(journal)) return refuse("文件操作记录已达上限或目录不可读，已保留原记录，本次没有执行")
-        if (!gate.start()) return Result(0, 0, "授权已失效或已被用过（任务结束、超时或被停止），没有执行")
+        if (problems.isNotEmpty()) return refuse("执行前重新检查没通过，未执行：" + problems.first())
+        if (!journal.exists() && !journalRoom(journal)) return refuse("文件操作记录已达上限或目录不可读，已保留原记录，本次未执行")
+        if (!gate.start()) return Result(0, 0, "授权已失效或已被用过（任务结束、超时或被停止），未执行")
         var outcome = app.fds.core.kernel.grant.Outcome.UNKNOWN
         try {
             val r = applyStarted(m, gate, root, journal, trashDest, scope, isCancelled)
@@ -239,10 +239,10 @@ object FsTx {
             val dst = if (o.to.isNotEmpty()) File(root, o.to) else null
             // 提交前再核对一次现实（预演之后文件可能被动过）和授权范围
             val mismatch = scope(o.path) ?: dst?.let { scope(o.to) } ?: when (o.op) {
-                "move", "copy" -> if (!src.exists()) "源文件不见了" else if (dst!!.exists()) "目标已经有文件了" else null
+                "move", "copy" -> if (!src.exists()) "源文件不见了" else if (dst!!.exists()) "目标已有文件了" else null
                 "trash" -> if (!src.exists()) "文件不见了" else null
-                "write_text" -> if (src.exists()) "文件已经存在了" else null
-                "mkdir" -> if (src.exists() && !src.isDirectory) "同名文件已经存在了" else null
+                "write_text" -> if (src.exists()) "文件已存在了" else null
+                "mkdir" -> if (src.exists() && !src.isDirectory) "同名文件已存在了" else null
                 else -> null
             }
             if (mismatch != null) return Result(done, i, "第 ${i + 1} 条：" + mismatch + "（和预演时不一样，已停下）")
@@ -328,7 +328,7 @@ object FsTx {
                 val post = s(e, "post")
                 if (st == "failed_clean") continue
                 if (st != "done" || placed == null || post.isEmpty() || stamp(placed) != post) {
-                    problems.add((placed?.name ?: src.name) + "：整理后被改过或不见了，没有撤回它（免得丢掉你后来的改动）")
+                    problems.add((placed?.name ?: src.name) + "：整理后被改过或不见了，未撤回它（免得丢掉你后来的改动）")
                     continue
                 }
                 when (op) {

@@ -104,7 +104,7 @@ private fun ibStr(max: Int): JsonObject = buildJsonObject { put("type", "string"
 class InboxListTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "inbox.list", version = 1, name = "看收集箱",
-        description = "列出收集箱里用户从别的应用分享过来的东西（图片、文字、PDF、Excel、压缩包等）：名字、类型、大小。名字就是工作区路径，如 files/inbox/1125-0830_账单.png，Python 可直接打开。",
+        description = "列出收集箱里用户从其他应用分享过来的东西（图片、文字、PDF、Excel、压缩包等）：名字、类型、大小。名字就是工作区路径，如 files/inbox/1125-0830_账单.png，Python 可直接打开。",
         inputSchema = buildJsonObject { put("type", "object"); put("properties", buildJsonObject { }); put("additionalProperties", false) },
         risk = RiskLevel.LOW, requiredCapabilities = emptySet(),
         approval = ApprovalMode.NEVER, timeoutMs = 10_000, readOnly = true
@@ -121,15 +121,15 @@ class InboxListTool(private val context: Context) : Tool {
                     put("name", Inbox.wsPath(f)); put("kind", Inbox.kindOf(f)); put("bytes", f.length())
                 })
             })
-            if (items.isEmpty()) put("hint", "收集箱是空的：让用户在别的应用里选“分享 → 放进 FDS 收集箱”")
+            if (items.isEmpty()) put("hint", "收集箱是空的：让用户在其他应用里选“分享 → 放进 FDS 收集箱”")
         }
     }
 }
 
 class InboxReadTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
-        id = "inbox.read", version = 1, name = "读收集箱里的一项",
-        description = "读收集箱里的一项：文字给内容（最多约 6000 字）；图片会识别上面的文字（账单、截图、聊天记录截图都行）；" +
+        id = "inbox.read", version = 1, name = "读收集箱中的一项",
+        description = "读收集箱中的一项：文字给内容（最多约 6000 字）；图片会识别上方的文字（账单、截图、聊天记录截图都行）；" +
             "PDF、Excel、Word、压缩包不在这里读，按返回的提示用 code.exec 处理（路径 files/inbox/…）。name 用 inbox.list 给的名字。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -141,7 +141,7 @@ class InboxReadTool(private val context: Context) : Tool {
         approval = ApprovalMode.NEVER, timeoutMs = 40_000, readOnly = true
     )
 
-    override fun describeAction(arguments: JsonObject): String = "读收集箱里的一项：" + ((arguments["name"] as? JsonPrimitive)?.contentOrNull ?: "")
+    override fun describeAction(arguments: JsonObject): String = "读收集箱中的一项：" + ((arguments["name"] as? JsonPrimitive)?.contentOrNull ?: "")
 
     override fun execute(arguments: JsonObject): JsonObject {
         val name = (arguments["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
@@ -159,11 +159,11 @@ class InboxReadTool(private val context: Context) : Tool {
             "image" -> {
                 val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(f.path, o)
-                if (o.outWidth <= 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这张图片打不开")
+                if (o.outWidth <= 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这张图片无法打开")
                 var sample = 1
                 while (maxOf(o.outWidth, o.outHeight) / sample > 2200) sample *= 2
                 val bmp = app.fds.Upright.decode(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
-                    ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "这张图片打不开")
+                    ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "这张图片无法打开")
                 val t = try { ScreenOcr.recognize(bmp) } finally { bmp.recycle() }
                 val text = (t?.text ?: "").replace(Regex("""\d{12,}"""), "[长数字已隐藏]").take(6000)
                 buildJsonObject {
@@ -212,12 +212,12 @@ class InboxClearTool(private val context: Context) : Tool {
 
     override fun describeAction(arguments: JsonObject): String {
         val t = targets(arguments)
-        return "把收集箱里的 " + t.size + " 项移进回收站（30 天内可恢复）：" + t.take(5).joinToString("、") { it.name.substringAfter('_') } + (if (t.size > 5) " 等" else "")
+        return "把收集箱中的 " + t.size + " 项移进回收站（30 天内可恢复）：" + t.take(5).joinToString("、") { it.name.substringAfter('_') } + (if (t.size > 5) " 等" else "")
     }
 
     override fun execute(arguments: JsonObject): JsonObject {
         val t = targets(arguments)
-        if (t.isEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有找到要清理的项")
+        if (t.isEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "未找到要清理的项")
         for (f in t) moveToRecycle(context, f)
         return buildJsonObject { put("cleared", t.size); put("left", Inbox.count(context)) }
     }

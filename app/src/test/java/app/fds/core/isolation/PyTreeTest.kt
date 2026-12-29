@@ -72,7 +72,7 @@ class PyTreeTest {
     @Test fun someoneElsesWorkIsNotOverwritten() {
         val root = tmp.newFolder("ws"); put(root, "a.txt", "1"); val t = PyTree.scan(root); val w = { p: String -> change("""{"size":1,"list":[{"k":"write","p":"$p","at":0,"n":1}]}""") }
         put(root, "a.txt", "别人写的"); put(root, "b.txt", "别人新建的")
-        refused("被别人改过") { PyTree.apply(t, w("a.txt"), byteArrayOf(65)) { null } }; refused("被别人新建") { PyTree.apply(t, w("b.txt"), byteArrayOf(65)) { null } }
+        refused("被他人改过") { PyTree.apply(t, w("a.txt"), byteArrayOf(65)) { null } }; refused("被他人新建") { PyTree.apply(t, w("b.txt"), byteArrayOf(65)) { null } }
         assertEquals(listOf("a.txt=别人写的", "b.txt=别人新建的"), files(root))
     }
 

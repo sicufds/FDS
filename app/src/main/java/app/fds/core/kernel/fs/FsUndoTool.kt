@@ -19,7 +19,7 @@ class FsUndoTool(context: Context) : Tool {
 
     override val descriptor = ToolDescriptor(
         id = "files.undo_last", version = 1, name = "撤回刚才的文件整理",
-        description = "把最近一次按变更清单改动的手机文件全部撤回（挪走的挪回来、新建的删掉、进回收站的放回去）。",
+        description = "把最近一次按变更清单改动的手机文件全部撤回（挪走的挪回来、新建的删除、进回收站的放回去）。",
         inputSchema = buildJsonObject { put("type", "object"); put("properties", buildJsonObject { }) },
         // C07：撤回也是一次改动，要问用户
         risk = RiskLevel.MEDIUM, requiredCapabilities = emptySet(),
@@ -32,7 +32,7 @@ class FsUndoTool(context: Context) : Tool {
         val got: Pair<Int, List<String>>? = try { FsProgram(ctx).undoLast() } catch (e: Exception) {
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "撤回失败：" + (e.message ?: "").take(80))
         }
-        val (n, problems) = got ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有可以撤回的整理（还没执行过，或已经撤回过了）")
+        val (n, problems) = got ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有可以撤回的整理（尚未执行过，或已撤回过了）")
         if (n == 0 && problems.isNotEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, problems.first())
         return buildJsonObject {
             put("undone", n)

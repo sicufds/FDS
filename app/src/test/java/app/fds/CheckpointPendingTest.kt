@@ -10,7 +10,7 @@ class CheckpointPendingTest {
         cp = Checkpoint.withPending(cp, "file.op：delete")
         val back = Checkpoint.parse(Checkpoint.toJson(cp))!!
         assertEquals("file.op：delete", back.pending)
-        assertTrue(Checkpoint.resumePrompt(back).contains("可能已经做成了"))
+        assertTrue(Checkpoint.resumePrompt(back).contains("可能已做成了"))
         assertEquals("", Checkpoint.addStep(back, "删除 a.txt").pending)
     }
 

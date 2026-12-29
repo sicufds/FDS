@@ -40,10 +40,10 @@ class LocalLlm(context: Context) {
         const val MISSING = "本地模型需要先安装「FDS 本地模型插件」（在 FDS 发布页下载）。其他功能不受影响。"
         /** 签名前面已经核对过：走到连接这一步还不行，是手机系统没让 FDS 把插件叫起来。 */
         const val BLOCKED = "手机系统拦住了，FDS 叫不起本地模型插件。请允许它「关联启动」：\n" +
-            "• 荣耀 / 华为：设置 → 应用和服务 → 应用启动管理 → FDS 本地模型插件，关掉「自动管理」，允许关联启动和后台活动\n" +
+            "• 荣耀 / 华为：设置 → 应用和服务 → 应用启动管理 → FDS 本地模型插件，关闭「自动管理」，允许关联启动和后台活动\n" +
             "• 小米 / OPPO / vivo：设置 → 应用 → FDS 本地模型插件，允许自启动和关联启动\n" +
             "允许后回来再发一次。插件不用重新下载。"
-        const val DIED = "本地模型插件中途被系统关掉了，多半是内存不够。请关掉一些应用再试，或者换一个小一点的模型。"
+        const val DIED = "本地模型插件中途被系统关闭了，多半是内存不够。请关闭一些应用再试，或者换一个小一点的模型。"
     }
 
     @Synchronized
@@ -59,8 +59,8 @@ class LocalLlm(context: Context) {
         val ok = try { app.bindService(Intent().setComponent(ComponentName(PKG, CLS)), c, Context.BIND_AUTO_CREATE) } catch (e: SecurityException) { throw IllegalStateException("本地模型插件不接受 FDS 的连接。请卸载插件，从 FDS 发布页重新安装") }
         if (!ok) { try { app.unbindService(c) } catch (_: Exception) { }; throw IllegalStateException(BLOCKED) }
         conn = c
-        if (!latch.await(20, TimeUnit.SECONDS)) { try { app.unbindService(c) } catch (_: Exception) { }; conn = null; throw IllegalStateException("本地模型插件 20 秒没有响应。" + BLOCKED) }
-        return service ?: throw IllegalStateException("本地模型插件没有响应")
+        if (!latch.await(20, TimeUnit.SECONDS)) { try { app.unbindService(c) } catch (_: Exception) { }; conn = null; throw IllegalStateException("本地模型插件 20 秒未响应。" + BLOCKED) }
+        return service ?: throw IllegalStateException("本地模型插件未响应")
     }
 
     /** 发一条命令并等回复。 */

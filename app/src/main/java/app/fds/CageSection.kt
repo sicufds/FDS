@@ -39,10 +39,10 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
     val dim = Color(skin.muted)
     val small = Type.small
     if (stored == null || saved == null) {
-        Text(if (stored == null) "权限记录无法读取，该智能体的操作已全部停用。" else "旧的拒绝列表里有认不出的条目，为避免漏掉你的限制，该智能体的操作已全部停用。",
+        Text(if (stored == null) "权限记录无法读取，该智能体的操作已全部停用。" else "原拒绝列表含无法识别的条目。为避免遗漏限制，该智能体的操作已全部停用。",
             style = Type.body, color = Color(LocalSkin.current.blocked), modifier = Modifier.padding(top = 12.dp))
-        Text("可以重置为 C 级（仅对话），再重新选择级别和禁令。", style = small, color = dim, modifier = Modifier.padding(vertical = 8.dp))
-        SkinButton("重置为 C 级", Modifier.fillMaxWidth()) { val lost = CageAccess.reset(c, subject); msg = if (lost.isEmpty()) "已重置" else "已重置。原来列出的：" + lost.joinToString("、") + "，需要的话请重新添加为禁令"; tick++ }
+        Text("可重置为 C 级（仅对话），再重新设置级别和禁令。", style = small, color = dim, modifier = Modifier.padding(vertical = 8.dp))
+        SkinButton("重置为 C 级", Modifier.fillMaxWidth()) { val lost = CageAccess.reset(c, subject); msg = if (lost.isEmpty()) "已重置" else "已重置。原来列出的：" + lost.joinToString("、") + "，如有需要，请重新添加为禁令"; tick++ }
         return
     }
     if (msg.startsWith("已重置")) Text(msg, style = small, color = Color(skin.primary), modifier = Modifier.padding(bottom = 10.dp))
@@ -87,15 +87,15 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
             }
         }
         remaining?.takeIf { it <= 300_000L }?.let {
-            Text("当前级别或临时范围将在约 ${(it + 59_999L) / 60_000L} 分钟后到期，下一步操作将重新判断。", style = small)
+            Text("当前级别或临时范围将在约 ${(it + 59_999L) / 60_000L} 分钟后到期，后续操作将重新判断。", style = small)
         }
-        if (migrating) Text("下面已换算成新级别，点底部的「保存」后生效。", style = small)
+        if (migrating) Text("下方已换算为新级别，点击「保存」后生效。", style = small)
     }
 
     SkinSection("信任级别") { SkinCard {
-        val levels = listOf(Level.CHAT to "只能聊天和跑隔离代码，碰不到手机和网络", Level.Z to "计算、隔离代码、查资料直接使用，其余询问",
-            Level.G to "名单内的应用、文件夹、网站、仓库直接使用，名单外询问", Level.T to "除删除和特别授予的项目外，直接使用",
-            Level.DPM to if (owner) "本机为专用设备" else "要先把手机设为专用设备：设置里的「高级权限」页最下面")
+        val levels = listOf(Level.CHAT to "仅支持对话和运行隔离代码，无法访问手机和网络", Level.Z to "计算、隔离代码、资料查询直接执行，其余操作需确认",
+            Level.G to "名单内的应用、文件夹、网站、仓库直接使用，名单外需确认", Level.T to "除删除及特别授予的项目外，均直接执行",
+            Level.DPM to if (owner) "本机为专用设备" else "需先将本机设为专用设备，设置入口位于「高级权限」页底部")
         for ((n, item) in levels.withIndex()) {
             val (l, desc) = item
             val enabled = l != Level.DPM || owner; val on = draft.level == l
@@ -122,16 +122,16 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
             SkinChips((if (!migrating && lv == stored.level) listOf<Pair<Int?, String>>(-1 to "不变") else emptyList()) +
                 listOf<Pair<Int?, String>>(1 to "1 小时", 8 to "8 小时", 24 to "24 小时", 168 to "7 天", null to "长期"), hours) { hours = it }
         }
-        if (hours != null) SkinSection("到期后降为", "手机重启后，限时级别按已到期处理。") {
+        if (hours != null) SkinSection("到期后降为", "手机重启后，限时级别视为已到期。") {
             SkinChips(Level.values().filter { it < lv && it != Level.DPM }.map { it to CageAccess.label(it) }, draft.fallback) { draft = draft.copy(fallback = it) }
         }
     }
-    if (lv == Level.G || draft.fallback == Level.G && lv > Level.G) SkinSection("名单", "名单内的内容不再询问。文件夹、仓库、网站可填多个，用逗号分隔。") {
+    if (lv == Level.G || draft.fallback == Level.G && lv > Level.G) SkinSection("名单", "名单内的内容不再询问。文件夹、仓库、网站可填写多项，以逗号分隔。") {
         val apps = draft.lists.apps.sortedBy { CageRuntime.appName(c, it) }
         if (apps.isNotEmpty()) SkinCard {
             apps.forEachIndexed { n, a -> SkinItem(CageRuntime.appName(c, a), "应用", "移除", n == 0) { draft = draft.copy(lists = draft.lists.copy(apps = draft.lists.apps - a)) } }
         }
-        AppPicker("添加应用（输入名字查找）") { draft = draft.copy(lists = draft.lists.copy(apps = draft.lists.apps + it)) }
+        AppPicker("添加应用（输入名称搜索）") { draft = draft.copy(lists = draft.lists.copy(apps = draft.lists.apps + it)) }
         for ((k, hint) in listOf(Kind.FOLDER to "文件夹，如 Download/FDS", Kind.REPO to "仓库，如 所有者/仓库名", Kind.SITE to "可提交内容的网站，如 example.com")) {
             val text = lists.getValue(k)
             OutlinedTextField(text.value, { v ->
@@ -139,12 +139,12 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
                 draft = draft.copy(lists = draft.lists.with(k, splitItems(v).mapNotNull { CageTarget.normal(k, it) }.toSet()))
             }, label = { Text(hint) }, modifier = Modifier.fillMaxWidth())
             val bad = splitItems(text.value).filter { CageTarget.normal(k, it) == null }
-            if (bad.isNotEmpty()) Text("格式不对，不会保存：" + bad.joinToString("、"), style = small, color = Color(skin.blocked))
+            if (bad.isNotEmpty()) Text("格式错误，不会保存：" + bad.joinToString("、"), style = small, color = Color(skin.blocked))
         }
     }
 
     if (lv != Level.CHAT) {
-        SkinSection("禁令", "只对该智能体生效，高于一切级别，AI 不能申请解除。" + (remember { CageAccess.commonCount(c) } ?: 0).let { if (it > 0) "另有 $it 项全局禁令同时生效。" else "" }) {
+        SkinSection("禁令", "仅对该智能体生效，优先于所有级别，AI 不能申请解除。" + (remember { CageAccess.commonCount(c) } ?: 0).let { if (it > 0) "另有 $it 项全局禁令同时生效。" else "" }) {
             var adding by remember { mutableStateOf(false) }
             SkinCard {
                 draft.bans.sortedBy { CageAccess.banLabel(it) }.forEachIndexed { n, b ->
@@ -165,7 +165,7 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
             if (adding) BanPage({ adding = false }) { new ->
                 val keep = draft.copy(bans = draft.bans + new) to hours
                 val ok = CageAccess.addBans(c, subject, new)
-                banMsg = if (ok) "已生效，禁止：" + new.map { CageAccess.banName(c, it) }.sorted().joinToString("、") else "没有保存，请重新打开这一页再试。"
+                banMsg = if (ok) "已生效，禁止：" + new.map { CageAccess.banName(c, it) }.sorted().joinToString("、") else "未保存，请重新打开本页后重试。"
                 if (ok) { carry = keep; tick++ }
                 adding = false
             }
@@ -174,26 +174,26 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
         SkinSection("联网与通知") {
             SkinCard {
                 SkinSwitch("联网", "关闭后直接拒绝，AI 不能申请重新开启", draft.network, true) { draft = draft.copy(network = it) }
-                SkinSwitch("读取通知", "云端智能体只能得知通知数量；要看到内容，还需打开下一项", draft.readNotifications) { draft = draft.copy(readNotifications = it) }
+                SkinSwitch("读取通知", "云端智能体仅能获知通知数量；如需读取内容，还需开启下一项", draft.readNotifications) { draft = draft.copy(readNotifications = it) }
                 val provider = remember(tick) { CageAccess.currentProvider(c, subject) }
-                if (provider != null) SkinSwitch("把通知内容交给云端服务商", CageAccess.providerLabel(provider) + "。更换服务商后需重新授予", provider in draft.e3Providers) {
+                if (provider != null) SkinSwitch("将通知内容提供给云端服务商", CageAccess.providerLabel(provider) + "。更换服务商后需重新授予", provider in draft.e3Providers) {
                     draft = draft.copy(e3Providers = if (it) draft.e3Providers + provider else draft.e3Providers - provider)
                 }
                 for (p in (draft.e3Providers - setOfNotNull(provider)).sorted()) SkinItem("已授予其他服务商：" + CageAccess.providerLabel(p), "", "移除") { draft = draft.copy(e3Providers = draft.e3Providers - p) }
             }
-            if (!CageAccess.notificationsSwitchedOn(c)) Text("「读取通知」总开关已关闭，需先在 AI 权限页打开。", style = small, color = Color(skin.blocked), modifier = Modifier.padding(top = 6.dp))
+            if (!CageAccess.notificationsSwitchedOn(c)) Text("「读取通知」总开关已关闭，请先在 AI 权限页开启。", style = small, color = Color(skin.blocked), modifier = Modifier.padding(top = 6.dp))
         }
 
         SkinSection("特别授予") {
             val accounts = remember(tick) { AiAccounts.all(c.getSharedPreferences("fds_prefs", android.content.Context.MODE_PRIVATE)) }
             SkinCard {
-                SkinSwitch("用 AI 自有账号发送消息", if (lv == Level.T || lv == Level.DPM) "还需在下方选择账号" else "仅在 T 级生效", draft.e3, true) { draft = draft.copy(e3 = it) }
+                SkinSwitch("使用 AI 自有账号发送消息", if (lv == Level.T || lv == Level.DPM) "还需在下方选择账号" else "仅在 T 级生效", draft.e3, true) { draft = draft.copy(e3 = it) }
                 for (a in accounts) SkinSwitch("使用账号：" + a.title, "登记为 AI 自有的账号", ("social" to a.id) in draft.e4) {
                     draft = draft.copy(e4 = if (it) draft.e4 + ("social" to a.id) else draft.e4 - ("social" to a.id))
                 }
                 for (a in draft.e4.filter { x -> accounts.none { it.id == x.second } }.sortedBy { it.second }) SkinItem("已失效的账号授权：${a.second}", "", "移除") { draft = draft.copy(e4 = draft.e4 - a) }
             }
-            if (accounts.isEmpty()) Text("还没有登记 AI 自有账号。", style = small, color = dim, modifier = Modifier.padding(top = 6.dp))
+            if (accounts.isEmpty()) Text("未登记 AI 自有账号。", style = small, color = dim, modifier = Modifier.padding(top = 6.dp))
         }
 
         draft.temp?.takeIf { it.live(now) }?.let { t ->
@@ -203,7 +203,7 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
         }
         Spacer(Modifier.height(20.dp))
         var pauseMsg by remember(subject) { mutableStateOf("") }
-        SkinCard { SkinSwitch("暂停该智能体", "打开后立即拒绝全部操作，不用点保存。其他设置保留", draft.suspended, true) { on ->
+        SkinCard { SkinSwitch("暂停该智能体", "开启后立即拒绝全部操作，无需保存。其他设置保留", draft.suspended, true) { on ->
             // 只改这一项，页面上其他没保存的改动不会一起生效
             val keep = draft.copy(suspended = on) to hours
             CageAccess.saveFromUser(c, subject, title, saved.copy(suspended = on), if (migrating && (saved.level ?: Level.CHAT) > Level.Z) 24 * 3600_000L else null, !migrating) {

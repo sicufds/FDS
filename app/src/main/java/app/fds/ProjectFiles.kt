@@ -90,7 +90,7 @@ object ProjectFileOps {
         val entries = z.entries().toList().filter { !it.isDirectory }
         val sb = StringBuilder("压缩包里有 " + entries.size + " 个文件：\n")
         for (e in entries.take(200)) sb.append("  ").append(e.name).append("（").append(sizeText(e.size.coerceAtLeast(0))).append("）\n")
-        if (entries.size > 200) sb.append("  ……还有 " + (entries.size - 200) + " 个\n")
+        if (entries.size > 200) sb.append("  …还有 " + (entries.size - 200) + " 个\n")
         var shown = 0
         for (e in entries) {
             if (shown >= 10) break
@@ -124,7 +124,7 @@ object ProjectFileOps {
                     page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     val text = app.fds.tools.screen.ScreenOcr.recognize(bmp)?.text.orEmpty()
                     bmp.recycle()
-                    sb.append("【第 ").append(i + 1).append(" 页】\n").append(text.ifBlank { "（这一页没识别出文字）" }).append("\n\n")
+                    sb.append("【第 ").append(i + 1).append(" 页】\n").append(text.ifBlank { "（该页未识别到文字）" }).append("\n\n")
                 }
             }
             return sb.toString().trim() to total
@@ -200,7 +200,7 @@ fun ProjectFilesCard(p: Projects.Project) {
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         msg = "正在导入 " + uris.size + " 个文件…"
         ProjectFileOps.importInBackground(c, dir, uris) { names, skipped ->
-            msg = "导入了 " + names.size + " 个文件" + (if (skipped > 0) "，$skipped 个没导进来（太大或读不了，单个最大 50MB）" else "") + "。AI 工作时能读到它们。"
+            msg = "已导入 " + names.size + " 个文件" + (if (skipped > 0) "，$skipped 个导入失败（过大或无法读取，单个文件上限 50 MB）" else "") + "。AI 执行任务时可读取。"
             tick++
         }
     }
@@ -209,7 +209,7 @@ fun ProjectFilesCard(p: Projects.Project) {
             Text("素材文件夹（" + files.size + "）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("＋ 导入文件") }
         }
-        if (files.isEmpty()) Text("把资料、设定文档、表格、图片放进来，AI 接着做的时候就能读（文字、Word、Excel、PPT、PDF、图片里的字、zip、电子书都能读出内容）。",
+        if (files.isEmpty()) Text("添加资料、设定文档、表格、图片，供 AI 后续读取（支持文本、Word、Excel、PPT、PDF、图片文字、zip、电子书）。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (f in files.take(50)) {
             Column(Modifier.fillMaxWidth()) {
@@ -220,7 +220,7 @@ fun ProjectFilesCard(p: Projects.Project) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     TextButton(onClick = { shareFile(c, f) }) { Text("分享") }
-                    if (askDel == f.name) TextButton(onClick = { f.delete(); askDel = ""; tick++ }) { Text("确定删", color = MaterialTheme.colorScheme.error) }
+                    if (askDel == f.name) TextButton(onClick = { f.delete(); askDel = ""; tick++ }) { Text("确认删", color = MaterialTheme.colorScheme.error) }
                     else TextButton(onClick = { askDel = f.name }) { Text("删除") }
                 }
             }
@@ -236,7 +236,7 @@ private fun openFile(c: Context, f: File) {
         c.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(uriOf(c, f), ProjectFileOps.mime(f))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "打开 " + f.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: Exception) {
-        android.widget.Toast.makeText(c, "手机上没有能打开这种文件的应用", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(c, "未找到可打开此类文件的应用", android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 

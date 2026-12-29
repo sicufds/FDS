@@ -107,21 +107,21 @@ internal fun AppAccessCard(prefs: android.content.SharedPreferences) {
     }
 
     FdsCard {
-        TitleHint("应用黑白名单", if (isWhite) "白名单模式：AI 只能使用名单里的应用（FDS 自己、桌面、系统界面、输入法不受限）。"
-            else "黑名单模式：名单里的应用 AI 永远不能打开、读取、操作，其他应用照常可用。")
+        TitleHint("应用黑白名单", if (isWhite) "白名单模式：AI 仅可使用名单中的应用（FDS、桌面、系统界面、输入法不受限制）。"
+            else "黑名单模式：AI 不能打开、读取或操作名单中的应用，其他应用不受影响。")
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { mode = "black"; save() }) { Text(if (!isWhite) "✓ 黑名单" else "黑名单") }
             TextButton(onClick = { mode = "white"; save() }) { Text(if (isWhite) "✓ 白名单" else "白名单") }
         }
         if (isWhite && white.isEmpty()) {
-            Text("白名单还是空的，现在 AI 除了 FDS 自己和桌面哪个应用都用不了，请先添加。", style = MaterialTheme.typography.bodySmall)
+            Text("白名单为空，AI 当前仅可使用 FDS 和桌面，请先添加应用。", style = MaterialTheme.typography.bodySmall)
         }
         val pm = context.packageManager
         val names = current.map { p ->
             try { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() } catch (e: Exception) { p }
         }.sorted()
         Text(
-            if (names.isEmpty()) "名单是空的" else "名单（" + names.size + "）：" + names.joinToString("、"),
+            if (names.isEmpty()) "名单为空" else "名单（" + names.size + "）：" + names.joinToString("、"),
             style = MaterialTheme.typography.bodySmall
         )
         TextButton(onClick = { picking = true }) { Text("选择应用") }
@@ -141,7 +141,7 @@ internal fun AppAccessCard(prefs: android.content.SharedPreferences) {
         val shown = apps.filter { query.isBlank() || it.second.contains(query, true) || it.first.contains(query, true) }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { picking = false },
-            title = { Text(if (isWhite) "白名单：勾选允许 AI 用的应用" else "黑名单：勾选禁止 AI 用的应用") },
+            title = { Text(if (isWhite) "白名单：选择允许 AI 使用的应用" else "黑名单：选择禁止 AI 使用的应用") },
             text = {
                 Column {
                     OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("搜索应用") }, singleLine = true)
@@ -231,22 +231,22 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
     FdsCard {
         TitleHint(
             "工作流",
-            "把常做的一串事存成模板，一键交给 AI 按顺序做。步骤只是文字，不绑定具体工具，动手的步骤照常需要你批准。" +
-                "也可以直接对 AI 说“把刚才做的事存成模板”。可设每天定时，定时在后台跑，只能做查天气、日程、新闻、发通知这类只读的事。"
+            "将常用流程保存为模板，由 AI 按顺序执行。步骤为文字描述，不绑定具体工具，操作类步骤仍需您批准。" +
+                "也可对 AI 说「将刚才的操作保存为模板」。可设置每日定时，定时任务在后台执行，仅支持查询天气、日程、新闻及发送通知等只读操作。"
         )
-        if (list.isEmpty()) Text("还没有模板", style = MaterialTheme.typography.bodyMedium)
+        if (list.isEmpty()) Text("暂无模板", style = MaterialTheme.typography.bodyMedium)
         list.forEach { w ->
             Text("《${w.name}》${w.steps.size} 步" + if (w.hour >= 0) "，每天 %02d:%02d".format(w.hour, w.minute) else "", style = MaterialTheme.typography.bodyMedium)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 TextButton(onClick = { app.fds.WorkflowRuns.begin(context, w); onRun(app.fds.Workflows.toPrompt(w)) }) { Text("运行") }
                 TextButton(onClick = { editing = w; isNew = false }) { Text("编辑") }
-                TextButton(onClick = { confirm.ask("删除《${w.name}》？", "${w.steps.size} 步都会删掉" + if (w.hour >= 0) "，每天的定时也会停。" else "。") { app.fds.Workflows.delete(context, w.name); list = app.fds.Workflows.load(context) } }) { Text("删除") }
+                TextButton(onClick = { confirm.ask("删除《${w.name}》？", "${w.steps.size} 步将全部删除" + if (w.hour >= 0) "，每日定时同时取消。" else "。") { app.fds.Workflows.delete(context, w.name); list = app.fds.Workflows.load(context) } }) { Text("删除") }
             }
         }
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(onClick = { editing = app.fds.Workflow("", emptyList()); isNew = true }) { Text("新建模板") }
             if (list.none { it.name == app.fds.Workflows.EXAMPLE.name }) {
-                TextButton(onClick = { app.fds.Workflows.save(context, app.fds.Workflows.EXAMPLE); list = app.fds.Workflows.load(context) }) { Text("添加示例：每天早上整理信息") }
+                TextButton(onClick = { app.fds.Workflows.save(context, app.fds.Workflows.EXAMPLE); list = app.fds.Workflows.load(context) }) { Text("添加示例：每日早间信息整理") }
             }
         }
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
@@ -262,9 +262,9 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
             title = { Text(if (isNew) "新建模板" else "编辑模板") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, label = { Text("名字") }, singleLine = true)
-                    OutlinedTextField(value = steps, onValueChange = { steps = it.take(3000) }, label = { Text("步骤（一行一步）") }, minLines = 4)
-                    OutlinedTextField(value = time, onValueChange = { time = it.take(5) }, label = { Text("每天定时（如 07:30，不需要就留空）") }, singleLine = true)
+                    OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, label = { Text("名称") }, singleLine = true)
+                    OutlinedTextField(value = steps, onValueChange = { steps = it.take(3000) }, label = { Text("步骤（每行一步）") }, minLines = 4)
+                    OutlinedTextField(value = time, onValueChange = { time = it.take(5) }, label = { Text("每日定时（如 07:30，可留空）") }, singleLine = true)
                     if (wrong.isNotEmpty()) Text(wrong, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             },
@@ -274,8 +274,8 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
                     val h = if (time.isBlank()) -1 else parts.getOrNull(0)?.toIntOrNull() ?: -2
                     val mi = parts.getOrNull(1)?.toIntOrNull() ?: 0
                     val st = app.fds.Workflows.splitSteps(steps)
-                    if (name.isBlank() || st.isEmpty()) wrong = "名字和步骤都要填"
-                    else if (h == -2 || h > 23 || mi !in 0..59) wrong = "定时时间格式不对，应为 07:30"
+                    if (name.isBlank() || st.isEmpty()) wrong = "请填写名称和步骤"
+                    else if (h == -2 || h > 23 || mi !in 0..59) wrong = "时间格式错误，应为 07:30"
                     else {
                         // 先存上再删旧的，没存成就留在这里改
                         val said = app.fds.Workflows.save(context, app.fds.Workflow(name.trim(), st, h, mi)).orEmpty()
@@ -320,7 +320,7 @@ internal fun WorkflowResultDialog(onDismiss: () -> Unit, onOpenTools: () -> Unit
     val r = remember { app.fds.WorkflowRuns.load(context) } ?: run { onDismiss(); return }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("《${r.name}》" + if (r.finished) (if (r.ok) "完成了" else "没做完") else "进行中") },
+        title = { Text("《${r.name}》" + if (r.finished) (if (r.ok) "已完成" else "未完成") else "进行中") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 r.steps.forEachIndexed { i, s ->
@@ -329,16 +329,16 @@ internal fun WorkflowResultDialog(onDismiss: () -> Unit, onOpenTools: () -> Unit
                 }
                 Spacer(Modifier.height(10.dp))
                 androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(r.summary.ifBlank { "没有汇总内容。" }, style = MaterialTheme.typography.bodyMedium)
+                    Text(r.summary.ifBlank { "无汇总内容。" }, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (r.file.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Text("📄 已存到：" + r.file, style = MaterialTheme.typography.bodySmall)
+                    Text("📄 已保存至：" + r.file, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("知道了") } },
-        dismissButton = { TextButton(onClick = onOpenTools) { Text("到工具页看流程") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("确定") } },
+        dismissButton = { TextButton(onClick = onOpenTools) { Text("前往工具页查看流程") } }
     )
 }
 
@@ -348,7 +348,7 @@ private fun WorkflowRunPanel(r: app.fds.WfRun, interrupted: Boolean, notifyOn: B
     FdsCard {
         val state = when {
             r.finished && r.ok -> "已完成"
-            r.finished -> "没做完"
+            r.finished -> "未完成"
             interrupted -> "已中断"
             else -> "进行中…"
         }
@@ -369,12 +369,12 @@ private fun WorkflowRunPanel(r: app.fds.WfRun, interrupted: Boolean, notifyOn: B
             Text("汇总", style = MaterialTheme.typography.titleSmall)
             androidx.compose.foundation.text.selection.SelectionContainer { Text(r.summary, style = MaterialTheme.typography.bodyMedium) }
         } else if (r.finished) {
-            Text("没有汇总内容。", style = MaterialTheme.typography.bodySmall)
+            Text("无汇总内容。", style = MaterialTheme.typography.bodySmall)
         }
-        if (r.file.isNotEmpty()) Text("📄 已存到：" + r.file, style = MaterialTheme.typography.bodySmall)
+        if (r.file.isNotEmpty()) Text("📄 已保存至：" + r.file, style = MaterialTheme.typography.bodySmall)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(onClick = onToggleNotify) { Text(if (notifyOn) "完成时发通知：开" else "完成时发通知：关") }
-            TextButton(onClick = onToggleSave) { Text(if (saveOn) "存成文件：开" else "存成文件：关") }
+            TextButton(onClick = onToggleSave) { Text(if (saveOn) "保存为文件：开" else "保存为文件：关") }
             if (r.finished || interrupted) TextButton(onClick = onClear) { Text("清除记录") }
         }
     }
@@ -388,10 +388,10 @@ internal fun IconLabelCard() {
     FdsCard {
         TitleHint(
             "图标标签库",
-            "屏幕上没有文字的图标（比如一个齿轮），AI 弄清它是什么后会记下名字，之后在同一个应用里直接认出来。" +
-                "识别靠一段很短的图片指纹，切换黑白/深色模式、调亮度都不影响。只存在这台手机上，不上传；需要先开启“截图识别”。"
+            "对于没有文字的图标，AI 识别后会记录名称，之后在同一应用中可直接识别。" +
+                "通过图像特征识别，不受深色模式和亮度影响。仅保存在本机，不上传；需先开启「截图识别」。"
         )
-        Text("已记住 $count 个图标", style = MaterialTheme.typography.bodyMedium)
+        Text("已记录 $count 个图标", style = MaterialTheme.typography.bodyMedium)
         TextButton(enabled = count > 0, onClick = { store.clear(); count = 0 }) { Text("清空标签库") }
     }
 }

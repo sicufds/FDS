@@ -75,10 +75,10 @@ class StorageDeviceTest {
             // 改完又被别人动过，就不能撤回，也不能说撤回了
             app.fds.core.kernel.fs.PhoneDirect.let { it.applyModel(c, it.preview(c, it.readSource(c, f.path), "third"), "fs.edit") { true } }
             f.writeText("mine"); val last = UndoLog.load(c).last { !it.undone && it.phone != null }
-            assertTrue(UndoLog.undo(c, last.id).startsWith("没有撤回")); assertEquals("mine", f.readText())
+            assertTrue(UndoLog.undo(c, last.id).startsWith("未撤回")); assertEquals("mine", f.readText())
             // 原处又有了同名文件，不覆盖
             val y = File(top, "y.txt").apply { writeText("y") }; move(y, File(top, "z.txt")); y.writeText("other")
-            assertTrue(UndoLog.undo(c, UndoLog.load(c).last().id).startsWith("没有撤回")); assertEquals("other", y.readText())
+            assertTrue(UndoLog.undo(c, UndoLog.load(c).last().id).startsWith("未撤回")); assertEquals("other", y.readText())
         } finally { top.deleteRecursively() }
     }
 

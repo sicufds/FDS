@@ -41,8 +41,8 @@ object BuiltInShell {
     private val prefs get() = app.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
     /** 上一次没让它停、它却断了的说明，给页面看；空 = 没有。 */
     fun lost(): String = if (!supported) "" else prefs.getString("launcher_lost", null).orEmpty()
-    internal fun lostText(at: String, reopened: Boolean, usb: Boolean): String = (if (reopened) "上次最后连着是 $at。之后 FDS 被关掉过，重新打开后服务没有连回来" else "上次在 $at 断开。当时 FDS 一直开着，是系统结束了这个服务") +
-        if (usb) "。" else "。「USB 调试」现在没有打开，这是常见的原因。"
+    internal fun lostText(at: String, reopened: Boolean, usb: Boolean): String = (if (reopened) "上次最后连着是 $at。之后 FDS 被关闭过，重新打开后服务没有连回来" else "上次在 $at 断开。当时 FDS 一直开着，是系统结束了这个服务") +
+        if (usb) "。" else "。「USB 调试」现在未打开，这是常见的原因。"
     /** 隔一会儿看一眼。断开满一分钟还没连回来，才算断了。 */
     private val watching = java.util.concurrent.atomic.AtomicBoolean()
     private fun watch() {
@@ -96,9 +96,9 @@ object BuiltInShell {
             "CLASSPATH=$apk setsid /system/bin/app_process /system/bin --nice-name=fds_launcher ${ShellMain::class.java.name} ${s.port} </dev/null >/dev/null 2>&1 & p=\$!; sleep 1; kill -0 \$p && echo started"
         val said = try { AdbLink.run(AdbIdentity.load(s.identity), port, command, (Base64.getEncoder().encodeToString(s.token) + "\n").toByteArray()) }
             catch (e: AdbLink.NotPaired) { keep(Saved(s.identity, s.token, s.port, false)); throw e }
-        if ("started" !in said) throw java.io.IOException("服务没有启动：" + said.trim().take(120))
+        if ("started" !in said) throw java.io.IOException("服务未启动：" + said.trim().take(120))
         val end = System.nanoTime() + 20_000_000_000L
-        while (!ready()) { if (System.nanoTime() > end) throw java.io.IOException("服务启动了，但没有连回 FDS。再试一次；还不行就重启手机"); Thread.sleep(100) }
+        while (!ready()) { if (System.nanoTime() > end) throw java.io.IOException("服务启动了，但没有连回 FDS。重试；还不行就重启手机"); Thread.sleep(100) }
         problem = ""
     }
 
@@ -149,9 +149,9 @@ object BuiltInShell {
     private val lock = java.util.concurrent.Semaphore(1)
     /** 执行 FDS 自己拼好的命令。服务不在时抛出。 */
     internal fun run(command: String, limitMs: Int = 60_000): Pair<Int, String> {
-        if (!ready()) throw java.io.IOException("FDS 的高级权限服务没有运行")
+        if (!ready()) throw java.io.IOException("FDS 的高级权限服务未运行")
         lock.acquire()
-        return try { talk(live ?: throw java.io.IOException("FDS 的高级权限服务没有运行"), command, limitMs) } finally { lock.release() }
+        return try { talk(live ?: throw java.io.IOException("FDS 的高级权限服务未运行"), command, limitMs) } finally { lock.release() }
     }
     private fun talk(l: Live, command: String, limitMs: Int): Pair<Int, String> =
         try {
@@ -160,9 +160,9 @@ object BuiltInShell {
         } catch (e: java.io.IOException) { drop(l); throw java.io.IOException("FDS 的高级权限服务断开了，不能确定刚才那一步有没有执行") }
     /** 开、看、关单独的屏幕，见 [ShellScreens]。失败时抛出，message 可以给用户看。 */
     private fun screen(what: Int, vararg a: Int): Pair<Int, ByteArray> {
-        if (!ready()) throw java.io.IOException("FDS 的高级权限服务没有运行")
+        if (!ready()) throw java.io.IOException("FDS 的高级权限服务未运行")
         lock.acquire()
-        try { val l = live ?: throw java.io.IOException("FDS 的高级权限服务没有运行")
+        try { val l = live ?: throw java.io.IOException("FDS 的高级权限服务未运行")
             val r = try { l.s.soTimeout = 15_000; l.o.writeInt(what); a.forEach(l.o::writeInt); l.o.flush(); l.i.readInt() to ShellWire.get(l.i, ShellWire.MAX_FRAME) }
                 catch (e: java.io.IOException) { drop(l); throw java.io.IOException("FDS 的高级权限服务断开了") }
             if (r.first < 0) throw java.io.IOException(String(r.second)); return r

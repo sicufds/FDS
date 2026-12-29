@@ -49,9 +49,9 @@ class InboxShareActivity : ComponentActivity() {
                 fail++
             }
             val msg = when {
-                ok > 0 && fail == 0 -> "已放进 FDS 收集箱（" + ok + " 项），收集箱共 " + Inbox.count(app) + " 项"
-                ok > 0 -> "放进了 " + ok + " 项，有 " + fail + " 项没放进去（太大，或工作区满了）"
-                else -> "没能放进收集箱（文件太大、工作区满了，或没收到内容）"
+                ok > 0 && fail == 0 -> "已放入 FDS 收集箱（" + ok + " 项），收集箱共 " + Inbox.count(app) + " 项"
+                ok > 0 -> "已放入 " + ok + " 项，有 " + fail + " 项添加失败（文件过大或工作区已满）"
+                else -> "添加失败（文件过大、工作区已满或未收到内容）"
             }
             runOnUiThread {
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

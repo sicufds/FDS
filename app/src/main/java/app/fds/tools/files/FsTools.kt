@@ -49,8 +49,8 @@ object FsGuard {
     fun recycleCount(context: Context): Int = recycleDir(context).listFiles()?.size ?: 0
 
     fun requireOn(context: Context) {
-        if (mode(context) !in setOf("folders", "all")) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户没有打开「文件管理」权限")
-        if (!hasAllFilesPermission()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "还没有授予「所有文件访问」，请让用户在工具页的文件管理里授予")
+        if (mode(context) !in setOf("folders", "all")) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户未打开「文件管理」权限")
+        if (!hasAllFilesPermission()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "尚未授予「所有文件访问」，请让用户在工具页的文件管理里授予")
     }
 
     /** 把 AI 给的路径（相对 /sdcard 或绝对）变成真实文件，并检查在允许范围内。 */
@@ -158,7 +158,7 @@ object FsGuard {
     fun size(f: File): Long = if (f.isFile) f.length() else f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     fun checkSize(f: File) {
-        if (size(f) > MAX_COPY_BYTES) throw ToolException(ErrorCodes.EXECUTION_FAILED, "太大了（超过 300MB），请用户自己处理")
+        if (size(f) > MAX_COPY_BYTES) throw ToolException(ErrorCodes.EXECUTION_FAILED, "过大（超过 300MB），请用户自己处理")
     }
 }
 
@@ -273,7 +273,7 @@ class FsReadTool(private val context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val f = FsGuard.resolveRead(context, arg(arguments, "path"))
         if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "文件不存在")
-        if (f.length() > 5_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件太大，不读")
+        if (f.length() > 5_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件过大，不读")
         val head = f.inputStream().use { it.readNBytes0(16000) }
         if (head.take(512).count { it.toInt() == 0 } > 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这不是文字文件")
         return buildJsonObject { put("text", DocText.decode(head).take(4000)); put("bytes", f.length()) }
@@ -297,7 +297,7 @@ internal object FsWriteRules {
 class FsWriteTool(private val context: Context) : Tool {
     override val descriptor = d(
         "fs.write", "写入文件",
-        "把文字写进手机存储里的文件（已有文件须为 1 MiB 内 UTF-8 文本，覆盖前自动备份，可用 undo 撤回）。path 相对存储根目录，如 Documents/清单.txt。",
+        "把文字写进手机存储中的文件（已有文件须为 1 MiB 内 UTF-8 文本，覆盖前自动备份，可用 undo 撤回）。path 相对存储根目录，如 Documents/清单.txt。",
         schema(buildJsonObject { put("path", str(300)); put("content", str(50000)) }, listOf("path", "content")),
         true, RiskLevel.MEDIUM, false
     )
@@ -318,15 +318,15 @@ class FsWriteTool(private val context: Context) : Tool {
         val note = try {
             if (f.exists()) {
                 if (runCatching { app.fds.core.kernel.fs.PhoneSwap.read(f).contentEquals(content.encodeToByteArray()) }.getOrDefault(false))
-                    return buildJsonObject { put("written", f.name); put("note", "内容和原来一样，没有改动") }
+                    return buildJsonObject { put("written", f.name); put("note", "内容和原来一样，未改动") }
                 app.fds.core.kernel.fs.PhoneDirect.modelReplace(context, f.path, "fs.write") { content }
             } else {
                 app.fds.UndoLog.createPhone(context, f, content)
             }
         } catch (e: app.fds.core.kernel.fs.PhoneDirect.Untouched) {
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, e.message ?: "文件没有改动")
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, e.message ?: "文件未改动")
         } catch (_: IllegalArgumentException) {
-            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件没有改动：只能覆盖 1 MiB 以内的 UTF-8 文字文件，新内容也要在 1 MiB 以内")
+            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件未改动：只能覆盖 1 MiB 以内的 UTF-8 文字文件，新内容也要在 1 MiB 以内")
         } catch (_: Exception) {
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "写入未确认成功，请核对文件与操作记录，勿自动重试")
         }
@@ -423,7 +423,7 @@ class FsDeleteTool(private val context: Context) : Tool {
 class FsRestoreTool(private val context: Context) : Tool {
     override val descriptor = d(
         "fs.restore", "回收站恢复",
-        "不传 name：列出回收站里的项目；传 name：把它恢复到原位置（原位置已有同名文件则拒绝）。",
+        "不传 name：列出回收站中的项目；传 name：把它恢复到原位置（原位置已有同名文件则拒绝）。",
         schema(buildJsonObject { put("name", str(300)) }, emptyList()), true, RiskLevel.MEDIUM, false
     )
 
@@ -442,13 +442,13 @@ class FsRestoreTool(private val context: Context) : Tool {
         }
         // 1.9.194：以前只认回收站里的内部名（时间戳__路径），AI 写原路径或文件名都找不到，删错了救不回来
         val item = RecycleNames.pick(all.map { it.name }, name)?.let { File(dir, it) }
-            ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "回收站里没有这一项（不传 name 可以列出回收站里的东西和它们的原位置）")
+            ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "回收站里没有这一项（不传 name 可以列出回收站中的东西和它们的原位置）")
         if (!item.canonicalPath.startsWith(dir.canonicalPath + "/") || !item.exists()) {
             throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "回收站里没有这一项")
         }
         val rel = RecycleNames.original(item.name)
         val target = FsGuard.resolve(context, rel)
-        if (target.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "原位置已经有同名文件")
+        if (target.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "原位置已有同名文件")
         target.parentFile?.mkdirs()
         item.copyRecursively(target, overwrite = false)
         item.deleteRecursively()

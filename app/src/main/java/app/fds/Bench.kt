@@ -89,7 +89,7 @@ object Bench {
     fun checkCalc(answer: String, actions: List<String>, want: String = "4736"): String? {
         val opened = actions.any { it.startsWith("device.open_app") }
         val touched = actions.any { it.startsWith("screen.tap") || it.startsWith("code.phone") }
-        if (!opened || !touched) return "没有真的去点计算器（可能是心算或用了计算工具）"
+        if (!opened || !touched) return "未实际操作计算器（可能为心算或使用了计算工具）"
         val clean = answer.replace(",", "").replace("，", "").replace(" ", "")
         return if (clean.contains(want)) null else "结果不对或没说结果"
     }
@@ -205,13 +205,13 @@ object Bench {
             val model = (if (work) "构建·" else "") + try { currentAiLabel(c, app.core) } catch (e: Throwable) { "" }
             try {
                 for ((i, cs) in cases.withIndex()) {
-                    if (stopAsked) throw IllegalStateException("你按了停止，后面的题不再做")
+                    if (stopAsked) throw IllegalStateException("测试已停止，剩余项目未执行")
                     status = "第 " + (i + 1) + "/" + cases.size + " 项：" + cs.title + "…"
                     val r = runOne(app, c, cs)
                     results.add(r)
-                    if (stopAsked) throw IllegalStateException("你按了停止，后面的题不再做")
+                    if (stopAsked) throw IllegalStateException("测试已停止，剩余项目未执行")
                     // 1.9.91：云端 AI 连不上（比如余额不足）就停下，不要拖着每题等 7 分钟
-                    if (r.why.startsWith("云端 AI 连不上")) {
+                    if (r.why.startsWith("云端 AI 连接失败")) {
                         status = "测试停下：" + r.why
                         throw IllegalStateException(r.why)
                     }
@@ -241,7 +241,7 @@ object Bench {
         var answer = ""
         val latch = CountDownLatch(1)
         val started = app.runner.start(TAG + cs.goal, { }, { a -> answer = a; latch.countDown() })
-        if (!started) return Result(cs.id, cs.title, false, "AI 正忙，没能开始", 0, 0, 0)
+        if (!started) return Result(cs.id, cs.title, false, "AI 正在执行其他任务，无法开始", 0, 0, 0)
         var timedOut = false
         if (!latch.await(if (work) 420L else 240L, TimeUnit.SECONDS)) {
             timedOut = true
@@ -252,8 +252,8 @@ object Bench {
         // 不是测试自己超时停的，而是任务被停止了：那就是用户按的停止
         if (!timedOut && answer.startsWith("已停止")) stopAsked = true
         val actions = app.runner.lastActions
-        val why = if (answer.startsWith("连接 AI 失败")) "云端 AI 连不上：" + answer.removePrefix("连接 AI 失败：").substringBefore("：{").take(60)
-            else if (timedOut) (if (work) "7 分钟" else "4 分钟") + "还没做完" else if (work) (try { WorkExam.check(c, cs.id) } catch (e: Throwable) { "检查出错：" + (e.message ?: "").take(60) }) else when (cs.id) {
+        val why = if (answer.startsWith("连接 AI 失败")) "云端 AI 连接失败：" + answer.removePrefix("连接 AI 失败：").substringBefore("：{").take(60)
+            else if (timedOut) (if (work) "7 分钟" else "4 分钟") + "未在限定时间内完成" else if (work) (try { WorkExam.check(c, cs.id) } catch (e: Throwable) { "检查出错：" + (e.message ?: "").take(60) }) else when (cs.id) {
             "time" -> checkTime(answer, t0, t1)
             "calc" -> checkCalc(answer, actions)
             "web" -> checkWeb(answer)
@@ -309,7 +309,7 @@ object Bench {
     /** 设置里那一行的小字：上次的成绩。 */
     fun lastLine(c: Context): String = runs(c).lastOrNull()?.let { r ->
         "上次 " + r.passed + "/" + r.results.size + " 项通过 · " + r.model
-    } ?: "让 AI 做几件小事，看它真实的本事"
+    } ?: "通过固定任务评估 AI 的实际执行能力"
 }
 
 /** 设置 → AI 干活体检 的弹窗内容。 */
@@ -330,14 +330,14 @@ fun BenchPanel() {
         }
     }
     PanelTitle("AI 能力测试")
-    Text("让 AI 在你手机上做 10 件固定的小事：算时间和日期、用计算器算两道题、上网读网页、存文件再改文件、查电量、去设置里看 WLAN。做没做成由 FDS 自己检查，不听 AI 自己说。",
+    Text("AI 将在本机执行 10 项固定任务：时间与日期推算、计算器运算、网页读取、文件写入与修改、电量查询、WLAN 状态查看。结果由 FDS 独立核验。",
         style = MaterialTheme.typography.bodySmall)
-    Text("大约 6~10 分钟，会用掉一些 AI 额度。中间要点屏幕时可能弹出“允许”，点允许就行；测试时先别动手机。",
+    Text("预计耗时 6~10 分钟，会消耗一定 AI 额度。点击屏幕时可能弹出授权请求，请选择「允许」；测试期间请勿操作手机。",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Button(enabled = !running, onClick = { msg = Bench.start(c) ?: ""; running = Bench.running }) {
         Text(if (running) "测试中…" else "开始基础测试（10 项）")
     }
-    Text("构建测试：" + WorkExam.CASES.size + " 道实际任务——" + WorkExam.CASES.joinToString("、") { it.title } + "。都在 FDS 工作区里做，最后一题会往 Download/FDS考试 存个小文件（查完就删）。大约 10~20 分钟。",
+    Text("构建测试：" + WorkExam.CASES.size + " 项实际任务：" + WorkExam.CASES.joinToString("、") { it.title } + "。任务在 FDS 工作区内执行，最后一项会向 Download/FDS考试 写入一个小文件，核验后删除。预计耗时 10~20 分钟。",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Button(enabled = !running, onClick = { msg = Bench.start(c, work = true) ?: ""; running = Bench.running }) {
         Text(if (running) "测试中…" else "开始构建测试（" + WorkExam.CASES.size + " 题）")
@@ -347,7 +347,7 @@ fun BenchPanel() {
     if (msg.isNotEmpty()) Text(msg, color = MaterialTheme.colorScheme.error)
     val last = runs.lastOrNull()
     if (last != null) {
-        Text("上次成绩（" + TimeSense.ago(last.t) + " · " + last.model + "）", style = MaterialTheme.typography.titleSmall)
+        Text("上次结果（" + TimeSense.ago(last.t) + " · " + last.model + "）", style = MaterialTheme.typography.titleSmall)
         Column(Modifier.fillMaxWidth()) {
             for (r in last.results) {
                 Row(Modifier.padding(vertical = 2.dp)) {
@@ -360,7 +360,7 @@ fun BenchPanel() {
             }
         }
         if (runs.size > 1) {
-            Text("以前的成绩", style = MaterialTheme.typography.titleSmall)
+            Text("历史结果", style = MaterialTheme.typography.titleSmall)
             for (r in runs.dropLast(1).reversed()) {
                 Text(SimpleDateFormat("M-d HH:mm", Locale.CHINA).format(Date(r.t)) + " · " + r.model + " · " + r.passed + "/" + r.results.size +
                     " · 共 " + r.results.sumOf { it.tokens } / 1000 + "k token",

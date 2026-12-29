@@ -58,7 +58,7 @@ object Avatar {
 
     /** 纯逻辑：看时间打招呼。 */
     fun greeting(hour: Int): String = when (hour) {
-        in 0..4 -> "夜深了"
+        in 0..4 -> "晚上好"
         in 5..10 -> "早上好"
         in 11..12 -> "中午好"
         in 13..17 -> "下午好"
@@ -74,15 +74,15 @@ object Avatar {
     }
 
     private val LINES = listOf(
-        "今天想让我帮你做点什么？",
-        "说一句话就行，剩下的我来。",
-        "有什么麻烦事，交给我试试。",
-        "手机上的琐事，可以丢给我。"
+        "请输入需要执行的任务。",
+        "描述任务，由 AI 执行。",
+        "请输入需要执行的任务。",
+        "描述任务，由 AI 执行。"
     )
 
     /** 每天换一句，同一天里不变。 */
     fun line(dayOfYear: Int, hour: Int): String =
-        if (hour in 0..4) "还没睡呀。有什么急事交给我，你早点休息。" else LINES[dayOfYear % LINES.size]
+        if (hour in 0..4) "请输入需要执行的任务。" else LINES[dayOfYear % LINES.size]
 }
 
 /** 角色的圆形小头像；没有图就画一弯月亮。 */

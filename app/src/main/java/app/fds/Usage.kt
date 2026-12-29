@@ -67,7 +67,7 @@ object Usage {
     fun summary(p: SharedPreferences): String {
         val today = LocalDate.now().toString()
         val d = if (p.getString("usage_day", "") == today)
-            line(p.getLong("usage_day_in", 0), p.getLong("usage_day_out", 0), p.getLong("usage_day_c", 0)) else "还没有"
+            line(p.getLong("usage_day_in", 0), p.getLong("usage_day_out", 0), p.getLong("usage_day_c", 0)) else "暂无"
         val a = line(p.getLong("usage_all_in", 0), p.getLong("usage_all_out", 0), p.getLong("usage_all_c", 0))
         return "今天：$d\n累计：$a"
     }

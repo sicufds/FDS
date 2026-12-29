@@ -16,7 +16,7 @@ internal object Tensors {
 
     private fun size(type: String, shape: LongArray): Int {
         val w = ModelWire.WIDTH[type] ?: throw IllegalArgumentException("模型要的数字类型是 $type，暂不支持")
-        var n = w.toLong(); for (d in shape) { require(d > 0) { "形状不对：${shape.toList()}" }; n *= d; require(n <= ModelWire.MAX_BYTES) { "输入太大" } }
+        var n = w.toLong(); for (d in shape) { require(d > 0) { "形状不对：${shape.toList()}" }; n *= d; require(n <= ModelWire.MAX_BYTES) { "输入过大" } }
         return n.toInt()
     }
 

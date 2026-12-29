@@ -47,7 +47,7 @@ fun HandoverCard(fa: FdsApp, running: Boolean, onContinue: (String) -> Unit) {
 
     fun digest(allowSensitive: Boolean) {
         if (busy || raw.isBlank()) return
-        busy = true; needConsent = false; status = "整理中…"
+        busy = true; needConsent = false; status = "正在整理…"
         val src = raw
         Thread {
             var err: String? = null
@@ -58,7 +58,7 @@ fun HandoverCard(fa: FdsApp, running: Boolean, onContinue: (String) -> Unit) {
                 if (parts.size > 1) {
                     val notes = ArrayList<String>()
                     for ((i, p) in parts.withIndex()) {
-                        ui.post { status = "整理中… ${i + 1}/${parts.size}" }
+                        ui.post { status = "正在整理… ${i + 1}/${parts.size}" }
                         val r = Talk.ask(fa, Handover.SYSTEM, Handover.partPrompt(p, i + 1, parts.size), "接管对话", false, allowSensitive)
                         if (r.text == null) { err = r.error ?: "failed"; break }
                         notes.add(r.text.trim())
@@ -73,10 +73,10 @@ fun HandoverCard(fa: FdsApp, running: Boolean, onContinue: (String) -> Unit) {
             ui.post {
                 busy = false
                 when {
-                    out != null -> { sheet = out; status = "整理好了。请看一遍，可以直接改。" }
-                    err == "nomodel" -> status = "还没有设置 AI。请先在“模型”里设置云端 Key 或导入本地模型。"
-                    err == "sensitive" -> { status = "对话里有敏感词（如密码、银行卡），默认不发给云端。"; needConsent = true }
-                    else -> status = "整理失败了，请稍后再试。"
+                    out != null -> { sheet = out; status = "整理完成，请核对，可直接编辑。" }
+                    err == "nomodel" -> status = "未设置 AI。请先在「模型」页配置云端密钥或导入本地模型。"
+                    err == "sensitive" -> { status = "对话含敏感词（如密码、银行卡），默认不发送至云端。"; needConsent = true }
+                    else -> status = "整理失败，请稍后重试。"
                 }
             }
         }.start()
@@ -86,7 +86,7 @@ fun HandoverCard(fa: FdsApp, running: Boolean, onContinue: (String) -> Unit) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("接管对话", style = MaterialTheme.typography.titleMedium)
             Text(
-                "在豆包、DeepSeek、GPT、Claude 等 App 里把对话复制下来，回这里点“接管”。FDS 会整理成交接单，你确认后由 FDS 接着做（记忆和工具归 FDS，AI 只负责想）。也可以在那边点“分享”选 FDS。",
+                "在豆包、DeepSeek、GPT、Claude 等应用中复制对话后，返回此处点击「接管」。FDS 将整理为交接单，经您确认后继续执行。也可在对应应用中点击「分享」并选择 FDS。",
                 style = MaterialTheme.typography.bodySmall
             )
             Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -95,21 +95,21 @@ fun HandoverCard(fa: FdsApp, running: Boolean, onContinue: (String) -> Unit) {
                         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                             .primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty().trim()
                     } catch (e: Exception) { "" }
-                    if (t.isBlank()) status = "剪贴板里没有文字。先去那个 App 复制对话。"
+                    if (t.isBlank()) status = "剪贴板中没有文字，请先在对应应用中复制对话。"
                     else { raw = t; sheet = ""; status = "" }
-                }) { Text("接管剪贴板里的对话") }
+                }) { Text("接管剪贴板中的对话") }
             }
             if (raw.isNotBlank()) {
                 Text(
-                    "收到 ${raw.length} 字，整理约用 ${Handover.estimateTokens(raw.take(Handover.CHUNK * Handover.MAX_CHUNKS)) } token（这可能会额外消耗你的额度）。",
+                    "已接收 ${raw.length} 字，整理预计消耗 ${Handover.estimateTokens(raw.take(Handover.CHUNK * Handover.MAX_CHUNKS)) } token。",
                     style = MaterialTheme.typography.bodySmall
                 )
                 if (sheet.isEmpty()) Row {
-                    TextButton(enabled = !busy, onClick = { digest(false) }) { Text("整理成交接单") }
+                    TextButton(enabled = !busy, onClick = { digest(false) }) { Text("整理为交接单") }
                     TextButton(enabled = !busy, onClick = { raw = ""; prefs.edit().remove("handover_pending").apply(); status = "" }) { Text("取消") }
                 }
             }
-            if (needConsent) TextButton(onClick = { digest(true) }) { Text("我知道了，仍然发给云端") }
+            if (needConsent) TextButton(onClick = { digest(true) }) { Text("已知悉，仍发送至云端") }
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
             if (sheet.isNotEmpty()) {
                 OutlinedTextField(modifier = Modifier.fillMaxWidth(), value = sheet, onValueChange = { sheet = it })
@@ -118,14 +118,14 @@ fun HandoverCard(fa: FdsApp, running: Boolean, onContinue: (String) -> Unit) {
                         prefs.edit().remove("handover_pending").apply()
                         val s = sheet; raw = ""; sheet = ""; status = ""
                         onContinue(Handover.continuePrompt(s))
-                    }) { Text("按它继续做") }
+                    }) { Text("按此继续执行") }
                     TextButton(onClick = {
                         val r = fa.core.memory.addFactByUser(Handover.memoryLine(sheet))
-                        status = if (r == MemoryStore.AddResult.OK) "已存进记忆库" else "没能记住（$r）"
-                    }) { Text("只存进记忆") }
+                        status = if (r == MemoryStore.AddResult.OK) "已保存至记忆库" else "保存失败（$r）"
+                    }) { Text("仅保存至记忆") }
                     TextButton(onClick = { raw = ""; sheet = ""; status = ""; prefs.edit().remove("handover_pending").apply() }) { Text("取消") }
                 }
-                if (running) Text("现在有任务在跑，等它结束再继续。", style = MaterialTheme.typography.bodySmall)
+                if (running) Text("当前有任务正在运行，请在结束后继续。", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

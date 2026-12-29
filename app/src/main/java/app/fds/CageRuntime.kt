@@ -219,14 +219,14 @@ internal object CageRuntime {
     /** 手势落下前核对落点：最上面那个窗口也得在允许范围内。返回空 = 可以点；否则说明挡着什么。 */
     fun covered(c: Context, points: List<Pair<Int, Int>>): String? {
         val s = scope.get() ?: return null
-        val service = FdsAccessibilityService.instance ?: return "无障碍服务没有运行"
-        val panes = try { panes(service) } catch (_: Exception) { return if (s.strict) "读不出落点上是什么窗口" else null }
+        val service = FdsAccessibilityService.instance ?: return "无障碍服务未运行"
+        val panes = try { panes(service) } catch (_: Exception) { return if (s.strict) "无法读取落点上是什么窗口" else null }
         return covered(c, s, panes, points)
     }
     /** 看过一遍的窗口布局。按住的手指一段接一段地走，同一个画面里 100 毫秒内不用每段都重新读一遍所有窗口。 */
     internal class Sight(private val c: Context, private val s: Scope?, private val panes: List<app.fds.core.cage.Pane>?, private val generation: Long, private val at: Long) {
         val fresh get() = BridgeForeground.generation() == generation && System.nanoTime() - at < 100_000_000L
-        fun covered(points: List<Pair<Int, Int>>): String? = if (s == null) null else if (panes == null) (if (s.strict) "读不出落点上是什么窗口" else null) else covered(c, s, panes, points)
+        fun covered(points: List<Pair<Int, Int>>): String? = if (s == null) null else if (panes == null) (if (s.strict) "无法读取落点上是什么窗口" else null) else covered(c, s, panes, points)
     }
     /** 现在的窗口布局；空 = 前面的应用不在允许范围内。 */
     internal fun sight(service: FdsAccessibilityService): Sight? {
@@ -238,7 +238,7 @@ internal object CageRuntime {
             val pkg = TouchTarget.blocker(panes, x, y, c.packageName, s.strict, s::permits) ?: continue
             if (pkg.isEmpty() && s.loose) continue
             return when (pkg) {
-                "" -> "认不出落点上是哪个应用的窗口"
+                "" -> "无法识别落点上是哪个应用的窗口"
                 c.packageName -> "落点被 FDS 的悬浮窗挡住了"
                 else -> "落点上盖着「" + appName(c, pkg) + "」的窗口，不在这次允许的范围内"
             }

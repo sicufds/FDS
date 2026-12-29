@@ -22,7 +22,7 @@ class FdsCommandTest {
                     ok(buildJsonObject { put("items", buildJsonArray { fs.keys.filter { it.substringBeforeLast('/', "") == d && it != d }.forEach { k -> add(buildJsonObject { put("name", k.substringAfterLast('/')); put("dir", fs[k] == null); fs[k]?.let { put("bytes", it.length) } }) } }) }.toString()) }
                 "fs.move", "fs.copy" -> { val f = key(a, "from"); val t = key(a, "to"); if (f !in fs) return fail("target_not_found", "源文件不存在"); if (t in fs) return fail("target_not_allowed", if (fs[t] == null) "目标是已有的文件夹，要写明放进去之后的文件名" else "目标已存在，不会覆盖")
                     fs[t] = fs[f]; if (tool == "fs.move") fs.remove(f); t.substringBeforeLast('/').let { if (it !in fs) fs[it] = null }; ok("""{"moved":"x"}""") }
-                "fs.mkdir" -> { if (key(a) in fs) return fail("target_not_allowed", if (fs[key(a)] == null) "文件夹已经存在" else "已经有同名文件"); fs[key(a)] = null; ok("""{"created":"x"}""") }
+                "fs.mkdir" -> { if (key(a) in fs) return fail("target_not_allowed", if (fs[key(a)] == null) "文件夹已经存在" else "已有同名文件"); fs[key(a)] = null; ok("""{"created":"x"}""") }
                 "fs.write" -> { fs[key(a)] = a["content"]!!.jsonPrimitive.content; ok("""{"ok":true}""") }
                 "fs.delete" -> { if (key(a) !in fs) return fail("target_not_found", "不存在"); fs.remove(key(a)); ok("""{"moved_to_recycle":"x"}""") }
                 "doc.read" -> fs[key(a)]?.let { ok(buildJsonObject { put("kind", "text"); put("total_chars", it.length); put("offset", 0); put("text", it) }.toString()) } ?: fail("target_not_found", "文件不存在")
@@ -108,7 +108,7 @@ class FdsCommandTest {
         assertTrue(bad(p, "fds file lst /sdcard").contains("是不是 ls")); assertTrue(bad(p, "fds file mv /sdcard/a").contains("写法：fds file mv"))
         assertTrue(bad(p, "fds file ls /sdcard/我的 文件").contains("要加引号")); assertTrue(bad(p, "fds file ls --all /sdcard").contains("没有选项 --all"))
         assertTrue(bad(p, "fds file cat /sdcard/a | grep x").contains("不支持管道")); assertTrue(bad(p, "echo x > /sdcard/a").contains("fds file write"))
-        assertTrue(bad(p, "fds file cat \"/sdcard/a").contains("引号没有配对")); assertTrue(bad(p, "fds file write /sdcard/a.txt \"一\\n二\"").contains("<<'EOF'"))
+        assertTrue(bad(p, "fds file cat \"/sdcard/a").contains("引号未配对")); assertTrue(bad(p, "fds file write /sdcard/a.txt \"一\\n二\"").contains("<<'EOF'"))
         assertTrue(bad(p, "fds app open 微").contains("微信读书")); assertTrue(bad(p, "fds app open 支付").contains("fds app list"))
         assertTrue("写错的命令一步都不执行", p.calls.isEmpty())
         assertTrue(bad(p, "fds file cat /sdcard/Download/命令测试/会义.txt").contains("是不是：/sdcard/Download/命令测试/会议.txt"))

@@ -98,7 +98,7 @@ fun FilesBrowser() {
         val repos = FileBrowse.sizeOf(File(roots[1].second, "repos")).first
         val free = try { base.usableSpace } catch (e: Exception) { 0L }
         "我的文件 " + FileBrowse.human(mine) + " · 工作区 " + FileBrowse.human(ws - repos) +
-            (if (repos > 0) " · 开发仓库 " + FileBrowse.human(repos) else "") + " · 手机还剩 " + FileBrowse.human(free)
+            (if (repos > 0) " · 开发仓库 " + FileBrowse.human(repos) else "") + " · 本机剩余 " + FileBrowse.human(free)
     }
 
     PanelTitle("我的文件")
@@ -120,12 +120,12 @@ fun FilesBrowser() {
     }
     if (picked.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 8.dp)) {
-        Text("选了 " + picked.size + " 项", modifier = Modifier.weight(1f))
+        Text("已选择 " + picked.size + " 项", modifier = Modifier.weight(1f))
         TextButton(onClick = { picked.clear(); picked.addAll(items.map { it.file }) }) { Text("全选") }
         TextButton(onClick = { askBatch = true }) { Text("删除", color = MaterialTheme.colorScheme.error) }
         TextButton(onClick = { picked.clear() }) { Text("取消") }
     }
-    if (items.isEmpty()) Text(if (q.isBlank()) "这里还没有文件。" else "没找到。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
+    if (items.isEmpty()) Text(if (q.isBlank()) "暂无文件。" else "未找到匹配的文件。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
     val df = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     for (e in items.take(300)) {
         val sel = e.file in picked
@@ -152,9 +152,9 @@ fun FilesBrowser() {
             if (picked.isNotEmpty()) Checkbox(sel, { on -> if (on) picked.add(e.file) else picked.remove(e.file) })
         }
     }
-    if (items.size > 300) Text("只列出前 300 项，可以用搜索找。", style = MaterialTheme.typography.bodySmall)
+    if (items.size > 300) Text("仅显示前 300 项，其余请搜索。", style = MaterialTheme.typography.bodySmall)
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-    Text("点文件看操作，长按可以多选。删掉的进回收站，在「设置 → 文件与备份 → 回收站」里可以找回。", style = MaterialTheme.typography.bodySmall,
+    Text("点击文件查看操作，长按可多选。已删除的文件可在「设置 → 文件与备份 → 回收站」中恢复。", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 6.dp))
 
     menu?.let { f ->
@@ -165,20 +165,20 @@ fun FilesBrowser() {
                 if (!confirm) {
                     TextButton(onClick = { TaskOutputs.open(c, f)?.let { msg = it }; menu = null }) { Text("打开") }
                     TextButton(onClick = { TaskOutputs.share(c, f)?.let { msg = it }; menu = null }) { Text("分享") }
-                    TextButton(onClick = { msg = TaskOutputs.saveToDownloads(c, f); menu = null }) { Text("存到手机「下载」文件夹") }
+                    TextButton(onClick = { msg = TaskOutputs.saveToDownloads(c, f); menu = null }) { Text("保存到手机「下载」文件夹") }
                     TextButton(onClick = { confirm = true }) { Text("删除", color = MaterialTheme.colorScheme.error) }
-                } else Text("确定删除？会移到 FDS 的回收站。")
+                } else Text("确认删除？文件将移至 FDS 回收站。")
             } },
             confirmButton = { if (confirm) TextButton(onClick = { msg = recycleOwnFile(c, f); menu = null; tick++ }) { Text("删除", color = MaterialTheme.colorScheme.error) }
                 else TextButton(onClick = { menu = null }) { Text("关闭") } },
             dismissButton = { if (confirm) TextButton(onClick = { confirm = false }) { Text("取消") } })
     }
     if (askBatch) AlertDialog(onDismissRequest = { askBatch = false }, title = { Text("删除选中的 " + picked.size + " 项？") },
-        text = { Text("会移到 FDS 的回收站，不会马上消失。文件夹会连同里面的东西一起移走。") },
+        text = { Text("文件将移至 FDS 回收站，不会立即清除。文件夹及其内容将一并移动。") },
         confirmButton = { TextButton(onClick = {
             val res = picked.toList().map { recycleOwnFile(c, it) }
-            val bad = res.count { it.startsWith("没删成") }
-            msg = "已移到回收站 " + (res.size - bad) + " 项" + (if (bad > 0) "，" + bad + " 项没删成" else "")
+            val bad = res.count { it.startsWith("删除失败") }
+            msg = "已移到回收站 " + (res.size - bad) + " 项" + (if (bad > 0) "，" + bad + " 项删除失败" else "")
             picked.clear(); askBatch = false; tick++
         }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { askBatch = false }) { Text("取消") } })

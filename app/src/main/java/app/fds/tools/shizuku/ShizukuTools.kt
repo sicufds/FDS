@@ -81,7 +81,7 @@ class SetRadioTool : Tool {
 
     override val descriptor = ToolDescriptor(
         id = "shizuku.set_radio", version = 1, name = "开关网络",
-        description = "打开或关闭 WLAN、蓝牙、移动数据、飞行模式。kind 可选 wifi、bluetooth、data、airplane；on=true 开启。注意：关掉 WLAN 或数据会让 AI 自己断网，只在用户明确要求时才用。需要 Shizuku。",
+        description = "打开或关闭 WLAN、蓝牙、移动数据、飞行模式。kind 可选 wifi、bluetooth、data、airplane；on=true 开启。注意：关闭 WLAN 或数据会让 AI 自己断网，只在用户明确要求时才用。需要 Shizuku。",
         inputSchema = schema(
             buildJsonObject { put("kind", str(12)); put("on", buildJsonObject { put("type", "boolean") }) },
             listOf("kind", "on")

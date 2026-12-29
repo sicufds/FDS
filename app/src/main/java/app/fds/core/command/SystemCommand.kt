@@ -79,7 +79,7 @@ object SystemCommand {
                 return Op(w.joinToString(" "), f.what, got["app"], f.reads, f, got)
         }
         val near = FORMS.filter { it.parts[0] == w.firstOrNull() }
-        throw No("没有执行：不认识「$s」。" + if (near.isEmpty()) list() else "这样写才行：\n" + near.joinToString("\n") { it.write + "  — " + it.what })
+        throw No("未执行：不认识「$s」。" + if (near.isEmpty()) list() else "这样写才行：\n" + near.joinToString("\n") { it.write + "  — " + it.what })
     }
 
     fun list(): String = "\n可以用的系统命令（<app> 写包名）：\n" + FORMS.joinToString("\n") { it.write + "  — " + it.what }

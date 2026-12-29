@@ -126,7 +126,7 @@ object Downloads {
     private fun connect(i: Item, url: String, head: Map<String, String>): HttpURLConnection {
         val u = URL(url); if (u.protocol != "https" && i.agent.isEmpty()) throw Transfer.Fatal("只支持 https 链接")
         return WebHop.open(u, 8) { h -> val host = CageHost.normal(h.url.host)
-            if (i.banned.any { app.fds.core.cage.CageTarget.within(app.fds.core.cage.Kind.SITE, host, it) }) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "用户禁止该智能体访问 $host，没有继续")
+            if (i.banned.any { app.fds.core.cage.CageTarget.within(app.fds.core.cage.Kind.SITE, host, it) }) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "用户禁止该智能体访问 $host，未继续")
             if (i.strict) app.fds.browse.PageRules.site(host)?.let { throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, it) }
             h.connectTimeout = 15_000; h.readTimeout = 30_000; h.setRequestProperty("User-Agent", i.agent.ifEmpty { "FDS-Android" }); head.forEach(h::setRequestProperty)
             if (i.from.isNotEmpty()) { if (CageHost.of(i.from) == host) h.setRequestProperty("Referer", i.from); android.webkit.CookieManager.getInstance().getCookie(h.url.toString())?.let { h.setRequestProperty("Cookie", it) } } }.also { h ->
@@ -155,7 +155,7 @@ object Downloads {
         var ok = false
         try { r.openOutputStream(at)!!.use { o -> p.inputStream().use { it.copyTo(o, 1 shl 17) } }; r.update(at, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null); ok = true
             return r.query(at, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: i.name
-        } catch (e: java.io.IOException) { throw Transfer.Fatal("存进「下载/FDS」时出错，可能空间不够：" + e.message.orEmpty().take(80)) } finally { if (!ok) try { r.delete(at, null, null) } catch (_: Exception) { } } }
+        } catch (e: java.io.IOException) { throw Transfer.Fatal("存进「下载/FDS」时出错，可能空间不足：" + e.message.orEmpty().take(80)) } finally { if (!ok) try { r.delete(at, null, null) } catch (_: Exception) { } } }
 
     internal fun sha(f: File, stop: () -> Boolean = { false }): String { val md = MessageDigest.getInstance("SHA-256"); val b = ByteArray(1 shl 17)
         f.inputStream().use { i -> while (!stop()) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }; return md.digest().joinToString("") { "%02x".format(it) } }
@@ -166,10 +166,10 @@ object Downloads {
     fun fetch(c: Context, i: Item): JsonObject { start(c, i); val end = System.currentTimeMillis() + 40_000
         while (find(i.id)?.phase == Phase.RUN && System.currentTimeMillis() < end) try { Thread.sleep(250) } catch (e: InterruptedException) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "已停止等待。下载还在后台继续，用户可以在「存储与数据」页暂停或删除") }
         val n = find(i.id) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户删除了这个下载")
-        if (n.phase == Phase.FAILED) throw ToolException(ErrorCodes.EXECUTION_FAILED, "没有下完：" + n.note + if (n.done > 0) "。已经下好的 ${Transfer.human(n.done)} 留着，再下一次会接着下" else "")
+        if (n.phase == Phase.FAILED) throw ToolException(ErrorCodes.EXECUTION_FAILED, "没有下完：" + n.note + if (n.done > 0) "。已下好的 ${Transfer.human(n.done)} 留着，再下一次会接着下" else "")
         return buildJsonObject { put("saved", n.phase == Phase.DONE); put("filename", n.saved.ifEmpty { n.name })
             if (n.phase == Phase.DONE) { put("size", Transfer.human(n.done)); put("folder", "下载/FDS") } else { put("progress", n.sized); put("percent", n.percent); put("note", if (n.phase == Phase.PAUSED) "用户暂停了下载，不要替他继续" else "还在后台下载，中断了会自己接着下。过一会儿用 fds.status 看进度，不要重复下载") }
-            if (n.phase == Phase.DONE && n.name.endsWith(".apk", true)) put("note", "这是安装包，请让用户自己打开并点「安装」，你不要替他点。") } }
+            if (n.phase == Phase.DONE && n.name.endsWith(".apk", true)) put("note", "这是安装包，请让用户自己打开并点击「安装」，你不要替他点。") } }
 
     /** 系统收回了后台下载的时间。 */
     internal fun hold() { held = true; for (i in active) change(i.id) { it.copy(note = "系统今天不让再在后台下了，打开 FDS 会接着下") } }

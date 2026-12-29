@@ -74,7 +74,7 @@ class PlanRunner(
                 // 在另一台手机上做的步骤，这台的画面没有关系，给了反而误导
                 put("screen_now", if (f.far || f.kind == "denied" || f.kind == "refused") "" else try { screenText().take(1200) } catch (e: Exception) { "" })
                 put("vars", buildJsonObject { for ((k, v) in vars) put(k, v) })
-                put("next", if (f.far) "这一步是在另一台手机上做的。按 why 改正，再只为剩下的步骤写一份新计划（已经做完的不要重做）。" else "先看 screen_now 里现在屏幕上有什么，再只为剩下的步骤写一份新计划（已经做完的不要重做）。")
+                put("next", if (f.far) "这一步是在另一台手机上做的。按 why 改正，再只为剩下的步骤写一份新计划（已做完的不要重做）。" else "先看 screen_now 里现在屏幕上有什么，再只为剩下的步骤写一份新计划（已做完的不要重做）。")
             }
         }
     }
@@ -85,7 +85,7 @@ class PlanRunner(
             val id = if (path.isEmpty()) (i + 1).toString() else "$path.${i + 1}"
             lastIndex = id
             if (isCancelled()) throw Fail(id, "", "用户停止了任务")
-            if (++count > maxSteps) throw Fail(id, "", "计划太长（超过 $maxSteps 步），已停下")
+            if (++count > maxSteps) throw Fail(id, "", "计划过长（超过 $maxSteps 步），已停下")
             val tries = 1 + ((s["retry"] as? JsonPrimitive)?.intOrNull ?: defaultRetry(str(s, "do"))).coerceIn(0, 3)
             val optional = (s["optional"] as? JsonPrimitive)?.contentOrNull == "true"
             var last: Fail? = null
@@ -101,7 +101,7 @@ class PlanRunner(
                 }
             }
             if (last != null) {
-                if (optional && last.kind != "denied" && last.kind != "refused") notes.add("第 $id 步没做成（可省略）：" + last.why) else throw last
+                if (optional && last.kind != "denied" && last.kind != "refused") notes.add("第 $id 步未完成（可省略）：" + last.why) else throw last
             }
         }
     }
@@ -120,7 +120,7 @@ class PlanRunner(
                     if (by == "element") put("element", target.toIntOrNull() ?: 0) else put("text", target)
                     (s["index"] as? JsonPrimitive)?.intOrNull?.let { put("index", it) }
                 }
-                need("screen.tap", args, id, "点「$target」")
+                need("screen.tap", args, id, "点击「$target」")
             }
             "type" -> need("screen.type_text", buildJsonObject { put("text", fill(str(s, "text"))) }, id, "输入文字")
             "keys" -> need("screen.tap_keys", buildJsonObject {
@@ -143,7 +143,7 @@ class PlanRunner(
                     if (screenText().contains(until)) return
                     need("screen.scroll", buildJsonObject { put("direction", dir) }, id, "滚动")
                 }
-                if (!screenText().contains(until)) throw Fail(id, "滚动后看到「$until」", "滚了 $max 次还没看到")
+                if (!screenText().contains(until)) throw Fail(id, "滚动后看到「$until」", "滚了 $max 次尚未看到")
             }
             "wait" -> {
                 val args = buildJsonObject {
@@ -153,7 +153,7 @@ class PlanRunner(
                 }
                 val out = need("screen.wait_for", args, id, "等屏幕变化")
                 if (data(out)?.get("met")?.let { (it as? JsonPrimitive)?.contentOrNull } == "false")
-                    throw Fail(id, "等到 " + args.toString(), "超时了还没等到")
+                    throw Fail(id, "等到 " + args.toString(), "超时了尚未等到")
             }
             "expect", "assert" -> {
                 val any = list(s, "any").map { fill(it) }
@@ -188,7 +188,7 @@ class PlanRunner(
                     if (until.isNotEmpty() && screenText().contains(until)) return
                     runSteps(body, "$id#${k + 1}")
                 }
-                if (until.isNotEmpty() && !screenText().contains(until)) throw Fail(id, "循环到看见「$until」", "做了 $max 轮还没看到")
+                if (until.isNotEmpty() && !screenText().contains(until)) throw Fail(id, "循环到看见「$until」", "做了 $max 轮尚未看到")
             }
             "call" -> {
                 val tool = str(s, "tool")
@@ -196,7 +196,7 @@ class PlanRunner(
                 val args = (s["args"] as? JsonObject)?.let { fillObj(it) } ?: JsonObject(emptyMap())
                 val out = need(tool, args, id, "调用 $tool")
                 if (tool == "trust.request" && (data(out)?.get("granted") as? JsonPrimitive)?.contentOrNull != "true")
-                    throw Fail(id, "用户同意申请", (data(out)?.get("note") as? JsonPrimitive)?.contentOrNull ?: "申请没有通过", "refused")
+                    throw Fail(id, "用户同意申请", (data(out)?.get("note") as? JsonPrimitive)?.contentOrNull ?: "申请未通过", "refused")
                 if (results.size < 10) results.add("第 $id 步 $tool：" + (data(out)?.toString() ?: out).take(300))
                 str(s, "into").takeIf { it.isNotEmpty() }?.let { vars[it] = (data(out)?.toString() ?: out).take(1500) }
             }
@@ -218,7 +218,7 @@ class PlanRunner(
             val exact = candidates.filter { v(it, "label").equals(app, true) ||
                 v(it, "base_label").equals(base, true) || v(it, "package").equals(base, true) }
             val row = (if (exact.isNotEmpty()) exact.singleOrNull() else candidates.singleOrNull())
-                ?: throw Fail(id, "明确的应用实例", "没有找到唯一的「$app」实例；不能用同名应用或原版替代", "denied")
+                ?: throw Fail(id, "明确的应用实例", "未找到唯一的「$app」实例；不能用同名应用或原版替代", "denied")
             val pkg = v(row, "package").takeIf { it.isNotBlank() }
                 ?: throw Fail(id, "有效的应用包名", "应用列表没有包名", "denied")
             buildJsonObject {

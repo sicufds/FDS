@@ -97,10 +97,10 @@ internal fun TaskPage(
     onOpenModel: () -> Unit, onRun: (String) -> Unit, onShowLog: () -> Unit, onShowJournal: () -> Unit
 ) {
     val context = LocalContext.current
-    PageHeader("任务", "正在做的、做过的、定好时间要做的", if (aiRunning) "working" else "done")
+    PageHeader("任务", "正在执行、已完成和定时的任务", if (aiRunning) "working" else "done")
     FdsCard {
         Text(if (aiRunning) "执行中…" else "系统就绪", color = MaterialTheme.colorScheme.primary)
-        if (lastTask.isNotEmpty()) Text("你：" + lastTask)
+        if (lastTask.isNotEmpty()) Text("用户：" + lastTask)
         if (aiRunning) LiveStatusLine(remember { core.registry.descriptors().associate { it.id to it.name } })
         if (aiAnswer.isNotEmpty()) Reveal(aiAnswer) { androidx.compose.foundation.text.selection.SelectionContainer { Column { AnswerText(aiAnswer, 60) } } }
         if (!aiRunning) TaskOutputsList(aiAnswer)
@@ -115,9 +115,9 @@ internal fun TaskPage(
     TaskConsoleCard(runner, remember { core.registry.descriptors().associate { it.id to it.name } })
     HandoverCard(context.applicationContext as FdsApp, aiRunning) { t -> onRun(t) }
     SchedCard()
-    SectionTitle("本次运行记录", "${PersonaStore.shown}做了什么") { onShowJournal() }
+    SectionTitle("本次运行记录", "${PersonaStore.shown}的执行记录") { onShowJournal() }
     FdsCard {
-        if (log.isEmpty()) Text("（还没有记录）", style = MaterialTheme.typography.bodySmall)
+        if (log.isEmpty()) Text("（暂无记录）", style = MaterialTheme.typography.bodySmall)
         androidx.compose.foundation.text.selection.SelectionContainer {
             Column { for (line in log) Text(line, style = MaterialTheme.typography.bodySmall) }
         }
@@ -133,9 +133,9 @@ internal fun SchedCard(withFlows: Boolean = true) {
     var schedDaily by remember { mutableStateOf(true) }
     var note by remember { mutableStateOf("") }
     FdsCard {
-        TitleHint("到点自动做一件事", "到点 FDS 在后台做一件只读的小事（查资料、汇总、计算），结果用通知告诉你。它不能操作手机，要用 AI 钥匙（API Key），网页版 AI 做不了。时间是大约，系统省电时可能晚几分钟；把 FDS 设为“后台不限制”更准。这可能会额外消耗 token。")
+        TitleHint("定时执行任务", "FDS 在预定时间于后台执行只读任务（查询、汇总、计算），并通过通知返回结果。不支持操作手机，需使用 API Key，不支持网页版 AI。执行时间可能因系统省电延迟数分钟；将 FDS 设为「后台不限制」可提高准时率。执行会消耗 token。")
         val tasks = remember(schedTick) { val flows = if (withFlows) emptySet() else app.fds.Workflows.load(context).map { it.schedId }.toSet(); Sched.load(context).filter { it.id !in flows } }
-        if (tasks.isEmpty()) Text("（还没有定时任务）", style = MaterialTheme.typography.bodySmall)
+        if (tasks.isEmpty()) Text("（暂无定时任务）", style = MaterialTheme.typography.bodySmall)
         for (t in tasks) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -144,29 +144,29 @@ internal fun SchedCard(withFlows: Boolean = true) {
                             (if (t.daily) " 每天 " else " 一次 ") + t.text,
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    if (t.begun > 0) Text("正在做", style = MaterialTheme.typography.bodySmall)
-                    else if (t.said.isNotEmpty()) Text("上次没做成：" + t.said.removePrefix("没做成："), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    if (t.begun > 0) Text("正在执行", style = MaterialTheme.typography.bodySmall)
+                    else if (t.said.isNotEmpty()) Text("上次执行失败：" + t.said.removePrefix("执行失败："), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                if (!t.enabled) TextButton(onClick = { Sched.setEnabled(context, t.id, true); schedTick++ }) { Text("再约") }
+                if (!t.enabled) TextButton(onClick = { Sched.setEnabled(context, t.id, true); schedTick++ }) { Text("重新安排") }
                 TextButton(onClick = { confirm.ask("删除这个定时任务？", t.text) { Sched.remove(context, t.id); schedTick++ } }) { Text("删除") }
             }
         }
         if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         OutlinedTextField(
             value = schedText, onValueChange = { schedText = it.take(200) },
-            label = { Text("要做什么，例如：查今天天气并给我穿衣建议") },
+            label = { Text("任务内容，例如：查询今日天气并提供穿衣建议") },
             modifier = Modifier.fillMaxWidth()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { schedDaily = !schedDaily }) { Text(if (schedDaily) "每天" else "只一次") }
+            TextButton(onClick = { schedDaily = !schedDaily }) { Text(if (schedDaily) "每天" else "仅一次") }
             Button(onClick = {
                 if (schedText.isBlank()) return@Button
                 android.app.TimePickerDialog(context, { _, h, m ->
                     val id = Sched.add(context, h, m, schedDaily, schedText)
-                    if (id != null) { schedText = ""; note = "已添加，每次的结果用通知告诉你。" } else note = if (Sched.load(context).size >= Sched.MAX) "没有添加：最多 ${Sched.MAX} 个，先删掉不用的。" else "没有添加：系统没让 FDS 设闹钟，过一会儿再试。"
+                    if (id != null) { schedText = ""; note = "已添加，结果将通过通知发送。" } else note = if (Sched.load(context).size >= Sched.MAX) "添加失败：最多 ${Sched.MAX} 个，请先删除不需要的任务。" else "添加失败：系统未允许 FDS 设置闹钟，请稍后重试。"
                     schedTick++
                 }, 8, 0, true).show()
-            }) { Text("选时间并添加") }
+            }) { Text("选择时间并添加") }
         }
     }
 }

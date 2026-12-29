@@ -35,10 +35,10 @@ import kotlinx.serialization.json.add
 class MediaTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "media", version = 1, name = "图片视频素材",
-        description = "多应用协作时搬运图片和视频。流程：①让别的 AI 应用生成之前先 action=mark；②生成完后在那个应用里点“保存/下载”把成品存到手机；" +
+        description = "多应用协作时搬运图片和视频。流程：①让其他 AI 应用生成之前先 action=mark；②生成完后在那个应用里点击“保存/下载”把成品存到手机；" +
             "③action=wait（等新文件出现，kind=image/video/any，timeout 秒，默认 60，最多 170）或 action=new（只看一眼）；" +
             "④action=import 把新文件放进项目素材文件夹（project=项目标题片段，path=文件路径，或 all_new=true 全部导入；label=来源应用名，会记在项目备注里）；" +
-            "⑤action=send 把文件交给下一个应用（package=包名；path=手机里的路径，或 project+name 指项目素材里的文件；text=可选的附带文字），" +
+            "⑤action=send 把文件交给下一个应用（package=包名；path=手机中的路径，或 project+name 指项目素材中的文件；text=可选的附带文字），" +
             "它会带着文件打开对方的接收页，之后用屏幕工具补充要求并点发送。需要「文件管理」里允许 Pictures、DCIM、Movies 或 Download。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -86,7 +86,7 @@ class MediaTool(private val context: Context) : Tool {
         val wanted = listOf("DCIM", "Pictures", "Movies", "Download")
         val allowed = if (FsGuard.mode(context) == "folders") wanted.filter { it in FsGuard.folders(context) } else wanted
         if (allowed.isEmpty()) {
-            throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "「文件管理」没有允许 Pictures、DCIM、Movies、Download 里的任何一个，请让用户去工具页勾选，否则找不到别的应用保存的图片和视频。")
+            throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "「文件管理」没有允许 Pictures、DCIM、Movies、Download 中的任何一个，请让用户去工具页勾选，否则找不到其他应用保存的图片和视频。")
         }
         return allowed.map { File(FsGuard.root(), it) }.filter { it.isDirectory }
     }
@@ -111,7 +111,7 @@ class MediaTool(private val context: Context) : Tool {
 
     private fun listNew(a: JsonObject, wait: Boolean): JsonObject {
         val since = (a["since"] as? JsonPrimitive)?.longOrNull ?: lastMark
-        if (since <= 0L) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "先用 action=mark 记个时间点（在让别的应用生成之前）")
+        if (since <= 0L) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "先用 action=mark 记个时间点（在让其他应用生成之前）")
         val want = a.str("kind").ifEmpty { "any" }
         val timeout = (((a["timeout"] as? JsonPrimitive)?.longOrNull ?: 60L).coerceIn(5L, 170L)) * 1000
         val deadline = System.currentTimeMillis() + timeout
@@ -141,7 +141,7 @@ class MediaTool(private val context: Context) : Tool {
                     put("seconds_ago", (System.currentTimeMillis() - f.lastModified()) / 1000)
                 })
             })
-            if (files.isEmpty()) put("note", "还没有新的图片/视频。确认在那个应用里点了“保存/下载”；有的应用保存在自己的目录里（不在相册），可以用 fs.search 按名字找，或者让用户看一下它存到哪了。")
+            if (files.isEmpty()) put("note", "尚未新的图片/视频。确认在那个应用里点了“保存/下载”；有的应用保存在自己的目录里（不在相册），可以用 fs.search 按名字找，或者让用户看它存到哪了。")
             else if (wait && !settled) put("note", "文件还在变大或超时，可能没写完，稍后再 wait 一次。")
         }
     }
@@ -216,7 +216,7 @@ class MediaTool(private val context: Context) : Tool {
             app.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             app.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "这个应用不接收分享的" + (MediaKinds.kindOf(file.name) ?: "文件") + "。改用它自己的上传按钮：device.open_app 打开它，用屏幕工具点“+”或“上传”，在选择器里选这个文件。")
+            throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "这个应用不接收分享的" + (MediaKinds.kindOf(file.name) ?: "文件") + "。改用它自己的上传按钮：device.open_app 打开它，用屏幕工具点击“+”或“上传”，在选择器里选这个文件。")
         } catch (e: Exception) {
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "打开失败：" + (e.message ?: ""))
         }

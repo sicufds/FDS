@@ -70,7 +70,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         override fun picture(id: Int) = this@LiveDesk.picture(id)
         override fun model(id: Int) = models[id]
         override fun infer(m: ModelRunner.Model, x: TensorIn) = out.models().run(m, listOf(x))
-        override fun folder(path: String): java.io.File { folder = null; step("fs.dataset_open", buildJsonObject { put("path", real(path)) }); return folder.also { folder = null } ?: throw No("文件夹没有打开") }
+        override fun folder(path: String): java.io.File { folder = null; step("fs.dataset_open", buildJsonObject { put("path", real(path)) }); return folder.also { folder = null } ?: throw No("文件夹未打开") }
         override fun decode(raw: ByteArray) = keep(open(raw))
         override fun open(raw: ByteArray): Frame { val b = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: throw No("有一张图坏了"); val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height); for (i in px.indices) px[i] = Frame.flip(px[i]) or (255 shl 24)
             return Frame(b.width, b.height, px).also { b.recycle() } }
@@ -103,7 +103,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     fun allow(apps: Set<String>) { allowed = allowed + apps }
     fun picture(id: Int): Frame? = synchronized(pictures) { pictures[id] }
     fun keep(f: Frame): Int = synchronized(pictures) {
-        if (pictures.size >= PICTURES || kept + f.px.size > PIXELS) throw No("留着的图太多了。用完的图调用 drop() 丢掉")
+        if (pictures.size >= PICTURES || kept + f.px.size > PIXELS) throw No("留着的图过多。用完的图调用 drop() 丢掉")
         kept += f.px.size; val n = next.incrementAndGet(); pictures[n] = f; n }
 
     /** 用户同意之后打开的模型文件，马上就用掉。 */
@@ -114,15 +114,15 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     @Volatile private var folder: java.io.File? = null
     fun folder(f: java.io.File) { folder = f }
 
-    fun close() { letGo("插件已经结束"); quit(); vision.close(); files.close(); guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
+    fun close() { letGo("插件已结束"); quit(); vision.close(); files.close(); guard?.interrupt(); live?.close(); file?.first?.close(); file = null; synchronized(pictures) { pictures.clear() }; frames.clear() }
 
     fun run(o: JsonObject, queued: Long = System.nanoTime()): Pair<Boolean, String> = try { true to (o.text("op").takeIf { it.startsWith("vision") }?.let { vision.act(it, o, queued) } ?: o.text("op").takeIf { it.startsWith("file") }?.let { files.act(it, o) } ?: act(o)).toString() } catch (e: No) { false to e.message.orEmpty() }
-        catch (e: IllegalArgumentException) { false to (e.message ?: "写法不对") } catch (e: IllegalStateException) { false to (e.message ?: "没有成功") }
+        catch (e: IllegalArgumentException) { false to (e.message ?: "写法不对") } catch (e: IllegalStateException) { false to (e.message ?: "未成功") }
         catch (e: app.fds.core.tool.ToolException) { false to e.message } catch (_: java.io.IOException) { false to "文件没有读写成功，手机空间可能不够" }
 
     private fun act(o: JsonObject): JsonElement {
         val id = o.int("id")
-        fun shot() = frames[id] ?: picture(id) ?: throw No("这一帧太旧，已经丢掉了。要留着用，先用 cut 剪下来")
+        fun shot() = frames[id] ?: picture(id) ?: throw No("这一帧太旧，已丢掉了。要留着用，先用 cut 剪下来")
         val area = area(o["area"])
         return when (val op = o.text("op")) {
             "open" -> { val s = (o["scale"] as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: 0f; if (s != 0f && s !in 1f..8f) throw No("scale 要写 1 到 8")
@@ -133,7 +133,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
             "find" -> hits(shot().find(colour(o.text("color")), o.int("near", 24).coerceIn(0, 255), area, o.int("min", 16).coerceAtLeast(1), o.int("limit", 100).coerceIn(1, 2000)), false)
             "match" -> { val f = shot(); val p = o.int("picture").let { frames[it] ?: picture(it) } ?: throw No("要找的图不见了"); val like = ((o["like"] as? JsonPrimitive)?.doubleOrNull ?: 0.9).toFloat(); if (like !in 0.5f..1f) throw No("like 要写 0.5 到 1，越大要求越像")
                 hits(f.match(p.like(f) ?: throw No("这张图是在缩得更小的画面上剪的，看屏幕时用同样的 scale"), like, area, o.int("limit", 20).coerceIn(1, 200)), true) }
-            "changed" -> JsonPrimitive(shot().changed(o.int("old").let { frames[it] ?: picture(it) } ?: throw No("用来比较的那一帧太旧，已经丢掉了。先用 cut 剪下来"), area))
+            "changed" -> JsonPrimitive(shot().changed(o.int("old").let { frames[it] ?: picture(it) } ?: throw No("用来比较的那一帧太旧，已丢掉了。先用 cut 剪下来"), area))
             "pixels" -> { val f = shot(); val w = o.int("width", area?.let { ((it.right - it.left) / f.scale).toInt() } ?: f.w); val h = o.int("height", area?.let { ((it.bottom - it.top) / f.scale).toInt() } ?: f.h)
                 if (w < 1 || h < 1 || w.toLong() * h > 4_000_000) throw No("一次最多取 400 万个像素")
                 val name = "px${++given}"; out.give(name, f.pixels(area, w, h)); buildJsonObject { put("width", w); put("height", h); put("data", name) } }
@@ -148,11 +148,11 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
             "cut" -> if (o["hand"] != null) moving(finger(o)) { finger(o).cancel() } else about(keep(shot().cut(area ?: throw No("cut 要写剪哪一块：[左, 上, 右, 下]"))))
             "nudge" -> { val h = finger(o); if (h.slots.size != 1) throw No("moveBy 只能用一根手指"); val ms = o.int("ms", 30); if (ms !in Strokes.MIN..2_000) throw No("moveBy 的毫秒数写 ${Strokes.MIN} 到 2000")
                 val (dx, dy) = listOf("dx", "dy").map { k -> (o[k] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it in -20_000.0..20_000.0 }?.let { Math.round(it).toInt() } ?: throw No("moveBy 写成 moveBy(横着挪多少, 竖着挪多少, 毫秒)") }
-                val (w, z) = FdsAccessibilityService.instance?.let { LiveScreen.size(it) } ?: throw No("无障碍服务没有打开")
+                val (w, z) = FdsAccessibilityService.instance?.let { LiveScreen.size(it) } ?: throw No("无障碍服务未打开")
                 spot(System.nanoTime()) { h.moveBy(dx, dy, ms) { p -> Strokes.P(p.x.coerceIn(0, w - 1), p.y.coerceIn(0, z - 1)) } } }
             "observe" -> { val a = area; val n = next.incrementAndGet(); touch("observe"); watchers[n] = Watcher(a); JsonPrimitive(n) }
             "unobserve" -> { watchers.remove(o.int("watch")); rest(); JsonNull }
-            "together" -> { if (app.fds.tools.screen.TouchShield.enabled(out.context ?: throw No("这里不能用"))) throw No("「屏蔽人手触摸」开着，不能一起操作。先在 AI 权限里关掉它"); letGo("换成和用户一起操作")
+            "together" -> { if (app.fds.tools.screen.TouchShield.enabled(out.context ?: throw No("这里不能用"))) throw No("「屏蔽人手触摸」开着，不能一起操作。先在 AI 权限里关闭它"); letGo("换成和用户一起操作")
                 together = true; try { touch("together") } catch (e: Exception) { together = false; rest(); throw e }
                 // 手还按着就先不等，等他离开时自己开始；系统不让接的要当场说
                 val end = System.nanoTime() + 1_500_000_000L; while (!app.fds.launcher.TouchLink.joined && app.fds.launcher.TouchLink.why.isEmpty() && app.fds.launcher.TouchLink.open && System.nanoTime() < end) Thread.sleep(10)
@@ -160,7 +160,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
             // 只说这台手机能不能用、为什么，不看手指在哪，所以和 size 一样不用权限
             "touchable" -> { val t = app.fds.launcher.TouchLink.can(); val shield = out.context?.let { app.fds.tools.screen.TouchShield.enabled(it) } == true
                 buildJsonObject { put("protocol", t.protocol); put("device", t.device); put("maxFingers", t.most); put("tracking", if (t.protocol.isEmpty()) "" else if (t.byId) "id" else "position")
-                    put("observe", t.observe); put("concurrent", t.concurrent && !shield); put("reason", t.why.ifEmpty { if (shield) "「屏蔽人手触摸」开着，不能一起操作。先在 AI 权限里关掉它" else "" }) } }
+                    put("observe", t.observe); put("concurrent", t.concurrent && !shield); put("reason", t.why.ifEmpty { if (shield) "「屏蔽人手触摸」开着，不能一起操作。先在 AI 权限里关闭它" else "" }) } }
             "apart" -> { together = false; letGo("不再一起操作"); rest(); JsonNull }
             "now" -> JsonPrimitive(moment(System.nanoTime()))
             // 只是屏幕有多大，不看画面，所以不用任何权限
@@ -182,10 +182,10 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
                     add(buildJsonObject { put("x", (v[0] + v[2]) / 2); put("y", (v[1] + v[3]) / 2); put("box", JsonArray(v.map { JsonPrimitive(it) })); names.getOrNull(b.kind)?.let { put("name", it); put("classId", b.kind) } }) } } }
             "drop" -> { synchronized(pictures) { pictures.remove(id)?.let { kept -= it.px.size } }; JsonNull }
             "model" -> { if (models.size >= MODELS) throw No("最多同时开 $MODELS 个模型。用完的先 await m.close()，加载写在循环外面"); val m = out.models(); val own = files.mine(o.text("path"))
-                if (own != null) handOver(android.os.ParcelFileDescriptor.open(own, android.os.ParcelFileDescriptor.MODE_READ_ONLY), own.length()) else step("model.open", buildJsonObject { put("path", real(o.text("path"))) }); val (f, size) = file ?: throw No("模型文件没有打开"); file = null
+                if (own != null) handOver(android.os.ParcelFileDescriptor.open(own, android.os.ParcelFileDescriptor.MODE_READ_ONLY), own.length()) else step("model.open", buildJsonObject { put("path", real(o.text("path"))) }); val (f, size) = file ?: throw No("模型文件未打开"); file = null
                 val got = f.use { m.open(it, size, o.text("use"), o.int("threads", 0)) }; models[got.id] = got
                 buildJsonObject { put("id", got.id); put("inputs", specs(got.inputs)); put("outputs", specs(got.outputs)) } }
-            "run" -> { val m = models[o.int("model")] ?: throw No("模型已经关闭")
+            "run" -> { val m = models[o.int("model")] ?: throw No("模型已关闭")
                 buildJsonArray { for (t in out.models().run(m, (o["inputs"] as? JsonArray).orEmpty().map { tensor(m, it as JsonObject) })) { val name = "px${++given}"; out.give(name, t.data)
                     add(buildJsonObject { put("name", t.name); put("type", t.type); put("shape", shape(t.shape)); put("data", name) }) } } }
             "forget" -> { models.remove(o.int("model"))?.let { out.models().drop(it) }; JsonNull }
@@ -199,7 +199,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     private val fingers = java.util.concurrent.ConcurrentHashMap<Int, HeldFingers>(); private var hand = 0; private var count = 0
     private fun letGo(why: String) = fingers.values.forEach { it.release(why) }
     @Volatile private var decided = 0L; @Volatile private var decidedAt = -1L
-    private fun finger(o: JsonObject) = fingers[o.int("hand")] ?: throw No("手指已经松开")
+    private fun finger(o: JsonObject) = fingers[o.int("hand")] ?: throw No("手指已松开")
     /** 走完或者中途停下，告诉插件手指最后在哪。 */
     private fun moving(h: HeldFingers, act: () -> Unit): JsonElement { try { act() } catch (e: HeldFingers.Lost) { throw No(e.message.orEmpty()) }
         return buildJsonObject { put("at", buildJsonArray { h.where().forEach { p -> add(buildJsonArray { add(JsonPrimitive(p.x)); add(JsonPrimitive(p.y)) }) } }); put("timestamp", moment(System.nanoTime())) } }
@@ -226,7 +226,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         if (toucher?.isAlive == true) return
         toucher = Thread({ try { while (!out.stopped && app.fds.launcher.TouchLink.open) {
             val ok = try { out.within { mayTouch() } } catch (e: InterruptedException) { throw e } catch (_: Exception) { false }
-            if (!ok && together && touching) letGo("前面的应用换了，或者弹出了别的窗口")
+            if (!ok && together && touching) letGo("前面的应用换了，或者弹出了其他窗口")
             touching = ok; val want = ok && together; if (want != app.fds.launcher.TouchLink.wanted) app.fds.launcher.TouchLink.join(want)
             Thread.sleep(50)
         } } catch (_: InterruptedException) { }; touching = false }, "fds-touch-guard").apply { isDaemon = true; start() }
@@ -261,11 +261,11 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         // 最后一位是占的位置：同时按着的几组不会一样，脚本那边靠它分开排队
         hand = ++count * 10 + h.slots[0]; fingers[hand] = h
         // 按下的那一瞬间插件被停掉了
-        if (out.stopped) h.release("插件已经停止")
+        if (out.stopped) h.release("插件已停止")
     }
     /** 每次移动都按这个插件现在的权限再判断；同一个画面 100 毫秒内不重复算。返回空 = 可以。 */
     private fun still(apps: Set<String>, again: Boolean): String? {
-        if (out.stopped) return "插件已经停止"
+        if (out.stopped) return "插件已停止"
         val g = BridgeForeground.generation(); val t = System.nanoTime(); if (!again && g == decidedAt && t - decided < 100_000_000L) return null
         val v = out.verdict("screen.hold")
         if (v.verdict == CageGate.Verdict.DENY) return v.reason
@@ -287,7 +287,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         val s = m.inputs.firstOrNull { it.name == o.text("name") } ?: throw No("模型没有叫「${o.text("name")}」的输入。它有：" + m.inputs.joinToString("、") { it.name })
         fun list(k: String) = (o[k] as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: throw No("$k 要写成数字的清单") }?.toFloatArray() ?: FloatArray(0)
         if (o["data"] != null) return Tensors.numbers(s, java.util.Base64.getDecoder().decode(o.text("data")), (o["shape"] as? JsonArray).orEmpty().map { (it as JsonPrimitive).doubleOrNull?.toLong() ?: 0L }.toLongArray())
-        val f = o.int("picture").let { frames[it] ?: picture(it) } ?: throw No("这一帧太旧，已经丢掉了。先用 cut 剪下来，或者拿到画面就马上用")
+        val f = o.int("picture").let { frames[it] ?: picture(it) } ?: throw No("这一帧太旧，已丢掉了。先用 cut 剪下来，或者拿到画面就马上用")
         val r = list("range"); if (r.size != 0 && r.size != 2) throw No("range 写成 [0, 1] 这样两个数"); val std = list("std"); if (std.any { it == 0f }) throw No("std 不能是 0")
         return Tensors.picture(f, s, Tensors.Look(area(o["area"]), o.int("width", 0), o.int("height", 0), o.text("order").equals("bgr", true), r.getOrElse(0) { 0f }, r.getOrElse(1) { 1f }, list("mean"), std))
     }
@@ -328,7 +328,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
 
     private fun judge(): Look {
         if (SelfGuard.active()) return Look.Wait("前面是 FDS 的页面，切到要看的应用就会继续")
-        val s = FdsAccessibilityService.instance ?: return Look.No("无障碍服务没有打开，认不出前面是什么应用。在 FDS 的权限页打开它")
+        val s = FdsAccessibilityService.instance ?: return Look.No("无障碍服务未打开，无法识别前面是什么应用。在 FDS 的权限页打开它")
         front = s.rootInActiveWindow?.packageName?.toString() ?: return Look.Wait("看不清前面是什么应用")
         if (front == s.packageName) return Look.Wait("前面是 FDS 的页面，切到要看的应用就会继续")
         if (PairingScreenGuard.captureWindow(s) == null || ScreenPrivacy.isMoneyApp(front)) return Look.Wait("前面的页面受保护，或者正在切换")
@@ -338,7 +338,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
             CageGate.Verdict.DENY -> Look.No(v.reason)
             CageGate.Verdict.DIRECT -> Look.Clear
             // 桌面这类不属于某个应用的画面，没有可以同意的对象，等切到应用再说
-            CageGate.Verdict.ASK -> if (v.apps.isEmpty()) Look.Wait("还没有切到要看的应用") else if (allowed.containsAll(v.apps)) Look.Clear else Look.Ask(v.apps)
+            CageGate.Verdict.ASK -> if (v.apps.isEmpty()) Look.Wait("尚未切到要看的应用") else if (allowed.containsAll(v.apps)) Look.Clear else Look.Ask(v.apps)
         }
     }
 
@@ -349,16 +349,16 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     }
 
     private fun frame(): JsonElement {
-        val s = live ?: throw No("还没有开始看屏幕，先写 const cam = await watch()"); var idle = 0L
+        val s = live ?: throw No("尚未开始看屏幕，先写 const cam = await watch()"); var idle = 0L
         while (true) {
             if (out.stopped) throw No("已停止")
-            if (s.over) throw No("屏幕共享已经结束")
+            if (s.over) throw No("屏幕共享已结束")
             val v = seen; if (v == null || v.change != BridgeForeground.generation()) { Thread.sleep(3); continue }
             when (val l = v.look) {
                 is Look.No -> throw No(l.why)
                 is Look.Wait -> { if (told != l.why) { told = l.why; out.say("（等着：${l.why}）") }; idle = 0; Thread.sleep(30) }
                 is Look.Ask -> {
-                    if (l.apps in refused) throw No("你没有同意看这个应用")
+                    if (l.apps in refused) throw No("你未同意看这个应用")
                     val (ok, why) = out.step("screen.watch", JsonObject(emptyMap()))
                     if (!ok) { if (out.verdict("screen.watch").apps == l.apps) refused.add(l.apps); throw No(why) }
                     told = ""; seen = null; look()

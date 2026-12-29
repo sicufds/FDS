@@ -67,10 +67,10 @@ object LocalModels {
                         onProgress(total)
                     }
                 }
-            } ?: return "读不了这个文件"
+            } ?: return "无法读取这个文件"
             if (total < 24 || temp.inputStream().use { it.read() != 71 || it.read() != 71 || it.read() != 85 || it.read() != 70 })
                 return "文件不是有效的 GGUF，请检查格式或重新下载"
-            if (!temp.renameTo(target)) return "保存失败（空间不够？）"
+            if (!temp.renameTo(target)) return "保存失败（空间不足？）"
             return null
         } catch (e: Exception) {
             return "导入失败：" + (e.message ?: "未知原因")

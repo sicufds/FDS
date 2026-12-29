@@ -20,9 +20,9 @@ import kotlinx.serialization.json.put
 class PlaybookTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "playbook", version = 1, name = "经验本",
-        description = "在别的应用里做事的经验本。get：查某个应用的经验（app=应用名或包名，可选 goal=想做的事），有就照着走，少读屏；" +
+        description = "在其他应用里做事的经验本。get：查某个应用的经验（app=应用名或包名，可选 goal=想做的事），有就照着走，少读屏；" +
             "save：成功做完后存一条（app、goal=做了什么，≤20字，steps=走通的路线，一句话写清点哪里、输入什么位置、等多久、在哪保存，≤500字，可选 pkg=包名）；" +
-            "delete：删掉走不通的旧经验（app，可选 goal）；list。steps 里只写路线，不要写用户的个人内容、账号、密码。",
+            "delete：删除走不通的旧经验（app，可选 goal）；list。steps 里只写路线，不要写用户的个人内容、账号、密码。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
@@ -69,10 +69,10 @@ class PlaybookTool(private val context: Context) : Tool {
             }
             "delete" -> {
                 val n = Playbook.delete(context, arguments.str("app"), arguments.str("goal"))
-                if (n > 0) "已删除 $n 条。" else "没有找到要删的经验。"
+                if (n > 0) "已删除 $n 条。" else "未找到要删的经验。"
             }
             "list" -> Playbook.load(context).let { l ->
-                if (l.isEmpty()) "还没有经验。" else l.joinToString("\n") { "${it.app}｜${it.goal}" }
+                if (l.isEmpty()) "尚未经验。" else l.joinToString("\n") { "${it.app}｜${it.goal}" }
             }
             else -> throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "action 只能是 get / save / delete / list")
         }

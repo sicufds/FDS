@@ -228,7 +228,7 @@ class DiagramDrawTool(private val context: Context) : Tool {
         description = "给用户画示意图（流程图、结构图、关系图、思维导图、步骤图）并显示在 FDS 的画板里，用户可以放大、保存成图片。" +
             "两种用法，选一种：（1）画流程/关系：给 nodes（id、label、可选 shape=box|round|diamond、可选 color=#十六进制）和 edges（from、to、可选 label），" +
             "系统自动排版；layout 填 LR（从左到右，默认）或 TB（从上到下）。节点文字尽量短，最多 30 个节点。" +
-            "（2）画别的图形：直接给 svg（以 <svg 开头，必须有 viewBox，只能用 rect、circle、line、path、text、polygon，不能有脚本和外部链接）。" +
+            "（2）画其他图形：直接给 svg（以 <svg 开头，必须有 viewBox，只能用 rect、circle、line、path、text、polygon，不能有脚本和外部链接）。" +
             "画好后用一句话告诉用户图画了什么。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -299,7 +299,7 @@ class DiagramDrawTool(private val context: Context) : Tool {
         try {
             file.writeText(DiagramSvg.page(svg))
         } catch (e: Exception) {
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "没能保存示意图")
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, "未能保存示意图")
         }
         var shown = false
         try {
@@ -430,7 +430,7 @@ class CodeRunTool(private val context: Context) : Tool {
         id = "code.run", version = 1, name = "运行代码",
         description = "运行一小段 JavaScript 来计算或处理数据（复杂算术、统计、排序、日期换算、文本处理、验证想法）。" +
             "代码是同步的，不支持联网、setTimeout 和 Promise；想看过程用 console.log，想返回结果用 return。" +
-            "处理手机里的文件：传 input_file（文件路径，如 Download/数据.csv），文件全文会放进变量 input（字符串，最大约 1.5MB），不用先把内容读出来再贴进代码，省很多字；" +
+            "处理手机中的文件：传 input_file（文件路径，如 Download/数据.csv），文件全文会放进变量 input（字符串，最大约 1.5MB），不用先把内容读出来再贴进代码，省很多字；" +
             "想把结果存成文件：传 save_to（如 Documents/结果.txt），return 的字符串（没有就用 console.log 的输出）会整个存进去，不会被截断，已有同名文件会先放进回收站。" +
             "这两项需要「文件管理」权限，读写路径都会在确认框里给用户看。" +
             "每次运行前都会请用户确认，运行不超过 10 秒。简单算术请用 calc.eval，不要用这个。",
@@ -447,12 +447,12 @@ class CodeRunTool(private val context: Context) : Tool {
     override fun describeAction(arguments: JsonObject): String {
         val purpose = argStr(arguments, "purpose")?.trim().orEmpty()
         val code = (argStr(arguments, "code") ?: "").trim()
-        val shown = if (code.length > 260) code.take(260) + "……（共 " + code.length + " 字）" else code
+        val shown = if (code.length > 260) code.take(260) + "…（共 " + code.length + " 字）" else code
         val inF = argStr(arguments, "input_file")?.trim().orEmpty()
         val outF = argStr(arguments, "save_to")?.trim().orEmpty()
         val files = (if (inF.isNotEmpty()) "\n读取文件：$inF（只读）" else "") + (if (outF.isNotEmpty()) "\n把结果保存到：$outF" else "")
         return "运行一段 JavaScript" + (if (purpose.isNotEmpty()) "（$purpose）" else "") +
-            "。它在隔离环境里运行，不能联网，自己碰不到你的文件。" + files + "\n代码：\n" + shown
+            "。它在隔离环境里运行，不能联网，自己无法访问你的文件。" + files + "\n代码：\n" + shown
     }
 
     override fun execute(arguments: JsonObject): JsonObject {
@@ -466,7 +466,7 @@ class CodeRunTool(private val context: Context) : Tool {
             val ws = try { CodeWorkspace.resolve(context, inPath.trimStart('/')) } catch (e: Exception) { null }
             val f = if (ws != null && ws.isFile) ws else app.fds.tools.files.FsGuard.resolve(context, inPath)
             if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "input_file 不存在：$inPath（工作区和手机存储都没找到）")
-            if (f.length() > 1_500_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件太大（超过 1.5MB），请先让代码只处理一部分，或换别的方式")
+            if (f.length() > 1_500_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件过大（超过 1.5MB），请先让代码只处理一部分，或换其他方式")
             val bytes = f.readBytes()
             if (bytes.take(512).count { it.toInt() == 0 } > 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这不是文字文件")
             input = app.fds.tools.files.DocText.decode(bytes)
@@ -495,7 +495,7 @@ class CodeRunTool(private val context: Context) : Tool {
             if (r.result != null) put("result", r.result.take(4000))
             if (r.error != null) put("error", r.error)
             if (savedChars >= 0) { put("saved_to", outPath); put("saved_chars", savedChars) }
-            else if (target != null && r.ok) put("note", "代码没有返回内容，没有保存文件")
+            else if (target != null && r.ok) put("note", "代码没有返回内容，未保存文件")
         }
     }
 }

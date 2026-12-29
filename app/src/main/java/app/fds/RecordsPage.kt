@@ -83,7 +83,7 @@ internal fun RecentTaskSection(activityLog: ActivityLog, running: Boolean, limit
         }
         SkinCard {
             val list = tasks
-            if (list.isNullOrEmpty()) Text(if (list == null) "正在读取任务记录…" else "完成的任务会显示在这里。", Modifier.padding(16.dp), style = Type.body, color = Color(s.muted))
+            if (list.isNullOrEmpty()) Text(if (list == null) "正在读取任务记录…" else "已完成的任务将显示在此处。", Modifier.padding(16.dp), style = Type.body, color = Color(s.muted))
             else list.forEachIndexed { i, t -> TaskRow(t, now, i == 0) { onOpenTask(t.start, t.title) } }
         }
     }
@@ -112,8 +112,8 @@ fun RecordsPage(activityLog: ActivityLog, running: Boolean, onOpenLog: () -> Uni
         { m -> TileBox(m, "全部任务记录", 14.dp, Alignment.Start, onOpenLog) { Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Text(n(RecordFeed.Kind.TASK), style = Type.title); Text("任务", style = Type.small, color = Color(s.muted)) }
             GlyphIcon(Glyph.next, s.muted, 18) } } },
-        { m -> NumTile("改动", n(RecordFeed.Kind.FILE), m, label = "只看文件改动") { tab = RecordFeed.Kind.FILE } },
-        { m -> NumTile("拦截", n(RecordFeed.Kind.BLOCKED), m, label = "只看已拦截") { tab = RecordFeed.Kind.BLOCKED } })
+        { m -> NumTile("改动", n(RecordFeed.Kind.FILE), m, label = "仅看文件改动") { tab = RecordFeed.Kind.FILE } },
+        { m -> NumTile("拦截", n(RecordFeed.Kind.BLOCKED), m, label = "仅看已拦截") { tab = RecordFeed.Kind.BLOCKED } })
     val inbox = remember { try { app.fds.tools.files.Inbox.count(c) } catch (e: Throwable) { 0 } }
     IconTiles(listOf(Triple(Glyph.term, "实时终端", onOpenTerminal), Triple(Glyph.calendar, "任务日记", onOpenJournal),
         Triple(Glyph.tray, if (inbox > 0) "收集箱 $inbox" else "收集箱", onOpenInbox)))
@@ -123,7 +123,7 @@ fun RecordsPage(activityLog: ActivityLog, running: Boolean, onOpenLog: () -> Uni
     if (tab == RecordFeed.Kind.FILE) { FdsCard { UndoPanel() }; return }
     val list = all?.filter { tab == null || it.kind == tab }
     if (list == null) Text("正在读取记录…", style = Type.body, color = Color(s.muted))
-    else if (list.isEmpty()) Text(if (tab == null) "还没有记录。" else "没有被拦截的操作。", style = Type.body, color = Color(s.muted))
+    else if (list.isEmpty()) Text(if (tab == null) "暂无记录。" else "暂无被拦截的操作。", style = Type.body, color = Color(s.muted))
     else for ((name, items) in RecordFeed.days(list.sortedByDescending { it.time }.take(30), now)) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(name, style = Type.bodyStrong)
         SkinCard { Column(Modifier.padding(vertical = 6.dp)) { items.forEachIndexed { i, x -> FeedRow(x, i == 0, i == items.lastIndex, { onOpenTask(x.start, x.title) }) {

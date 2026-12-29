@@ -41,8 +41,8 @@ internal class ModelRunner(private val c: Context) {
         }
         link = l
         val ok = try { c.bindService(Intent().setComponent(ComponentName(ModelWire.PACKAGE, ModelWire.SERVICE)), l, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT) } catch (_: SecurityException) { false }
-        if (!ok || !got.await(20, TimeUnit.SECONDS)) throw IllegalStateException("「模型运行模块」没有启动。卸载它，再到「插件与扩展」里重新下载")
-        return door ?: throw IllegalStateException("「模型运行模块」没有启动，请再运行一次")
+        if (!ok || !got.await(20, TimeUnit.SECONDS)) throw IllegalStateException("「模型运行模块」未启动。卸载它，再到「插件与扩展」里重新下载")
+        return door ?: throw IllegalStateException("「模型运行模块」未启动，请再运行一次")
     }
 
     /** 这个插件自己正在算、正在练。模块是大家共用的，没有在算就不去叫停，免得停掉别的插件的。 */
@@ -68,7 +68,7 @@ internal class ModelRunner(private val c: Context) {
 
     @Synchronized fun run(m: Model, ins: List<TensorIn>): List<Out> {
         val at = IntArray(ins.size); var all = 0L
-        for ((i, t) in ins.withIndex()) { at[i] = all.toInt(); all += (t.size + 7L) / 8 * 8; require(all <= ModelWire.MAX_BYTES) { "输入太大" } }
+        for ((i, t) in ins.withIndex()) { at[i] = all.toInt(); all += (t.size + 7L) / 8 * 8; require(all <= ModelWire.MAX_BYTES) { "输入过大" } }
         if ((room?.size ?: 0) < all) { free(); room = SharedMemory.create("fds-model-in", maxOf(1L, all).toInt()).also { view = it.mapReadWrite() } }
         val to = view!!
         for ((i, t) in ins.withIndex()) { val b = to.duplicate(); b.position(at[i]); b.limit(at[i] + t.size); t.write(b.slice().order(ByteOrder.nativeOrder())) }

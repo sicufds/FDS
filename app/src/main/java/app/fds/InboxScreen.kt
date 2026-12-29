@@ -57,7 +57,7 @@ fun InboxScreen(busy: Boolean, onRun: (String) -> Unit) {
             if (f != null) ok++
         }
         if (uris.isNotEmpty()) {
-            Toast.makeText(ctx, if (ok == uris.size) "已放进 $ok 个文件" else "放进 $ok 个，${uris.size - ok} 个读不了", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, if (ok == uris.size) "已添加 $ok 个文件" else "已添加 $ok 个，${uris.size - ok} 个无法读取", Toast.LENGTH_SHORT).show()
             tick++
         }
     }
@@ -66,10 +66,10 @@ fun InboxScreen(busy: Boolean, onRun: (String) -> Unit) {
     FdsCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("收集箱 · ${files.size} 项", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Button(onClick = { pick.launch(arrayOf("*/*")) }) { Text("＋ 选文件") }
+            Button(onClick = { pick.launch(arrayOf("*/*")) }) { Text("＋ 选择文件") }
         }
         if (files.isEmpty()) {
-            Text("要给 AI 的文件、截图、规则文档都放这里。也可以在别的应用里点“分享 → 放进 FDS 收集箱”。",
+            Text("提供给 AI 的文件、截图和规则文档均存放于此。也可在其他应用中点击「分享 → 放进 FDS 收集箱」。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         for (f in files.take(50)) {
@@ -88,20 +88,20 @@ fun InboxScreen(busy: Boolean, onRun: (String) -> Unit) {
 
     // 放了东西才出现“让 AI 做什么”
     if (files.isNotEmpty()) FdsCard {
-        Text("让 AI 用这些做什么", style = MaterialTheme.typography.titleSmall)
+        Text("选择处理方式", style = MaterialTheme.typography.titleSmall)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AssistChip(onClick = { onRun(ORGANIZE_GOAL) }, enabled = !busy, label = { Text("整理成表格") })
-            AssistChip(onClick = { ask = "按收集箱里的规则文档修改代码文件 ______（写清要改什么），交付完整文件" }, label = { Text("按规则改代码") })
+            AssistChip(onClick = { ask = "按收集箱中的规则文档修改代码文件 ______（写清要改什么），交付完整文件" }, label = { Text("按规则修改代码") })
         }
         OutlinedTextField(
             value = ask, onValueChange = { ask = it.take(2000) },
-            label = { Text("或者自己写，例如：把 unit.ini 的血量改成 800") },
+            label = { Text("自定义要求，例如：将 unit.ini 的血量改为 800") },
             modifier = Modifier.fillMaxWidth(), minLines = 2
         )
         Button(onClick = {
             onRun(ask.trim() + "\n（材料都在收集箱里：先用 inbox.list 看有哪些。）")
             ask = ""
-        }, enabled = !busy && ask.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (busy) "正在做别的任务…" else "交给 AI") }
+        }, enabled = !busy && ask.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (busy) "正在执行其他任务…" else "提交给 AI") }
     }
 
     // 规范卡：默认收起成一行；可以直接上传文档变成规范卡，不用让 AI 去存
@@ -111,7 +111,7 @@ fun InboxScreen(busy: Boolean, onRun: (String) -> Unit) {
     val ui = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val specPick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        specMsg = "正在读文档…（PDF 要在手机上一页页识别，可能要一会儿）"
+        specMsg = "正在读取文档…（PDF 需在本机逐页识别，可能需要一定时间）"
         showCards = true
         Thread {
             val saved = ArrayList<String>()
@@ -126,8 +126,8 @@ fun InboxScreen(busy: Boolean, onRun: (String) -> Unit) {
                 } catch (e: Throwable) { bad.add(nm) } finally { tmp.delete() }
             }
             ui.post {
-                specMsg = (if (saved.isNotEmpty()) "存好了：" + saved.joinToString("、") + "。AI 写代码、配置前会先读。" else "") +
-                    (if (bad.isNotEmpty()) "没读出文字：" + bad.joinToString("、") + "（图片、加密或损坏的文件）。" else "")
+                specMsg = (if (saved.isNotEmpty()) "已保存：" + saved.joinToString("、") + "。AI 编写代码和配置前会先读取。" else "") +
+                    (if (bad.isNotEmpty()) "未识别到文字：" + bad.joinToString("、") + "（图片、加密或损坏的文件）。" else "")
                 tick++
             }
         }.start()
@@ -136,18 +136,18 @@ fun InboxScreen(busy: Boolean, onRun: (String) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { showCards = !showCards }) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("规范卡 · ${cards.size} 张", style = MaterialTheme.typography.titleSmall)
-                Text("AI 写代码前会先读，避免编造写法", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("AI 编写代码前会先读取，避免写法错误", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(if (showCards) "收起" else "展开", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
         }
         Button(onClick = { specPick.launch(arrayOf("*/*")) }) { Text("＋ 上传规范卡") }
         if (specMsg.isNotEmpty()) Text(specMsg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         if (showCards) {
-            if (cards.isEmpty()) Text("还没有。点“上传规范卡”选语法说明、接口文档（文字、Word、PDF、网页都行），一个文件一张卡。", style = MaterialTheme.typography.bodySmall)
+            if (cards.isEmpty()) Text("暂无规范卡。点击「上传规范卡」添加语法说明或接口文档（支持文本、Word、PDF、网页），每个文件生成一张卡。", style = MaterialTheme.typography.bodySmall)
             for (n in cards) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(n, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { peek = n }) { Text("看") }
+                    TextButton(onClick = { peek = n }) { Text("查看") }
                     TextButton(onClick = {
                         try { SpecCards.file(ctx, n).delete(); SpecCards.refresh(ctx) } catch (e: Exception) { }
                         tick++
@@ -163,7 +163,7 @@ fun InboxScreen(busy: Boolean, onRun: (String) -> Unit) {
             val body = remember(peek) { SpecCards.text(ctx, peek).orEmpty() }
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(body.take(4000) + (if (body.length > 4000) "\n……（共 " + body.length + " 字）" else ""), style = MaterialTheme.typography.bodySmall)
+                    Text(body.take(4000) + (if (body.length > 4000) "\n…（共 " + body.length + " 字）" else ""), style = MaterialTheme.typography.bodySmall)
                 }
             }
         },

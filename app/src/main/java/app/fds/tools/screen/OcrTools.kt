@@ -120,9 +120,9 @@ class ReadScreenImageTool : Tool {
         id = "screen.read_image",
         version = 1,
         name = "截图识别屏幕",
-        description = "对当前屏幕截图并识别上面的文字，返回每段文字的编号 n、内容和位置。" +
+        description = "对当前屏幕截图并识别上方的文字，返回每段文字的编号 n、内容和位置。" +
             "用于游戏、自绘界面等 screen.read 读不到文字的应用；需要点击时用 screen.tap_point 的编号 n。" +
-            "识别需要 1~2 秒，画面快速变化时可能已经过时；没有文字的图标识别不到。",
+            "识别需要 1~2 秒，画面快速变化时可能已过时；没有文字的图标识别不到。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject { })

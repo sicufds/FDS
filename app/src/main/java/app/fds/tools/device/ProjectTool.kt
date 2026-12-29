@@ -27,10 +27,10 @@ class ProjectTool(private val context: Context) : Tool {
             "list；brief（project，长期项目开工先读它，只有简报、下一步、最近决定和进展）；read（完整步骤清单）；" +
             "step（project、step=第几步、status=todo/doing/done/blocked、note）；add_step（project、text）；rename（project、text=新名字）；set_steps（project、steps=整份新清单，重新规划/拆细/调顺序时用，同名步骤保留状态）；note；save_file（project、name、text）；" +
             "files（看素材文件夹里有什么，包括用户导入的资料）；read_file（name，读文字/Word/Excel/PPT/PDF/图片/zip/epub 的内容；step=从第几个字接着读，PDF 是从第几页）；" +
-            "spec（读设定；给 text 就整份换掉，给 name 只读含这个词的那一节）；state（读状态；给 text 就整份换掉，比如角色属性、参数表）；" +
+            "spec（读设定；给 text 就整份替换，给 name 只读含这个词的那一节）；state（读状态；给 text 就整份替换，比如角色属性、参数表）；" +
             "decide（text=决定了什么，note=为什么）；log（text=这段做了什么）；set_brief（text，2000 字内的项目简报）；set_next（text）；" +
             "save（name=存档名，存下状态和简报）；load（name，回到存档）；fork（name=存档名，title=新路线名，从存档分出新项目）；" +
-            "推演类项目还有 players（读玩家表；给 text 就换掉，一行一个“名字|扮演谁|备注”）、secrets（只给主持人的秘密，读或给 text 换掉；给玩家的文字里绝不能出现）、" +
+            "推演类项目还有 players（读玩家表；给 text 就替换，一行一个“名字|扮演谁|备注”）、secrets（只给主持人的秘密，读或给 text 替换；给玩家的文字里绝不能出现）、" +
             "private（name=玩家名；读这个人独有的情报，不写 name 读全部；给 text 就追加一条）。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -79,7 +79,7 @@ class ProjectTool(private val context: Context) : Tool {
             }
             "list" -> {
                 val all = Projects.list(context)
-                if (all.isEmpty()) "还没有项目。" else all.joinToString("\n") { p ->
+                if (all.isEmpty()) "暂无项目。" else all.joinToString("\n") { p ->
                     "《${p.title}》 " + p.steps.count { it.status == "done" } + "/" + p.steps.size + " 步完成"
                 }
             }
@@ -119,7 +119,7 @@ class ProjectTool(private val context: Context) : Tool {
             }
             "add_step" -> {
                 val p = need(arguments.str("project"))
-                if (p.steps.size >= 60) throw ToolException(ErrorCodes.EXECUTION_FAILED, "步骤太多了")
+                if (p.steps.size >= 60) throw ToolException(ErrorCodes.EXECUTION_FAILED, "步骤过多")
                 p.steps.add(Projects.parseStep(arguments.str("text")))
                 Projects.save(context, p)
                 "已加到第 ${p.steps.size} 步。"
@@ -145,11 +145,11 @@ class ProjectTool(private val context: Context) : Tool {
                 val stepArg = (arguments["step"] as? JsonPrimitive)?.intOrNull ?: 0
                 if (ext == "pdf") {
                     val (t, total) = try { app.fds.ProjectFileOps.pdfText(f, stepArg) } catch (e: Exception) {
-                        throw ToolException(ErrorCodes.EXECUTION_FAILED, "这个 PDF 打不开（可能加了密码或已损坏）")
+                        throw ToolException(ErrorCodes.EXECUTION_FAILED, "这个 PDF 无法打开（可能加了密码或已损坏）")
                     }
                     val next = stepArg + 4
                     return buildJsonObject { put("result", "（PDF 共 $total 页，这次读第 " + (stepArg + 1) + "~" + minOf(total, next) + " 页，文字是在手机上识别的，可能有错字）\n" + t +
-                        (if (next < total) "\n……接着读用 step=$next" else "")) }
+                        (if (next < total) "\n…接着读用 step=$next" else "")) }
                 }
                 if (ext in app.fds.ProjectFileOps.IMAGE_EXT) {
                     val t = try { app.fds.ProjectFileOps.imageText(f) } catch (e: Exception) { null }
@@ -159,7 +159,7 @@ class ProjectTool(private val context: Context) : Tool {
                     ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "这个文件（" + f.extension + "）读不成文字。能读的有：文字类、Word、Excel、PPT、PDF、图片（识别文字）、zip、epub。其它的请用户告诉你里面是什么。")
                 val from = stepArg.coerceIn(0, maxOf(0, text.length))
                 val part = text.substring(from, minOf(text.length, from + 8000))
-                part + (if (from + 8000 < text.length) "\n……（共 " + text.length + " 字，接着读用 step=" + (from + 8000) + "）" else "")
+                part + (if (from + 8000 < text.length) "\n…（共 " + text.length + " 字，接着读用 step=" + (from + 8000) + "）" else "")
             }
             "save_file" -> {
                 val p = need(arguments.str("project"))
@@ -182,7 +182,7 @@ class ProjectTool(private val context: Context) : Tool {
                     if (who.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "要写 name（玩家名）")
                     p.privates[who] = ((p.privates[who] ?: "") + "\n" + arguments.str("text")).trim().takeLast(6000)
                     Projects.save(context, p); "已记到 $who 名下（只有他知道）。"
-                } else if (who.isNotEmpty()) p.privates[who]?.ifBlank { null } ?: "（$who 还没有独有的情报）"
+                } else if (who.isNotEmpty()) p.privates[who]?.ifBlank { null } ?: "（$who 尚未独有的情报）"
                 else if (p.privates.isEmpty()) "（没有人有独有的情报）"
                 else p.privates.entries.joinToString("\n\n") { "【" + it.key + " 独有】\n" + it.value }
             }
@@ -202,7 +202,7 @@ class ProjectTool(private val context: Context) : Tool {
                     p.spec = arguments.str("text").take(Projects.SPEC_MAX); Projects.save(context, p); "设定已更新（" + p.spec.length + " 字）。"
                 } else {
                     val key = arguments.str("name")
-                    if (key.isEmpty()) p.spec.ifEmpty { "（还没有设定）" }.take(12000)
+                    if (key.isEmpty()) p.spec.ifEmpty { "（尚未设定）" }.take(12000)
                     else p.spec.split(Regex("(?m)^(?=#)")).filter { it.contains(key) }.joinToString("").ifEmpty { "设定里没有含“$key”的一节。" }.take(12000)
                 }
             }
@@ -210,7 +210,7 @@ class ProjectTool(private val context: Context) : Tool {
                 val p = need(arguments.str("project"))
                 if (arguments.containsKey("text")) {
                     p.state = arguments.str("text").take(Projects.STATE_MAX); Projects.save(context, p); "状态已更新。"
-                } else p.state.ifEmpty { "（还没有状态）" }
+                } else p.state.ifEmpty { "（尚未状态）" }
             }
             "decide" -> {
                 val p = need(arguments.str("project"))

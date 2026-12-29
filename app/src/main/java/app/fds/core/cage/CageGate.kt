@@ -195,8 +195,8 @@ internal object CageGate {
         /** 给用户和智能体看的说明：到底是什么变了。 */
         fun difference(now: Decision, name: (String) -> String): String = when {
             now.verdict == Verdict.DENY -> now.reason.ifEmpty { "权限不允许" }
-            now.level != level || now.generation != generation -> "权限刚刚被改动"
-            !apps.containsAll(now.apps) -> "同意时显示的是" + apps.map(name).sorted().joinToString("、").ifEmpty { "（读不出）" } + "，现在是" + now.apps.map(name).sorted().joinToString("、")
+            now.level != level || now.generation != generation -> "权限刚被改动"
+            !apps.containsAll(now.apps) -> "同意时显示的是" + apps.map(name).sorted().joinToString("、").ifEmpty { "（无法读取）" } + "，现在是" + now.apps.map(name).sorted().joinToString("、")
             else -> "这一步现在需要更多权限"
         }
     }
@@ -261,11 +261,11 @@ internal object CageGate {
         if (s.blocked) return deny("该智能体的权限不可用。")
         if (!r.valid) return deny("权限记录无效")
         // 没有级别的记录不该走到这里：换算在 CageAccess.enforcementRecord 里完成
-        if (r.level == null) return deny("该智能体还没有信任级别。请用户在权限管理中选择。")
-        val e = q.effect ?: return deny("这个工具还没有归入权限类别，不能使用。")
-        if (q.id.startsWith("remote.") && !q.local) return deny("只有手机里的智能体能让另一台手机干活。")
-        if (q.id.startsWith("plugin.") && !q.local) return deny("只有手机里的智能体能运行插件。")
-        if (q.id == "mcp.call" && !q.local) return deny("只有手机里的智能体能用用户接进来的外部服务。")
+        if (r.level == null) return deny("该智能体暂无信任级别。请用户在权限管理中选择。")
+        val e = q.effect ?: return deny("这个工具尚未归入权限类别，不能使用。")
+        if (q.id.startsWith("remote.") && !q.local) return deny("只有手机中的智能体能让另一台手机干活。")
+        if (q.id.startsWith("plugin.") && !q.local) return deny("只有手机中的智能体能运行插件。")
+        if (q.id == "mcp.call" && !q.local) return deny("只有手机中的智能体能用用户接进来的外部服务。")
         if (Cls.FORBIDDEN in e.classes) return deny("任何级别都不提供这个操作。")
 
         banned(q.id, e, q.targets, r.bans)?.let { return deny(it) }

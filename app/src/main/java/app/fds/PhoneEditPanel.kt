@@ -48,12 +48,12 @@ fun PhoneEditPanel(initialPath: String = "") {
     fun io(work: () -> Unit) {
         if (busy) return
         busy = true
-        Thread { try { work() } catch (e: Throwable) { ui.post { msg = "没做成：" + (e.message ?: e.javaClass.simpleName) } } finally { ui.post { busy = false } } }.start()
+        Thread { try { work() } catch (e: Throwable) { ui.post { msg = "操作失败：" + (e.message ?: e.javaClass.simpleName) } } finally { ui.post { busy = false } } }.start()
     }
     LaunchedEffect(tick) { Thread { val h = try { PhoneDirect.history(c) } catch (e: Throwable) { emptyList() }; ui.post { history = h } }.start() }
 
-    PanelTitle("直接改手机里的文件")
-    Text("不用复制到工作区。保存前会先给你看改了什么，再用指纹或锁屏密码确认；只备份这一个文件，随时能撤回。目前支持 1MB 以内的文字文件。",
+    PanelTitle("直接编辑手机文件")
+    Text("无需复制到工作区。保存前显示改动内容，并验证指纹或锁屏密码；仅备份该文件，可随时撤回。支持 1 MB 以内的文本文件。",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     OutlinedTextField(value = path, onValueChange = { path = it; source = null; plan = null }, singleLine = true,
         label = { Text("文件路径，如 Download/notes.txt") }, shape = RoundedCornerShape(16.dp),
@@ -61,7 +61,7 @@ fun PhoneEditPanel(initialPath: String = "") {
     TextButton(onClick = { io {
         val s = PhoneDirect.readSource(c, path.trim('\n'))
         ui.post { source = s; text = s.text; plan = null; msg = "已打开：" + s.path }
-    } }) { Text(if (busy) "稍等…" else "打开") }
+    } }) { Text(if (busy) "请稍候…" else "打开") }
 
     source?.let { s ->
         OutlinedTextField(value = text, onValueChange = { text = it; plan = null }, shape = RoundedCornerShape(16.dp),
@@ -71,7 +71,7 @@ fun PhoneEditPanel(initialPath: String = "") {
             TextButton(enabled = text != s.text, onClick = { io {
                 val p = PhoneDirect.preview(c, s, text)
                 ui.post { plan = p; msg = "" }
-            } }) { Text("看看改了什么") }
+            } }) { Text("查看改动") }
             TextButton(onClick = { text = s.text; plan = null }) { Text("还原") }
         }
         if (text != s.text) DiffSummary(s.text, text)
@@ -82,17 +82,17 @@ fun PhoneEditPanel(initialPath: String = "") {
             Column(Modifier.padding(12.dp)) {
                 for (ch in p.changes) Text(ch.path + "：" + StorageUsage.human(ch.beforeBytes) + " → " + StorageUsage.human(ch.afterBytes),
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text("会先备份原件，约 " + StorageUsage.human(PhoneDirect.estimateBackupBytes(p)), style = MaterialTheme.typography.bodySmall)
+                Text("将先备份原件，约 " + StorageUsage.human(PhoneDirect.estimateBackupBytes(p)), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = {
                     PhoneDirect.requestCommit(c, p) { r -> msg = r; plan = null; source = null; tick++ }
-                }) { Text("确认保存（需要指纹或锁屏密码）") }
+                }) { Text("确认保存（需验证指纹或锁屏密码）") }
             }
         }
     }
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
 
     if (history.isNotEmpty()) {
-        Text("最近直接改过的", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+        Text("最近直接编辑的文件", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
         val fmt = remember { java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA) }
         for (r in history.sortedByDescending { it.time }.take(10)) Row(Modifier.fillMaxWidth()) {
             Text(fmt.format(java.util.Date(r.time)) + " · " + r.paths.joinToString("、") { it.substringAfterLast('/') } +
@@ -112,10 +112,10 @@ private fun DiffSummary(before: String, after: String) {
     val a = before.lines(); val b = after.lines()
     val n = maxOf(a.size, b.size)
     val diffs = (0 until n).filter { a.getOrNull(it) != b.getOrNull(it) }
-    Text("改了 " + diffs.size + " 行", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+    Text("已修改 " + diffs.size + " 行", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
     for (i in diffs.take(30)) {
         a.getOrNull(i)?.let { Text("− " + (i + 1) + "：" + it.take(120), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.error) }
         b.getOrNull(i)?.let { Text("+ " + (i + 1) + "：" + it.take(120), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary) }
     }
-    if (diffs.size > 30) Text("…还有 " + (diffs.size - 30) + " 行", style = MaterialTheme.typography.bodySmall)
+    if (diffs.size > 30) Text("…另有 " + (diffs.size - 30) + " 行", style = MaterialTheme.typography.bodySmall)
 }

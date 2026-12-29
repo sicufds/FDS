@@ -71,7 +71,7 @@ class AgentRunner(
         core.episodes.clear()
         core.memory.facts().forEach { core.memory.delete(it.id) }
         app.fds.tools.device.TaskNotes.clear()
-        log.add("—— 已清空记忆（铁律保留）")
+        log.add("—— 已清空记忆（固定规则保留）")
     }
 
     /** 这次任务带什么。资料库和范例每次都找相关的；[episodes]：接着前面说的才带往事。 */
@@ -226,7 +226,7 @@ class AgentRunner(
     fun changeGoal(newGoal: String): Boolean {
         val g = newGoal.trim().take(300)
         if (g.isEmpty() || !running) return false
-        supplements.add("【改目标】用户把这个任务的目标改成了：" + g + "。之前已经做完的步骤保留，不要重做；只按新目标调整剩下要做的事。")
+        supplements.add("【改目标】用户把这个任务的目标改成了：" + g + "。之前已做完的步骤保留，不要重做；只按新目标调整剩下要做的事。")
         try { TaskConsole.changeGoal(g) } catch (e: Exception) { }
         synchronized(this) {
             val c = cp
@@ -307,7 +307,7 @@ class AgentRunner(
         val owner = !running && taskSlot.compareAndSet(false, true)
         if (owner && !app.fds.update.UpgradeGate.tryEnter()) {
             taskSlot.set(false)
-            try { onDone("正在安装更新，任务暂停；装完或取消后再试") } catch (e: Exception) { }
+            try { onDone("正在安装更新，任务已暂停，请在安装完成或取消后重试") } catch (e: Exception) { }
             return false
         }
         if (owner) cancelRequested = false
@@ -333,7 +333,7 @@ class AgentRunner(
             role?.let { UpgradeHint.begin(Principals.localId(it.roleId)) }
         }
         // 1.9.143：没拿到运行槽就立刻返回，不进入任何启动流程（不改 BenchGrant/currentGoal 等）
-        if (!owner) { try { onDone("已有任务在运行，请稍等") } catch (e: Exception) { }; return false }
+        if (!owner) { try { onDone("已有任务正在运行，请稍候") } catch (e: Exception) { }; return false }
         val finish: (String) -> Unit = { result ->
             if (once.compareAndSet(false, true)) {
                 if (owner) {
@@ -348,7 +348,7 @@ class AgentRunner(
                         // 刚同意过长期权限的，不再紧接着提醒升级
                         if (!AccessRequest.taskEnded(r) { m -> log.add(m) }) UpgradeHint.taskEnded(core.appContext, id) } catch (e: Throwable) { } }
                     try { TaskConsole.finish(result) } catch (e: Exception) { }
-                    try { AiTerminal.add("done", "任务结束，交给你的回答：\n" + result) } catch (e: Exception) { }
+                    try { AiTerminal.add("done", "任务结束，以下为回答：\n" + result) } catch (e: Exception) { }
                     try { AssistantSignals.progress?.invoke(null) } catch (e: Exception) { }
                     try { WorkingGlow.done(!result.startsWith("已停止")) } catch (e: Throwable) { }
                     try { WorkflowRuns.onTaskDone(result) } catch (e: Exception) { }
@@ -360,7 +360,7 @@ class AgentRunner(
         }
         val life = RunnerLifetime {
             try {
-                if (!once.get()) finish("任务中途结束，请检查结果")
+                if (!once.get()) finish("任务中止，请检查结果")
             } finally {
                 running = false
                 lifetime = null
@@ -376,7 +376,7 @@ class AgentRunner(
             // 1.9.139：任务开始由可信入口签发任务租约（文件夹范围仍由文件适配器按用户设置收窄）
             stopHook = {
                 life.stop()
-                finish("已停止。做完的步骤都留着，说「继续」就从断点接着做。")
+                finish("已停止。已完成的步骤已保留，发送「继续」可从断点恢复。")
             }
             if (handle == null || handle.epoch != app.fds.core.kernel.grant.Grants.epoch()) {
                 life.stop()
@@ -410,7 +410,7 @@ class AgentRunner(
     ): Boolean {
         val runH = taskHandle   // 1.9.143：本次运行的句柄在入口快照，异步分支也用这一份
         if (running) {
-            onDone("已有任务在运行，请稍等")
+            onDone("已有任务正在运行，请稍候")
             return false
         }
         if (!task.startsWith(Checkpoint.RESUME_TAG)) TaskOutputs.clear()
@@ -444,12 +444,12 @@ class AgentRunner(
             if (hit == null) return startCloud(task, onEvent, onDone, false, relay, h = runH)
             running = true
             checkNotNull(lifetime).launch {
-                val ok = approver.ask("privacy.upload", "接力的任务里有敏感词「$hit」。要把它发给云端 AI（" + Providers.byId(relay).name + "）吗？选“不允许”就不会发送。")
+                val ok = approver.ask("privacy.upload", "接力的任务里有敏感词「$hit」。要把它发给云端 AI（" + Providers.byId(relay).name + "）吗？选择「不允许」则不发送。")
                 approver.reset()
                 running = false
                 if (!ok) {
-                    log.add("已拦截：接力内容含敏感词「$hit」，没有上传云端")
-                    onDone("已取消：接力内容含敏感词，没有发给云端 AI。")
+                    log.add("已拦截：接力内容含敏感词「$hit」，未上传云端")
+                    onDone("已取消：接力内容含敏感词，未发送至云端 AI。")
                 } else startCloud(task, onEvent, onDone, false, relay, h = runH)
             }
             return true
@@ -466,11 +466,11 @@ class AgentRunner(
             val wantLocal = route == "local" || (route == "auto" && localOk) || (hit != null && localOk)
             if (wantLocal) {
                 if (localOk) {
-                    if (hit != null && route != "local") log.add("检测到敏感词「$hit」：这句话只用本地模型处理，没有上传云端")
+                    if (hit != null && route != "local") log.add("检测到敏感词「$hit」：本条内容仅由本地模型处理，未上传云端")
                     return startLocal(task, onEvent, onDone)
                 }
-                log.add("没有可用的本地模型，这次改用云端")
-                onEvent("没有可用的本地模型，改用云端")
+                log.add("无可用的本地模型，本次改用云端")
+                onEvent("无可用的本地模型，改用云端")
             }
         }
         if (hit != null) {
@@ -479,15 +479,15 @@ class AgentRunner(
             checkNotNull(lifetime).launch {
                 val ok = approver.ask(
                     "privacy.upload",
-                    "你的这句话里有敏感词「$hit」。要把它发给云端 AI（$providerName）吗？选“不允许”就不会发送。"
+                    "本条内容含敏感词「$hit」。是否发送至云端 AI（$providerName）？选择「不允许」则不发送。"
                 )
                 approver.reset()
                 running = false
                 if (!ok) {
                     log.add("已拦截：含敏感词「$hit」，没有上传云端")
-                    onDone("已取消：这句话含敏感内容，没有发给云端 AI。可以在“模型”页把聊天改成本地模型，或编辑敏感词。")
+                    onDone("已取消：本条内容含敏感词，未发送至云端 AI。可在「模型」页将对话改为本地模型，或编辑敏感词。")
                 } else {
-                    log.add("你已允许把含敏感词「$hit」的这句话发给云端")
+                    log.add("您已允许将含敏感词「$hit」的内容发送至云端")
                     startCloud(task, onEvent, onDone, route != "cloud" && localOk, h = runH)
                 }
             }
@@ -529,7 +529,7 @@ class AgentRunner(
             summary = try {
                 core.localLlm.ensureLoaded(file.absolutePath)
                 core.localLlm.generate(
-                    "把下面的对话压缩成最多 5 行要点：只保留事实、偏好和没做完的事；去掉姓名、号码、地址等私人信息。",
+                    "把下方的对话压缩成最多 5 行要点：只保留事实、偏好和未完成的事；移除姓名、号码、地址等私人信息。",
                     older.joinToString("\n") { txt(it) }.takeLast(3000)
                 ).trim().take(600)
             } catch (e: Throwable) {
@@ -683,15 +683,15 @@ class AgentRunner(
             // 你自己已经写好了步骤：不再开方案和议会，直接照着做
             val stepsGiven = !devOn && plainTask && recipe == null && TaskShape.stepsGiven(task)
             if (stepsGiven && (prefs.getBoolean("work_mode", false) || prefs.getBoolean(app.fds.team.Council.PREF_ON, false)))
-                log.add("你已经写好了步骤：跳过方案和议会，直接照着做")
+                log.add("你已写好了步骤：跳过方案和议会，直接照着做")
             if (((prefs.getBoolean("work_mode", false) && !outingTask) || devOn) && recipe == null && !stepsGiven && !chatMode) {
                 val plan = try { workPlan(baseTask, history, { mk() }, onEvent) } catch (e: Throwable) { "" }
                 if (plan == null) {
                     approver.reset()
                     liveBackends.clear()
                     running = false
-                    log.add("工作模式：方案没有通过，没有开始执行")
-                    onDone(if (cancelRequested) "已停止" else "好的，先不做。想改的话告诉我，我重新做方案。")
+                    log.add("工作模式：方案未获批准，未开始执行")
+                    onDone(if (cancelRequested) "已停止" else "任务未执行。如需调整，请说明修改要求，将重新制定方案。")
                     return@launch
                 }
                 if (plan.isNotBlank()) {
@@ -747,20 +747,20 @@ class AgentRunner(
             val rawAnswer0 = try {
                 loop.run(runTask + (try { imageNote(task, webMode, onEvent) } catch (e: Throwable) { "" }), history, if (cancelRequested) null else recipe?.steps, focus = task)
             } catch (e: Exception) {
-                "出错了，已停止"
+                "发生错误，已停止"
             }
-            if (!loop.notificationSensitive && plainTask && codeSpec.isBlank() && !cancelRequested && !rawAnswer0.startsWith("连接 AI 失败") && !rawAnswer0.startsWith("出错了") &&
+            if (!loop.notificationSensitive && plainTask && codeSpec.isBlank() && !cancelRequested && !rawAnswer0.startsWith("连接 AI 失败") && !rawAnswer0.startsWith("发生错误") &&
                 !rawAnswer0.startsWith("已停止") && !rawAnswer0.startsWith("已达到最大步数")) {
                 try {
-                    if (loop.replayed && loop.replayFailedAt >= 0 && Recipes.noteFail(prefs, task)) onEvent("这个配方连续对不上，先停用（我的 → 右上角齿轮「设置」→ 配方里能重新启用）")
+                    if (loop.replayed && loop.replayFailedAt >= 0 && Recipes.noteFail(prefs, task)) onEvent("该配方连续匹配失败，已停用（可在「我的 → 设置 → 配方」中重新启用）")
                     Recipes.afterReplay(task, loop.recordedSteps, loop.replayCount) { id -> core.registry.get(id)?.descriptor?.readOnly == true }
                         ?.let { Recipes.save(prefs, it, loop.replayed && loop.replayFailedAt < 0) }
                 } catch (e: Throwable) { }
             }
-            val rawAnswer = if (loop.notificationSensitive || codeSpec.isBlank() || cancelRequested || rawAnswer0.startsWith("连接 AI 失败") || rawAnswer0.startsWith("出错了")) rawAnswer0
+            val rawAnswer = if (loop.notificationSensitive || codeSpec.isBlank() || cancelRequested || rawAnswer0.startsWith("连接 AI 失败") || rawAnswer0.startsWith("发生错误")) rawAnswer0
             else try { teamCodeReview(task, codeSpec, codeSince, loop, history, rawAnswer0, onEvent) } catch (e: Throwable) { rawAnswer0 }
             // 正常做完、或你主动停止：不留断点。断网/出错：留着，下次可以继续
-            val failed = rawAnswer.startsWith("连接 AI 失败") || rawAnswer.startsWith("出错了")
+            val failed = rawAnswer.startsWith("连接 AI 失败") || rawAnswer.startsWith("发生错误")
             checkpointEnd(keep = failed && !loop.notificationSensitive, why = if (failed && !loop.notificationSensitive) rawAnswer else "")
             if (webMode && rawAnswer.startsWith("连接 AI 失败")) {
                 // 网页版这次没连上：把这个网站的“体检通过”记录作废，界面会重新标回“未验证”
@@ -776,14 +776,14 @@ class AgentRunner(
                     val names = others.map { it.name } + (if (localUsable()) listOf("本地模型") else emptyList())
                     val pick = try {
                         core.asker.ask(
-                            (if (webMode) "网页 AI" else provider.name) + " 连不上了（" + rawAnswer.removePrefix("连接 AI 失败").trim(':', '：', ' ').take(60) +
-                                "）。换一个 AI 接着做吗？已经做的步骤会交给它，不会重来。",
-                            names + "先不做了"
+                            (if (webMode) "网页 AI" else provider.name) + " 连接失败（" + rawAnswer.removePrefix("连接 AI 失败").trim(':', '：', ' ').take(60) +
+                                "）。是否切换至其他 AI 继续？已完成的步骤将一并移交，不会重复执行。",
+                            names + "暂不继续"
                         )
                     } catch (e: Throwable) { null }
                     if (pick != null && pick in names) {
                         val target = if (pick == "本地模型") "local" else others.first { it.name == pick }.id
-                        log.add("自动接力：" + (if (webMode) "网页 AI" else provider.name) + " 连不上，换 " + pick + " 接着做")
+                        log.add("自动接力：" + (if (webMode) "网页 AI" else provider.name) + " 连接失败，切换至 " + pick + " 继续")
                         approver.reset()
                         liveBackends.clear()
                         running = false
@@ -799,14 +799,14 @@ class AgentRunner(
             // 体检也不换（成绩要可比）。直接用大白话告诉用户。
             val accountProblem = Regex("余额不足|\\(402\\)|\\(401\\)|\\(403\\)|Insufficient Balance|invalid api key|Unauthorized", RegexOption.IGNORE_CASE).containsMatchIn(rawAnswer)
             if (rawAnswer.startsWith("连接 AI 失败") && accountProblem) {
-                log.add("云端账号有问题，不换本地模型：" + rawAnswer.take(160))
-                try { TaskConsole.setProblem("云端 AI 的账号出了问题（" + (if (rawAnswer.contains("402") || rawAnswer.contains("余额")) "余额不足，要去充值" else "密钥无效或没权限") + "）") } catch (e: Exception) { }
+                log.add("云端账号异常，未切换至本地模型：" + rawAnswer.take(160))
+                try { TaskConsole.setProblem("云端 AI 账号异常（" + (if (rawAnswer.contains("402") || rawAnswer.contains("余额")) "余额不足，需充值" else "密钥无效或无权限") + "）") } catch (e: Exception) { }
             }
             if (rawAnswer.startsWith("连接 AI 失败") && !cancelRequested && !accountProblem && !bench && localUsable()) {
                 // 云端实在连不上：自动改用本地模型（数据不出手机）
-                log.add("云端连不上，自动改用本地模型：" + rawAnswer)
-                onEvent("云端没连上（" + rawAnswer.removePrefix("连接 AI 失败：").take(80) + "），自动改用本地模型试试")
-                try { TaskConsole.setProblem("云端失败：" + rawAnswer.removePrefix("连接 AI 失败：").take(120) + "。已自动改用手机本地模型，会比较慢") } catch (e: Exception) { }
+                log.add("云端无法连接，自动改用本地模型：" + rawAnswer)
+                onEvent("云端连接失败（" + rawAnswer.removePrefix("连接 AI 失败：").take(80) + "），已自动改用本地模型")
+                try { TaskConsole.setProblem("云端失败：" + rawAnswer.removePrefix("连接 AI 失败：").take(120) + "。已自动改用本地模型，速度可能较慢") } catch (e: Exception) { }
                 approver.reset()
                 liveBackends.clear()
                 running = false
@@ -829,7 +829,7 @@ class AgentRunner(
             lastActions = if (loop.notificationSensitive) emptyList() else loop.actionSummaries.toList()
             if (!answer.startsWith("连接 AI 失败") && !bench) {
                 // 含通知内容的回答照常给用户看，但不进后续上下文，也不写入文件
-                if (loop.notificationSensitive) conversation.add(task, emptyList(), "（这次回答含有通知内容，没有保存。需要时可以重新读取通知。）", emptyList(), shown = answer)
+                if (loop.notificationSensitive) conversation.add(task, emptyList(), "（本次回答含通知内容，未保存。如需使用，可重新读取通知。）", emptyList(), shown = answer)
                 else conversation.add(task, loop.actionSummaries, answer, tagged.second)
             }
             liveBackends.clear()
@@ -845,12 +845,12 @@ class AgentRunner(
             val single = entries.filter { it.tool != "code.exec" }.map { if (it.tool == "fs.delete") it.from ?: it.path else it.path }.filter { p -> internal.none { d -> p.startsWith(d) } }.distinct().size
             val wsSnap = python > 0 || entries.any { it.tool == "code.exec" }
             val what = when {
-                single > 0 && wsSnap -> "$single 个文件，还跑代码改了工作区"
-                wsSnap -> "工作区里的文件（跑代码生成或修改）"
+                single > 0 && wsSnap -> "$single 个文件，并通过代码修改了工作区"
+                wsSnap -> "工作区文件（由代码生成或修改）"
                 else -> "$single 个文件"
             }
             val changed = entries.size + python
-            val undoNote = if (changed > 0) "\n\n（这次改动了 $what。想改回去：底部「记录」→ 撤回上个任务的全部改动。只能撤回文件，已经发出去的内容、在别的 App 里做的操作撤不回）" else ""
+            val undoNote = if (changed > 0) "\n\n（本次改动了 $what。如需还原，请在「记录」中撤回上个任务的全部改动。仅支持撤回文件，已发送的内容及其他应用中的操作无法撤回）" else ""
             // 1.9.99：AI 说做出了哪些文件，FDS 自己去看在不在
             val claimNote = if (bench) "" else try { ClaimCheck.note(core.appContext, answer) } catch (e: Throwable) { "" }
             if (claimNote.isNotEmpty()) log.add("核对未通过：" + claimNote.trim())
@@ -874,7 +874,7 @@ class AgentRunner(
             val fs = names.take(4).map { java.io.File(dir, it) }.filter { it.isFile }
             if (fs.isNotEmpty()) {
                 app.fds.webai.WebBrainBackend.pendingImages = fs
-                return "\n【图片】用户发的 " + fs.size + " 张图已经随这条消息一起发给你了，直接看图回答；如果你其实没看到任何图，就如实说没收到，不要编。"
+                return "\n【图片】用户发的 " + fs.size + " 张图已随这条消息一起发给你了，直接看图回答；如果你其实没看到任何图，就如实说没收到，不要编。"
             }
         }
         val ready = app.fds.tools.ext.ExtModels.usable(ctx, core.keyVault)
@@ -882,24 +882,24 @@ class AgentRunner(
             // 1.9.43：内测反馈说这种情况提示不清楚——不只靠 AI 转述，FDS 自己弹一句话，并要 AI 第一句照着说
             try {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    android.widget.Toast.makeText(ctx, "还没接看图模型，AI 看不到图片画面。点「我的」→ 当前模型 → 看图、画图、识别物体", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(ctx, "未接入看图模型，AI 无法查看图片。设置路径：「我的 → 当前模型 → 看图、画图、识别物体」", android.widget.Toast.LENGTH_LONG).show()
                 }
             } catch (e: Throwable) { }
-            return "\n【图片】用户发了图片（" + names.joinToString("、") + "），但你看不到图片本身：你用的接口只收文字，也还没接看图模型。" +
-            "inbox.read 只能读出图里的文字。回复的第一句必须照抄这句：「我现在看不到图片画面（还没接看图模型），只能读到图里的文字。想让我看图：点「我的」→ 当前模型 → 看图、画图、识别物体，接一个看图模型；用 DeepSeek 钥匙的话也可以直接选 DeepSeek 看图。」" +
+            return "\n【图片】用户发了图片（" + names.joinToString("、") + "），但你看不到图片本身：你用的接口只收文字，也尚未接看图模型。" +
+            "inbox.read 只能读出图中的文字。回复的第一句必须照抄这句：「我现在看不到图片画面（尚未接看图模型），只能读到图中的文字。想让我看图：点击「我的」→ 当前模型 → 看图、画图、识别物体，接一个看图模型；用 DeepSeek 密钥的话也可以直接选 DeepSeek 看图。」" +
             "然后再用 inbox.read 读到的文字尽量帮忙。不要编造你看到了什么。"
         }
         val sb = StringBuilder()
         for (n in names.take(4)) {
             val f = java.io.File(dir, n)
             if (!f.isFile || cancelRequested) continue
-            if (!approver.ask("vision.look", "把你发的图片 " + n.substringAfter('_') + " 交给看图模型看一遍，再把它看到的内容告诉 AI")) {
+            if (!approver.ask("vision.look", "将您发送的图片 " + n.substringAfter('_') + " 发送至看图模型识别，并将识别结果提供给 AI")) {
                 sb.append("\n【图片 ").append(n).append("】用户没让发给看图模型，你看不到它的画面，如实说。")
                 continue
             }
             onEvent("看图模型在看：" + n.substringAfter('_'))
             val d = try {
-                app.fds.tools.ext.ExtModels.ask(ctx, core.keyVault, "详细描述这张图：是什么、主体和细节、图里的文字（原样抄下）、布局、颜色和风格。不确定的地方说不确定。", f)
+                app.fds.tools.ext.ExtModels.ask(ctx, core.keyVault, "详细描述这张图：是什么、主体和细节、图中的文字（原样抄下）、布局、颜色和风格。不确定的地方说不确定。", f)
             } catch (e: Exception) { "（看图模型没连上：" + (e.message ?: "").take(80) + "）" }
             sb.append("\n【图片 ").append(n).append(" —— 看图模型看到的】").append(d.take(2500))
         }
@@ -975,7 +975,7 @@ class AgentRunner(
         val out = try { loop.runAuxiliary(app.fds.team.TaskBoardLogic.supervisorPrompt(task), emptyList()) } catch (e: Exception) { "" }
         try { TaskConsole.setStage("") } catch (e: Exception) { }
         val plan = app.fds.team.TaskBoardLogic.parsePlan(out, researchOn, polishOn)
-        if (plan == null) { log.add("团队协作：主管的安排看不懂，按关键词安排"); return null }
+        if (plan == null) { log.add("团队协作：主管的安排无法解析，按关键词安排"); return null }
         val line = app.fds.team.TaskBoardLogic.planLine(plan, researchOn, polishOn)
         log.add(line)
         try { TaskConsole.appendPlan(line) } catch (e: Exception) { }
@@ -1032,7 +1032,7 @@ class AgentRunner(
             .map { app.fds.team.Council.Member(it.id, it.name.substringBefore("（")) } +
             WebBrains.readySites(core.appContext).map { (id, name) -> app.fds.team.Council.Member(id, name, "web") }
         val members = app.fds.team.Council.pick(connected)
-        if (members.size < 2) { log.add("AI 议会：能用的 AI 不到两家（用钥匙接入的 + 体检通过的网页版），开不了会"); return "" }
+        if (members.size < 2) { log.add("AI 议会：能用的 AI 不到两家（用密钥接入的 + 体检通过的网页版），开不了会"); return "" }
         val backends = members.map { m ->
             if (m.kind == "web") null
             else Providers.ALL.firstOrNull { it.id == m.id }?.let { roleBackend(Team.RoleAi(it.id, it.name, "cloud", it)) }
@@ -1271,7 +1271,7 @@ class AgentRunner(
             try { TaskConsole.setStage("") } catch (e: Exception) { }
             val verdict = parseVerdict(out)
             if (verdict == null) {
-                log.add("团队协作·代码：主管的审查结果看不懂，跳过审查")
+                log.add("团队协作·代码：主管的审查结果无法解析，跳过审查")
                 return answer
             }
             if (verdict.first) {
@@ -1283,7 +1283,7 @@ class AgentRunner(
             try { TaskConsole.appendPlan("主管审查第 " + (fixes + 1) + " 轮：" + problems.size + " 个问题") } catch (e: Exception) { }
             if (fixes >= 2) {
                 log.add("团队协作·代码：返工 2 次后仍有问题，交给用户")
-                return answer + "\n\n（团队主管审查后还剩这些问题，返工 2 次没解决，需要你看一下）\n" + problems.joinToString("\n") { "• " + it }
+                return answer + "\n\n（团队主管审查后仍存在以下问题，返工 2 次未解决，请核对）\n" + problems.joinToString("\n") { "• " + it }
             }
             fixes++
             onEvent("主管审查发现 " + problems.size + " 个问题，交回执行一次改完（第 $fixes 次返工）")
@@ -1295,7 +1295,7 @@ class AgentRunner(
                 "\n\n规格（照旧遵守）：\n" + spec
             val again = try { loop.run(fixPrompt, history) } catch (e: Exception) { return answer }
             if (loop.notificationSensitive) return again
-            if (again.startsWith("连接 AI 失败") || again.startsWith("出错了") || cancelRequested) return answer
+            if (again.startsWith("连接 AI 失败") || again.startsWith("发生错误") || cancelRequested) return answer
             answer = again
         }
         return answer
@@ -1347,11 +1347,11 @@ class AgentRunner(
         val ok = app.fds.team.TaskBoardLogic.usable(plain, out)
         board = app.fds.team.TaskBoardLogic.withStage(
             board,
-            app.fds.team.Stage("润色", target.name, if (ok) "done" else "skipped", if (ok) "已整理" else "没成功，用原回复")
+            app.fds.team.Stage("润色", target.name, if (ok) "done" else "skipped", if (ok) "已整理" else "未成功，用原回复")
         ).copy(final = if (ok) out else plain)
         try { prefs.edit().putString("task_board", app.fds.team.TaskBoardLogic.toJson(board)).apply() } catch (e: Exception) { }
         if (!ok) {
-            log.add("团队协作：润色没成功，用执行角色的原回复")
+            log.add("团队协作：润色未成功，用执行角色的原回复")
             return rawAnswer
         }
         log.add("团队协作：润色完成")
@@ -1385,18 +1385,18 @@ class AgentRunner(
                 history
             )
             log.add("［方案］" + plan)
-            if (plan.startsWith("连接 AI 失败") || plan.startsWith("出错了")) return ""
+            if (plan.startsWith("连接 AI 失败") || plan.startsWith("发生错误")) return ""
             if (plan == "已停止") return null
-            val answer = core.asker.ask(plan + "\n\n按这个方案做吗？", listOf("按方案做", "我要补充", "直接改方案", "取消"))
+            val answer = core.asker.ask(plan + "\n\n是否按此方案执行？", listOf("按方案执行", "补充要求", "编辑方案", "取消"))
             when (answer) {
-                "按方案做" -> return plan
-                "直接改方案" -> {
-                    val edited = core.asker.ask("把方案改成你想要的样子（写完整的方案，AI 会直接照它做，不再重新规划）：", emptyList())
+                "按方案执行" -> return plan
+                "编辑方案" -> {
+                    val edited = core.asker.ask("请编辑完整方案，AI 将直接按此执行，不再重新规划：", emptyList())
                     if (edited.isNullOrBlank()) return null
                     return edited.trim()
                 }
-                "我要补充" -> {
-                    val more = core.asker.ask("补充一下你的要求：", emptyList())
+                "补充要求" -> {
+                    val more = core.asker.ask("请输入补充要求：", emptyList())
                     if (more.isNullOrBlank()) return null
                     extra += "\n用户补充：" + more
                 }
@@ -1427,7 +1427,7 @@ class AgentRunner(
             hiddenTools = hide,
             rolePin = taskRole ?: Principals.pinCurrent()
         )
-        return try { Emotions.parse(loop.runAuxiliary(goal, history)).first } catch (e: Exception) { "出错了，已停止" }
+        return try { Emotions.parse(loop.runAuxiliary(goal, history)).first } catch (e: Exception) { "发生错误，已停止" }
     }
 
     /** 用户在「我的 → 外观与通用 → 任务限制」里设的上限；0 或没设 = 不限制。 */
@@ -1486,7 +1486,7 @@ class AgentRunner(
             for (t in threads) t.join(maxOf(1L, end - System.currentTimeMillis()))
             // 超时的当场停下，不能在主 AI 接着做的时候它还在后面动手
             threads.forEachIndexed { i, t -> if (t.isAlive) stops[i].now() }
-            tasks.indices.joinToString("\n\n") { "【" + tasks[it].first + "】" + (results[it] ?: "（超时，已经停下，没有结果。它之前的动作可能已经生效）") }
+            tasks.indices.joinToString("\n\n") { "【" + tasks[it].first + "】" + (results[it] ?: "（超时，已停下，没有结果。它之前的动作可能已生效）") }
         }
     }
 
@@ -1517,7 +1517,7 @@ class AgentRunner(
             isCancelled = { cancelRequested || stop.stopped },
             systemPrompt = Prompts.build(core.memory, core.persona, prefs, groups = groupsFor(task)) +
                 "\n\n【帮手模式】你是主 AI 派出的帮手「" + who + "」，只完成交给你的这一件事，把结果简短（不超过 300 字）交回。" +
-                "不要派新帮手。手机屏幕同一时间只有一个帮手能用，如果提示屏幕被占用，就先做别的部分并如实说明。",
+                "不要派新帮手。手机屏幕同一时间只有一个帮手能用，如果提示屏幕被占用，就先做其他部分并如实说明。",
             hiddenTools = setOf("agent.spawn") + unusedTools(),
             screenLock = lock,
             owner = who,
@@ -1525,7 +1525,7 @@ class AgentRunner(
         )
         log.add("发给云端：" + who + " 任务 " + task.length + " 字")
         try {
-            val raw = try { loop.run(task, emptyList()) } catch (e: Exception) { "出错了，已停止" }
+            val raw = try { loop.run(task, emptyList()) } catch (e: Exception) { "发生错误，已停止" }
             return if (loop.notificationSensitive) "帮手结果包含通知，已扣留" else Emotions.parse(raw).first
         } finally {
             lock.release(who)
@@ -1537,7 +1537,7 @@ class AgentRunner(
      * 只剩读取信息、计算这类。结果通过 [onDone] 交回（可能在后台线程）。
      */
     fun runHeadless(task: String, onBegin: () -> Unit, onDone: (String) -> Unit): NotNow? {
-        if (!taskSlot.compareAndSet(false, true)) return NotNow("有别的任务正在运行", true)
+        if (!taskSlot.compareAndSet(false, true)) return NotNow("有其他任务正在运行", true)
         if (!app.fds.update.UpgradeGate.tryEnter()) {
             taskSlot.set(false)
             return NotNow("正在安装更新", true)
@@ -1552,14 +1552,14 @@ class AgentRunner(
     class NotNow(val why: String, val later: Boolean)
 
     private fun runHeadlessAdmitted(task: String, onBegin: () -> Unit, onDone: (String) -> Unit): NotNow? {
-        if (running) return NotNow("有别的任务正在运行", true)
+        if (running) return NotNow("有其他任务正在运行", true)
         val provider = Providers.byId(prefs.getString("provider", "deepseek"))
         val testModel = TaskFixture.modelFor(core.appContext.packageName) // 只在安全测试包里有，正式包永远是空
-        val key = (if (testModel != null) "test" else core.keyVault.load(Providers.slot(provider.id))) ?: return NotNow("还没有 AI 钥匙（API Key）。定时任务要用钥匙，网页版 AI 做不了", false)
+        val key = (if (testModel != null) "test" else core.keyVault.load(Providers.slot(provider.id))) ?: return NotNow("未配置 API Key。定时任务需使用 API 密钥，网页版 AI 不支持", false)
         val hit = if (prefs.getBoolean("sens_block", true)) app.fds.privacy.Router.sensitiveHit(prefs, task) else null
         if (hit != null) {
             log.add("定时任务含敏感词「$hit」，没有发给云端")
-            return NotNow("含敏感词「$hit」，为保护隐私没有发给云端 AI", false)
+            return NotNow("含敏感词「$hit」，未发送至云端 AI", false)
         }
         val modelPref = if (provider.id == "deepseek") "model" else "model_" + provider.id
         val model = prefs.getString(modelPref, provider.defaultModel)?.trim().orEmpty().ifEmpty { provider.defaultModel }
@@ -1592,7 +1592,7 @@ class AgentRunner(
         try { onBegin() } catch (e: Throwable) { running = false; core.background = false; throw e }
         log.add("发给云端（" + provider.name + "）：定时任务 " + task.length + " 字（后台，只读）")
         try {
-            val raw = try { loop.run(task, emptyList()) } catch (e: Exception) { "出错了，已停止" }
+            val raw = try { loop.run(task, emptyList()) } catch (e: Exception) { "发生错误，已停止" }
             val answer = Emotions.parse(raw).first
             if (!loop.notificationSensitive) log.add("定时任务结果：" + answer)
             onDone(if (loop.notificationSensitive) "定时任务涉及通知，未转发内容" else if (WorkflowRuns.isFailureAnswer(answer)) answer else Lines.dress(answer))
@@ -1611,11 +1611,11 @@ class AgentRunner(
             java.io.File(it, bound).takeIf { f -> f.isFile }
         }
         if (bound != null && file == null) {
-            onDone("找不到 $bound，请重新导入或换一个模型。本次没有切换到云端。")
+            onDone("未找到 $bound，请重新导入或更换模型。本次未切换至云端。")
             return false
         }
         if (!app.fds.local.LocalLlm.installed(core.appContext)) {
-            onDone("请安装与 FDS 同签名的本地模型插件。没有切换到云端。")
+            onDone("请安装与 FDS 签名一致的本地模型插件。未切换至云端。")
             return false
         }
         if (file == null) {
@@ -1624,7 +1624,7 @@ class AgentRunner(
         }
         val arch = app.fds.local.GgufInfo.architecture(file)
         if (!app.fds.local.GgufInfo.isKnownOk(arch) && !prefs.getBoolean("local_force", false)) {
-            onDone("这个模型的类型（" + (arch ?: "未知") + "）内置引擎可能不支持，强行加载可能导致闪退。建议换 Qwen2.5 / Qwen3 / Llama / Gemma 的 GGUF；想冒险尝试，可在“本地模型”页打开“仍然尝试”。")
+            onDone("这个模型的类型（" + (arch ?: "未知") + "）内置引擎可能不支持，强行加载可能导致异常退出。建议使用 Qwen2.5 / Qwen3 / Llama / Gemma 的 GGUF；如需尝试，可在「本地模型」页开启「加载未识别的模型类型」。")
             return false
         }
         loadSwitches()
@@ -1655,8 +1655,8 @@ class AgentRunner(
         checkpointBegin(task, "本地模型")
         checkNotNull(lifetime).launch {
             val answer = try {
-                onEvent("本地模型思考中…（第一次要先加载模型，会慢一些）")
-                try { TaskConsole.setWait("本地模型（手机上算，可能要几分钟）") } catch (e: Exception) { }
+                onEvent("本地模型思考中…（首次使用需加载模型，耗时较长）")
+                try { TaskConsole.setWait("本地模型（本机运算，可能需要数分钟）") } catch (e: Exception) { }
                 core.localLlm.ensureLoaded(file.absolutePath)
                 val examples = Examples.pick(task, Examples.all(core.appContext, agentId), 1)
                 val history = examples.flatMap { listOf(msg("user", it.q.take(240)), msg("assistant", it.a.take(480))) }
@@ -1666,9 +1666,9 @@ class AgentRunner(
                 MemoryTags.parse(parsed.first).also { lastTags = if (loop.notificationSensitive) emptyList() else it.second }.first
             } catch (e: Throwable) {
                 lastEmotion = null
-                "本地模型出错了：" + (e.message ?: e.javaClass.simpleName)
+                "本地模型发生错误：" + (e.message ?: e.javaClass.simpleName)
             }
-            val localFailed = answer.startsWith("本地模型出错了")
+            val localFailed = answer.startsWith("本地模型发生错误")
             checkpointEnd(keep = localFailed && !loop.notificationSensitive, why = if (localFailed && !loop.notificationSensitive) answer else "")
             approver.reset()
             if (!loop.notificationSensitive) log.add("本地模型回复：" + answer)
@@ -1701,7 +1701,7 @@ private const val WORK_INTERVIEWER =
 private const val WORK_PLANNER =
     "\n\n【工作模式·规划阶段】现在只做规划，不要操作手机屏幕。先深入思考，再逐个回答提问官的问题：" +
         "能用 web.search 查到的先查，能推断的自己推断，只有必须由用户拍板的才列进“需要你确认”。" +
-            "用户已经说清楚的（名字、步骤、发给谁）不要再问；能按常理定的写成“默认：…”，不要列进确认。" +
+            "用户已说清楚的（名字、步骤、发给谁）不要再问；能按常理定的写成“默认：…”，不要列进确认。" +
         "最后输出一份方案，总共不超过 350 字，用平实的话写，不加表情标签，格式：" +
         "【目标】一句话；【涉及应用】用到的 App，没有就写“无”；【步骤】编号，每步一句，写出用到的 App 或工具；" +
         "【需要的授权】这次要用到的权限或开关（如悬浮窗、文件访问、联网），没有就写“无”；【需要你确认】没有就写“无”；【完成标准】一句话。不要输出别的。"
@@ -1716,7 +1716,7 @@ private const val CODE_SPEC_SYSTEM =
         "用中文，条目式，不寒暄，不超过 1500 字。"
 
 private const val CODE_REVIEW_SYSTEM =
-    "你是开发团队的「主管」，现在审查「执行」AI 写出的文件。逐条对照：规范资料里的语法规则、你之前定的规格和验收标准、用户的任务。" +
+    "你是开发团队的「主管」，现在审查「执行」AI 写出的文件。逐条对照：规范资料中的语法规则、你之前定的规格和验收标准、用户的任务。" +
         "只找真正的问题（语法错误、用了规范里没有的键或写法、漏改、改错、文件不完整、前后不一致），不挑风格，拿不准的不算问题。" +
-        "只输出一个 JSON，不要别的文字：{\"pass\": true 或 false, \"problems\": [\"文件名 第几行或哪一段：问题是什么，应该怎么改\"]}。没有问题就输出 {\"pass\": true, \"problems\": []}。"
+        "只输出一个 JSON，不要其他文字：{\"pass\": true 或 false, \"problems\": [\"文件名 第几行或哪一段：问题是什么，应该怎么改\"]}。没有问题就输出 {\"pass\": true, \"problems\": []}。"
 

@@ -35,7 +35,7 @@ internal object TermLook {
     @Composable fun bg() = Color(if (LocalSkin.current.card == -1) 0xFF1C1729 else 0xFF0A0712)
     fun edge(s: Skin) = if (s.card == -1) Color(0xFF1C1729) else Color(s.line)
     fun color(kind: String) = when (kind) { "task", "ask" -> ask; "ai", "user" -> ink; "call" -> call; "err" -> err; "wait" -> wait; "done" -> live; else -> muted }
-    fun tag(kind: String) = when (kind) { "task" -> "══"; "ask" -> "→AI"; "ai" -> "AI>"; "user" -> "你>"; "call" -> "$"; "ok" -> "<"; "err" -> "!"; "wait" -> "?"; "done" -> "✓"; else -> "·" }
+    fun tag(kind: String) = when (kind) { "task" -> "══"; "ask" -> "→AI"; "ai" -> "AI>"; "user" -> "您>"; "call" -> "$"; "ok" -> "<"; "err" -> "!"; "wait" -> "?"; "done" -> "✓"; else -> "·" }
 }
 
 /** 筛选：全部 / 只看工具调用 / 只看 AI 说的话 / 只看出错。 */
@@ -135,7 +135,7 @@ fun TerminalScreen(running: () -> Boolean, embedded: Boolean = false, onBack: ()
     Column((if (embedded) Modifier.fillMaxSize() else Modifier.fillMaxSize().background(Color(s.bg)).systemBarsPadding()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SkinHead("终端", onBack) {
-            Text(if (live) "运行中" else remote?.let { it.substringBefore(" #") + " 操作中" } ?: "没有任务", Modifier.weight(1f, fill = false), style = Type.small.copy(fontWeight = FontWeight.SemiBold),
+            Text(if (live) "运行中" else remote?.let { it.substringBefore(" #") + " 操作中" } ?: "暂无任务", Modifier.weight(1f, fill = false), style = Type.small.copy(fontWeight = FontWeight.SemiBold),
                 color = Color(if (live || remote != null) s.running else s.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
             IconTap(Glyph.copy, "复制全部") {
                 copyText(context, AiTerminal.dump())
@@ -145,7 +145,7 @@ fun TerminalScreen(running: () -> Boolean, embedded: Boolean = false, onBack: ()
         SkinTabs(listOf("all" to "全部", "tools" to "工具", "ai" to "AI", "err" to "出错"), mode) { mode = it; follow = true }
         val shape = Round.card
         Box(Modifier.weight(1f).fillMaxWidth().clip(shape).background(TermLook.bg()).border(1.dp, TermLook.edge(s), shape)) {
-            if (shown.isEmpty()) Text(if (lines.isEmpty()) "还没有记录。AI 执行任务时，这里逐行显示它问了什么、用了哪个工具、得到什么结果。\n\n→AI 提问　AI> 回答　$ 使用工具　< 结果　! 出错　? 等你批准\n\n只读。关闭 FDS 后这里会清空。" else "没有符合筛选的记录。",
+            if (shown.isEmpty()) Text(if (lines.isEmpty()) "暂无记录。AI 执行任务时，此处逐行显示提问、工具调用和结果。\n\n→AI 提问　AI> 回答　$ 使用工具　< 结果　! 错误　? 等待批准\n\n只读，关闭 FDS 后清空。" else "没有符合筛选条件的记录。",
                 Modifier.padding(14.dp), style = TermLook.type, color = TermLook.muted)
             else SelectionContainer {
                 LazyColumn(state = list, contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -165,7 +165,7 @@ fun TerminalScreen(running: () -> Boolean, embedded: Boolean = false, onBack: ()
                     item { TermCursor(live || remote != null) }
                 }
             }
-            if (!follow && shown.isNotEmpty()) Text("回到最新", Modifier.align(Alignment.BottomEnd).padding(12.dp).clip(Round.button).background(Color(s.block)).clickable { follow = true }
+            if (!follow && shown.isNotEmpty()) Text("返回最新", Modifier.align(Alignment.BottomEnd).padding(12.dp).clip(Round.button).background(Color(s.block)).clickable { follow = true }
                 .heightIn(min = 44.dp).wrapContentHeight().padding(horizontal = 16.dp), style = Type.bodyStrong, color = Color.White)
         }
     }

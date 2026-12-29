@@ -20,7 +20,7 @@ internal class PluginStore(private val file: File, private val clock: () -> Long
     fun get(k: String): JsonElement = all[key(k)] ?: JsonNull
     /** 存空就是去掉。 */
     fun set(k: String, v: JsonElement) {
-        val old = all[key(k)]?.let { weigh(k, it) } ?: 0; if (v is JsonNull) { all.remove(k); size -= old } else { val more = weigh(k, v); require(size - old + more <= MAX) { "存得太多了，加起来最多 25 万字。大的内容用 fds file write 存成文件" }; all[k] = v; size += more - old }
+        val old = all[key(k)]?.let { weigh(k, it) } ?: 0; if (v is JsonNull) { all.remove(k); size -= old } else { val more = weigh(k, v); require(size - old + more <= MAX) { "存得过多，加起来最多 25 万字。大的内容用 fds file write 存成文件" }; all[k] = v; size += more - old }
         dirty = true; if (clock() - saved >= GAP) flush()
     }
     fun flush() { if (!dirty) return; val t = File(file.path + ".new"); t.writeText(JsonObject(all).toString()); check(t.renameTo(file)) { "没有存下来，手机空间可能不够" }; dirty = false; saved = clock() }

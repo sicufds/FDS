@@ -28,7 +28,7 @@ class WorkspaceRequestTool(private val context: Context, private val asker: (Str
         id = "workspace.request",
         version = 1,
         name = "申请自己的工作区",
-        description = "向用户申请一个只属于你的工作区（手机存储里的文件夹，用户看得到）。要处理的文件多或大、任务要做很久时先申请。" +
+        description = "向用户申请一个只属于你的工作区（手机存储中的文件夹，用户看得到）。要处理的文件多或大、任务要做很久时先申请。" +
             "划好后 code.*、ws.import 等工作区工具都用这个文件夹，没有容量上限；工作区外的文件用 ws.import 复制进来再改，原件不动。" +
             "name 写工作区名（如 语料微调），reason 一句大白话说用途，size_mb 估一下要多少空间。",
         inputSchema = buildJsonObject {
@@ -55,7 +55,7 @@ class WorkspaceRequestTool(private val context: Context, private val asker: (Str
     override fun execute(arguments: JsonObject): JsonObject {
         val id = Workspaces.currentId()
         Workspaces.assigned(context, id)?.let { have ->
-            return buildJsonObject { put("workspace", have); put("note", "你已经有自己的工作区了，直接用") }
+            return buildJsonObject { put("workspace", have); put("note", "你已有自己的工作区了，直接用") }
         }
         if (!app.fds.tools.files.FsGuard.hasAllFilesPermission()) throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE,
             "要在手机存储里建工作区，需要先开「所有文件访问」：用 perm.request switches=files 请用户开启")

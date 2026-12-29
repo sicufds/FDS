@@ -153,7 +153,7 @@ object RootUndo {
             }
         }
         save(context, left.asReversed())
-        return "已还原 $ok 项" + if (fail > 0) "，$fail 项没成功（需要高级权限处于可用状态，稍后再试）" else ""
+        return "已还原 $ok 项" + if (fail > 0) "，$fail 项未成功（需要高级权限处于可用状态，请稍后重试）" else ""
     }
 }
 
@@ -183,7 +183,7 @@ private fun runCmd(command: String): String {
     } catch (e: ToolException) {
         throw e
     } catch (e: Throwable) {
-        throw ToolException(ErrorCodes.EXECUTION_FAILED, "高级权限没能执行它")
+        throw ToolException(ErrorCodes.EXECUTION_FAILED, "高级权限未能执行它")
     }
 }
 
@@ -253,7 +253,7 @@ class RootDebloatTool(private val context: Context) : Tool {
         if (!Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$").matches(pkg)) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "包名不合法")
         RootGuard.packageProblem(context, pkg)?.let { throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "护栏拒绝：$it") }
         val info = try { context.packageManager.getApplicationInfo(pkg, 0) } catch (e: Exception) {
-            throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有安装这个应用")
+            throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "未安装这个应用")
         }
         if (info.flags and ApplicationInfo.FLAG_SYSTEM == 0) {
             throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "这不是预装应用，请让用户用普通方式卸载")

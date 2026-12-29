@@ -54,7 +54,7 @@ class LinkFlowTest {
         val dialer = object : LinkClient.Dialer { override fun dial(path: String, tag: String?, got: (ByteArray) -> Unit, gone: (String) -> Unit): LinkClient.Wire {
             if (!up) throw LinkClient.Offline("那台手机不在线")
             val pair = path.startsWith("/link-pair/"); if (pair) { if (path.substringAfterLast('/') != slot) throw LinkClient.Offline("配对码不对"); slot = "" }
-            else if (LinkCode.tagHash(java.util.Base64.getUrlDecoder().decode(tag)) !in tags) throw LinkClient.Offline("没有配对")
+            else if (LinkCode.tagHash(java.util.Base64.getUrlDecoder().decode(tag)) !in tags) throw LinkClient.Offline("未配对")
             val sid = LinkCode.encode(random(16)); wires[sid] = got to gone; host.frame(LinkFrame.pack(LinkFrame.OPEN, sid, byteArrayOf(if (pair) LinkFrame.PAIR else LinkFrame.DAILY)))
             return object : LinkClient.Wire { override fun send(b: ByteArray) { if (lag > 0) Thread.sleep(lag); if (wires.containsKey(sid)) host.frame(LinkFrame.pack(LinkFrame.DATA, sid, b)) }; override fun close() { if (wires.remove(sid) != null) host.frame(LinkFrame.pack(LinkFrame.CLOSE, sid)) } } } }
         val client = LinkClient(a.registry, { id -> StepCounter({ a.count[id] ?: 0 }) { a.count[id] = it } }, { a.tags[it] }, dialer, { _, _, ok -> Plain(pinA, ok) }, { "主力机" }, "N", "1.9", 35)
@@ -110,7 +110,7 @@ class LinkFlowTest {
     @Test fun stoppingReachesTheOtherPhone() {
         val w = World().apply { boot() }; val id = w.pair(); w.call(id)
         val inside = CountDownLatch(1); w.act = { _, _, s -> inside.countDown(); while (!s()) try { Thread.sleep(20) } catch (_: InterruptedException) { }; LinkHost.Done(false, "停了") }
-        val r = w.call(id) { inside.count == 0L }; assertEquals("CANCELLED", r.state); assertTrue(r.text, "可能已经生效" in r.text)
+        val r = w.call(id) { inside.count == 0L }; assertEquals("CANCELLED", r.state); assertTrue(r.text, "可能已生效" in r.text)
         w.act = { _, _, _ -> LinkHost.Done(true, "下一步") }; assertEquals("下一步", w.call(id).text)
         // 对方怎么都不停
         val free = CountDownLatch(1); w.act = { _, _, _ -> while (free.count > 0) try { free.await() } catch (_: InterruptedException) { }; LinkHost.Done(true, "") }

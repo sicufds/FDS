@@ -36,7 +36,7 @@ class DocReadTool(private val context: Context) : Tool {
         id = "doc.read", version = 1, name = "读文档",
         description = "读文档文字：docx、xlsx（一行一行，格子用制表符隔开）、pptx（按页）、txt/md/csv/json/html 等。" +
             "path：文件路径；query：只返回包含这个词的片段（长文件先用它）；offset：从第几个字开始（默认 0）；limit：最多读多少字（默认 3000，最大 8000）；" +
-            "sheet：xlsx 的第几张表（默认 1）。返回里的 next_offset 表示还有后续。PDF 逐页识别文字，一次 6 页，sheet 是起始页。内容会发给云端 AI。",
+            "sheet：xlsx 的第几张表（默认 1）。返回中的 next_offset 表示还有后续。PDF 逐页识别文字，一次 6 页，sheet 是起始页。内容会发给云端 AI。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
@@ -59,7 +59,7 @@ class DocReadTool(private val context: Context) : Tool {
 
     private fun zipText(z: ZipFile, name: String): String? {
         val e = z.getEntry(name) ?: return null
-        if (e.size > 30_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文档内部文件太大，不读")
+        if (e.size > 30_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文档内部文件过大，不读")
         return z.getInputStream(e).use { it.readBytes() }.toString(Charsets.UTF_8)
     }
 
@@ -71,7 +71,7 @@ class DocReadTool(private val context: Context) : Tool {
         val ext = f.extension.lowercase()
         // 不是文档也不是文字：按内容认格式，给出能看的部分，不直接说读不了
         if (ext !in OFFICE) { val head = Src(f).use { it.part(0, 4096) }; if (f.length() > 60_000_000 || head.any { it.toInt() == 0 } || Packs.kind(head) != null) return FileInspectTool(context).look(f, buildJsonObject { docArg(arguments, "query")?.let { put("query", it) }; docNum(arguments, "offset")?.let { put("offset", it) } }) }
-        if (f.length() > 60_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件太大（超过 60MB），不读")
+        if (f.length() > 60_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件过大（超过 60MB），不读")
         var kind = ext
         var extra: String? = null
         val text: String = when (ext) {
@@ -95,13 +95,13 @@ class DocReadTool(private val context: Context) : Tool {
             "pdf" -> {
                 val from = (docNum(arguments, "sheet") ?: 1).coerceAtLeast(1)
                 val (t, total) = try { app.fds.ProjectFileOps.pdfText(f, from - 1, 6) }
-                    catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "PDF 打不开（可能有密码或已损坏）") }
+                    catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "PDF 无法打开（可能有密码或已损坏）") }
                 if (from > total) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "这份 PDF 只有 $total 页")
                 val to = minOf(total, from + 5)
                 extra = "第 $from 到 $to 页，共 $total 页" + (if (to < total) "；接着读用 sheet=${to + 1}" else "") + "。文字由识别得到，可能有个别错字"
                 t
             }
-            "doc", "xls", "ppt" -> throw ToolException(ErrorCodes.EXECUTION_FAILED, "旧版 Office 格式读不了，请另存为 docx/xlsx/pptx")
+            "doc", "xls", "ppt" -> throw ToolException(ErrorCodes.EXECUTION_FAILED, "旧版 Office 格式无法读取，请另存为 docx/xlsx/pptx")
             else -> {
                 kind = "text"
                 val bytes = f.inputStream().use { it.readNBytes0(3_000_000) }
@@ -117,7 +117,7 @@ class DocReadTool(private val context: Context) : Tool {
                 val hits = DocText.snippets(text, query)
                 put("matches", hits.size)
                 put("snippets", JsonArray(hits.map { (pos, s) -> JsonPrimitive("@$pos: $s") }))
-                if (hits.isEmpty()) put("note", "没有找到「$query」")
+                if (hits.isEmpty()) put("note", "未找到「$query」")
             } else {
                 val off = (docNum(arguments, "offset") ?: 0).coerceIn(0, text.length)
                 val lim = (docNum(arguments, "limit") ?: 3000).coerceIn(200, 8000)
@@ -168,7 +168,7 @@ class ImageEditTool(private val context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val src = FsGuard.resolveRead(context, docArg(arguments, "path"))
         if (!src.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "图片不存在")
-        if (src.length() > 80_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片太大，不处理")
+        if (src.length() > 80_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片过大，不处理")
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(src.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这不是能读的图片")
@@ -239,7 +239,7 @@ class ImageEditTool(private val context: Context) : Tool {
         if (dest.exists()) moveToRecycle(context, dest, true)   // out 指到已有的文件：旧的先留一份在回收站
         dest.outputStream().use { toSave.compress(compress, q, it) }
         // 原图来自另一台手机时，新图也要登记；登记不了就不留
-        try { app.fds.core.cage.RemotePictures.follow(context, src, dest) } catch (e: Exception) { dest.delete(); throw ToolException(ErrorCodes.EXECUTION_FAILED, "这张图来自另一台手机，新图没能登记来源，没有保存。") }
+        try { app.fds.core.cage.RemotePictures.follow(context, src, dest) } catch (e: Exception) { dest.delete(); throw ToolException(ErrorCodes.EXECUTION_FAILED, "这张图来自另一台手机，新图未能登记来源，未保存。") }
         val root = FsGuard.root().canonicalPath
         return buildJsonObject {
             put("path", dest.canonicalPath.removePrefix(root).trimStart('/'))

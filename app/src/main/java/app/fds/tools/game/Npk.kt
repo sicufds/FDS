@@ -90,10 +90,10 @@ internal class Npk private constructor(private val f: Src, val count: Int, val f
         for ((id, d) in changes) {
             val e = entries.getOrNull(id) ?: throw Broken("包里没有第 $id 个资源")
             e.problem?.let { throw Unsupported("第 $id 个资源换不了：$it") }
-            if (d.isEmpty() || d.size > MAX_ENTRY) throw Broken("第 $id 个资源的新内容是空的或太大")
+            if (d.isEmpty() || d.size > MAX_ENTRY) throw Broken("第 $id 个资源的新内容是空的或过大")
         }
         val (zs, rs) = sums()
-        if ((zs == null || rs == null) && !keepSums) throw Unsupported("认不出这个包的校验值是怎么算的，换了内容后游戏可能不认。确定要继续就加 keep_checksums=true，旧校验值会原样留着。")
+        if ((zs == null || rs == null) && !keepSums) throw Unsupported("无法识别这个包的校验值是怎么算的，换了内容后游戏可能不认。确定要继续就加 keep_checksums=true，旧校验值会原样留着。")
         val total = f.length(); val indexLen = count.toLong() * width
         val indexLast = indexAt + indexLen + tail.size == total
         val align = entries.filter { it.stored > 0 }.fold(4096L) { a, e -> var x = a; while (x > 1 && e.offset % x != 0L) x /= 2; x }
@@ -161,7 +161,7 @@ internal class Npk private constructor(private val f: Src, val count: Int, val f
                 starts("NeoplePack_Bill") -> "这是 NeoplePack 资源包（也叫 .npk，但是另一种格式，里面是 IMG 图集），暂时不支持。"
                 starts("PK") -> "这是普通的 zip 压缩包，不是资源包。用 file.inspect 看，资源包在里面就写 inner。"
                 starts("UnityFS") -> "这是 Unity 资源包，不支持。"
-                else -> "开头不是 NXPK（是 " + head.take(4).joinToString(" ") { "%02X".format(it) } + "），认不出这个资源包。可能是整包加密，或者不是资源包。"
+                else -> "开头不是 NXPK（是 " + head.take(4).joinToString(" ") { "%02X".format(it) } + "），无法识别这个资源包。可能是整包加密，或者不是资源包。"
             }
         }
 

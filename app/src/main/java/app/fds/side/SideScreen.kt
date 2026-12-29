@@ -59,7 +59,7 @@ object SideScreen {
     @Synchronized fun open(c: Context, subject: String, name: String): Side {
         ctx = c.applicationContext; check(ctx, subject)
         sides[subject]?.let { return it }
-        if (sides.size >= 2) throw java.io.IOException("已经有两块了，先关掉一块")
+        if (sides.size >= 2) throw java.io.IOException("已有两块了，先关闭一块")
         val m = DisplayMetrics(); @Suppress("DEPRECATION") ctx.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(m)
         val w = minOf(m.widthPixels, m.heightPixels); val h = maxOf(m.widthPixels, m.heightPixels); m.widthPixels = w; m.heightPixels = h
         val id = BuiltInShell.openScreen(w, h, m.densityDpi)
@@ -78,7 +78,7 @@ object SideScreen {
 
     /** 屏幕还在不在。高级权限服务停了，系统会把屏幕一起收走。 */
     private fun check(c: Context, subject: String) { val s = sides[subject] ?: return
-        if (!BuiltInShell.ready() || c.getSystemService(DisplayManager::class.java).getDisplay(s.id) == null) { sides.remove(subject); gone[subject] = "高级权限服务停了，你自己的屏幕也跟着关了"; note() } }
+        if (!BuiltInShell.ready() || c.getSystemService(DisplayManager::class.java).getDisplay(s.id) == null) { sides.remove(subject); gone[subject] = "高级权限服务已停止，AI 的独立屏幕已关闭"; note() } }
 
     /** 要动屏幕之前问一次。返回说明 = 屏幕已经没了，这一步不能做；只说一次。 */
     fun lost(c: Context, subject: String, tool: String): String? {
@@ -90,7 +90,7 @@ object SideScreen {
     internal fun onScreen(tool: String) = tool.startsWith("screen.") && tool != "screen.wait" || tool in setOf("device.open_app", "device.open_url", "device.open_link", "user.help", "plan.run", "code.phone")
     /** 要用主屏幕、或者自己来回切应用的，不能在单独的屏幕上做。 */
     internal val MAIN_ONLY = setOf("ai_app.ask", "social.open", "social.post", "social.reply", "social.inbox", "dev.ship")
-    fun unfit(tool: String): String? = if (current() != null && tool in MAIN_ONLY) "这个工具只能在用户的屏幕上用。先用 display.own 关掉你自己的屏幕。" else null
+    fun unfit(tool: String): String? = if (current() != null && tool in MAIN_ONLY) "这个工具只能在用户的屏幕上用。先用 display.own 关闭你自己的屏幕。" else null
 
     // ---- 看 ----
 
@@ -130,11 +130,11 @@ object SideScreen {
     internal fun launch(c: Context, i: Intent): Boolean {
         val side = here.get() ?: return false
         val pkg = i.component?.packageName ?: i.`package` ?: try { c.packageManager.resolveActivity(i, 0)?.activityInfo?.packageName?.takeIf { it != "android" } } catch (_: Exception) { null }
-        if (pkg == c.packageName) no("FDS 自己不能放到你的屏幕上")
-        if (pkg != null && userHas(pkg)) no("用户正开着「${app.fds.CageRuntime.appName(c, pkg)}」，不能从他眼前搬走。先做别的，或者关掉自己的屏幕，和他商量")
-        val cmd = command(side.id, i) ?: no("这一步只能在用户的屏幕上打开，你自己的屏幕上做不了")
-        val (code, out) = try { app.fds.tools.shizuku.ShizukuShell.run(cmd) } catch (e: Exception) { no(e.message ?: "高级权限没能执行") }
-        if (code != 0 || "Error" in out || "Exception" in out) no("没能在你自己的屏幕上打开：" + out.takeLast(200))
+        if (pkg == c.packageName) no("FDS 自己不能放到您的屏幕上")
+        if (pkg != null && userHas(pkg)) no("用户正开着「${app.fds.CageRuntime.appName(c, pkg)}」，不能从他眼前搬走。先做别的，或者关闭自己的屏幕，和他商量")
+        val cmd = command(side.id, i) ?: no("这一步只能在用户的屏幕上打开，您自己的屏幕上无法执行")
+        val (code, out) = try { app.fds.tools.shizuku.ShizukuShell.run(cmd) } catch (e: Exception) { no(e.message ?: "高级权限未能执行") }
+        if (code != 0 || "Error" in out || "Exception" in out) no("未能在您自己的屏幕上打开：" + out.takeLast(200))
         BridgeForeground.invalidate(); return true
     }
     internal fun back(): Boolean = here.get()?.let { s -> try { app.fds.tools.shizuku.ShizukuShell.run("input -d ${s.id} keyevent 4").first == 0 } catch (_: Exception) { false } } ?: false
@@ -154,16 +154,16 @@ object SideScreen {
     // ---- 让用户看得见 ----
 
     private val tick: Runnable = Runnable { Thread({ val now = System.currentTimeMillis()
-        list().forEach { check(ctx, it.subject); if (now - it.used > IDLE) close(it.subject, "十分钟没有动静，你自己的屏幕已经收起来了") }
+        list().forEach { check(ctx, it.subject); if (now - it.used > IDLE) close(it.subject, "闲置十分钟，AI 的独立屏幕已收起") }
         if (any) main.postDelayed(tick, 60_000) }, "fds-side-tick").start() }
 
     private fun note() { try {
         val nm = ctx.getSystemService(NotificationManager::class.java); val s = list().firstOrNull()
         if (s == null) { nm.cancel(NOTE); return }
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "AI 自己的屏幕", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "AI 独立屏幕", NotificationManager.IMPORTANCE_LOW))
         fun go(code: Int, close: Boolean) = PendingIntent.getActivity(ctx, code, Intent(ctx, SideViewActivity::class.java).putExtra("close", close).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         nm.notify(NOTE, Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).setOnlyAlertOnce(true)
-            .setContentTitle(list().joinToString("、") { it.name } + " 在自己的屏幕上做事").setContentText("不占你的屏幕，照常用手机就行。点这里看它在做什么")
-            .setContentIntent(go(1, false)).addAction(Notification.Action.Builder(null, "关掉它的屏幕", go(2, true)).build()).build())
+            .setContentTitle(list().joinToString("、") { it.name } + " 正在独立屏幕上执行任务").setContentText("不占用您的屏幕，可正常使用手机。点击查看")
+            .setContentIntent(go(1, false)).addAction(Notification.Action.Builder(null, "关闭该屏幕", go(2, true)).build()).build())
     } catch (_: Exception) { } }
 }

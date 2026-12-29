@@ -28,7 +28,7 @@ internal fun StarterDownload(files: List<java.io.File>, importing: Boolean, done
         if (now != null) app.fds.net.DownloadRow(now)
         else OutlinedButton(enabled = !importing, modifier = Modifier.fillMaxWidth(), onClick = { StarterModel.start(context, model) }) { Text(model.label) }
     }
-    Text("来自 Hugging Face · 建议使用 Wi-Fi。在后台下载，可以离开这一页；中断后会接着下。", style = MaterialTheme.typography.bodySmall)
+    Text("来自 Hugging Face，建议使用 Wi-Fi。后台下载，可离开本页；中断后自动续传。", style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -46,14 +46,14 @@ internal fun LearningDialog(agent: String, model: String, llm: LocalLlm, close: 
     AlertDialog(properties = TypedDialog, onDismissRequest = { if (!busy) close() }, title = { Text("回答偏好") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("仅用于此智能体和 $model · 已训练 $count 次", style = MaterialTheme.typography.bodySmall)
-            Text("输入常问的问题，点一种喜欢的回答方式。手机会学习类似问题的偏好，不保存原问题，不修改 GGUF 底模。")
+            Text("输入常用问题并选择偏好的回答方式。FDS 在本机学习类似问题的偏好，不保存原问题，不修改 GGUF 底模。")
             if (!available) {
-                Text("训练需要本地模型插件 1.0.2 或以上。安装后请重新打开此页。")
+                Text("训练需要本地模型插件 1.0.2 或以上版本。安装后请重新打开本页。")
                 LocalPluginCard()
             } else {
                 OutlinedTextField(question, { question = it.take(512); msg = "" }, enabled = !busy,
-                    label = { Text("例如，怎么安装插件？") }, maxLines = 4)
-                if (question.isNotBlank()) Text("当前预测 · " + (profile.preview(question) ?: "还没有明显偏好"))
+                    label = { Text("例如：如何安装插件？") }, maxLines = 4)
+                if (question.isNotBlank()) Text("当前预测 · " + (profile.preview(question) ?: "暂无明显偏好"))
                 StyleFeatures.labels.chunked(2).forEachIndexed { row, labels ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         labels.forEachIndexed { col, label ->
@@ -66,7 +66,7 @@ internal fun LearningDialog(agent: String, model: String, llm: LocalLlm, close: 
                                             withContext(Dispatchers.IO) { profile.train(llm, question, row * 2 + col) }
                                             count = profile.count
                                             enabled = true
-                                            msg = "已学习「$label」，可以换一个问题试试"
+                                            msg = "已学习「$label」，可输入其他问题验证"
                                         } catch (_: Exception) { msg = "训练未完成，请检查插件或稍后重试" }
                                         finally { busy = false }
                                     }
@@ -79,10 +79,10 @@ internal fun LearningDialog(agent: String, model: String, llm: LocalLlm, close: 
             if (msg.isNotBlank()) Text(msg, color = MaterialTheme.colorScheme.primary)
             if (count > 0) {
                 Row {
-                    Text("本地回答使用偏好", Modifier.weight(1f))
+                    Text("在本地回答中使用偏好", Modifier.weight(1f))
                     Switch(checked = enabled, enabled = !busy, onCheckedChange = { enabled = it; profile.enable(it) })
                 }
-                if (confirm) Text("清除后无法恢复，只影响此智能体的当前模型。")
+                if (confirm) Text("清除后无法恢复，仅影响该智能体的当前模型。")
                 TextButton(enabled = !busy, onClick = {
                     if (confirm) {
                         profile.reset()

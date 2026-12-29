@@ -38,15 +38,15 @@ object CloudAccount {
 
     /** 纯逻辑：服务器返回的错误用人话说。 */
     fun explain(r: Reply?): String {
-        if (r == null || r.status == 0) return "连不上账号服务：可能是网络问题，或者服务还没上线。稍后再试。"
+        if (r == null || r.status == 0) return "无法连接账号服务：可能是网络问题，或者服务尚未上线。请稍后重试。"
         val code = r.json?.optString("error") ?: ""
         return when {
-            r.status == 429 || code == "rate_limited" -> "这个网络一小时内注册太多次了，过一会儿再试。"
-            code == "not_human" -> "人机验证没通过，再试一次。"
-            r.status == 401 -> "恢复码不对，或这个账号已经注销了。"
-            r.status == 404 && code == "verify_not_configured" -> "账号服务的人机验证还没配好。"
-            r.status >= 500 -> "账号服务出了点问题（" + r.status + "），稍后再试。"
-            else -> "没成功（" + r.status + (if (code.isNotEmpty()) " " + code else "") + "）。"
+            r.status == 429 || code == "rate_limited" -> "这个网络一小时内注册过多次了，过一会儿再试。"
+            code == "not_human" -> "人机验证没通过，重试。"
+            r.status == 401 -> "恢复码不对，或这个账号已注销了。"
+            r.status == 404 && code == "verify_not_configured" -> "账号服务的人机验证尚未配好。"
+            r.status >= 500 -> "账号服务出了点问题（" + r.status + "），请稍后重试。"
+            else -> "未成功（" + r.status + (if (code.isNotEmpty()) " " + code else "") + "）。"
         }
     }
 
@@ -129,7 +129,7 @@ object CloudAccount {
 
     /** 注销：服务器上删掉这个账号的一切，再忘掉本机的恢复码。 */
     fun deleteAccount(c: Context): String? {
-        val code = savedCode(c) ?: return "还没登录。"
+        val code = savedCode(c) ?: return "尚未登录。"
         val r = call(c, "DELETE", "/v1/me", auth = code)
         if (r.status == 200 || r.status == 401) { forget(c); return null }
         return explain(r)

@@ -77,8 +77,8 @@ object WorkflowRuns {
         return t.isEmpty() || t == "已停止" || FAILED.any { t.startsWith(it) } || HALTED.containsMatchIn(t) || Lines.isTrouble(t) || Lines.isStopped(t)
     }
     /** FDS 自己给出的「没做成」。改这些话的时候这里也要改。 */
-    private val FAILED = listOf("出错了", "连接 AI 失败", "已有任务在运行", "网页 AI 没有回复", "已停止。", "已停止：", "任务已停止", "任务授权不可用", "任务中途结束", "正在安装更新，",
-        "已取消：", "好的，先不做", "这次没做成", "执行到一半出错了", "这份方案没有做完", "你没有批准这份", "没能拿到执行授权", "清单在批准后变了", "（AI 没有返回内容）")
+    private val FAILED = listOf("发生错误", "连接 AI 失败", "已有任务在运行", "网页 AI 未响应", "已停止。", "已停止：", "任务已停止", "任务授权不可用", "任务中止", "正在安装更新，",
+        "已取消：", "好的，先不做", "这次未完成", "执行到一半发生错误", "该方案未完成", "您未批准该", "未能拿到执行授权", "清单在批准后发生变化", "（AI 未返回内容）")
     private val HALTED = Regex("^(已经做了.{1,20}，你选择不继续|做了 \\d+ 条后停下)")
 
     /** 存成文件的内容：标题、时间、每一步结果、汇总。 */
@@ -86,14 +86,14 @@ object WorkflowRuns {
         val sb = StringBuilder()
         sb.append("《").append(r.name).append("》工作流结果\n")
         sb.append("时间：").append(whenText).append('\n')
-        sb.append("状态：").append(if (r.ok) "完成" else "没做完").append("\n\n步骤\n")
+        sb.append("状态：").append(if (r.ok) "完成" else "未完成").append("\n\n步骤\n")
         r.steps.forEachIndexed { i, s ->
             val icon = when (s.status) { "done" -> "✅"; "failed" -> "❌"; "skipped" -> "⏭"; else -> "⚪" }
             sb.append(i + 1).append(". ").append(icon).append(' ').append(s.text)
             if (s.note.isNotBlank()) sb.append(" — ").append(s.note)
             sb.append('\n')
         }
-        sb.append("\n汇总\n").append(r.summary.ifBlank { "（没有汇总内容）" }).append('\n')
+        sb.append("\n汇总\n").append(r.summary.ifBlank { "（无汇总内容）" }).append('\n')
         return sb.toString()
     }
 
@@ -253,8 +253,8 @@ object WorkflowRuns {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val tap = PendingIntent.getActivity(c, 7, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val doneCount = r.steps.count { it.status == "done" }
-            val head = if (r.ok) "工作流《${r.name}》完成（$doneCount/${r.steps.size} 步）" else "工作流《${r.name}》没做完"
-            val body = r.summary.ifBlank { "没有汇总内容，打开 FDS 看详情。" } + (if (r.file.isNotEmpty()) "\n\n已存到：" + r.file else "")
+            val head = if (r.ok) "工作流《${r.name}》完成（$doneCount/${r.steps.size} 步）" else "工作流《${r.name}》未完成"
+            val body = r.summary.ifBlank { "无汇总内容，请打开 FDS 查看详情。" } + (if (r.file.isNotEmpty()) "\n\n已保存至：" + r.file else "")
             val n = Notification.Builder(c, CHANNEL)
                 .setContentTitle(head)
                 .setContentText(body.take(80))

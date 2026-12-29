@@ -16,7 +16,7 @@ object CommandLine {
     const val MAX_CHARS = 200_000
 
     fun split(raw: String): List<Line> {
-        if (raw.length > MAX_CHARS) throw CommandError("命令太长（超过 $MAX_CHARS 字）。大文件分几次写。")
+        if (raw.length > MAX_CHARS) throw CommandError("命令过长（超过 $MAX_CHARS 字）。大文件分几次写。")
         val s = raw.replace("\r\n", "\n"); val out = ArrayList<Line>(); var words = ArrayList<Word>(); var body: String? = null
         val cur = StringBuilder(); var has = false; var bare = false; var i = 0
         // 等着换行后读正文的结束标记
@@ -45,7 +45,7 @@ object CommandLine {
                 c == '\'' || c == '"' -> {
                     var j = i + 1
                     while (true) {
-                        if (j >= s.length) throw CommandError("引号没有配对：从 ${s.substring(i, minOf(s.length, i + 20))} 开始的 $c 缺少另一半。")
+                        if (j >= s.length) throw CommandError("引号未配对：从 ${s.substring(i, minOf(s.length, i + 20))} 开始的 $c 缺少另一半。")
                         val d = s[j]
                         if (d == c) break
                         if (c == '"' && d == '\\' && j + 1 < s.length && s[j + 1] in "\"\\$`") { cur.append(s[j + 1]); j += 2; continue }

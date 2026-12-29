@@ -65,24 +65,24 @@ object AppWatcher {
             cat == "video" && stayed >= (if (late) 15 else 25) * MIN -> {
                 key = "video"; cooldown = 40 * MIN
                 reaction = AppReaction(
-                    if (late) listOf("还在刷呀……都这么晚了，眼睛要抗议了哦。", "再刷下去就要天亮啦，放下手机好不好？")
-                    else listOf("刷了好一会儿了呢，起来动一动、看看远处吧。", "视频好看是好看……不过该歇歇眼睛啦。"),
+                    if (late) listOf("使用时间较长，且已是深夜，建议休息。", "已是深夜，建议停止使用并休息。")
+                    else listOf("已连续使用较长时间，建议休息片刻。", "已连续使用较长时间，建议让眼睛休息。"),
                     if (late) AssistantEmotion.WORRIED else AssistantEmotion.TSUNDERE,
-                    "用户刷视频类应用已经连续约 " + (stayed / MIN) + " 分钟" + (if (late) "，而且已经很晚了" else "") + "，你想提醒他休息一下。"
+                    "用户刷视频类应用已连续约 " + (stayed / MIN) + " 分钟" + (if (late) "，而且已很晚了" else "") + "，你想提醒他休息一下。"
                 )
             }
             cat == "game" && stayed >= 40 * MIN -> {
                 key = "game"; cooldown = 45 * MIN
                 reaction = AppReaction(
-                    listOf("玩了挺久了，喝口水、活动一下手指吧。", "加油～不过也别忘了休息，输赢都不急在这一会儿。"),
+                    listOf("游戏时间较长，建议适当休息。", "游戏时间较长，建议适当休息。"),
                     AssistantEmotion.PROUD,
-                    "用户在玩游戏，已经约 " + (stayed / MIN) + " 分钟，你想给他加油并提醒别太累。"
+                    "用户在玩游戏，已约 " + (stayed / MIN) + " 分钟，你想给他加油并提醒别太累。"
                 )
             }
             cat == "work" && stayed >= 1 * MIN -> {
                 key = "work"; cooldown = 120 * MIN
                 reaction = AppReaction(
-                    listOf("开始工作啦？我给你倒杯咖啡～加油！", "专注模式开启。累了就叫我。"),
+                    listOf("已进入工作应用，可随时使用 AI 协助。", "已进入工作应用，可随时使用 AI 协助。"),
                     AssistantEmotion.HAPPY,
                     "用户刚打开工作类软件，你想鼓励他。"
                 )
@@ -90,7 +90,7 @@ object AppWatcher {
             cat == "food" && late && stayed >= 3 * MIN -> {
                 key = "food"; cooldown = 30 * MIN
                 reaction = AppReaction(
-                    listOf("这么晚还在看吃的呀？明天体重秤会抗议的哦……", "夜宵诱惑很大对不对？要不要忍一忍，明天再吃？"),
+                    listOf("已是深夜，请合理安排饮食。", "已是深夜，请合理安排饮食。"),
                     AssistantEmotion.SURPRISED,
                     "用户深夜在看外卖，你想俏皮地劝他别吃夜宵。"
                 )

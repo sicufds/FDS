@@ -57,22 +57,22 @@ fun CloudAccountCard() {
     fun bg(work: () -> Unit) { busy = true; msg = ""; Thread { try { work() } finally { ui.post { busy = false; tick++ } } }.start() }
 
     FdsCard {
-        TitleHint("FDS 账号", "不要手机号、邮箱和密码。注册后你会拿到一串 20 位的「恢复码」，它就是你的账号：换手机时输入它就能登回来。服务器不存它的原文，丢了谁也找不回。不登录也能照常用 FDS 的全部功能。")
+        TitleHint("FDS 账号", "无需手机号、邮箱和密码。注册后将获得 20 位「恢复码」作为账号凭据，更换设备时用于登录。服务器不保存原文，遗失后无法找回。不登录也可使用 FDS 的全部功能。")
         if (logged) {
             Text("✓ 已登录 · 账号 " + CloudAccount.userId(context).take(8), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             if (showCode) {
                 val code = CloudAccount.savedCode(context) ?: ""
                 SelectionContainer { Text(code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium) }
-                Text("别发给任何人，包括自称客服的人。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text("请勿向任何人提供恢复码，包括自称客服的人员。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 TextButton(onClick = {
                     if (showCode) showCode = false
                     else if (app.fds.account.AppLock.available(context)) app.fds.account.AppLock.prompt(context, "查看恢复码", { showCode = true }, { msg = it })
                     else showCode = true
-                }) { Text(if (showCode) "藏起恢复码" else "看恢复码") }
+                }) { Text(if (showCode) "隐藏恢复码" else "查看恢复码") }
                 if (showCode) TextButton(onClick = { copyText(context, CloudAccount.savedCode(context) ?: ""); copied = true }) { Text(if (copied) "已复制" else "复制") }
-                TextButton(onClick = { CloudAccount.forget(context); showCode = false; msg = "已退出。账号还在，用恢复码随时能登回来。"; tick++ }) { Text("退出登录") }
+                TextButton(onClick = { CloudAccount.forget(context); showCode = false; msg = "已退出登录。账号仍保留，可使用恢复码重新登录。"; tick++ }) { Text("退出登录") }
                 TextButton(onClick = { askDelete = true }) { Text("注销账号", color = MaterialTheme.colorScheme.error) }
             }
         } else {
@@ -89,8 +89,8 @@ fun CloudAccountCard() {
                             }
                         }
                     }
-                }) { Text(if (busy) "稍等…" else "注册新账号") }
-                TextButton(enabled = !busy, onClick = { loginOpen = true; loginText = "" }) { Text("用恢复码登录") }
+                }) { Text(if (busy) "请稍候…" else "注册新账号") }
+                TextButton(enabled = !busy, onClick = { loginOpen = true; loginText = "" }) { Text("使用恢复码登录") }
             }
         }
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
@@ -100,16 +100,16 @@ fun CloudAccountCard() {
     newCode?.let { code ->
         AlertDialog(
             onDismissRequest = { },
-            title = { Text("这是你的恢复码") },
+            title = { Text("您的恢复码") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SelectionContainer { Text(code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleLarge) }
-                    Text("它就是你的账号。换手机、重装 FDS 时要用它登录。服务器不存原文，丢了就找不回了。\n\n建议：复制后存进密码管理器，或抄在纸上。这台手机上已经加密存好，以后在这里还能再看。",
+                    Text("恢复码是您的账号凭据，更换设备或重装 FDS 时用于登录。服务器不保存原文，遗失后无法找回。\n\n建议保存至密码管理器或抄录在纸上。本机已加密保存，可在此处再次查看。",
                         style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { copyText(context, code); saved = true }) { Text(if (saved) "已复制 ✓" else "复制恢复码") }
                 }
             },
-            confirmButton = { TextButton(onClick = { newCode = null; msg = "欢迎！账号已经登录。"; tick++ }) { Text("我已经存好了") } }
+            confirmButton = { TextButton(onClick = { newCode = null; msg = "注册成功，已登录。"; tick++ }) { Text("已妥善保存") } }
         )
     }
 
@@ -117,12 +117,12 @@ fun CloudAccountCard() {
         AlertDialog(
             properties = TypedDialog,
             onDismissRequest = { if (!busy) loginOpen = false },
-            title = { Text("用恢复码登录") },
+            title = { Text("使用恢复码登录") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = loginText, onValueChange = { loginText = it.take(40) }, singleLine = true,
                         label = { Text("XXXX-XXXX-XXXX-XXXX-XXXX") }, modifier = Modifier.fillMaxWidth())
-                    Text("不分大小写，短横和空格可有可无。", style = MaterialTheme.typography.bodySmall)
+                    Text("不区分大小写，短横线和空格可省略。", style = MaterialTheme.typography.bodySmall)
                     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -131,9 +131,9 @@ fun CloudAccountCard() {
                     val t = loginText
                     bg {
                         val why = CloudAccount.login(context, t)
-                        ui.post { if (why == null) { loginOpen = false; msg = "登录了。" } else msg = why }
+                        ui.post { if (why == null) { loginOpen = false; msg = "登录成功。" } else msg = why }
                     }
-                }) { Text(if (busy) "稍等…" else "登录") }
+                }) { Text(if (busy) "请稍候…" else "登录") }
             },
             dismissButton = { TextButton(onClick = { loginOpen = false; msg = "" }) { Text("取消") } }
         )
@@ -143,14 +143,14 @@ fun CloudAccountCard() {
         AlertDialog(
             onDismissRequest = { if (!busy) askDelete = false },
             title = { Text("注销账号？") },
-            text = { Text("服务器上这个账号的一切都会删掉，恢复码也作废，不能撤回。手机上的 FDS 数据（记忆、项目、文件）不受影响。") },
+            text = { Text("服务器上该账号的全部数据将删除，恢复码同时作废，此操作无法撤销。本机的 FDS 数据（记忆、项目、文件）不受影响。") },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
                     bg {
                         val why = CloudAccount.deleteAccount(context)
                         ui.post { askDelete = false; msg = why ?: "账号已注销。" }
                     }
-                }) { Text("确定注销", color = MaterialTheme.colorScheme.error) }
+                }) { Text("确认注销", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { askDelete = false }) { Text("取消") } }
         )
@@ -193,7 +193,7 @@ fun VerifyDialog(url: String, onResult: (Int, String) -> Unit, onCancel: () -> U
                     loadUrl(url)
                 }
             })
-            Text("验证由 Cloudflare 提供，通常自动完成，偶尔要点一下。", style = MaterialTheme.typography.bodySmall)
+            Text("验证由 Cloudflare 提供，通常自动完成，少数情况需手动点击。", style = MaterialTheme.typography.bodySmall)
         }
     }
 }

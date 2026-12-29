@@ -84,7 +84,7 @@ class FloatingBallService : Service(), AssistantHost {
                     val r = AppWatcher.tick()
                     if (r != null) {
                         val core = (application as FdsApp).core
-                        val call = core.persona.callUser.trim().let { if (it.isEmpty() || it == "你") "" else "$it，" }
+                        val call = core.persona.callUser.trim().let { if (it.isEmpty() || it == "您") "" else "$it，" }
                         val fixed = call + r.lines[Random.nextInt(r.lines.size)]
                         speak(r.scene, fixed, r.emotion, 12_000, true)
                     }
@@ -146,7 +146,7 @@ class FloatingBallService : Service(), AssistantHost {
         if (level == null) return
         ui.postDelayed({
             if (!isRunning && !Talk.quiet(this)) {
-                showBubble("我们的关系更近一步啦～现在是 Lv.$level！", 6_000)
+                showBubble("当前等级：Lv.$level", 6_000)
                 skin?.onEmotion(AssistantEmotion.HAPPY)
             }
         }, delayMs)
@@ -292,7 +292,7 @@ class FloatingBallService : Service(), AssistantHost {
             return
         }
         val edit = EditText(this)
-        edit.hint = "想让 AI 做什么？"
+        edit.hint = "请输入任务内容"
         edit.setTextColor(ViewLook.text())
         edit.setHintTextColor(ViewLook.hint())
         edit.minLines = 2
@@ -318,7 +318,7 @@ class FloatingBallService : Service(), AssistantHost {
         val workTip = TextView(this)
         workTip.setTextColor(ViewLook.hint())
         workTip.textSize = 12f
-        workTip.text = "工作模式：先想清楚、列方案给你确认，再动手。会更消耗 token"
+        workTip.text = "工作模式：先制定方案并经您确认后执行，token 消耗较高"
         val work = ViewLook.button(this)
         work.minWidth = 0; work.minimumWidth = 0; work.textSize = 13f
         fun refreshWork() {
@@ -369,7 +369,7 @@ class FloatingBallService : Service(), AssistantHost {
         )
 
         val baton = ViewLook.button(this)
-        baton.text = "我做到一半，你接着做"
+        baton.text = "我已完成一部分，请继续"
         baton.setOnClickListener { submit(Baton.take(edit.text.toString())) }
         box.addView(baton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         if (app.fds.plugin.Plugins.all(this).isNotEmpty()) {
@@ -421,7 +421,7 @@ class FloatingBallService : Service(), AssistantHost {
         localVoice = true
         localStop = false
         skin?.onState(AssistantState.LISTENING, null)
-        showBubble("我在听…说完会自动执行", 0)
+        showBubble("正在聆听…说完后自动执行", 0)
         Thread {
             var text = ""
             var err: String? = null
@@ -443,7 +443,7 @@ class FloatingBallService : Service(), AssistantHost {
                     showBubble(err, 6000)
                     skin?.onState(AssistantState.IDLE, null)
                 } else if (text.isBlank()) {
-                    showBubble("没听清，再长按一次试试", 5000)
+                    showBubble("未识别到语音，请长按重试", 5000)
                     skin?.onState(AssistantState.IDLE, null)
                 } else {
                     showBubble("听到：$text", 0)
@@ -476,7 +476,7 @@ class FloatingBallService : Service(), AssistantHost {
         if (!prefs.getBoolean("voice", false) ||
             checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
         ) {
-            showBubble("语音输入还没开：请在 FDS 主屏打开“语音输入”开关", 6000)
+            showBubble("语音输入未开启，请在 FDS 中开启「语音输入」", 6000)
             return
         }
         if (app.fds.voice.LocalAsr.isReady(this)) {
@@ -484,7 +484,7 @@ class FloatingBallService : Service(), AssistantHost {
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            showBubble("这台手机没有可用的语音识别服务，请先用输入框键盘上的麦克风", 8000)
+            showBubble("本机没有可用的语音识别服务，请使用输入法的麦克风", 8000)
             return
         }
         val r = try {
@@ -496,7 +496,7 @@ class FloatingBallService : Service(), AssistantHost {
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                showBubble("我在听…说完会自动执行", 0)
+                showBubble("正在聆听…说完后自动执行", 0)
             }
 
             override fun onBeginningOfSpeech() {}
@@ -514,7 +514,7 @@ class FloatingBallService : Service(), AssistantHost {
                 val t = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 ui.post { stopVoice() }
                 if (t.isNullOrBlank()) {
-                    showBubble("没听清，再长按一次试试", 5000)
+                    showBubble("未识别到语音，请长按重试", 5000)
                     skin?.onState(AssistantState.IDLE, null)
                 } else {
                     showBubble("听到：$t", 0)
@@ -537,12 +537,12 @@ class FloatingBallService : Service(), AssistantHost {
                 ui.post { stopVoice() }
                 val text = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                        "没听清，再长按一次试试"
+                        "未识别到语音，请长按重试"
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "没有麦克风权限"
-                    12, 13 -> "这台手机的系统语音识别不支持中文，已为你打开输入框，请点键盘上的🎤说话"
+                    12, 13 -> "本机系统语音识别不支持中文，已打开输入框，请使用输入法的麦克风"
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                        "语音识别需要联网，但网络不通"
-                    else -> "语音识别出错了（代码 $error）"
+                        "语音识别需要联网，当前网络不可用"
+                    else -> "语音识别失败（代码 $error）"
                 }
                 showBubble(text, 6000)
                 skin?.onState(AssistantState.IDLE, null)
@@ -577,7 +577,7 @@ class FloatingBallService : Service(), AssistantHost {
         title.textSize = 16f
 
         val edit = EditText(this)
-        edit.hint = "想补充什么？写完点“补充”"
+        edit.hint = "请输入补充内容，完成后点击「补充」"
         edit.setTextColor(ViewLook.text())
         edit.setHintTextColor(ViewLook.hint())
         edit.minLines = 1
@@ -594,7 +594,7 @@ class FloatingBallService : Service(), AssistantHost {
             if (t.isNotEmpty()) {
                 runner.supplement(t)
                 edit.setText("")
-                showBubble("收到，下一步会看到你的补充。", 4_000)
+                showBubble("已收到，将在下一步生效。", 4_000)
                 hidePanel()
             }
         }
@@ -604,7 +604,7 @@ class FloatingBallService : Service(), AssistantHost {
         pause.setOnClickListener {
             runner.paused = !runner.paused
             refreshPause()
-            showBubble(if (runner.paused) "已暂停，做完手上这一步就停下。" else "继续啦。", 4_000)
+            showBubble(if (runner.paused) "即将暂停，当前步骤完成后停止。" else "已继续。", 4_000)
         }
         val stop = ViewLook.button(this)
         stop.text = "停止"
@@ -757,7 +757,7 @@ class FloatingBallService : Service(), AssistantHost {
         view.maxLines = 6
         view.ellipsize = TextUtils.TruncateAt.END
         view.scrollTo(0, 0)
-        view.text = if (text.length > 70) text + "\n（点一下看全部，长按复制）" else text
+        view.text = if (text.length > 70) text + "\n（点击查看全部，长按复制）" else text
         view.visibility = View.VISIBLE
         ui.removeCallbacks(hideBubbleTask)
         if (hideAfterMs > 0) ui.postDelayed(hideBubbleTask, hideAfterMs)

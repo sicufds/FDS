@@ -57,7 +57,7 @@ object Recipes {
     /** 估算：一共省了多少 token，写成“约 1.6 万”这种。 */
     fun savedText(uses: Int): String {
         val t = uses.toLong() * SAVED_PER_USE
-        return if (t <= 0) "还没省" else if (t < 10000) "约 " + t + " token" else "约 " + String.format(java.util.Locale.US, "%.1f", t / 10000.0) + " 万 token"
+        return if (t <= 0) "暂无节省" else if (t < 10000) "约 " + t + " token" else "约 " + String.format(java.util.Locale.US, "%.1f", t / 10000.0) + " 万 token"
     }
 
     /** 可以照着重做的动作。 */
@@ -208,15 +208,15 @@ fun RecipesPanel() {
     var on by remember { mutableStateOf(Recipes.on(c)) }
     var list by remember { mutableStateOf(Recipes.all(c)) }
     PanelTitle("配方")
-    Text("做成功一次的手机操作，FDS 会记下每一步。下次你说同样的话，FDS 先照着做，不用问 AI，几乎不花 token；哪一步对不上，就从那里交给 AI 接着做。每一步照常要你允许、照常拦截发送。",
+    Text("手机操作成功后，FDS 会记录每一步。再次执行相同任务时直接按记录操作，几乎不消耗 token；无法匹配时由 AI 从该步继续。每一步仍需授权，发送操作照常拦截。",
         style = MaterialTheme.typography.bodySmall)
-    SwitchRow("用配方（做过的事照着做）", on) {
+    SwitchRow("启用配方", on) {
         on = it
         p.edit().putBoolean(Recipes.KEY_ON, it).apply()
     }
-    if (list.isEmpty()) Text("还没有配方。让 AI 做成一件点手机的事（比如打开计算器算个数），就会自动存一个。",
+    if (list.isEmpty()) Text("暂无配方。AI 成功完成一次手机操作后将自动生成。",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    else Text("一共照做了 " + list.sumOf { it.uses } + " 次，" + Recipes.savedText(list.sumOf { it.uses }) + "（估算）。连续 2 次对不上的会自动停用。",
+    else Text("累计执行 " + list.sumOf { it.uses } + " 次，" + Recipes.savedText(list.sumOf { it.uses }) + "（估算）。连续 2 次匹配失败将自动停用。",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     var open by remember { mutableStateOf("") }
     var renaming by remember { mutableStateOf("") }
@@ -228,24 +228,24 @@ fun RecipesPanel() {
                     Column(Modifier.weight(1f)) {
                         Text((if (r.off) "⏸ " else "") + r.label.take(40), style = MaterialTheme.typography.bodyMedium,
                             color = if (r.off) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                        Text(r.steps.size.toString() + " 步 · 照做过 " + r.uses + " 次 · " + Recipes.savedText(r.uses) +
-                            (if (r.off) " · 已停用" else if (r.fails > 0) " · 上次对不上" else ""),
+                        Text(r.steps.size.toString() + " 步 · 已执行 " + r.uses + " 次 · " + Recipes.savedText(r.uses) +
+                            (if (r.off) " · 已停用" else if (r.fails > 0) " · 上次匹配失败" else ""),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                     Text(if (open == r.goal) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (open == r.goal) {
-                    if (r.name.isNotBlank()) Text("原话：" + r.goal, style = MaterialTheme.typography.bodySmall)
+                    if (r.name.isNotBlank()) Text("原始指令：" + r.goal, style = MaterialTheme.typography.bodySmall)
                     for ((i, st) in r.steps.withIndex()) Text((i + 1).toString() + ". " + Recipes.describe(st.first, st.second), style = MaterialTheme.typography.bodySmall)
                     if (renaming == r.goal) {
                         androidx.compose.material3.OutlinedTextField(value = nameDraft, onValueChange = { nameDraft = it.take(40) }, singleLine = true,
-                            label = { Text("名字（只是显示用，不影响匹配）") }, modifier = Modifier.fillMaxWidth())
+                            label = { Text("名称（仅用于显示，不影响匹配）") }, modifier = Modifier.fillMaxWidth())
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        if (renaming == r.goal) TextButton(onClick = { Recipes.rename(c, r.goal, nameDraft); renaming = ""; list = Recipes.all(c) }) { Text("保存名字") }
-                        else TextButton(onClick = { renaming = r.goal; nameDraft = r.name }) { Text("改名") }
+                        if (renaming == r.goal) TextButton(onClick = { Recipes.rename(c, r.goal, nameDraft); renaming = ""; list = Recipes.all(c) }) { Text("保存名称") }
+                        else TextButton(onClick = { renaming = r.goal; nameDraft = r.name }) { Text("重命名") }
                         TextButton(onClick = { Recipes.setOff(c, r.goal, !r.off); list = Recipes.all(c) }) { Text(if (r.off) "重新启用" else "停用") }
-                        TextButton(onClick = { Recipes.delete(c, r.goal); open = ""; list = Recipes.all(c) }) { Text("删掉", color = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { Recipes.delete(c, r.goal); open = ""; list = Recipes.all(c) }) { Text("删除", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }

@@ -28,14 +28,14 @@ import kotlinx.serialization.json.put
 object PersonalPerms {
     fun contacts(c: Context) = c.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     fun calendar(c: Context) = c.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
-    const val NEED_HINT = "还没有授权。请让用户在 FDS 的“工具”页点“授权通讯录和日程”。"
+    const val NEED_HINT = "尚未授权。请让用户在 FDS 的“工具”页点击“授权通讯录和日程”。"
 }
 
 /** contacts.find：按名字查联系人和电话（只读，每次都要用户批准）。 */
 class ContactsFindTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "contacts.find", version = 1, name = "查联系人",
-        description = "按名字（部分即可）查通讯录里的联系人和电话号码，最多 10 个。用来“给某某打电话/发短信”前先查号码。每次都需要用户确认。",
+        description = "按名字（部分即可）查通讯录中的联系人和电话号码，最多 10 个。用来“给某某打电话/发短信”前先查号码。每次都需要用户确认。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject { put("name", buildJsonObject { put("type", "string"); put("maxLength", 50) }) })

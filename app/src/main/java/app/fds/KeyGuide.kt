@@ -20,7 +20,7 @@ private fun openLink(c: Context, url: String) {
     try {
         c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: Exception) {
-        android.widget.Toast.makeText(c, "打不开浏览器，请手动搜索：" + url.removePrefix("https://"), android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(c, "无法打开浏览器，请手动搜索：" + url.removePrefix("https://"), android.widget.Toast.LENGTH_LONG).show()
     }
 }
 
@@ -29,16 +29,16 @@ private fun openLink(c: Context, url: String) {
 fun KeyGuideStarter() {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("还没有钥匙（API Key）？先免费的：智谱 GLM-4.7-Flash 可以免费调用，手机号注册、不用绑卡。想要更强的再换 DeepSeek 等付费的。", style = MaterialTheme.typography.bodySmall)
+        Text("没有 API Key？推荐先使用免费服务：智谱 GLM-4.7-Flash 可免费调用，手机号注册，无需绑卡。如需更强能力，可使用 DeepSeek 等付费服务。", style = MaterialTheme.typography.bodySmall)
         for (id in listOf("zhipu", "siliconflow", "deepseek", "kimi", "qwen", "openai", "gemini", "anthropic")) {
             val l = Providers.links(id) ?: continue
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(Providers.byId(id).name.substringBefore("（") + (if (id == "zhipu") "（免费）" else ""), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = { openLink(context, l.site) }) { Text("注册") }
                 if (l.topUp != null) TextButton(onClick = { openLink(context, l.topUp) }) { Text("充值") }
-                TextButton(onClick = { openLink(context, l.keys) }) { Text("拿 Key") }
+                TextButton(onClick = { openLink(context, l.keys) }) { Text("获取 Key") }
             }
         }
-        Text("拿到 Key 后点下面“去设置模型”，选对应服务商并粘贴。", style = MaterialTheme.typography.bodySmall)
+        Text("获取 Key 后点击「前往设置模型」，选择对应服务商并粘贴。", style = MaterialTheme.typography.bodySmall)
     }
 }

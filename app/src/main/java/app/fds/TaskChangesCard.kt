@@ -20,7 +20,7 @@ object TaskChanges {
     fun summary(ts: List<UndoStore.Task>): String {
         val files = ts.flatMap { it.changes }.map { it.path }.distinct()
         val bytes = ts.flatMap { it.changes }.sumOf { it.size }
-        return "这次改了 " + files.size + " 个文件 · 备份 " + StorageUsage.human(bytes)
+        return "本次改动 " + files.size + " 个文件 · 备份 " + StorageUsage.human(bytes)
     }
 }
 
@@ -51,12 +51,12 @@ fun TaskChangesCard(fromMs: Long, toMs: Long, by: String) {
     }
     if (ask) AlertDialog(
         onDismissRequest = { ask = false },
-        title = { Text("撤回这次的全部改动？") },
-        text = { Text("文件回到任务开始前的样子，新建的文件会删掉。如果之后你自己又改过，会停下来提醒你。") },
+        title = { Text("撤回本次的全部改动？") },
+        text = { Text("文件将恢复至任务开始前的状态，新建的文件将被删除。如文件此后被您修改，将停止并提示。") },
         confirmButton = { TextButton(onClick = {
             ask = false
             val st = try { app.fds.tools.device.PythonUndo.store(ctx) } catch (e: Throwable) { null }
-            msg = if (st == null) "没打开备份" else ts.joinToString("；") { t -> try { st.undo(t.id, null) } catch (e: Throwable) { "没撤回成：" + (e.message ?: "") } }
+            msg = if (st == null) "备份功能未开启" else ts.joinToString("；") { t -> try { st.undo(t.id, null) } catch (e: Throwable) { "撤回失败：" + (e.message ?: "") } }
             key++
         }) { Text("撤回") } },
         dismissButton = { TextButton(onClick = { ask = false }) { Text("取消") } })

@@ -40,7 +40,7 @@ internal object AccessRequest {
             val raw = list(key)
             if (raw.size > 20) return null to "$key 一次最多 20 个"
             // 智能体常常只知道应用的名字。能在手机上唯一对应到一个应用就用它，否则说清楚，不拿不存在的应用去问用户
-            val ok = raw.map { if (kind == Kind.APP && findApp != null) findApp(it) ?: return null to "手机上没有找到唯一对应的应用：${it.take(60)}。先用 device.list_apps 查包名，再申请一次" else it }
+            val ok = raw.map { if (kind == Kind.APP && findApp != null) findApp(it) ?: return null to "手机上未找到唯一对应的应用：${it.take(60)}。先用 device.list_apps 查包名，再申请一次" else it }
                 .map { CageTarget.normal(kind, it) ?: return null to "$key 里有写法不对的一项：${it.take(60).ifEmpty { "（空）" }}" }
             if (kind == Kind.APP) ok.firstOrNull { ScreenPrivacy.isMoneyApp(it) || ScreenPrivacy.settingsPackage(it) || it.startsWith("app.fds.") }
                 ?.let { return null to "不能申请这个应用：$it" }
@@ -75,7 +75,7 @@ internal object AccessRequest {
         val record = CageAccess.enforcementRecord(c, subject) ?: return Outcome(false, "权限记录无法读取，不能申请。请用户在权限管理中检查。")
         val current = CageAccess.effective(c, subject)
         ask.problem(record, current, CageAccess.snapshot(c, subject).blocked, CageAccess.declined(c))?.let { return Outcome(false, "没有弹窗：$it") }
-        if (ask.longTerm && refused[holder] == true) return Outcome(false, "用户在这次任务里已经拒绝过长期权限，不要再申请。需要时逐步操作，由用户逐次确认。")
+        if (ask.longTerm && refused[holder] == true) return Outcome(false, "用户在这次任务里已拒绝过长期权限，不要再申请。需要时逐步操作，由用户逐次确认。")
         val generation = CageAccess.generation(subject)
         val external = Principals.remote(subject)
         val here = if (external) "本次连接" else "本次任务"
@@ -95,12 +95,12 @@ internal object AccessRequest {
                     (if (external) "。" else "。本次任务先放行上面列出的内容，任务结束后生效。") + "下一步需要你本人确认。"))
         if (picked == ApprovalCard.DENY) {
             if (ask.longTerm) refused[holder] = true
-            return Outcome(false, "用户没有同意（或 60 秒没回应）。不要再申请，请逐步操作或直接问用户。")
+            return Outcome(false, "用户未同意（或 60 秒没回应）。不要再申请，请逐步操作或直接问用户。")
         }
-        if (!live()) return Outcome(false, "任务或连接已结束，没有授权。")
+        if (!live()) return Outcome(false, "任务或连接已结束，未授权。")
         fun task() = CageRuntime.allowTask(c, subject, holder, ask.taskGrants(), generation)
         if (!ask.longTerm || picked == ApprovalCard.ALLOW_CHECKED)
-            return if (task()) Outcome(true, if (ask.longTerm) "用户没有给长期权限，只同意${here}使用列出的内容；${here}结束就失效，下次还会询问。告诉用户时照实说，不要说长期权限已生效。" else "用户只授权了$here：列出的内容可以直接用，其余仍会询问。") else Outcome(false, "权限刚刚被改动，没有授权。")
+            return if (task()) Outcome(true, if (ask.longTerm) "用户没有给长期权限，只同意${here}使用列出的内容；${here}结束就失效，下次还会询问。告诉用户时照实说，不要说长期权限已生效。" else "用户只授权了$here：列出的内容可以直接用，其余仍会询问。") else Outcome(false, "权限刚被改动，未授权。")
 
         val answer = CompletableFuture<Pair<Boolean, String>>()
         // 0 等确认，1 用户已确认，2 不等了。等不到结果时已经告诉智能体没有保存，之后再点确认也不能生效
@@ -108,9 +108,9 @@ internal object AccessRequest {
         CageAccess.saveFromRequest(c, subject, name, ask, generation,
             if (external) null else { act -> later[holder] = act }, { live() && turn.compareAndSet(0, 1) }) { ok, msg -> answer.complete(ok to msg) }
         val (ok, msg) = try { answer.get(125, TimeUnit.SECONDS) } catch (_: Exception) {
-            if (turn.compareAndSet(0, 2)) false to "用户没有完成确认"
+            if (turn.compareAndSet(0, 2)) false to "用户未完成确认"
             else try { answer.get(10, TimeUnit.SECONDS) } catch (_: Exception) { false to "确认的结果不明，请用户在权限管理中查看" } }
-        if (!ok) { refused[holder] = true; return Outcome(false, "长期权限没有保存：$msg。不要再申请，请逐步操作或直接问用户。") }
+        if (!ok) { refused[holder] = true; return Outcome(false, "长期权限未保存：$msg。不要再申请，请逐步操作或直接问用户。") }
         if (external) return Outcome(true, "用户已同意长期权限，现在生效。")
         task()
         return Outcome(true, "用户已同意长期权限，任务结束后生效。本次任务内，列出的内容可以直接用，其余仍会询问。")

@@ -136,7 +136,7 @@ class SpecReadTool(private val context: Context) : Tool {
             }
             return buildJsonObject {
                 put("name", name); put("total_chars", text.length)
-                put("matches", if (sb.isEmpty()) "没有找到含这些词的内容" else sb.toString())
+                put("matches", if (sb.isEmpty()) "未找到含这些词的内容" else sb.toString())
             }
         }
         val off = ((arguments["offset"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0).coerceIn(0, text.length)
@@ -152,7 +152,7 @@ class SpecReadTool(private val context: Context) : Tool {
 class SpecSaveTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "spec.save", version = 1, name = "存规范卡",
-        description = "把一份说明存成规范卡（同名会覆盖）。内容来源二选一：text（直接给文字，只适合短的）或 from（编程工作区里的文件路径，比如用户分享到收集箱的说明文档：先 ws.import / inbox.read 拿到文字，或直接用 files/inbox/xxx.txt）。最多 " +
+        description = "把一份说明存成规范卡（同名会覆盖）。内容来源二选一：text（直接给文字，只适合短的）或 from（编程工作区中的文件路径，比如用户分享到收集箱的说明文档：先 ws.import / inbox.read 拿到文字，或直接用 files/inbox/xxx.txt）。最多 " +
             SpecCards.MAX_CARDS + " 张，每张最多 " + SpecCards.MAX_CHARS + " 字。",
         inputSchema = sSchema(sProps("name" to sStr(30), "text" to sStr(20_000), "from" to sStr(120)), "name"),
         risk = RiskLevel.LOW, requiredCapabilities = emptySet(),
@@ -170,14 +170,14 @@ class SpecSaveTool(private val context: Context) : Tool {
             from.isNotEmpty() -> {
                 val src = CodeWorkspace.resolve(context, from)
                 if (!src.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "工作区里没有 $from")
-                if (src.length() > 3_000_000) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "这个文件太大，不适合做规范卡")
+                if (src.length() > 3_000_000) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "这个文件过大，不适合做规范卡")
                 src.readText()
             }
             else -> throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "要给 text 或 from")
         }
         if (body.isBlank()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "内容是空的")
         SpecCards.refresh(context)
-        if (!f.exists() && SpecCards.names.size >= SpecCards.MAX_CARDS) throw ToolException(ErrorCodes.EXECUTION_FAILED, "规范卡太多了（最多 ${SpecCards.MAX_CARDS} 张）")
+        if (!f.exists() && SpecCards.names.size >= SpecCards.MAX_CARDS) throw ToolException(ErrorCodes.EXECUTION_FAILED, "规范卡过多（最多 ${SpecCards.MAX_CARDS} 张）")
         val cut = body.length > SpecCards.MAX_CHARS
         f.writeText(body.take(SpecCards.MAX_CHARS))
         SpecCards.refresh(context)

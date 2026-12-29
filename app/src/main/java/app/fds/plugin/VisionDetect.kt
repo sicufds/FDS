@@ -39,7 +39,7 @@ internal object VisionDetect {
             val (l, t, r, b) = a.map { it!! }; if (r <= l || b <= t) VisionBatch.arg("area 是空的"); if (l < bounds.left || t < bounds.top || r > bounds.right || b > bounds.bottom) VisionBatch.arg("area 超出了画面 [${bounds.left}, ${bounds.top}, ${bounds.right}, ${bounds.bottom}]"); Frame.Area(l, t, r, b) }
         val x = inputs.singleOrNull() ?: format("detect 只支持一个输入的模型，这个有 ${inputs.size} 个。请用 m.run"); val d = x.shape
         if (x.type != "float32" && x.type != "float16" || d.size != 4 || d[0] > 1 || d[1] != 3L) format("模型要的输入是 ${x.type} ${d.toList()}，detect 只支持 [1, 3, 高, 宽] 的小数。请用 m.run")
-        fun side(fixed: Long, k: String): Int { val want = int(k, 1..SIDE, 0); if (fixed < 1) return if (want > 0) want else 640; if (fixed > SIDE) format("模型的输入太大：${d.toList()}"); if (want > 0 && want.toLong() != fixed) VisionBatch.arg("$k 写了 $want，但模型固定是 $fixed。不用写"); return fixed.toInt() }
+        fun side(fixed: Long, k: String): Int { val want = int(k, 1..SIDE, 0); if (fixed < 1) return if (want > 0) want else 640; if (fixed > SIDE) format("模型的输入过大：${d.toList()}"); if (want > 0 && want.toLong() != fixed) VisionBatch.arg("$k 写了 $want，但模型固定是 $fixed。不用写"); return fixed.toInt() }
         val names = outputs.map { it.name }; val out = if (has("output")) (o["output"] as? JsonPrimitive)?.contentOrNull?.takeIf { it in names } ?: VisionBatch.arg("模型没有这个 output。它有：" + names.joinToString("、")) else names.singleOrNull() ?: VisionBatch.arg("模型有几个输出，用 output 写明要哪个：" + names.joinToString("、"))
         val r = (o["range"] as? JsonArray)?.map { num(it) }; if (has("range") && (r == null || r.size != 2 || r.any { it == null || it !in -1e4..1e4 })) VisionBatch.arg("range 写成 [0, 1] 这样两个数")
         return Options(area, x, out, side(d[3], "width"), side(d[2], "height"), word("head", listOf("class", "objectness", "xyxy")) ?: "class", word("layout", listOf("BCN", "BNC")), if (has("classes")) int("classes", 1..CLASSES, 1) else null,
@@ -75,7 +75,7 @@ internal object VisionDetect {
         val flat = when { o.layout != null -> o.layout == "BNC"; want != null && shape[1] == want.toLong() && shape[2] != want.toLong() -> false; want != null -> true; else -> shape[2] < shape[1] }
         val k = (if (flat) shape[2] else shape[1]).toInt(); val n = (if (flat) shape[1] else shape[2]).toInt(); val classes = if (o.head == "xyxy") o.classes ?: CLASSES else k - extra
         if (want != null && k != want || classes !in 1..CLASSES) format("输出「${out.name}」的形状是 $shape，和写的 head、classes 对不上" + if (want != null) "，应该有一边是 $want" else "")
-        if (n > ROWS || k.toLong() * n * 4 > BYTES) throw VisionError("LIMIT", "输出太大：$shape"); if (out.data.size.toLong() != k.toLong() * n * 4) format("输出的长度和形状 $shape 对不上")
+        if (n > ROWS || k.toLong() * n * 4 > BYTES) throw VisionError("LIMIT", "输出过大：$shape"); if (out.data.size.toLong() != k.toLong() * n * 4) format("输出的长度和形状 $shape 对不上")
         val v = FloatArray(k * n).also { ByteBuffer.wrap(out.data).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it) }; stopped()
         val best = FloatArray(n) { Float.NEGATIVE_INFINITY }; val kind = IntArray(n); fun at(f: Int, i: Int) = if (flat) v[i * k + f] else v[f * n + i]
         if (o.head == "xyxy") for (i in 0 until n) { best[i] = at(4, i); val c = at(5, i); kind[i] = if (c >= 0 && c < classes && c == Math.rint(c.toDouble()).toFloat()) c.toInt() else -1 }

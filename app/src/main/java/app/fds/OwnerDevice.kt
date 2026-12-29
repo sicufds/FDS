@@ -30,29 +30,29 @@ internal object OwnerDevice {
     fun active(c: Context) = CageAccess.deviceOwner(c)
     fun ready() = ShizukuShell.ready()
     /** 刚点完确认时，自动操作还停着，等一下再试。 */
-    private fun sh(command: String): String { repeat(30) { val (code, out) = ShizukuShell.run(command); if (code != -1) return out; Thread.sleep(100) }; throw java.io.IOException("高级权限现在用不了") }
+    private fun sh(command: String): String { repeat(30) { val (code, out) = ShizukuShell.run(command); if (code != -1) return out; Thread.sleep(100) }; throw java.io.IOException("高级权限当前不可用") }
 
     /** 设之前要先解决的事；空 = 可以设。要在后台线程调用。 */
     fun blockers(): List<String> = blockers(sh("dumpsys account"), sh("pm list users"))
     fun blockers(accounts: String, users: String): List<String> = buildList {
         val types = Regex("Account \\{name=.*, type=([A-Za-z0-9._-]+)\\}").findAll(accounts).map { it.groupValues[1] }.distinct().toList()
         val n = Regex("Accounts: (\\d+)").findAll(accounts).sumOf { it.groupValues[1].toInt() }
-        if (n > 0) add("还登录着 $n 个账号" + (if (types.isEmpty()) "" else "（${types.take(6).joinToString("、")}）") + "。到系统「设置 → 账号」里全部退出，删不掉的要卸载对应的应用")
+        if (n > 0) add("仍有 $n 个账号未退出" + (if (types.isEmpty()) "" else "（${types.take(6).joinToString("、")}）") + "。请在系统「设置 → 账号」中全部退出，无法删除的账号需卸载对应应用")
         val u = Regex("UserInfo\\{").findAll(users).count()
-        if (u > 1) add("还有应用分身、第二空间或其他用户。到系统设置里关掉")
+        if (u > 1) add("存在应用分身、第二空间或其他用户，请在系统设置中关闭")
     }
 
     fun enable(c: Context): String {
-        if (active(c)) return "已经是专用设备"
-        val out = try { blockers().let { if (it.isNotEmpty()) return "还不能设：" + it.joinToString("；") }; sh("dpm set-device-owner ${c.packageName}/${OwnerReceiver::class.java.name}") } catch (e: Exception) { return "没有设成：" + (e.message ?: e.javaClass.simpleName).take(150) }
-        return if (active(c)) "已设为专用设备。现在可以在「权限管理」里给智能体选 DPM 级" else "系统没有同意：" + out.lines().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(200)
+        if (active(c)) return "已是专用设备"
+        val out = try { blockers().let { if (it.isNotEmpty()) return "无法设置：" + it.joinToString("；") }; sh("dpm set-device-owner ${c.packageName}/${OwnerReceiver::class.java.name}") } catch (e: Exception) { return "设置失败：" + (e.message ?: e.javaClass.simpleName).take(150) }
+        return if (active(c)) "已设为专用设备，可在「权限管理」中为智能体选择 DPM 级" else "系统拒绝：" + out.lines().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(200)
     }
 
     /** 只有设备所有者自己能退出，不需要高级权限。 */
     @Suppress("DEPRECATION")
     fun exit(c: Context): String {
-        try { c.getSystemService(DevicePolicyManager::class.java).clearDeviceOwnerApp(c.packageName) } catch (e: Exception) { return "没有退出：" + (e.message ?: e.javaClass.simpleName).take(150) }
-        return if (active(c)) "没有退出，系统仍把 FDS 当作设备所有者" else "已退出，手机恢复成普通设备。DPM 级的智能体已降回原来的级别"
+        try { c.getSystemService(DevicePolicyManager::class.java).clearDeviceOwnerApp(c.packageName) } catch (e: Exception) { return "退出失败：" + (e.message ?: e.javaClass.simpleName).take(150) }
+        return if (active(c)) "退出失败，系统仍将 FDS 视为设备所有者" else "已退出，手机恢复为普通设备。DPM 级智能体已恢复原级别"
     }
 }
 
@@ -62,19 +62,19 @@ internal fun OwnerSection() {
     val c = LocalContext.current; var on by remember { mutableStateOf(OwnerDevice.active(c)) }
     var said by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }; var clear by remember { mutableStateOf(false) }
     val small = MaterialTheme.typography.bodySmall; val dim = MaterialTheme.colorScheme.onSurfaceVariant
-    fun work(job: () -> String) { busy = true; said = "请稍候…"; Thread { val r = try { job() } catch (e: Exception) { "没有完成：" + (e.message ?: e.javaClass.simpleName).take(150) }
+    fun work(job: () -> String) { busy = true; said = "请稍候…"; Thread { val r = try { job() } catch (e: Exception) { "操作失败：" + (e.message ?: e.javaClass.simpleName).take(150) }
         android.os.Handler(android.os.Looper.getMainLooper()).post { said = r; busy = false; on = OwnerDevice.active(c) } }.start() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("专用设备（只适合备用机）", style = MaterialTheme.typography.titleSmall)
+        Text("专用设备（仅适用于备用机）", style = MaterialTheme.typography.titleSmall)
         if (on) {
-            Text("当前状态：✓ 这台手机是专用设备")
-            Text("想卸载 FDS，要先在这里退出。", style = small, color = dim)
-            TextButton(enabled = !busy, onClick = { SensitiveConfirm.request(c, "退出专用设备", "手机恢复成普通设备，DPM 级的智能体降回原来的级别。以后想再设，要重新满足条件。", { OwnerDevice.exit(c) }, { said = it; on = OwnerDevice.active(c) }) }) { Text("退出专用设备") }
+            Text("当前状态：✓ 本机为专用设备")
+            Text("卸载 FDS 前需先在此处退出。", style = small, color = dim)
+            TextButton(enabled = !busy, onClick = { SensitiveConfirm.request(c, "退出专用设备", "手机将恢复为普通设备，DPM 级智能体恢复原级别。再次设置需重新满足条件。", { OwnerDevice.exit(c) }, { said = it; on = OwnerDevice.active(c) }) }) { Text("退出专用设备") }
         } else {
-            Text("把一台不放个人东西的手机整个交给 AI。设好以后，权限管理里才能选 DPM 级。条件：上面的高级权限正在运行，手机没有登录任何账号，没有应用分身。", style = small, color = dim)
-            TextButton(enabled = !busy, onClick = { clear = false; if (!OwnerDevice.ready()) said = "先在上面启动高级权限，三种任选一种" else work { OwnerDevice.blockers().let { b -> clear = b.isEmpty(); if (b.isEmpty()) "这台手机可以设" else "还不能设：\n" + b.joinToString("\n") { "· $it" } } } }) { Text("检查这台手机能不能设") }
+            Text("适用于不存放个人数据、完全由 AI 使用的手机。设置后可在权限管理中选择 DPM 级。条件：上方的高级权限正在运行，手机未登录任何账号，且没有应用分身。", style = small, color = dim)
+            TextButton(enabled = !busy, onClick = { clear = false; if (!OwnerDevice.ready()) said = "请先启动上方的高级权限，三种方式任选其一" else work { OwnerDevice.blockers().let { b -> clear = b.isEmpty(); if (b.isEmpty()) "本机符合条件" else "无法设置：\n" + b.joinToString("\n") { "· $it" } } } }) { Text("检查本机是否符合条件") }
             if (clear) TextButton(enabled = !busy, onClick = { SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "设为专用设备",
-                "FDS 会成为这台手机的设备所有者。\n· 之后不能直接卸载 FDS，要先在这个页面退出\n· 以后登录账号仍然可以，但不建议登录银行和支付\n· 哪个智能体能用 DPM 级，仍由你在权限管理里选；选了以后，它停用应用、改系统设置、开关网络都不再问你\n\n随时可以在这个页面退出，不用恢复出厂。", { "" }, { r -> if (r.isEmpty()) work { OwnerDevice.enable(c) } else said = r }) }) { Text("设为专用设备") }
+                "FDS 将成为本机的设备所有者。\n· 设置后无法直接卸载 FDS，需先在本页退出\n· 仍可登录账号，但不建议登录银行和支付账号\n· DPM 级仍由您在权限管理中授予；授予后，该智能体停用应用、修改系统设置、控制网络时不再请求确认\n\n可随时在本页退出，无需恢复出厂设置。", { "" }, { r -> if (r.isEmpty()) work { OwnerDevice.enable(c) } else said = r }) }) { Text("设为专用设备") }
         }
         if (said.isNotEmpty()) Text(said, style = small)
     }

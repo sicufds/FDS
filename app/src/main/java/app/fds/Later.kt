@@ -49,8 +49,8 @@ object Later {
     /** 能不能再定一个；不能时返回原因。 */
     fun refuse(pending: Int, usedToday: Int, minutes: Int): String? = when {
         minutes !in 1..720 -> "minutes 要在 1 到 720 之间（最长 12 小时后）"
-        pending >= MAX_PENDING -> "已经约了 $MAX_PENDING 个“回来接着做”，先等它们做完"
-        usedToday >= MAX_PER_DAY -> "今天已经约了 $MAX_PER_DAY 次，明天再约"
+        pending >= MAX_PENDING -> "已约了 $MAX_PENDING 个“回来接着做”，先等它们做完"
+        usedToday >= MAX_PER_DAY -> "今天已约了 $MAX_PER_DAY 次，明天再约"
         else -> null
     }
 
@@ -132,15 +132,15 @@ object Later {
     fun fire(c: Context, id: Int): Boolean {
         val app = c.applicationContext as? FdsApp ?: return false
         val item = list(c).firstOrNull { it.id == id } ?: return false
-        var why = "AI 一直在忙"
+        var why = "AI 持续忙碌"
         if (!app.runner.running && app.runner.comeBack(goal(item, System.currentTimeMillis()), item.far) { why = it }) {
             put(c, id, null)
-            notify(c, item, "AI 回来接着做了")
+            notify(c, item, "AI 已恢复执行任务")
             try { app.log.add("【回来接着做】" + item.note) } catch (e: Exception) { }
             return true
         }
         if (item.tries >= 5) {
-            cancel(c, id); notify(c, item, "没能回来接着做：" + why.take(60))
+            cancel(c, id); notify(c, item, "未能恢复执行：" + why.take(60))
             try { app.log.add("【回来接着做】没接上，放弃了（" + why.take(60) + "）：" + item.note) } catch (e: Exception) { }
         } else {
             val next = Item(item.id, System.currentTimeMillis() + 3 * 60_000L, item.note, item.goal, item.tries + 1, item.far)
@@ -152,7 +152,7 @@ object Later {
     private fun notify(c: Context, item: Item, title: String) {
         try {
             val nm = c.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel("fds_later", "AI 回来接着做", NotificationManager.IMPORTANCE_DEFAULT))
+            nm.createNotificationChannel(NotificationChannel("fds_later", "AI 延时任务", NotificationManager.IMPORTANCE_DEFAULT))
             val tap = PendingIntent.getActivity(c, 7460, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
             nm.notify(7460 + item.id % 50, Notification.Builder(c, "fds_later")
                 .setContentTitle(title)
@@ -168,9 +168,9 @@ class LaterTool(context: Context) : Tool {
     private val appContext = context.applicationContext
 
     override val descriptor = ToolDescriptor(
-        id = "task.later", version = 1, name = "过一会儿回来接着做",
-        description = "要等很久的事（下载、生成、构建、等别人回复）不用干等：约 minutes 分钟后（1~720）回来接着做，note 写清回来要做什么、看什么。" +
-            "到点 FDS 会发通知并让你接着做（可以操作手机）。只适用于 FDS 手机里的 AI；通过连接接入的外部 AI 请用自己平台的定时功能。约好后就结束这次任务，告诉用户几点回来。同时最多 3 个，每天最多 10 次；夜里会挪到早上 7:30。",
+        id = "task.later", version = 1, name = "延时继续执行",
+        description = "要等很久的事（下载、生成、构建、等他人回复）不用干等：约 minutes 分钟后（1~720）回来接着做，note 写清回来要做什么、看什么。" +
+            "到点 FDS 会发通知并让你接着做（可以操作手机）。只适用于 FDS 手机中的 AI；通过连接接入的外部 AI 请用自己平台的定时功能。约好后就结束这次任务，告诉用户几点回来。同时最多 3 个，每天最多 10 次；夜里会挪到早上 7:30。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
@@ -188,7 +188,7 @@ class LaterTool(context: Context) : Tool {
     )
 
     override fun describeAction(arguments: JsonObject): String =
-        "约好 " + ((arguments["minutes"] as? JsonPrimitive)?.contentOrNull ?: "?") + " 分钟后回来：" + ((arguments["note"] as? JsonPrimitive)?.contentOrNull ?: "")
+        "已安排在 " + ((arguments["minutes"] as? JsonPrimitive)?.contentOrNull ?: "?") + " 分钟后继续：" + ((arguments["note"] as? JsonPrimitive)?.contentOrNull ?: "")
 
     override fun execute(arguments: JsonObject): JsonObject {
         val minutes = (arguments["minutes"] as? JsonPrimitive)?.intOrNull ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "缺少 minutes")
@@ -196,7 +196,7 @@ class LaterTool(context: Context) : Tool {
         if (note.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "note 要写清回来做什么")
         // 外部 AI（通过连接调用）：FDS 叫不醒它，到点醒来的会是手机里的 AI。别让它以为能自己回来。
         if (RemoteCaller.active) throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
-            "task.later 只能叫醒 FDS 手机里的 AI，叫不醒通过连接接入的你。请用你自己平台的定时/稍后提醒功能；没有的话，如实告诉用户到时需要他来叫你。")
+            "task.later 只能叫醒 FDS 手机中的 AI，叫不醒通过连接接入的你。请用你自己平台的定时/稍后提醒功能；没有的话，如实告诉用户到时需要他来叫你。")
         val goal = (appContext as? FdsApp)?.runner?.currentGoal.orEmpty().removePrefix(Later.TAG)
         val item = Later.schedule(appContext, minutes, note, goal, (appContext as? FdsApp)?.runner?.far != false)
         return buildJsonObject {

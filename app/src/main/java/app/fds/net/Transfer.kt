@@ -43,16 +43,16 @@ internal object Transfer {
                 if (m.groupValues[1].toLong() != have) throw IOException("网站接着下的位置不对")
                 from = have; total = m.groupValues[3].toLongOrNull() ?: if (length >= 0) have + length else 0L
             } else { from = 0; total = length.coerceAtLeast(0) }
-            if (total > cap || from > cap) throw Fatal("文件比预计的大，没有下载")
+            if (total > cap || from > cap) throw Fatal("文件比预计的大，未下载")
             val need = if (total > 0) total - from else 0L
             // 从头下时，旧的半截会被换掉，那部分空间能用
-            if (need > room() + (have - from)) throw Fatal("手机空间不够，还要 ${human(need)}")
+            if (need > room() + (have - from)) throw Fatal("手机空间不足，还要 ${human(need)}")
             s.tag = c.getHeaderField("ETag")?.takeIf { it.startsWith("\"") } ?: c.getHeaderField("Last-Modified").orEmpty(); s.total = total
             var done = from; on(done)
             RandomAccessFile(part, "rw").use { out -> out.setLength(from); out.seek(from)
                 val b = ByteArray(128 * 1024)
                 c.inputStream.use { i -> while (true) { if (stop()) throw Stopped(); val n = i.read(b); if (n < 0) break
-                    if (done + n > cap) throw Fatal("文件比预计的大，没有下载")
+                    if (done + n > cap) throw Fatal("文件比预计的大，未下载")
                     out.write(b, 0, n); done += n; on(done) } } }
             if (total > 0 && done != total) throw IOException("连接断了")
             s.total = done

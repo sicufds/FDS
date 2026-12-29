@@ -56,26 +56,26 @@ object Knowledge {
     internal fun add(to: File, temp: File, name: String, stopped: () -> Boolean = { false }, open: () -> java.io.InputStream?): Added {
         fun no(why: String) = Added(name, Got.FAILED, why)
         val ext = name.substringAfterLast('.', "").lowercase(); val office = ext in OFFICE_EXT
-        if (ext !in TEXT_EXT && !office) return no("暂时只收文字文件（txt、md、csv、json、html 等）和 Word / Excel / PPT。PDF 可以先让 AI 转成 txt。")
+        if (ext !in TEXT_EXT && !office) return no("仅支持文本文件（txt、md、csv、json、html 等）和 Word / Excel / PPT。PDF 可先由 AI 转为 txt。")
         var tmp: File? = null
         return try {
-            val raw = (open() ?: return no("读不了这个文件")).use { readUpTo(it, stopped = stopped) } ?: return no("单份最大 2MB，这份太大了，可以拆成几份")
+            val raw = (open() ?: return no("无法读取这个文件")).use { readUpTo(it, stopped = stopped) } ?: return no("单份上限 2 MB，请拆分后添加")
             // 1.9.212：Word / Excel / PPT 抽出文字存成 .txt（原文件不存）
-            val bytes = if (!office) app.fds.tools.files.DocText.decode(raw).toByteArray() else officeText(ext, raw).also { if (it.isBlank()) return no("这个文件里没读到文字") }.toByteArray()
-            if (bytes.size > 2 * MAX_FILE) return no("里面的文字太多了，可以拆成几份")
+            val bytes = if (!office) app.fds.tools.files.DocText.decode(raw).toByteArray() else officeText(ext, raw).also { if (it.isBlank()) return no("该文件中未识别到文字") }.toByteArray()
+            if (bytes.size > 2 * MAX_FILE) return no("文字数量过多，请拆分后添加")
             // 先完整写到一边，再换名放进来：写到一半断了，已有的资料不受影响
             val t = File.createTempFile("kb-", null, temp); tmp = t; t.writeBytes(bytes)
             if (stopped()) throw java.util.concurrent.CancellationException()
             synchronized(this) {
                 val have = to.listFiles().orEmpty().filter { it.isFile }
                 have.firstOrNull { it.length() == bytes.size.toLong() && it.readBytes().contentEquals(bytes) }?.let { return Added(it.name, Got.SAME) }
-                if (have.size >= MAX_FILES) return no("资料已经有 $MAX_FILES 份了，先删掉一些")
+                if (have.size >= MAX_FILES) return no("资料数量已达上限（$MAX_FILES 份），请先删除部分资料")
                 val plain = nameFor(name, office) { false }; val names = have.map { it.name.lowercase() }.toSet()
                 val dst = nameFor(name, office) { it.lowercase() in names }
-                if (!t.renameTo(File(to, dst))) return no("没能存下来，看看手机空间够不够")
+                if (!t.renameTo(File(to, dst))) return no("保存失败，请检查手机存储空间")
                 Added(dst, if (dst == plain) Got.NEW else Got.RENAMED)
             }
-        } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Throwable) { no("读不了这个文件") } finally { tmp?.delete() }
+        } catch (e: java.util.concurrent.CancellationException) { throw e } catch (e: Throwable) { no("无法读取这个文件") } finally { tmp?.delete() }
     }
 
     fun delete(c: Context, agent: String, name: String) { File(dir(c, agent), name).takeIf { it.parentFile == dir(c, agent) }?.delete() }

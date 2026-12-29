@@ -32,7 +32,7 @@ internal object PageFiles {
     fun keep(c: Context, o: Offer, piece: (Int, Int) -> ByteArray): Pair<String, Long> {
         if (o.size > 300L shl 20) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这个文件有 ${human(o.size)}，网页自己拼出来的最多存 300 MB")
         return write(c, o) { out -> var n = 0L; var k = 0; while (n < o.size) { if (Thread.currentThread().isInterrupted) throw ToolException(ErrorCodes.EXECUTION_FAILED, "已停止"); val b = piece(k++, PIECE); if (b.isEmpty()) break; out.write(b); n += b.size }
-            if (n != o.size) throw ToolException(ErrorCodes.EXECUTION_FAILED, "只收到 ${human(n)}，应该有 ${human(o.size)}，没有保存"); n } }
+            if (n != o.size) throw ToolException(ErrorCodes.EXECUTION_FAILED, "只收到 ${human(n)}，应该有 ${human(o.size)}，未保存"); n } }
     /** 写进「下载/FDS」：写完整了才让别的应用看见，没写完就删掉。返回真正的名字和大小。 */
     private fun write(c: Context, o: Offer, fill: (java.io.OutputStream) -> Long): Pair<String, Long> { val r = c.contentResolver
         var dest: Uri? = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, o.name); put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/FDS"); put(MediaStore.Downloads.IS_PENDING, 1) }) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "手机里建不了这个文件")

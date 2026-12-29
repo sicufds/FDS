@@ -71,7 +71,7 @@ object Updater {
                 last = e
             }
         }
-        throw IllegalStateException("连不上更新服务器（国内网络可能连不上 GitHub，已试过镜像）。可以稍后重试，或换 Wi-Fi/开代理。" + (last?.message?.let { "（$it）" } ?: ""))
+        throw IllegalStateException("无法连接更新服务器（已尝试镜像）。请稍后重试，或更换网络。" + (last?.message?.let { "（$it）" } ?: ""))
     }
 
     /** releases/latest 会跳转到 releases/tag/v版本号；安装包文件名固定，由版本号推出。 */
@@ -97,7 +97,7 @@ object Updater {
             conn.setRequestProperty("Accept", "application/vnd.github+json")
             conn.setRequestProperty("User-Agent", "FDS-Android")
             val code = conn.responseCode
-            if (code == 404) throw IllegalStateException("没找到公开的发布仓库（" + repo(c) + "）或里面还没有发布。")
+            if (code == 404) throw IllegalStateException("未找到公开的发布仓库（" + repo(c) + "），或仓库中没有发布版本。")
             if (code != 200) throw java.io.IOException("HTTP $code")
             val o = JSONObject(conn.inputStream.bufferedReader().readText())
             val tag = o.optString("tag_name")
@@ -108,7 +108,7 @@ object Updater {
                 if (a.optString("name").endsWith(".apk")) { url = a.optString("browser_download_url"); break }
             }
             UpdateStorage.validateVersion(tag.trimStart('v', 'V'))
-            if (tag.isEmpty() || url.isEmpty()) throw IllegalStateException("最新发布里没有 apk 文件。")
+            if (tag.isEmpty() || url.isEmpty()) throw IllegalStateException("最新发布中没有 apk 文件。")
             return if (isNewer(tag, localVersion(c))) Info(tag.trimStart('v', 'V'), o.optString("body"), url) else null
         } finally { conn.disconnect() }
     }
@@ -180,7 +180,7 @@ object Updater {
         val tap = android.app.PendingIntent.getActivity(c, 7, i, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
         nm.notify(4343, android.app.Notification.Builder(c, INSTALL_CHANNEL)
             .setContentTitle("FDS 新版本已就绪")
-            .setContentText("点这里安装（" + name + "）")
+            .setContentText("点击安装（" + name + "）")
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentIntent(tap)
             .setAutoCancel(true)
@@ -214,7 +214,7 @@ object Updater {
                 check(apk.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0)
             } else {
                 check(apk.packageName != c.packageName && !apk.packageName.startsWith("app.fds.android") &&
-                    apk.packageName != app.fds.update.PairRelease.WORKER) { "FDS 更新请走设置页" }
+                    apk.packageName != app.fds.update.PairRelease.WORKER) { "FDS 更新请使用设置页" }
             }
             return copy
         } catch(e: Exception) { copy.delete(); throw e }
@@ -223,26 +223,26 @@ object Updater {
     fun confirmUpdate(c: Context, version: String, done: (String) -> Unit) {
         if (!c.packageManager.canRequestPackageInstalls()) {
             requestInstallPermission(c)
-            return done("请允许安装后再试")
+            return done("请允许安装后重试")
         }
         app.fds.update.SensitiveConfirm.request(app.fds.update.SensitivePolicy.OPTIONAL, c,"安装 FDS 更新",
-            "版本 " + version + "。确认后将验证包名、签名、系统和版本，再交给系统安装。", {
+            "版本 " + version + "。确认后将验证包名、签名、系统和版本，再提交系统安装。", {
                 val target = freeze(c,apkFile(c,version),version)
-                if (launchInstaller(c,target)) "已交给系统安装" else "无法启动系统安装"
+                if (launchInstaller(c,target)) "已提交系统安装" else "无法启动系统安装"
             }, done)
     }
 
     internal fun confirmLocalPlugin(c: Context, p: OptionalPackage, file: File, done: (String) -> Unit) {
         if (!c.packageManager.canRequestPackageInstalls()) {
             requestInstallPermission(c)
-            return done("请允许 FDS 安装应用，返回后再点确认安装。")
+            return done("请允许 FDS 安装应用，返回后重新点击安装。")
         }
         app.fds.update.SensitiveConfirm.request(app.fds.update.SensitivePolicy.OPTIONAL, c, "安装「${p.title}」",
-            "FDS 官方安装包 " + p.version + "。" + p.about + "确认后会再次核对 APK，最后由系统询问是否安装。", {
+            "FDS 官方安装包 " + p.version + "。" + p.about + "确认后将再次核对 APK，最终由系统询问是否安装。", {
                 val target = freeze(c, file, null)
                 try { p.verify(c, target) }
                 catch (e: Exception) { target.delete(); throw e }
-                if (launchInstaller(c, target)) "已交给系统安装，装好后回到这里。" else "无法启动系统安装"
+                if (launchInstaller(c, target)) "已提交系统安装，完成后请返回此处。" else "无法启动系统安装"
             }, done)
     }
 

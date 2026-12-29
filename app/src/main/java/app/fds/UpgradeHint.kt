@@ -47,8 +47,8 @@ internal fun UpgradeHintCard(subject: String, block: Boolean = true) {
     val h = UpgradeHint.current?.takeIf { it.subject == subject } ?: return
     val c = LocalContext.current
     var open by remember { mutableStateOf(false) }
-    val title = "这次任务询问了 ${h.times} 次"
-    val note = if (h.level == Level.Z) "升到 G 级后，名单内的应用、文件夹和仓库不再逐次询问。" else "把常用的应用、文件夹和仓库加入名单，就不再逐次询问。"
+    val title = "本次任务请求确认 ${h.times} 次"
+    val note = if (h.level == Level.Z) "升级至 G 级后，名单内的应用、文件夹和仓库不再逐次确认。" else "将常用的应用、文件夹和仓库加入名单后，不再逐次确认。"
     @Composable fun levels(from: Int, to: Int) { if (h.level == Level.Z) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         LevelIcon(Level.Z, from); Text("→", style = Type.strong, color = Color(from)); LevelIcon(Level.G, to) } }
     // 一页只能有一个主块；行动页已经有了，用普通卡片

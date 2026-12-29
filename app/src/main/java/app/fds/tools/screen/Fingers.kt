@@ -283,11 +283,11 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
     fun stay(ms: Int) = go(listOf(at), ms)
 
     /** 松开。已经松开就什么也不做。 */
-    fun release(why: String = "已经调用过 up()") { if (over != null) return; if (asked == null) asked = why; synchronized(turn) { lift(asked!!) } }
+    fun release(why: String = "已调用过 up()") { if (over != null) return; if (asked == null) asked = why; synchronized(turn) { lift(asked!!) } }
 
     private fun lift(why: String) {
         if (over != null) return
-        over = "手指已经松开：$why"; route = null; synchronized(bell) { bell.notifyAll() }
+        over = "手指已松开：$why"; route = null; synchronized(bell) { bell.notifyAll() }
         if (joined) { app.fds.launcher.TouchLink.fingers(emptyMap(), this); down = false }
         stage.withLock { if (strokes.isNotEmpty()) {
             // 别的组还按着：写进同一个手势里，它们不动、不松开
@@ -343,7 +343,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
         fun press(s: FdsAccessibilityService, points: List<Strokes.P>, scope: CageRuntime.Scope?, check: (Boolean) -> String?): HeldFingers {
             val joined = app.fds.launcher.TouchLink.ready()
             val h = synchronized(held) { val used = held.flatMap { it.slots }; val free = (0 until MAX).filter { it !in used }
-                if (points.size > free.size) throw Lost("没有按下去：同时最多按 $MAX 根手指，已经按着 ${used.size} 根。先松开用完的")
+                if (points.size > free.size) throw Lost("没有按下去：同时最多按 $MAX 根手指，已按着 ${used.size} 根。先松开用完的")
                 HeldFingers(s, scope, check, free.take(points.size)).also { it.joined = joined; it.at = points; it.last = System.nanoTime(); held.add(it) } }
             synchronized(h.turn) { val why = try { h.send(Strokes.Piece(10, points.map { listOf(it) })) } catch (e: Throwable) { h.lift("没有按下去"); throw e }; if (why != null) { h.lift(why); throw Lost("没有按下去：$why") } }
             Thread({ h.watch() }, "fds-fingers-watch").apply { isDaemon = true; start() }

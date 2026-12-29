@@ -65,7 +65,7 @@ object AppLock {
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) = onFail(errString?.toString() ?: "验证失败")
             })
         } catch (e: Throwable) {
-            onFail("这台手机无法弹出验证框")
+            onFail("本机无法弹出验证框")
         }
     }
 }

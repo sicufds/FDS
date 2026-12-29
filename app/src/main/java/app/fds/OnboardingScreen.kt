@@ -73,32 +73,32 @@ fun OnboardingScreen(
             Text(Legal.TERMS, style = MaterialTheme.typography.bodyMedium)
         } else {
         val doneN = listOf(modelReady, a11yOn, overlayGranted, screenOn).count { it }
-        Text("开始前的准备", style = MaterialTheme.typography.headlineSmall)
-        Text("已完成 $doneN / 4 步" + (if (doneN == 4) "，可以开始用了！" else "。每一步都会说明为什么需要，✓ 表示已经好了。"),
+        Text("使用准备", style = MaterialTheme.typography.headlineSmall)
+        Text("已完成 $doneN / 4 步" + (if (doneN == 4) "，可以开始使用" else "。每一步均说明用途，✓ 表示已完成。"),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         ProgressLine(doneN / 4f)
-        Text("最少只要做完 ①：写代码、做表格都不需要后面的权限。用网页版的话还要 ③，因为网页放在悬浮窗里。②④ 是让 AI 操作手机屏幕时才要的，可以以后再开。",
+        Text("至少完成 ①：编写代码、制作表格无需其他权限。使用网页版还需完成 ③（网页显示在悬浮窗中）。②④ 用于 AI 操作手机屏幕，可稍后开启。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        Text((if (modelReady) "✓ " else "① ") + "选一个 AI", style = MaterialTheme.typography.titleMedium)
-        Text("没有它，FDS 就没有“大脑”。两条路任选一条：", style = MaterialTheme.typography.bodySmall)
+        Text((if (modelReady) "✓ " else "① ") + "选择 AI", style = MaterialTheme.typography.titleMedium)
+        Text("使用 FDS 需先接入 AI，可任选一种方式：", style = MaterialTheme.typography.bodySmall)
         // 1.9.29：打开就能用——先给「网页版」，不用申请钥匙、不用充值
         if (!modelReady) {
-            Text("最快：用网页版（推荐新手）", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            Text("用你自己在 DeepSeek、Kimi 等网站上的账号，登录一次就能开始，不用钥匙、不另外花钱。", style = MaterialTheme.typography.bodySmall)
+            Text("网页版（推荐新用户）", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text("使用您在 DeepSeek、Kimi 等网站的账号，登录后即可使用，无需密钥，不另行收费。", style = MaterialTheme.typography.bodySmall)
             WebStartCard(onUseWeb)
-            Text("更快更稳：申请一把钥匙", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-            Text("选云端服务商并填 API Key（智谱 GLM-4.7-Flash 可以免费用；其他家按用量计费），或者导入本地模型。以后随时可以换。", style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { showKeys = !showKeys }) { Text(if (showKeys) "收起各家的注册地址" else "看各家在哪注册、拿钥匙") }
+            Text("API 密钥（速度更快、更稳定）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            Text("选择云端服务商并填写 API Key（智谱 GLM-4.7-Flash 可免费使用，其他服务按用量计费），或导入本地模型。可随时更换。", style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { showKeys = !showKeys }) { Text(if (showKeys) "收起注册地址" else "查看各服务商的注册地址") }
             if (showKeys) KeyGuideStarter()
         }
-        Button(onClick = onOpenModel) { Text(if (modelReady) "已设置（点这里修改）" else "去设置模型") }
+        Button(onClick = onOpenModel) { Text(if (modelReady) "已设置（点击修改）" else "前往设置模型") }
 
         // 1.9.43：内测反馈说权限步骤不显眼——没做完的步骤放进高亮卡片，按钮占满一行
         PermStep(a11yOn, "② 开启无障碍服务",
-            "让 AI 能看屏幕、点击、打字，这是 FDS 的核心权限。系统可能提示“受限制的设置”：先到 设置 → 应用 → FDS → 右上角⋮ → 允许受限制的设置，再回来开启。",
-            "去开启无障碍") { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        PermStep(overlayGranted, "③ 允许悬浮窗", "用于悬浮球和弹出确认框，AI 要做动作前会在这里先问你。", "去授予悬浮窗") {
+            "允许 AI 读取屏幕、点击和输入，为 FDS 的核心权限。如系统提示「受限制的设置」，请依次打开 设置 → 应用 → FDS → 右上角⋮ → 允许受限制的设置，再返回开启。",
+            "前往开启无障碍") { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        PermStep(overlayGranted, "③ 允许悬浮窗", "用于显示悬浮球和确认窗口，AI 执行操作前在此请求确认。", "前往授予悬浮窗") {
             context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)))
         }
         androidx.compose.material3.Card(Modifier.fillMaxWidth(), colors = androidx.compose.material3.CardDefaults.cardColors(
@@ -106,42 +106,42 @@ fun OnboardingScreen(
             Column(Modifier.padding(14.dp)) {
                 Text((if (screenOn) "✓ " else "") + "④ 允许 AI 操作屏幕", style = MaterialTheme.typography.titleMedium)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("读屏幕、打字、点击滑动、截图识别。智能体从 Z 级开始，每一步都先问你；银行支付类应用不碰", modifier = Modifier.weight(1f))
+                    Text("包括读取屏幕、输入、点击滑动和截图识别。智能体默认为 Z 级，每一步均需确认；不访问银行和支付类应用", modifier = Modifier.weight(1f))
                     Switch(checked = screenOn, onCheckedChange = onScreenSwitch)
                 }
             }
         }
 
         // 前面的没做完，后面的点了也没用：先不占地方
-        if (!modelReady) Text("选好 AI 之后，这里会出现可以马上试的任务。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!modelReady) Text("选择 AI 后，此处将显示可体验的任务。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (canAiHelp) {
-            Text("⑤ 剩下的让 AI 帮你", style = MaterialTheme.typography.titleMedium)
+            Text("⑤ 由 AI 协助完成其余设置", style = MaterialTheme.typography.titleMedium)
             Text(
-                "通知、后台运行不受限制这些系统设置，每个手机的页面不一样。点下面的按钮，AI 会自己看屏幕一步步找；你只需要在系统弹出确认框时点“允许”。每一步它都会先问你，随时可以停止。",
+                "通知、后台运行等系统设置的位置因机型而异。点击下方按钮后，AI 将读取屏幕并逐步查找，您只需在系统确认窗口中选择「允许」。每一步均需您确认，可随时停止。",
                 style = MaterialTheme.typography.bodySmall
             )
             Button(enabled = canAiHelp && !aiRunning, onClick = onAiHelp) {
-                Text(if (aiRunning) "AI 正在处理…" else "让 AI 帮我补全授权")
+                Text(if (aiRunning) "AI 正在处理…" else "由 AI 协助完成授权")
             }
         }
         if (modelReady) {
-            Text("⑥ 试一试", style = MaterialTheme.typography.titleMedium)
-            Text("先聊一句，再让它真的动一下手机。做的时候可以在「记录」里的实时终端，看它每一步做了什么。",
+            Text("⑥ 体验任务", style = MaterialTheme.typography.titleMedium)
+            Text("先进行一次对话，再执行一次手机操作。执行过程可在「记录」的实时终端中查看。",
                 style = MaterialTheme.typography.bodySmall)
-            Button(enabled = modelReady && !aiRunning, onClick = { onTry("你好，请用两三句话介绍一下你能帮我做什么。") }) { Text("让 AI 自我介绍一下") }
-            Button(enabled = canAiHelp && !aiRunning, onClick = { onTry("打开浏览器，搜索明天的天气，看完告诉我要不要带伞。只看网页，不要登录，也不要下载东西。") }) { Text("让 AI 操作手机：查明天要不要带伞") }
-            if (!canAiHelp) Text("操作手机要先完成 ①②③④。", style = MaterialTheme.typography.bodySmall)
-            Text("⑦ 试试拿手好戏", style = MaterialTheme.typography.titleMedium)
-            Text("FDS 最擅长的两件事：没有电脑也能写程序、处理文件。这两个只要做完 ① 就能试，都在 FDS 自己的工作区里做，不碰你的文件。" +
-                "如果弹窗问你，勾上「本次任务不再询问」再点「允许」，后面就不会一直问。", style = MaterialTheme.typography.bodySmall)
+            Button(enabled = modelReady && !aiRunning, onClick = { onTry("你好，请用两三句话介绍一下您能帮我做什么。") }) { Text("体验：AI 自我介绍") }
+            Button(enabled = canAiHelp && !aiRunning, onClick = { onTry("打开浏览器，搜索明天的天气，看完告诉我要不要带伞。只看网页，不要登录，也不要下载东西。") }) { Text("体验：查询明天是否需要带伞") }
+            if (!canAiHelp) Text("操作手机需先完成 ①②③④。", style = MaterialTheme.typography.bodySmall)
+            Text("⑦ 体验核心功能", style = MaterialTheme.typography.titleMedium)
+            Text("以下任务仅需完成 ①，分别用于体验编写程序和处理文件。全部在 FDS 工作区内执行，不涉及您的文件。" +
+                "出现授权窗口时，勾选「本次任务不再询问」并点击「允许」，可减少重复确认。", style = MaterialTheme.typography.bodySmall)
             Button(enabled = modelReady && !aiRunning, onClick = {
-                onTry("在编程工作区写一个 Python 小程序 files/demo/primes.py：找出 1 到 100 里的所有质数，再算它们的和。写完运行，把结果告诉我，并用一两句大白话讲讲代码是怎么算的。")
-            }) { Text("让 AI 写个小程序并运行") }
+                onTry("在编程工作区写一个 Python 小程序 files/demo/primes.py：找出 1 到 100 中的所有质数，再算它们的和。写完运行，把结果告诉我，并用一两句大白话讲讲代码是怎么算的。")
+            }) { Text("体验：编写并运行程序") }
             Button(enabled = modelReady && !aiRunning, onClick = {
                 onTry("用 Python 在工作区做一个 Excel：files/demo/一周开支.xlsx。两列“日期”“花了多少”，编 7 天的合理数字，最后一行用公式算合计。做完告诉我合计是多少；只在工作区做，不用存到手机。")
-            }) { Text("让 AI 做一张 Excel 表") }
+            }) { Text("体验：制作 Excel 表格") }
         }
-        Text("以后想再看这个引导：「我的」→ 右上角齿轮 →「帮助与关于」→「新手引导」。", style = MaterialTheme.typography.bodySmall)
+        Text("如需再次查看引导，请前往「我的 → 设置 → 帮助与关于 → 新手引导」。", style = MaterialTheme.typography.bodySmall)
         }
     }
     // 固定在页底，不用滑到最下面
@@ -150,7 +150,7 @@ fun OnboardingScreen(
         if (!termsOk) {
             SkinButton("不同意，退出", Modifier.weight(1f), filled = false) { (context as? Activity)?.finish() }
             SkinButton("同意并继续", Modifier.weight(1f), onClick = onTermsOk)
-        } else SkinButton(if (modelReady) "进入主页" else "先进主页，以后再设置", Modifier.fillMaxWidth(), filled = modelReady, onClick = onFinish)
+        } else SkinButton(if (modelReady) "进入主页" else "进入主页，稍后设置", Modifier.fillMaxWidth(), filled = modelReady, onClick = onFinish)
     }
     }
 }

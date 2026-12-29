@@ -63,7 +63,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
     }
 
     // 恢复或保存进行中，不让返回
-    BackHandler(enabled = busy || (code.isNotEmpty() && !codeConfirmed)) { msg = "正在处理，请稍等" }
+    BackHandler(enabled = busy || (code.isNotEmpty() && !codeConfirmed)) { msg = "正在处理，请稍候" }
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val bytes = pending
@@ -81,7 +81,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
                     pending = null
                     code = ""
                     codeConfirmed = false
-                    msg = if (ok) "备份文件已保存。恢复码不会再显示；丢了的话，重新导出一份就行。" else "保存失败，请换个位置再试"
+                    msg = if (ok) "备份文件已保存。恢复码不再显示；如遗失，请重新导出备份。" else "保存失败，请更换保存位置"
                     if (ok && looksCloud(uri)) cloudWarn = true
                 }
             }.start()
@@ -95,7 +95,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val declared = if (uri != null) sizeOf(uri) else -1L
         if (uri != null && declared > Backup.MAX_BYTES) {
-            msg = "文件太大（超过 100MB），不是 FDS 的备份，换一个"
+            msg = "文件超过 100 MB，不是有效的 FDS 备份"
         } else if (uri != null) {
             busy = true
             Thread {
@@ -121,7 +121,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
                 ui.post {
                     busy = false
                     if (bytes == null) {
-                        msg = "读取失败，或文件太大（超过 100MB）"
+                        msg = "读取失败，或文件超过 100 MB"
                     } else {
                         importBytes = bytes
                         msg = "已选择备份文件，请输入恢复码"
@@ -138,7 +138,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SkinHead("账号、安全与备份", onBack = { if (busy || (code.isNotEmpty() && !codeConfirmed)) msg = "正在处理，请稍等" else onBack() })
+        SkinHead("账号、安全与备份", onBack = { if (busy || (code.isNotEmpty() && !codeConfirmed)) msg = "正在处理，请稍候" else onBack() })
 
         CloudAccountCard()
 
@@ -147,7 +147,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
 
         Text("应用锁", style = MaterialTheme.typography.titleMedium)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("打开 FDS 需要验证（指纹、面容或手机锁屏密码）", modifier = Modifier.weight(1f))
+            Text("打开 FDS 时验证指纹、面容或锁屏密码", modifier = Modifier.weight(1f))
             Switch(checked = lockOn, onCheckedChange = { want ->
                 if (!want) {
                     AppLock.prompt(context, "关闭应用锁", {
@@ -155,7 +155,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
                         lockOn = false
                     }, { msg = it })
                 } else if (!AppLock.available(context)) {
-                    msg = "这台手机还没有设置指纹、面容或锁屏密码，请先到系统设置里设置一个。\n" + AppLock.diagnose(context)
+                    msg = "本机未设置指纹、面容或锁屏密码，请先在系统设置中完成设置。\n" + AppLock.diagnose(context)
                 } else {
                     AppLock.prompt(context, "开启应用锁", {
                         AppLock.setOn(context, true)
@@ -165,14 +165,14 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
             })
         }
         Text(
-            "FDS 自己不保存口令，用的是手机的解锁方式，所以没有“FDS 口令忘记了”这回事；手机锁屏密码忘了，要按手机官方方式找回。" +
-                "离开 FDS 超过 30 秒再回来会重新验证。悬浮球上正在执行的任务不受影响。",
+            "FDS 使用手机的解锁方式，不单独保存口令。如忘记锁屏密码，请按手机厂商提供的方式找回。" +
+                "离开 FDS 超过 30 秒后需重新验证。悬浮球中正在执行的任务不受影响。",
             style = MaterialTheme.typography.bodySmall
         )
 
-        Text("备份与换手机", style = MaterialTheme.typography.titleMedium)
+        Text("备份与迁移", style = MaterialTheme.typography.titleMedium)
         Text(
-            "会备份：记忆、角色设置、角色图片、我的工具、我的文件、常规设置。不会带走：权限类开关（新手机要重新授权）、本地模型文件（太大，重新导入）、对话历史。",
+            "备份内容：记忆、角色设置与图片、我的工具、我的文件、常规设置。不含：权限开关（新设备需重新授权）、本地模型文件（需重新导入）、对话历史。",
             style = MaterialTheme.typography.bodySmall
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -181,7 +181,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
         }
         Button(enabled = !busy, onClick = {
             busy = true
-            msg = "正在打包加密…"
+            msg = "正在打包并加密…"
             Thread {
                 val c = Backup.newCode()
                 val bytes = try { Backup.export(context, core, includeKeys, c) } catch (e: Throwable) { null }
@@ -190,7 +190,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
                     if (bytes == null) {
                         msg = "打包失败"
                     } else if (bytes.size > Backup.MAX_BYTES) {
-                        msg = "备份太大（超过 100MB），请先清理“我的文件”或“我的工具”再试"
+                        msg = "备份超过 100 MB，请先清理「我的文件」或「我的工具」"
                     } else {
                         code = c
                         codeConfirmed = false
@@ -211,12 +211,12 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
             Button(enabled = !busy && importCode.isNotBlank(), onClick = {
                 val bytes = importBytes ?: return@Button
                 busy = true
-                msg = "恢复中…"
+                msg = "正在恢复…"
                 Thread {
                     val r = try {
                         Backup.import(context, core, bytes, importCode)
                     } catch (e: Throwable) {
-                        Backup.Result(false, "恢复没有成功，已停下。可以换一份备份再试。")
+                        Backup.Result(false, "恢复失败，操作已终止。可更换备份文件后重试。")
                     }
                     ui.post {
                         busy = false
@@ -235,13 +235,13 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
     if (code.isNotEmpty() && !codeConfirmed) {
         AlertDialog(
             onDismissRequest = { },
-            title = { Text("恢复码已生成，抄好了吗？") },
+            title = { Text("请抄录恢复码") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(code, style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "请用笔抄在纸上。不要截图、不要复制、不要发给任何人（剪贴板和输入法可能被别的应用读到）。" +
-                            "抄好再点“继续”，点了之后这串码就不会再显示。",
+                        "请用纸笔抄录。请勿截图、复制或发送给他人，剪贴板和输入法内容可能被其他应用读取。" +
+                            "抄录完成后点击「继续」，此后恢复码不再显示。",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -250,7 +250,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
                 TextButton(onClick = {
                     codeConfirmed = true
                     saver.launch("fds-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date()) + ".fdsbak")
-                }) { Text("我抄好了，继续选保存位置") }
+                }) { Text("已抄录，选择保存位置") }
             },
             dismissButton = {
                 TextButton(onClick = {
@@ -264,18 +264,18 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
     if (keyWarn) {
         AlertDialog(
             onDismissRequest = { keyWarn = false },
-            title = { Text("确认把 API Key 放进备份？") },
-            text = { Text("API Key 会一起加密进备份。如果备份文件和恢复码一起泄露，就等于泄露了你的 Key，别人可以用它花你的钱。") },
-            confirmButton = { TextButton(onClick = { includeKeys = true; keyWarn = false }) { Text("我明白，包含") } },
+            title = { Text("将 API Key 纳入备份？") },
+            text = { Text("API Key 将随备份加密保存。备份文件与恢复码同时泄露时，他人可使用您的 Key 并产生费用。") },
+            confirmButton = { TextButton(onClick = { includeKeys = true; keyWarn = false }) { Text("确认包含") } },
             dismissButton = { TextButton(onClick = { keyWarn = false }) { Text("不包含") } }
         )
     }
     if (cloudWarn) {
         AlertDialog(
             onDismissRequest = { cloudWarn = false },
-            title = { Text("这个位置可能同步到云端") },
-            text = { Text("你选的保存位置看起来是网盘或云端目录。备份文件放在那里没问题，但恢复码千万别也存在同一个地方。") },
-            confirmButton = { TextButton(onClick = { cloudWarn = false }) { Text("知道了") } }
+            title = { Text("该位置可能同步至云端") },
+            text = { Text("所选位置可能是网盘或云端目录。备份文件可存放于此，但请勿将恢复码存放在同一位置。") },
+            confirmButton = { TextButton(onClick = { cloudWarn = false }) { Text("确定") } }
         )
     }
 }

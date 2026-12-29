@@ -228,7 +228,7 @@ class ClipboardReadTool(context: Context) : Tool {
         id = "clipboard.read",
         version = 1,
         name = "读取剪贴板",
-        description = "读取剪贴板里的文字。每次都需要用户确认。Android 限制后台读取，可能读不到（available=false）。",
+        description = "读取剪贴板中的文字。每次都需要用户确认。Android 限制后台读取，可能读不到（available=false）。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject { })
@@ -241,7 +241,7 @@ class ClipboardReadTool(context: Context) : Tool {
         readOnly = true
     )
 
-    override fun describeAction(arguments: JsonObject): String = "读取剪贴板里的文字"
+    override fun describeAction(arguments: JsonObject): String = "读取剪贴板中的文字"
 
     override fun execute(arguments: JsonObject): JsonObject {
         val ctx: Context = FdsAccessibilityService.instance ?: appContext
@@ -374,7 +374,7 @@ class DisplayColorModeTool(context: Context) : Tool {
     override val descriptor = displayDescriptor(
         "display.color_mode", "屏幕颜色模式",
         "颜色反转或黑白屏。mode：normal（恢复）、invert（颜色反转）、gray（黑白）。需要高级权限；没有时会返回原因，" +
-            "此时可改用 device.open_settings(accessibility) 打开页面，再用屏幕工具点“颜色反转/颜色校正”。",
+            "此时可改用 device.open_settings(accessibility) 打开页面，再用屏幕工具点击“颜色反转/颜色校正”。",
         buildJsonObject { put("mode", buildJsonObject { put("type", "string") }) }, listOf("mode")
     )
 

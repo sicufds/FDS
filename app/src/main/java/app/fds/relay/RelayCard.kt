@@ -32,10 +32,10 @@ fun relaySummary(c: Context): String {
     val n = try { app.fds.relay.ExternalPairing.current.connections().size } catch (e: Exception) { 0 }
     val s = app.fds.relay.pair.PairingHost.state
     return when {
-        s.startsWith("已连上") -> if (n > 0) "已连接 · 已配对 $n 个 AI" else "已连接 · 还没配对 AI"
+        s.startsWith("已连接") -> if (n > 0) "已连接 · 已配对 $n 个 AI" else "已连接 · 未配对 AI"
         s.startsWith("正在") -> "正在连接"
         s.contains("重连") -> "正在重新连接"
-        s.startsWith("启动失败") -> "启动失败，点进去查看"
+        s.startsWith("启动失败") -> "启动失败，点击查看"
         else -> s
     }
 }
@@ -64,9 +64,9 @@ fun RelayCard() {
 
     app.fds.FdsCard {
         Text("外部 AI 连接", style = MaterialTheme.typography.titleMedium)
-        Text("让 Claude、ChatGPT 等外部 AI 操作这台手机。每个 AI 配对一次，权限分开管，随时能撤销。",
+        Text("允许 Claude、ChatGPT 等外部 AI 操作本机。每个 AI 单独配对、独立授权，可随时撤销。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("需要先开好无障碍（读屏和点击）和悬浮窗（弹确认框）。", style = MaterialTheme.typography.bodySmall,
+        Text("需先开启无障碍（读屏和点击）和悬浮窗（确认窗口）。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -86,7 +86,7 @@ fun RelayCard() {
                 runCatching { "https://" + PairingHost.TEST_HOST + "/mcp-v3/" + DeviceTrustKey.deviceId() }.getOrDefault("")
             }
             if (address.isNotEmpty()) {
-                Text("给 AI 的连接器地址（可以公开，光有地址做不了任何事）", style = MaterialTheme.typography.bodySmall)
+                Text("提供给 AI 的连接器地址（可公开，仅凭地址无法执行任何操作）", style = MaterialTheme.typography.bodySmall)
                 Text(address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 TextButton(onClick = {
                     (c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
@@ -107,8 +107,8 @@ internal fun KeepRow() {
     var free by remember { mutableStateOf(LinkKeeper.unlimited(c)) }
     LaunchedEffect(Unit) { while (true) { delay(1500); free = LinkKeeper.unlimited(c) } }
     val last = remember { LinkKeeper.last(c) }
-    Text(if (free) "息屏后保持连接：已允许" else "息屏一段时间后，系统会断开连接。允许 FDS 在后台不受省电限制，才能一直连着，会多用一点电。",
+    Text(if (free) "息屏后保持连接：已允许" else "息屏一段时间后，系统会断开连接。允许 FDS 后台不受省电限制后可保持连接，耗电略有增加。",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (!free) TextButton(onClick = { LinkKeeper.ask(c) }) { Text("允许息屏后保持连接") }
-    if (last.isNotEmpty()) Text("$last。常发生的话，在系统设置里允许 FDS 自启动和后台运行。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (last.isNotEmpty()) Text("$last。如频繁出现，请在系统设置中允许 FDS 自启动和后台运行。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

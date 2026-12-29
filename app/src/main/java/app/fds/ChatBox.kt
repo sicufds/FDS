@@ -42,8 +42,8 @@ object ChatBox {
         put("type", "function")
         put("function", buildJsonObject {
             put("name", NAME)
-            put("description", "在隔离环境里运行一段 Python，返回 print 的内容。每次都是全新的空文件夹，上次的变量和文件都不在。不能联网，读不到手机里的文件。" +
-                "标准库都有，另有 pillow、openpyxl、pypdf。存在当前文件夹里的文件（图片、gif、表格、文本）会直接显示给用户。")
+            put("description", "在隔离环境里运行一段 Python，返回 print 的内容。每次都是全新的空文件夹，上次的变量和文件都不在。不能联网，读不到手机中的文件。" +
+                "标准库都有，另有 pillow、openpyxl、pypdf。存在当前文件夹中的文件（图片、gif、表格、文本）会直接显示给用户。")
             put("parameters", buildJsonObject {
                 put("type", "object")
                 put("properties", buildJsonObject { put("code", buildJsonObject { put("type", "string"); put("description", "完整的 Python 代码") }) })
@@ -53,17 +53,17 @@ object ChatBox {
     }
 
     fun run(c: Context, code: String, stopped: () -> Boolean): Out {
-        if (code.isBlank()) return Out(false, "没有运行：code 是空的")
-        if (code.length > 60_000) return Out(false, "没有运行：代码太长（超过 6 万字）")
-        if (FdsScript.uses(code)) return Out(false, "没有运行：现在是「仅对话」，代码里不能用 import fds 操作手机。只写普通 Python，或者告诉用户要先调整权限")
+        if (code.isBlank()) return Out(false, "未运行：code 是空的")
+        if (code.length > 60_000) return Out(false, "未运行：代码过长（超过 6 万字）")
+        if (FdsScript.uses(code)) return Out(false, "未运行：现在是「仅对话」，代码里不能用 import fds 操作手机。只写普通 Python，或者告诉用户要先调整权限")
         val box = File(c.applicationContext.cacheDir, "chatbox/" + UUID.randomUUID()); val main = "_run.py"
         try {
             check(box.mkdirs()); File(box, main).writeText(code)
             val r = try { PyBox.run(c, box, main, LIMIT_MS, stopped) { null } } catch (_: PyBox.Unsupported) {
-                return Out(false, "没有运行：这台手机的系统组件「Android System WebView」太旧，更新以后才能跑代码。告诉用户这一点") }
+                return Out(false, "未运行：本机的系统组件「Android System WebView」太旧，更新以后才能跑代码。告诉用户这一点") }
             val (files, left) = if (r.optBoolean("ok")) keep(box, main, home(c)) else emptyList<String>() to emptyList()
             return Out(r.optBoolean("ok"), words(r, files, left), files)
-        } catch (e: Exception) { return Out(false, "没有运行成：" + (e.message ?: e.javaClass.simpleName).take(200)) }
+        } catch (e: Exception) { return Out(false, "未运行成：" + (e.message ?: e.javaClass.simpleName).take(200)) }
         finally { box.deleteRecursively() }
     }
 
@@ -71,7 +71,7 @@ object ChatBox {
         val out = r.optString("output").trim().let { if (it.length <= 4000) it else it.take(1500) + "\n…（中间省略）…\n" + it.takeLast(2500) }
         val sb = StringBuilder(if (r.optBoolean("ok")) "运行成功。" else "运行出错：" + r.optString("error").take(1500) + listOf(r.optString("where"), r.optString("source_line")).filter { it.isNotBlank() }.joinToString("：").let { if (it.isEmpty()) "" else "\n在 $it" })
         if (out.isNotEmpty()) sb.append("\n输出：\n").append(out)
-        if (files.isNotEmpty()) sb.append("\n这些文件会直接显示在你的回答下面：").append(files.joinToString("、") { it.substringAfter('/') }).append("。不要写路径，也不用教用户怎么打开。")
+        if (files.isNotEmpty()) sb.append("\n这些文件会直接显示在您的回答下面：").append(files.joinToString("、") { it.substringAfter('/') }).append("。不要写路径，也不用教用户怎么打开。")
         if (left.isNotEmpty()) sb.append("\n没有收下（最多 $MAX_FILES 个，每个 20 MB 以内）：").append(left.take(10).joinToString("、"))
         if (r.optBoolean("ok") && out.isEmpty() && files.isEmpty() && left.isEmpty()) sb.append("没有输出，也没有存文件：要看结果就用 print，或者存成文件。")
         return sb.toString()
@@ -110,7 +110,7 @@ internal fun ChatFiles(files: List<String>) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (rel in files) {
             val f = remember(rel) { File(ChatBox.home(c), rel) }; var msg by remember(rel) { mutableStateOf("") }
-            if (!f.isFile) { Text(rel.substringAfter('/') + "（已经清理）", style = Type.small, color = Color(sk.muted)); continue }
+            if (!f.isFile) { Text(rel.substringAfter('/') + "（已清理）", style = Type.small, color = Color(sk.muted)); continue }
             val picture = f.extension.lowercase() in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
             Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 if (picture) {
@@ -127,7 +127,7 @@ internal fun ChatFiles(files: List<String>) {
                 }
                 Text(f.name, style = Type.small, color = Color(sk.muted), modifier = Modifier.padding(top = 6.dp))
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallAction("存到下载") { msg = TaskOutputs.saveToDownloads(c, f) }
+                    SmallAction("保存到下载") { msg = TaskOutputs.saveToDownloads(c, f) }
                     SmallAction("分享") { msg = TaskOutputs.share(c, f) ?: "" }
                     if (!picture) SmallAction("打开") { msg = TaskOutputs.open(c, f) ?: "" }
                 }

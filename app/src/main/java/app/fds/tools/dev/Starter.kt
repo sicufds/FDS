@@ -28,7 +28,7 @@ object Starter {
      * empty：几乎是空的（只有 README 之类），多半是上次没建完，可以把起步代码补进去。
      */
     class RepoExists(val repo: String, val fromFds: Boolean, val empty: Boolean = false) :
-        Exception("你的 GitHub 上已经有叫 " + repo.substringAfter('/') + " 的仓库了")
+        Exception("你的 GitHub 上已有叫 " + repo.substringAfter('/') + " 的仓库了")
 
     /** 删仓库要的令牌权限页（比平时多勾一个 delete_repo）。 */
     const val TOKEN_URL_WITH_DELETE = "https://github.com/settings/tokens/new?scopes=repo,workflow,delete_repo&description=FDS"
@@ -61,15 +61,15 @@ object Starter {
             c.setRequestProperty("Accept", "application/vnd.github+json")
             c.setRequestProperty("User-Agent", "FDS-Android")
             val code = c.responseCode
-            if (code == 401) throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "这个令牌不能用（可能复制少了，或者已经过期），请重新生成再粘贴")
-            if (code !in 200..299) throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "GitHub 返回错误 [$code]，稍后再试")
+            if (code == 401) throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "这个令牌不能用（可能复制少了，或者已过期），请重新生成再粘贴")
+            if (code !in 200..299) throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "GitHub 返回错误 [$code]，请稍后重试")
             val scopes = c.getHeaderField("X-OAuth-Scopes") ?: return emptyList()
             val have = scopes.split(',').map { it.trim() }.toSet()
             return listOf("repo", "workflow").filter { it !in have }
         } catch (e: ToolException) {
             throw e
         } catch (e: Exception) {
-            throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "连不上 GitHub：" + (e.message ?: e.javaClass.simpleName) + "。国内网络有时打不开 GitHub，换个网络或稍后再试")
+            throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "无法连接 GitHub：" + (e.message ?: e.javaClass.simpleName) + "。国内网络有时无法打开 GitHub，换个网络或请稍后重试")
         } finally {
             c.disconnect()
         }
@@ -190,7 +190,7 @@ object Starter {
             return
         }
         if (r.code == 403) throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED,
-            "令牌没有“删除仓库”的权限。点“去开删除权限”，生成新令牌时勾上 repo、workflow、delete_repo 三项，粘贴后再删；或者直接换个名字")
+            "令牌没有“删除仓库”的权限。点击“去开删除权限”，生成新令牌时勾上 repo、workflow、delete_repo 三项，粘贴后再删；或者直接换个名字")
         GitHub.json(r)
     }
 
@@ -230,7 +230,7 @@ object Starter {
     fun downloadApk(ctx: Context, token: String, repo: String): File {
         val rel = GitHub.obj(GitHub.json(GitHub.call(token, "GET", "/repos/$repo/releases/tags/latest")))
         val asset = (rel["assets"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.firstOrNull { GitHub.str(it, "name").endsWith(".apk") }
-            ?: throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "Releases 里还没有 APK，构建可能还没完成")
+            ?: throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "Releases 里尚未 APK，构建可能尚未完成")
         val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir
         val out = File(dir, repo.substringAfter('/') + ".apk")
         GitHub.download(token, GitHub.str(asset, "url"), out, 300_000_000L, accept = "application/octet-stream")

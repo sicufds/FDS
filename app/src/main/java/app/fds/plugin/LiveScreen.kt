@@ -85,7 +85,7 @@ private class Source(private val c: Context, private val projection: MediaProjec
         val r = room(w, h)
         // 安卓 14 起一次同意只能建一个，转屏、换大小都在它上面改
         display = projection.createVirtualDisplay("FDS", r.width, r.height, c.resources.displayMetrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, ui)
-        if (display == null) { close(); throw IllegalStateException("系统没有给画面，请再运行一次。") }
+        if (display == null) { close(); throw IllegalStateException("系统未提供画面，请重新运行。") }
     }
 
     private fun room(w: Int, h: Int): ImageReader {
@@ -178,18 +178,18 @@ private class Source(private val c: Context, private val projection: MediaProjec
                         got = try { a.answer.get(200, TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) { null }
                     }
                     got
-                } catch (e: java.util.concurrent.ExecutionException) { throw IllegalStateException(e.cause?.message ?: "没有开始看屏幕")
+                } catch (e: java.util.concurrent.ExecutionException) { throw IllegalStateException(e.cause?.message ?: "未开始读取屏幕")
                 } finally { ask = null; a.answer.cancel(false); LiveShare.back(c) }
             }
         }
 
         internal fun start(c: Context, a: Ask, code: Int, data: Intent) {
             try {
-                val p = c.getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data) ?: throw IllegalStateException("系统没有给画面，请再运行一次。")
+                val p = c.getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data) ?: throw IllegalStateException("系统未提供画面，请重新运行。")
                 val s = Source(c.applicationContext, p, a.scale, a.direct)
                 // 和系统的回调放在同一条线程上，画面还没建好就转屏也不会乱
                 s.ui.post {
-                    try { s.begin(); val v = s.join(a.id, a.title, a.scale) ?: throw IllegalStateException("系统没有给画面，请再运行一次。"); synchronized(LiveScreen) { now = s }
+                    try { s.begin(); val v = s.join(a.id, a.title, a.scale) ?: throw IllegalStateException("系统未提供画面，请重新运行。"); synchronized(LiveScreen) { now = s }
                         // 等的人已经走了（按了停止），就不留着
                         if (!a.answer.complete(v)) v.close()
                     } catch (e: Exception) { s.close(); a.answer.completeExceptionally(e) }
@@ -230,8 +230,8 @@ class LiveAskActivity : Activity() {
         val a = LiveScreen.ask
         if (a != null) {
             if (result == RESULT_OK && data != null) try { startForegroundService(Intent(this, LiveScreenService::class.java).putExtra(LiveScreenService.CODE, result).putExtra(LiveScreenService.DATA, data)) }
-                catch (e: Exception) { a.answer.completeExceptionally(IllegalStateException("看屏幕的服务没有启动，请再运行一次。")) }
-            else a.answer.completeExceptionally(IllegalStateException("你没有同意共享屏幕。"))
+                catch (e: Exception) { a.answer.completeExceptionally(IllegalStateException("屏幕读取服务未启动，请重新运行。")) }
+            else a.answer.completeExceptionally(IllegalStateException("您未同意共享屏幕。"))
         }
         finish()
     }
@@ -245,7 +245,7 @@ class LiveScreenService : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         if (i?.action == STOP) { val p = (applicationContext as FdsApp).runner.plugins; LiveScreen.watching.forEach(p::stop); return START_NOT_STICKY }
         val a = LiveScreen.ask; @Suppress("DEPRECATION") val data = i?.getParcelableExtra<Intent>(DATA)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "插件看屏幕", NotificationManager.IMPORTANCE_LOW))
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "插件读取屏幕", NotificationManager.IMPORTANCE_LOW))
         startForeground(NOTE, note(this, listOf(a?.title.orEmpty())), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         if (a == null || data == null) { stopSelf(); return START_NOT_STICKY }
         LiveScreen.start(this, a, i.getIntExtra(CODE, 0), data)
@@ -254,7 +254,7 @@ class LiveScreenService : Service() {
 
     companion object { const val CODE = "code"; const val DATA = "data"; const val STOP = "app.fds.LIVE_STOP"; private const val CHANNEL = "plugin_live"; private const val NOTE = 7296
         private fun note(c: Context, names: List<String>): Notification { val stop = PendingIntent.getService(c, 1, Intent(c, LiveScreenService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
-            return Notification.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("插件" + names.joinToString("、") { "「$it」" } + "正在看屏幕").setContentText("画面只在这台手机里用").setOngoing(true)
+            return Notification.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("插件" + names.joinToString("、") { "「$it」" } + "正在读取屏幕").setContentText("画面仅在本机使用").setOngoing(true)
                 .addAction(Notification.Action.Builder(null, "停止", stop).build()).build() }
         /** 看的人变了，通知上写清楚现在是谁。 */
         internal fun tell(c: Context, names: List<String>) { if (names.isNotEmpty()) try { c.getSystemService(NotificationManager::class.java).notify(NOTE, note(c, names)) } catch (_: Exception) { } }

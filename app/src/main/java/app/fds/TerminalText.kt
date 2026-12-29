@@ -20,7 +20,7 @@ object TerminalText {
 
     fun outcome(r: ToolResult): String = when (r) {
         is ToolResult.Success -> "成功"
-        is ToolResult.Failure -> "没成功：" + how(r.message)
+        is ToolResult.Failure -> "未成功：" + how(r.message)
         is ToolResult.PendingApproval -> "等你批准"
         is ToolResult.Denied -> "你拒绝了"
     }

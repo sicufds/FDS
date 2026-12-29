@@ -41,13 +41,13 @@ internal object McpBook {
         Server(s("id"), s("title"), s("host"), (o["on"] as JsonPrimitive).booleanOrNull == true, (o["tools"] as JsonArray).map { t -> t as JsonObject; McpClient.Remote((t["name"] as JsonPrimitive).content, (t["about"] as JsonPrimitive).content, t["schema"] as JsonObject) }) } } catch (_: Exception) { emptyList() }
     private fun write(c: Context, l: List<Server>) {
         check(prefs(c).edit().putString(KEY, JsonArray(l.map { s -> buildJsonObject { put("id", s.id); put("title", s.title); put("host", s.host); put("on", s.on)
-            put("tools", JsonArray(s.tools.map { t -> buildJsonObject { put("name", t.name); put("about", t.about); put("schema", t.schema) } })) } }).toString()).commit()) { "没有保存，存储空间可能不够" }
+            put("tools", JsonArray(s.tools.map { t -> buildJsonObject { put("name", t.name); put("about", t.about); put("schema", t.schema) } })) } }).toString()).commit()) { "未保存，存储空间可能不够" }
         all = l; changes.value++
     }
 
     /** 地址写得对不对。返回空表示可以。 */
     fun wrong(url: String): String? { val u = try { URL(url.trim()) } catch (_: Exception) { return "地址不对，要写成 https:// 开头的完整地址" }
-        return if (u.protocol != "https") "只能用 https:// 开头的地址" else if (u.userInfo != null || u.ref != null) "地址里不能带账号或 #" else if (app.fds.core.cage.CageTarget.host(url.trim()) == null) "地址里的网站名不对" else null }
+        return if (u.protocol != "https") "只能用 https:// 开头的地址" else if (u.userInfo != null || u.ref != null) "地址里不能带账号或 #" else if (app.fds.core.cage.CageTarget.host(url.trim()) == null) "地址中的网站名不对" else null }
 
     /** 令牌可以写成「头的名字: 值」，不写名字就按最常见的 Bearer 发。 */
     fun header(token: String): Pair<String, String>? { val t = token.trim(); if (t.isEmpty()) return null
@@ -57,14 +57,14 @@ internal object McpBook {
     /** 只能在后台线程调用。连得上、读得到工具才保存。 */
     fun add(c: Context, url: String, token: String): Server {
         wrong(url)?.let { throw McpClient.Failed(it) }; if (token.any { it == '\n' || it == '\r' }) throw McpClient.Failed("令牌里不能有换行")
-        if (list(c).size >= MAX) throw McpClient.Failed("最多接 $MAX 个，先删掉不用的")
+        if (list(c).size >= MAX) throw McpClient.Failed("最多接 $MAX 个，先删除不用的")
         val m = McpClient(poster(url.trim(), token)); m.open(); val tools = keep(m.tools()); if (tools.isEmpty()) throw McpClient.Failed("连上了，但它没有能用的工具")
         val id = java.util.UUID.randomUUID().toString().take(8); val host = URL(url.trim()).host.lowercase()
         KeyVault(c).save(buildJsonObject { put("url", url.trim()); put("token", token.trim()) }.toString(), slot(id))
         return Server(id, m.title.ifEmpty { host }, host, true, tools).also { s -> synchronized(this) { write(c, list(c) + s) }; live[id] = m }
     }
     /** 重新读一遍它有哪些工具。 */
-    fun refresh(c: Context, id: String): Server { val s = get(c, id) ?: throw McpClient.Failed("这个服务已经删掉了"); live.remove(id); val tools = keep(client(c, id).tools())
+    fun refresh(c: Context, id: String): Server { val s = get(c, id) ?: throw McpClient.Failed("这个服务已删除了"); live.remove(id); val tools = keep(client(c, id).tools())
         return s.copy(tools = tools).also { n -> synchronized(this) { write(c, list(c).map { if (it.id == id) it.copy(tools = n.tools) else it }) } } }
     fun put(c: Context, id: String, on: Boolean) = synchronized(this) { write(c, list(c).map { if (it.id == id) it.copy(on = on) else it }); if (!on) live.remove(id) }
     fun remove(c: Context, id: String) = synchronized(this) { write(c, list(c).filter { it.id != id }); KeyVault(c).clear(slot(id)); live.remove(id); Unit }
@@ -72,7 +72,7 @@ internal object McpBook {
     private fun keep(l: List<McpClient.Remote>) = l.filter { it.name.length in 1..128 && McpRules.no(it.name, JsonObject(emptyMap())) == null && it.schema.toString().length <= McpRules.MAX_SCHEMA }.map { it.copy(about = it.about.take(1000)) }
 
     private fun client(c: Context, id: String): McpClient = live[id] ?: run {
-        val o = try { Json.parseToJsonElement(KeyVault(c).load(slot(id)).orEmpty()) as JsonObject } catch (_: Exception) { throw McpClient.Failed("读不出它的地址，请删掉重新添加") }
+        val o = try { Json.parseToJsonElement(KeyVault(c).load(slot(id)).orEmpty()) as JsonObject } catch (_: Exception) { throw McpClient.Failed("无法读取它的地址，请删除重新添加") }
         McpClient(poster((o["url"] as JsonPrimitive).content, (o["token"] as? JsonPrimitive)?.contentOrNull.orEmpty())).also { it.open(); live[id] = it } }
 
     /** 用一个工具。只有「这次连接过期了」才重来一次：那时服务还没有动手。 */
@@ -92,7 +92,7 @@ internal object McpBook {
             h.outputStream.use { it.write(json.toByteArray()) }
             val code = h.responseCode
             McpClient.Reply(code, h.contentType.orEmpty().trim().lowercase(), h.getHeaderField("Mcp-Session-Id"), (if (code < 400) h.inputStream else h.errorStream) ?: ByteArray(0).inputStream()) { h.disconnect() }
-        } catch (e: java.net.SocketTimeoutException) { h.disconnect(); throw McpClient.Failed("等了太久没有答复。那边可能已经做了，先确认再决定要不要重来") }
-        catch (e: java.io.IOException) { h.disconnect(); throw McpClient.Failed("连不上这个服务（${e.javaClass.simpleName}）。检查网络和地址") }
+        } catch (e: java.net.SocketTimeoutException) { h.disconnect(); throw McpClient.Failed("等了太久没有答复。那边可能已做了，先确认再决定要不要重来") }
+        catch (e: java.io.IOException) { h.disconnect(); throw McpClient.Failed("无法连接这个服务（${e.javaClass.simpleName}）。检查网络和地址") }
     }
 }

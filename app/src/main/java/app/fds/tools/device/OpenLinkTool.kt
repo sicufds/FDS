@@ -25,7 +25,7 @@ class OpenLinkTool(context: Context) : Tool {
 
     override val descriptor = quickDescriptor(
         "device.open_link", "直达应用页面",
-        "用链接直接打开应用里的某个页面，比打开应用再一步步点快得多。例如：geo:0,0?q=米兰大教堂（地图搜索）、" +
+        "用链接直接打开应用中的某个页面，比打开应用再一步步点快得多。例如：geo:0,0?q=米兰大教堂（地图搜索）、" +
             "google.navigation:q=米兰中央车站（导航）、market://details?id=包名（商店详情）、mailto:地址?subject=…（只是草稿，不发送）、" +
             "应用自己的链接（如 https://应用网址/… 会由应用接管）。不确定链接格式就别猜，改用 device.open_app + 屏幕工具。" +
             "支付、银行类链接和不允许的应用会被拒绝。package 可选：指定由哪个应用打开。",

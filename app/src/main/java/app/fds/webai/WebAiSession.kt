@@ -250,9 +250,9 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
             ensureView()
             if (!loaded) navigate(config.url)
             show(true)
-            WebReply("OK", "", "已打开，请在网页里登录。登录好后点“收起”。")
+            WebReply("OK", "", "已打开，请在网页里登录。登录好后点击“收起”。")
         } catch (e: Exception) {
-            WebReply("ERROR", "", "打不开网页：" + (e.message ?: ""))
+            WebReply("ERROR", "", "无法打开网页：" + (e.message ?: ""))
         }
     }
 
@@ -305,7 +305,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
 
     /** 最近一次提问走到哪一步了（给“诊断”看，卡住时能知道卡在哪）。 */
     @Volatile
-    var trace: String = "还没提过问"
+    var trace: String = "尚未提过问"
     private var traceStart = 0L
 
     /** 1.9.181：这一次提问的完整步骤（以前只留最后一步），发送失败时一起返回，不用人截图也知道卡在哪。 */
@@ -537,7 +537,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
                 st = status()
                 if (st != null && st.bool("human")) { show(true); return WebReply("NEED_HUMAN", "", "网站要求人工验证，请在展开的网页里完成后再试") }
                 if (st != null && st.bool("ready") && !st.bool("loggedOut")) { ready = true; break }
-                if (st != null && st.bool("loggedOut")) { show(true); return WebReply("NEED_LOGIN", "", "还没登录（或登录过期了），请在展开的网页里登录后再试") }
+                if (st != null && st.bool("loggedOut")) { show(true); return WebReply("NEED_LOGIN", "", "尚未登录（或登录过期了），请在展开的网页里登录后再试") }
                 sleep(1000); waited += 1000
             }
             if (!ready) {
@@ -553,7 +553,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
             val baseline = st.str("last")
             val sent = evalObj("window.__fds.send(" + config.toScriptJson() + "," + Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(text)) + ",'auto')")
             if (sent != null && sent.str("err") == "limit") return WebReply("LIMIT", "", "网站提示额度用完：" + sent.str("limit").take(120) + "（换一个对话或等额度恢复）")
-            if (sent == null || !sent.bool("ok")) return WebReply("ERROR", "", "没能写进输入框：" + (sent?.str("err") ?: "脚本没响应"))
+            if (sent == null || !sent.bool("ok")) return WebReply("ERROR", "", "未能写进输入框：" + (sent?.str("err") ?: "脚本没响应"))
 
             // 保险：有的网站第二句话（在已有对话里）会没发出去。1.5 秒后检查，没发出去就补发，最多 3 次。
             val textJson = Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(text))
@@ -567,7 +567,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
                 // 1.9.190：页面上写着额度用完——不再狂点发送，直接如实返回
                 if (ss == "limit") return WebReply("LIMIT", "", "网站提示额度用完：" + (so?.str("t") ?: "").take(120) + "（换一个对话或等额度恢复）")
                 if (ss == "sent") break
-                note("发送没成功（$ss），补发第 $k 次")
+                note("发送未成功（$ss），补发第 $k 次")
                 if (!nativeTapSend()) evalObj("window.__fds.kick(" + config.toScriptJson() + "," + textJson + ")")
             }
             // 1.9.172：确认我们这句真的出现在对话里。以前在长对话里发送失败时，会把页面上已有的旧回复当成新回复返回（假装问到了）。
@@ -645,7 +645,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
                     // 1.9.127：网页只把长代码的前几十行放进页面，读不全。ChatGPT 先用你自己的登录取这条回复的原文。
                     val full = try { fullReply() } catch (e: Exception) { null }
                     if (fullPending && System.currentTimeMillis() < deadline - 5_000) {
-                        note("页面文字停了，但服务方说还没写完，接着等")
+                        note("页面文字停了，但服务方说尚未写完，接着等")
                         stableSince = System.currentTimeMillis()
                         continue
                     }
@@ -660,7 +660,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
             }
             // 只出图不出字的回复不会触发上面的“文字稳定”，到这里再收一次图
             if (harvestDir != null) { harvestImages(20_000); if (harvested.isNotEmpty()) return WebReply("OK", last.trim()) }
-            WebReply("TIMEOUT", last.trim(), (if (started) "超时，回复可能还没写完" else "超时，网页没有出现新回复（发送可能没成功，或回复的选择器没对上，用“诊断”看看）") +
+            WebReply("TIMEOUT", last.trim(), (if (started) "超时，回复可能尚未写完" else "超时，网页没有出现新回复（发送可能未成功，或回复的选择器没对上，用“诊断”看看）") +
                 "（回复数 $lastReplies，生成中=$lastGenerating，已读到 ${last.length} 字）")
         } catch (e: Exception) {
             WebReply("ERROR", "", e.message ?: "未知错误")

@@ -19,7 +19,7 @@ internal object BrowserCheck {
         fun why(id: String, vararg p: Pair<String, Any>) = runCatching { use(id, *p) }.exceptionOrNull()?.message.orEmpty()
         fun number(text: String, word: String) = Regex("\\[(\\d+)] [^\\n\\[]*$word").find(text)?.groupValues?.get(1)?.toInt() ?: throw AssertionError("no $word in $text")
         try {
-            assertTrue("还没有打开" in why("read"))
+            assertTrue("尚未打开" in why("read"))
             val t = System.nanoTime(); val p = Browser.open(c, me, "测试"); note("browser: page in ${(System.nanoTime() - t) / 1_000_000} ms")
             fun put(base: String) { onMain { p.web.loadDataWithBaseURL(base, HTML, "text/html", "utf-8", base) }; p.settle(15_000, 800); assertEquals(CageHost.of(base), p.host) }
             put("https://page.example.com/a")
@@ -47,7 +47,7 @@ internal object BrowserCheck {
             now = use("read").str("text"); use("type", "n" to number(now, "今天的热词"), "text" to "安卓 智能体").let { assertEquals("true", it.str("typed")) }; assertEquals("搜安卓 智能体", use("go", "action" to "enter").str("title"))
             for (w in listOf("发一条评论", "写点什么")) assertTrue(w, "只看不发" in why("type", "n" to number(now, w), "text" to "x"))
             put("https://www.alipay.com/"); assertTrue(why("read"), "付款或银行" in why("read"))
-            assertEquals("true", use("close").str("closed")); assertTrue(Browser.of(me) == null); assertTrue("还没有打开" in why("read"))
+            assertEquals("true", use("close").str("closed")); assertTrue(Browser.of(me) == null); assertTrue("尚未打开" in why("read"))
         } finally { Browser.close(me) }
     }
 
@@ -85,7 +85,7 @@ internal object BrowserCheck {
             val box = android.net.Uri.encode("<meta charset=utf-8><body style='margin:0'><input style='width:300px;height:60px' placeholder=账号><input type=password placeholder=密码><button style='height:60px' onclick=\"this.textContent='点过'\">登录</button><select><option>甲<option>乙</select><div style='height:900px'></div><button onclick=\"this.textContent='到底'\">最下面</button></body>")
             page(p, """<body style="margin:0"><script>window.ev=[];for(const k of ['pointerdown','pointercancel','click','scroll'])addEventListener(k,e=>{ev.push(k+" "+(e.target.id||e.target.nodeName)+" "+Math.round(scrollY)+" "+Math.round(e.clientY||0))},true);addEventListener('error',e=>ev.push("error "+e.message))</script><h1>外面</h1><div style="height:2500px"></div><iframe style="width:900px;height:400px;margin-left:50px;border:5px solid" src="data:text/html,$box"></iframe><p>后面</p>
 <button id=e onclick="const d=new Uint8Array(2000000);for(let i=0;i<d.length;i++)d[i]=i%251;const a=document.createElement('a');a.href=window.URL.createObjectURL(new Blob([d]));a.download='销量 表.csv';a.click();window.URL.revokeObjectURL(a.href)">导出</button><iframe src="https://example.com/" style="width:600px;height:300px"></iframe></body>""", onMain)
-            var t = use("read").str("text"); note("browser: boxes " + t.replace('\n', '|').take(700)); if (!p.frames.on) assertTrue(t, "读不出来，可以截图看" in t) else {
+            var t = use("read").str("text"); note("browser: boxes " + t.replace('\n', '|').take(700)); if (!p.frames.on) assertTrue(t, "无法读取，可以截图看" in t) else {
             assertTrue(t, t.indexOf("外面") < t.indexOf("账号") && t.indexOf("账号") < t.indexOf("后面"))
             assertEquals("true", use("type", "n" to number(t, "账号"), "text" to "小明 abc").str("typed")); assertTrue("自己填" in runCatching { use("type", "n" to number(t, "密码"), "text" to "x") }.exceptionOrNull()!!.message!!)
             assertEquals("true", use("type", "n" to number(t, "下拉"), "text" to "乙").str("typed"))

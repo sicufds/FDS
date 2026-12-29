@@ -34,7 +34,7 @@ internal class Tickets<T: Any> {
         return true
     }
     @Synchronized fun consume(value: T) {
-        check(current === value) { "这张安装确认已经过期，请重新检查" }
+        check(current === value) { "这张安装确认已过期，请重新检查" }
         current = null
     }
 }

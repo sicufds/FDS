@@ -64,7 +64,7 @@ internal fun ConsultAction(agent: String, original: String, answer: String) {
     val model = AgentModel.fileName(Characters.providerOf(fds, agent)) ?: return
     var open by remember { mutableStateOf(false) }
     val uncertain = listOf("不确定", "不知道", "不清楚", "无法确认", "不了解").any { answer.contains(it) }
-    TextButton(onClick = { open = true }) { Text(if (uncertain) "拿不准？请其他 AI 补充" else "请其他 AI 补充") }
+    TextButton(onClick = { open = true }) { Text(if (uncertain) "回答不确定？请其他 AI 补充" else "请其他 AI 补充") }
     if (!open) return
     val scope = rememberCoroutineScope()
     val choices = remember { runCatching { options(fds) }.getOrDefault(emptyList()) }
@@ -86,9 +86,9 @@ internal fun ConsultAction(agent: String, original: String, answer: String) {
                         Text((if (choice == dest) "✓ " else "") + choice.label)
                     }
                 }
-                OutlinedTextField(question, { question = it.take(600); error = "" }, label = { Text("只发送以下问题 · 可修改") }, maxLines = 6)
+                OutlinedTextField(question, { question = it.take(600); error = "" }, label = { Text("仅发送以下问题 · 可修改") }, maxLines = 6)
                 if (original.length > 600) Text("原问题较长，已截取前 600 字，请核对。")
-                Text("不附带历史、人设和文件。对方可能保存问题，API 可能收费。仅记住选择，每次发送前仍需确认。",
+                Text("不附带历史、人设和文件。对方可能保存问题，API 可能收费。此处仅记住选择，每次发送前仍需确认。",
                     style = MaterialTheme.typography.bodySmall)
             }
             if (dest != null) Text(dest.label + " · " + android.net.Uri.parse(dest.url).host + " " + dest.model)
@@ -107,7 +107,7 @@ internal fun ConsultAction(agent: String, original: String, answer: String) {
             if (dest != null && idle && raw.isEmpty()) TextButton(enabled = question.isNotBlank(), onClick = {
                 val exact = question
                 if (Router.sensitiveHit(prefs, exact) != null) {
-                    error = "含敏感词，请删去敏感内容后再发送。"
+                    error = "含敏感词，请删除后发送。"
                 } else {
                     phase = "正在询问…"
                     error = ""
@@ -128,11 +128,11 @@ internal fun ConsultAction(agent: String, original: String, answer: String) {
                             }
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) {
-                            error = if (raw.isEmpty()) "未取得回复，请检查连接和登录状态。没有自动改用其他服务。" else "本地整理未完成，可查看参考原文。"
+                            error = if (raw.isEmpty()) "未取得回复，请检查连接和登录状态。未自动改用其他服务。" else "本地整理未完成，可查看参考原文。"
                         } finally { phase = "" }
                     }
                 }
-            }) { Text("仅这一次发送") }
+            }) { Text("仅本次发送") }
         },
         dismissButton = { TextButton(onClick = { open = false }) {
             Text(if (!idle) "关闭（请求可能已发出）" else if (raw.isNotBlank()) "完成" else "取消")

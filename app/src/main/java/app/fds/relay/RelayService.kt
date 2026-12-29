@@ -70,7 +70,7 @@ class RelayService : Service() {
         // 通知跟着真实的连接状态走：没连上就不说「已就绪」
         private val READY: String get() {
             val s = app.fds.relay.pair.PairingHost.state
-            return if (s == "已连上") "配对连接已就绪" else "配对连接：$s"
+            return if (s == "已连接") "配对连接已就绪" else "配对连接：$s"
         }
 
         fun refresh() { running?.setStatus(READY) }
@@ -106,7 +106,7 @@ class RelayService : Service() {
             val (ok, out) = try {
                 if (!lease.live()) false to "通行证已失效"
                 else LinkKeeper.awake(this, STEP) { RemoteCaller.run(agent) { handle(tool, args, sess, agent, Principals.externalId(lease.connectionId)) { image = it } } }
-            } catch (e: Exception) { false to ("FDS 出错了：" + (e.message ?: e.javaClass.simpleName).take(120)) }
+            } catch (e: Exception) { false to ("FDS 发生错误：" + (e.message ?: e.javaClass.simpleName).take(120)) }
             // 命令的输出本来就是文字，原样给；工具的结果是 JSON，要保证完整
             val text = if (tool == "fds_tools" || RelayLogic.command(tool, args) != null) RelayLogic.clip(out, 20000) else RelayLogic.deliver(out)
             done(RelayReply(ok, text, image?.first, image?.second))
@@ -135,7 +135,7 @@ class RelayService : Service() {
             return START_NOT_STICKY
         }
         running = this
-        app.fds.relay.pair.PairingHost.resume(this); LinkKeeper.arm(this, app.fds.relay.pair.PairingHost.state == "已连上")
+        app.fds.relay.pair.PairingHost.resume(this); LinkKeeper.arm(this, app.fds.relay.pair.PairingHost.state == "已连接")
         try { app.fds.AgentGrants.adopt(this, ExternalPairing.current.connections().associate { it.id to it.createdAt }) } catch (e: Exception) { }
         return START_STICKY
     }
@@ -171,9 +171,9 @@ class RelayService : Service() {
         try {
             val n = Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
-                .setContentTitle("$agent 正在使用你的手机")
+                .setContentTitle("$agent 正在使用本机")
                 .setStyle(Notification.BigTextStyle().bigText("第一步：" + summary.take(80) +
-                    "\n不是你让它做的？去「设置 → 外部 AI 连接」或「我的设备」撤销它，立刻失效。"))
+                    "\n如非您授权，请在「设置 → 外部 AI 连接」或「我的设备」中撤销，立即生效。"))
                 .setContentText("第一步：" + summary.take(60))
                 .setAutoCancel(true)
                 .build()
@@ -200,7 +200,7 @@ class RelayService : Service() {
             ?: emptyList()).filter { it.isNotEmpty() && it.length <= 200 && it.none(Char::isISOControl) }.take(20).toSet()
         // 写了 level 就是申请长期权限：和手机里的角色走同一套申请
         if (!(a["level"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
-            setStatus("等你确认：长期权限申请")
+            setStatus("等您确认：长期权限申请")
             val r = try { app.fds.AccessRequest.run(this, principal, agent, lease, a) { lease.live() } } finally { setStatus(READY) }
             log("长期权限申请：$agent · " + if (r.granted) "已同意" else "未同意")
             return r.granted to r.note
@@ -223,14 +223,14 @@ class RelayService : Service() {
             (if (repos.isNotEmpty()) "\n仓库：" + repos.joinToString("、") else "") +
             (if (apps.isNotEmpty()) "\n应用：" + apps.joinToString("、") else "") +
             (if (folders.isNotEmpty()) "\n目录：" + folders.joinToString("、") else "") +
-            "\n范围内的操作不再逐步确认；删除仍会询问，支付和凭据始终禁止。不改变它的信任级别，你设的禁令仍然有效。可在权限管理中收回。"
+            "\n范围内的操作不再逐步确认；删除仍需确认，支付和凭据始终禁止。信任级别不变，您设置的禁令仍然有效。可在权限管理中收回。"
         if (!lease.live()) return false to "连接已失效"
-        setStatus("等你确认：权限申请")
+        setStatus("等您确认：权限申请")
         val c = (application as FdsApp).approver.let { it.askRelay(it.relaySpec(agent, "trust.request", body)) }
         setStatus(READY)
-        if (c != 1 || !lease.live()) return false to "用户没有同意这次权限申请。请逐步操作或问用户。"
+        if (c != 1 || !lease.live()) return false to "用户未同意这次权限申请。请逐步操作或问用户。"
 
-        if (!CageAccess.grantTemp(this, principal, scope, minutes, expectedGeneration)) return false to "没能记下这次授权，请逐步操作或问用户。"
+        if (!CageAccess.grantTemp(this, principal, scope, minutes, expectedGeneration)) return false to "未能记下这次授权，请逐步操作或问用户。"
         log("已授予临时范围：$agent $h")
         return true to "已授予限时信任 $h。范围内的操作不再弹窗。"
     }
@@ -263,7 +263,7 @@ class RelayService : Service() {
             // 做到一半时用户改了权限，剩下的步骤不再接着做
             val began = CageAccess.generation(principal)
             val cmd = FdsCommand({ id, a ->
-                if (CageAccess.generation(principal) != began) false to "用户刚刚改动了权限，这一步没有执行。"
+                if (CageAccess.generation(principal) != began) false to "用户刚改动了权限，这一步未执行。"
                 else handle("fds_call", buildJsonObject { put("tool", id); put("args", a) }, lease, agent, principal, picture) })
             cmd.readOnly = tool == RelayLogic.READ_ONLY; cmd.exact = tool == SCRIPT
             cmd.peek = FdsCommand.Port { id, a ->
@@ -373,13 +373,13 @@ class RelayService : Service() {
                     true to filtered.toString()
                 }
                 is ToolResult.Failure -> {
-                    log("没成功：$summary（" + res.code + "）")
+                    log("未成功：$summary（" + res.code + "）")
                     lease.marks += NotificationDelivery.marks(mapped.toolId, mapped.args, null, false)
                     val hint = if (res.code == ErrorCodes.CAPABILITY_UNAVAILABLE)
                         "。请让用户在 FDS 里打开对应的开关（如系统设置、剪贴板、通知、截图识字、Shizuku），或确认无障碍服务开着。是哪一项、什么时候断的、为什么，用 fds status 看。" else ""
-                    false to ("没成功（" + res.code + "）：" + res.message + hint)
+                    false to ("未成功（" + res.code + "）：" + res.message + hint)
                 }
-                is ToolResult.Denied -> false to if (needAsk) "用户拒绝了。" else "权限或前台应用刚刚变化，这一步没有执行，请重新提交。"
+                is ToolResult.Denied -> false to if (needAsk) "用户拒绝了。" else "权限或前台应用刚变化，这一步未执行，请重新提交。"
                 is ToolResult.PendingApproval -> false to "还在等确认。"
             }
         }
@@ -389,7 +389,7 @@ class RelayService : Service() {
         var forTask = false
         if (needAsk) {
             if (!lease.live()) return false to "连接已失效"
-            setStatus("等你确认：$summary")
+            setStatus("等您确认：$summary")
             fun card(more: String = "") = if (carry) app.approver.relaySpec(agent, mapped.toolId, NotificationDelivery.carryText(described, mapped.args),
                 NotificationDelivery.releaseLabel("本次连接"))
             else app.approver.relaySpec(agent, mapped.toolId,
@@ -404,22 +404,22 @@ class RelayService : Service() {
             if (!lease.live()) return false to "连接已失效"
             if (c == ApprovalCard.UNANSWERED) {
                 val item = if (seen == null || !active() || !HeldApprovals.canShow(this)) null else
-                    held.add(principal, key, card("\n$askedAt 提出，当时没有回应。"), { active() }) { choice -> RemoteCaller.run(agent) {
+                    held.add(principal, key, card("\n于 $askedAt 提出，当时未响应。"), { active() }) { choice -> RemoteCaller.run(agent) {
                         // 等的时间长，看到的内容和要执行的必须还是同一份
                         val same = (try { CageRuntime.calledBy(principal, lease) { fdsTool.describeAction(mapped.args) } } catch (e: Exception) { mapped.toolId }) == described &&
                             HeldStamp.of(this, mapped.toolId, mapped.args) == seen
                         val why = if (!active()) "授权已失效" else if (!same) "等待期间内容有变化" else changed()
-                        if (why != null) { log("同意后没有执行：$why"); false to "用户同意了，但没有执行：$why。请核对后重新提交。" }
+                        if (why != null) { log("同意后未执行：$why"); false to "用户同意了，但未执行：$why。请核对后重新提交。" }
                         else perform(choice == ApprovalCard.ALLOW_CHECKED) { }.let { (ok, text) -> ok to RelayLogic.deliver(text) }
                     } }
-                if (item == null) { log("没人回应，没有执行：$summary"); return false to HeldRequests.SILENT }
+                if (item == null) { log("没人回应，未执行：$summary"); return false to HeldRequests.SILENT }
                 HeldApprovals.post(this, item)
                 log("没人回应，留在通知栏（#${item.id}）：$summary")
                 return false to HeldRequests.waiting(item.id)
             }
             if (c !in 0..2) return false to "无效的授权决定"
             if (c == 0) {
-                log("你拒绝了：$summary")
+                log("您拒绝了：$summary")
                 return false to HeldRequests.REFUSED
             }
 
@@ -427,8 +427,8 @@ class RelayService : Service() {
             waitPopupGone()
             val drift = changed()
             if (drift != null || !active()) {
-                log("同意后没有执行：" + (drift ?: "授权范围变化"))
-                return false to "这一步没有执行：" + (drift ?: "授权范围刚刚变化") + "。请先看一下屏幕，再重新提交。"
+                log("同意后未执行：" + (drift ?: "授权范围变化"))
+                return false to "这一步未执行：" + (drift ?: "授权范围刚变化") + "。请先看屏幕，再重新提交。"
             }
             if (c == 2 && carry) lease.releaseNotification()
         }

@@ -40,16 +40,16 @@ internal object Recycle {
 
     /** 放回去。原位置已经有同名的不覆盖；先完整复制好，再从回收站拿掉。 */
     fun restore(item: Item, phoneRoot: File, ownRoot: File): String = synchronized(app.fds.update.JournalScan) {
-        check(item.file.exists()) { "回收站里已经没有它了" }
+        check(item.file.exists()) { "回收站中已无该文件" }
         val base = (if (item.own) ownRoot else phoneRoot).canonicalFile
         var target = File(base, item.name).canonicalFile
-        check(target.path.startsWith(base.path + File.separator)) { "原位置不对，没有恢复" }
+        check(target.path.startsWith(base.path + File.separator)) { "原位置无效，未恢复" }
         if (item.own) { var n = 2; val dot = item.name.lastIndexOf('.').takeIf { it > 0 } ?: item.name.length
             while (target.exists()) target = File(base, item.name.take(dot) + " ($n)" + item.name.drop(dot)).also { n++ } }
-        check(!target.exists()) { "原来的位置已经有同名文件，没有覆盖" }
+        check(!target.exists()) { "原位置已有同名文件，未覆盖" }
         target.parentFile?.mkdirs()
-        val ok = try { item.file.copyRecursively(target, overwrite = false) } catch (e: Exception) { target.deleteRecursively(); throw IllegalStateException("没有写进去：" + (e.message ?: "存储空间可能不够")) }
-        check(ok) { "没有完整恢复，回收站里的还在" }
+        val ok = try { item.file.copyRecursively(target, overwrite = false) } catch (e: Exception) { target.deleteRecursively(); throw IllegalStateException("写入失败：" + (e.message ?: "存储空间可能不足")) }
+        check(ok) { "恢复不完整，回收站中的文件已保留" }
         item.file.deleteRecursively()
         "已恢复到：" + if (item.own) "我的文件/" + target.name else item.name
     }
@@ -63,10 +63,10 @@ internal fun RecyclePage(onBack: () -> Unit) {
     val day = remember { java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.CHINA) }
     SkinPage("回收站", onBack, bottom = if (list.isEmpty()) null else ({
         SkinButton("全部清空", Modifier.fillMaxWidth(), filled = false) {
-            confirm.ask("清空回收站？", "里面的 ${list.size} 项会永久删除，不能再恢复。") { msg = "已清空，腾出 " + StorageUsage.human(StorageUsage.clearRecycle(c)); tick++ }
+            confirm.ask("清空回收站？", "其中 ${list.size} 项将永久删除，无法恢复。") { msg = "已清空，释放 " + StorageUsage.human(StorageUsage.clearRecycle(c)); tick++ }
         }
     })) {
-        Text(if (list.isEmpty()) "回收站是空的。删除的文件会先放在这里，需要时可以找回。" else "删除的文件先放在这里。超过上限时，最早的会被清掉。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
+        Text(if (list.isEmpty()) "回收站为空。已删除的文件将暂存于此，可随时恢复。" else "已删除的文件暂存于此，超过上限时自动清除最早的文件。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
         if (msg.isNotEmpty()) Text(msg, Modifier.padding(bottom = 14.dp), style = Type.bodyStrong)
         if (list.isNotEmpty()) SkinCard { list.take(200).forEachIndexed { n, x ->
             if (n > 0) SkinLine()
@@ -76,12 +76,12 @@ internal fun RecyclePage(onBack: () -> Unit) {
                     Text(x.from + " · " + day.format(java.util.Date(x.time)), style = Type.small, color = Color(s.muted), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 SkinText("恢复") {
-                    msg = if (!x.own && !FsGuard.hasAllFilesPermission()) "要先给 FDS「所有文件访问」权限，才能放回手机里。" else
-                        try { Recycle.restore(x, FsGuard.root(), File(c.filesDir, "userfiles")) } catch (e: Exception) { e.message ?: "没有恢复" }
+                    msg = if (!x.own && !FsGuard.hasAllFilesPermission()) "需先授予 FDS「所有文件访问」权限，才能恢复至手机存储。" else
+                        try { Recycle.restore(x, FsGuard.root(), File(c.filesDir, "userfiles")) } catch (e: Exception) { e.message ?: "未恢复" }
                     tick++
                 }
             }
         } }
-        if (list.size > 200) Text("只显示最近 200 项。", Modifier.padding(top = 10.dp), style = Type.small, color = Color(s.muted))
+        if (list.size > 200) Text("仅显示最近 200 项。", Modifier.padding(top = 10.dp), style = Type.small, color = Color(s.muted))
     }
 }

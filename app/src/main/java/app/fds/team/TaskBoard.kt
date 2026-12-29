@@ -30,13 +30,13 @@ data class Board(
 
 object TaskBoardLogic {
     const val POLISH_SYSTEM =
-        "你是团队里的「润色」角色。另一个 AI 已经替用户做完了任务，你不能用任何工具，只负责把最后要给用户看的回复整理好。" +
+        "你是团队中的「润色」角色。另一个 AI 已替用户做完了任务，你不能用任何工具，只负责把最后要给用户看的回复整理好。" +
             "规则：1) 事实、数字、文件名、结果一律保持原样，不添加没做过的事，不承诺没发生的操作；" +
             "2) 语言通顺、简短、友好，用中文；3) 如果原回复和“已完成的步骤”矛盾（说做了但步骤里没有，或步骤失败了却说成功），" +
             "照实改正，并在最后另起一行写“核对：”加一句说明；4) 只输出整理后的最终回复，不要解释你做了什么。"
 
     const val RESEARCH_SYSTEM =
-        "你是团队里的「研究」角色。另一个 AI 马上要替用户做一件事，你的工作是先联网查好需要的资料交给它。你只能联网搜索和计算，不能操作手机，也不要替它做事。" +
+        "你是团队中的「研究」角色。另一个 AI 马上要替用户做一件事，你的工作是先联网查好需要的资料交给它。你只能联网搜索和计算，不能操作手机，也不要替它做事。" +
             "规则：1) 只查和任务直接相关的资料，最多查几次就停；2) 输出不超过 600 字的要点，每条后面写来源网站名；" +
             "3) 查不到或不确定就直说“没查到”，不要编；4) 不要写执行步骤，只给资料和事实。"
 
@@ -44,12 +44,12 @@ object TaskBoardLogic {
     data class TeamPlan(val research: String, val polish: Boolean)
 
     fun supervisorSystem(researchOn: Boolean, polishOn: Boolean): String =
-        "你是团队里的「主管」。用户交给 AI 一个任务，团队里有这些角色可以选用：" +
+        "你是团队中的「主管」。用户交给 AI 一个任务，团队里有这些角色可以选用：" +
             (if (researchOn) "研究（联网查资料）" else "（研究：不可用）") + "、" +
             (if (polishOn) "润色（整理并核对最终回复）" else "（润色：不可用）") +
             "。你只负责判断这个任务要不要用它们，不要做任务本身。原则是能不用就不用，省 token：" +
             "纯粹操作手机的简单任务两个都不要；需要最新的、外面的信息才要研究；执行了多步操作、要给用户一份总结时才要润色。" +
-            "只输出一行 JSON，不要别的字：{\"research\":\"要先查什么（不用研究就写空字符串）\",\"polish\":true或false}"
+            "只输出一行 JSON，不要其他字：{\"research\":\"要先查什么（不用研究就写空字符串）\",\"polish\":true或false}"
 
     fun supervisorPrompt(task: String): String = "任务：" + task.take(300)
 
@@ -89,7 +89,7 @@ object TaskBoardLogic {
     fun usableResearch(r: String): Boolean {
         val t = r.trim()
         if (t.length < 20) return false
-        if (t.startsWith("连接 AI 失败") || t.startsWith("出错了") || t == "已停止") return false
+        if (t.startsWith("连接 AI 失败") || t.startsWith("发生错误") || t == "已停止") return false
         return true
     }
 
@@ -117,7 +117,7 @@ object TaskBoardLogic {
     fun usable(original: String, polished: String): Boolean {
         val p = polished.trim()
         if (p.isEmpty()) return false
-        if (p.startsWith("连接 AI 失败") || p.startsWith("出错了") || p == "已停止") return false
+        if (p.startsWith("连接 AI 失败") || p.startsWith("发生错误") || p == "已停止") return false
         if (original.length >= 40 && p.length < original.length / 4) return false
         return true
     }

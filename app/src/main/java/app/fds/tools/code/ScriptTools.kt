@@ -111,7 +111,7 @@ class PreviewTool(context: Context) : Tool {
     private val app = context.applicationContext
     override val descriptor = ToolDescriptor(
         id = "ui.preview", version = 1, name = "预览界面",
-        description = "把 HTML 页面在后台渲染并截图，返回图片路径（再用 view_image 看）。html 直接给代码，或 path 给工作区里的 .html 文件。" +
+        description = "把 HTML 页面在后台渲染并截图，返回图片路径（再用 view_image 看）。html 直接给代码，或 path 给工作区中的 .html 文件。" +
             "页面断网运行，外链图片和脚本不会加载，请把样式和脚本写在同一个文件里。默认手机尺寸 390x844。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -197,11 +197,11 @@ class PreviewTool(context: Context) : Tool {
     private fun readWorkspace(rel: String): String {
         val clean = rel.trim().removePrefix("/")
         if (clean.contains("..") || !(clean.endsWith(".html") || clean.endsWith(".htm")))
-            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "path 只能是工作区里的 .html 文件")
+            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "path 只能是工作区中的 .html 文件")
         val roots = listOf(app.filesDir, java.io.File(app.filesDir, "code_ws"))
         val f = roots.map { java.io.File(it, clean) }.firstOrNull { it.isFile }
             ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "找不到 " + clean)
-        if (f.length() > 300_000) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件太大")
+        if (f.length() > 300_000) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件过大")
         return f.readText()
     }
 }

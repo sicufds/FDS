@@ -6,27 +6,27 @@ package app.fds
  */
 object Lines {
     private val NO_KEY = listOf(
-        "我这边还没有 API Key，没法思考呀。先去「模型」页保存一个吧，不知道怎么拿的话，那里有一步步的指引。",
-        "还差一把钥匙：需要先在「模型」页保存 API Key，我才能开始工作。"
+        "未配置 API Key，请在「模型」页填写，该页提供获取指引。",
+        "未配置密钥，请先在「模型」页填写 API Key。"
     )
     private val NO_LOCAL = listOf(
-        "还没有选好本地模型。去「模型」页导入一个，再选中它，我就能离线陪你了。"
+        "未选择本地模型，请在「模型」页导入并选择。"
     )
-    private val STOPPED = listOf("好的，已经停下了。", "收到，先停在这里。需要的话再叫我。")
+    private val STOPPED = listOf("已停止。", "已停止，可随时继续。")
     private val FAIL_NET = listOf(
-        "手机好像没有网络，我暂时联系不上云端。检查一下 Wi-Fi 或流量，好了再叫我。",
-        "网络不太通，云端那边没回应。你先看看网络，我等你。"
+        "网络不可用，无法连接云端。请检查 Wi-Fi 或移动数据后重试。",
+        "云端未响应，请检查网络后重试。"
     )
     private val FAIL_GENERIC = listOf(
-        "我这边没能连上 AI，不是你的问题。稍等一会儿再试一次吧。",
-        "刚才联系云端失败了。可以稍后重试，或者去「模型」页检查一下 Key 和服务商。"
+        "AI 连接失败，请稍后重试。",
+        "云端连接失败。请稍后重试，或在「模型」页检查密钥和服务商。"
     )
     private val TIMEOUT = listOf(
-        "这个任务花的时间太长了，我先停下来，免得一直占着手机。可以把任务拆小一点再交给我。"
+        "任务执行时间过长，已停止。请将任务拆分后重试。"
     )
     private val SOON = listOf(
-        "早安。今天也一起慢慢来吧。",
-        "新的一天开始了，先喝口水吧。"
+        "早上好。",
+        "早上好。"
     )
 
     private fun <T> pick(l: List<T>): T = l[(Math.random() * l.size).toInt().coerceIn(0, l.size - 1)]
@@ -46,21 +46,21 @@ object Lines {
         a == "已停止" -> pick(STOPPED)
         a.startsWith("连接 AI 失败：") -> {
             val reason = a.removePrefix("连接 AI 失败：")
-            val net = reason.contains("连不上网") || reason.contains("网络")
+            val net = reason.contains("无法连接网") || reason.contains("网络")
             pick(if (net) FAIL_NET else FAIL_GENERIC) + "\n（原因：" + reason + "）"
         }
         a.startsWith("任务跑了太久") -> pick(TIMEOUT)
-        a.startsWith("还没有 API Key") -> pick(NO_KEY)
+        a.startsWith("尚未 API Key") -> pick(NO_KEY)
         else -> PersonaGuard.fix(a)
     }
 
     /** 每天第一次见面的固定问候（AI 现编失败或没开时用）。gapDays：距离上次来过了几天。 */
     fun greeting(hour: Int, gapDays: Int): String = when {
-        gapDays >= 7 -> "好久不见了，已经 $gapDays 天没来了。你回来，我很高兴。"
-        gapDays >= 3 -> "你回来啦，隔了 $gapDays 天呢。最近还好吗？"
+        gapDays >= 7 -> "欢迎回来，距上次使用已 $gapDays 天。"
+        gapDays >= 3 -> "欢迎回来，距上次使用已 $gapDays 天。"
         hour in 5..10 -> pick(SOON)
-        hour in 11..13 -> "中午好。记得按时吃饭，别对付。"
-        hour in 14..17 -> "下午好。累了就起来动一动。"
-        else -> "晚上好。今天辛苦了，别熬太晚。"
+        hour in 11..13 -> "中午好。"
+        hour in 14..17 -> "下午好。"
+        else -> "晚上好。"
     }
 }

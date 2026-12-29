@@ -102,12 +102,12 @@ object PhoneDirect {
     internal fun editText(text: String, find: String, replacement: String, all: Boolean = false): String {
         require(find.isNotEmpty())
         val at = text.indexOf(find)
-        if (at < 0) throw NoMatch("文件里没有「${find.take(40)}」，没有改动。先读一遍文件，原文要一字不差")
+        if (at < 0) throw NoMatch("文件里没有「${find.take(40)}」，未改动。先读一遍文件，原文要一字不差")
         if (all) return text.replace(find, replacement)
         if (text.indexOf(find, at + 1) >= 0) {
             val rows = ArrayList<Int>(); var n = 0; var i = at; var row = 1; var seen = 0
             while (i >= 0) { n++; while (seen < i) { if (text[seen] == '\n') row++; seen++ }; if (row !in rows) rows.add(row); i = text.indexOf(find, i + 1) }
-            throw NoMatch("「${find.take(40)}」出现了 $n 次（第 " + rows.take(8).joinToString("、") + (if (rows.size > 8) " 等" else "") + " 行），没有改动。只改一处就多写几个字，让它只对上一处；每一处都改就用全部替换")
+            throw NoMatch("「${find.take(40)}」出现了 $n 次（第 " + rows.take(8).joinToString("、") + (if (rows.size > 8) " 等" else "") + " 行），未改动。只改一处就多写几个字，让它只对上一处；每一处都改就用全部替换")
         }
         return text.replaceRange(at, at + find.length, replacement)
     }
@@ -128,7 +128,7 @@ object PhoneDirect {
             preview(ctx, source, change(source.text)).also {
                 check(it.task === task && it.epoch == epoch && RequestCoordinator.fileCallLive()) { "任务已变化" }
             }
-        } catch (e: IllegalStateException) { throw Untouched("文件没有改动：" + (e.message ?: "读取时文件或权限有变化，请重新读取再改").take(80)) }
+        } catch (e: IllegalStateException) { throw Untouched("文件未改动：" + (e.message ?: "读取时文件或权限有变化，请重新读取再改").take(80)) }
         return applyModel(ctx, plan, tool, RequestCoordinator.Companion::fileCallLive)
     }
 
@@ -173,7 +173,7 @@ object PhoneDirect {
         try {
             // 无任务时仅接受本机用户本人刚刚认证的 UI 操作；有任务时额外要求有效的单次许可。
             val permit = plan.task?.let {
-                checkNotNull(Grants.store.authorizeCommit(it, plan.epoch, plan.fingerprint, setOf(key))) { "没有提交权限" }
+                checkNotNull(Grants.store.authorizeCommit(it, plan.epoch, plan.fingerprint, setOf(key))) { "未提交权限" }
             }
             if (permit != null) check(Grants.store.start(permit)) { "提交许可已失效" }
             var outcome = Outcome.UNKNOWN

@@ -32,7 +32,7 @@ import kotlinx.serialization.json.*
 class HelpTool : Tool {
     override val descriptor = ToolDescriptor("user.help", 1, "请用户动手",
         "请用户亲手做一小步，等他做完再接着做。适合自己点不中、滑不对、要输入密码或过人机验证，而人点两下就好的地方。request 写清楚要他做什么，一次一件事。" +
-            "能指出位置时加上 text、element 或 x 和 y，屏幕上会圈出来，他一动手、画面变了就算做完；要做好几下的（比如输密码）不要写位置，让他自己点「做好了」。done=true 表示他做了，先重新看屏幕再继续；declined=true 表示他不想做，换别的办法。不要请用户替你点付款、转账或授权。",
+            "能指出位置时加上 text、element 或 x 和 y，屏幕上会圈出来，他一动手、画面变了就算做完；要做好几下的（比如输密码）不要写位置，让他自己点击「做好了」。done=true 表示他做了，先重新看屏幕再继续；declined=true 表示他不想做，换其他办法。不要请用户替你点付款、转账或授权。",
         buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
@@ -51,14 +51,14 @@ class HelpTool : Tool {
         val request = arguments.s("request").filter { !it.isISOControl() || it == '\n' }.take(120)
         if (request.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "request is required")
         val root = s.rootInActiveWindow; val pkg = root?.packageName?.toString().orEmpty()
-        if (ScreenPrivacy.isProtected(pkg)) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "这个应用里的事由用户自己决定，不能在上面请他点。需要的话直接在回答里告诉他。")
+        if (ScreenPrivacy.isProtected(pkg)) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "这个应用中的事由用户自己决定，不能在上面请他点。需要的话直接在回答里告诉他。")
         if (app.fds.side.SideScreen.current() != null) {
             // 圈不到那块屏幕上：把它的画面打开给用户，他直接在画面里点
             s.startActivity(android.content.Intent(s, app.fds.side.SideViewActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             return answer(HelpMark.ask(s, app.fds.PersonaStore.shown, request, null, (arguments.n("seconds") ?: 120).coerceIn(10, 150)))
         }
         val at = Rect(); val text = arguments.s("text"); val x = arguments.n("x"); val y = arguments.n("y"); val element = arguments.n("element")
-        fun missing(): Nothing = throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "屏幕上没有找到要圈的地方。先重新看屏幕，或者不写位置，只写要他做什么。")
+        fun missing(): Nothing = throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "屏幕上未找到要圈的地方。先重新看屏幕，或者不写位置，只写要他做什么。")
         if (element != null) (FdsAccessibilityService.snapshot.getOrNull(element)?.takeIf { it.refresh() && it.isVisibleToUser && it.packageName?.toString() == pkg } ?: missing()).getBoundsInScreen(at)
         else if (text.isNotEmpty()) (root?.findAccessibilityNodeInfosByText(text)?.filter { it.isVisibleToUser }?.getOrNull((arguments.n("index") ?: 0).coerceIn(0, 50)) ?: missing()).getBoundsInScreen(at)
         else if (x != null && y != null) { val m = s.resources.displayMetrics; if (x !in 0 until m.widthPixels || y !in 0 until m.heightPixels) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "the position is outside the screen")
@@ -68,7 +68,7 @@ class HelpTool : Tool {
     }
     private fun answer(end: HelpMark.End) = buildJsonObject {
         put("done", end == HelpMark.End.DONE)
-            when (end) { HelpMark.End.DONE -> put("note", "用户做了。画面可能已经变了，先重新看屏幕再继续。"); HelpMark.End.DECLINED -> { put("declined", true); put("note", "用户不想做这一步。不要再请同样的忙，换别的办法，或在回答里说明。") }
+            when (end) { HelpMark.End.DONE -> put("note", "用户做了。画面可能已变了，先重新看屏幕再继续。"); HelpMark.End.DECLINED -> { put("declined", true); put("note", "用户不想做这一步。不要再请同样的忙，换其他办法，或在回答里说明。") }
                 HelpMark.End.LATE -> put("note", "等了一会儿，用户没有回应。可以先做别的，不要马上再请一次。") }
     }
 }
@@ -133,7 +133,7 @@ internal object HelpMark {
             background = GradientDrawable().apply { setColor(ViewLook.panel(c)); setStroke(dp(1), ViewLook.stroke(c)); cornerRadius = dp(16).toFloat() }
             addView(TextView(c).apply { text = name.ifBlank { "AI" } + " 请你帮个忙"; textSize = 13f; setTextColor(ViewLook.hint(c)) })
             addView(TextView(c).apply { text = request; textSize = 16f; setTextColor(ViewLook.text(c)); maxLines = 5; setPadding(0, dp(4), 0, dp(4)) })
-            addView(TextView(c).apply { text = if (marked) "在圈住的地方操作，做完它会自己接着做。" else "做完点「做好了」，它再接着做。"; textSize = 12f; setTextColor(ViewLook.hint(c)); setPadding(0, 0, 0, dp(6)) })
+            addView(TextView(c).apply { text = if (marked) "在圈住的地方操作，做完它会自己接着做。" else "做完点击「做好了」，它再接着做。"; textSize = 12f; setTextColor(ViewLook.hint(c)); setPadding(0, 0, 0, dp(6)) })
             addView(LinearLayout(c).apply { for ((t, e) in listOf("不帮" to End.DECLINED, "做好了" to End.DONE)) addView(ViewLook.button(c, e == End.DONE).apply { text = t; setOnClickListener { done(e) } }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) })
         }
     }

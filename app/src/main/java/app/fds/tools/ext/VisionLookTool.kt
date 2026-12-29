@@ -41,8 +41,8 @@ object ExtModels {
     class Preset(val id: String, val name: String, val url: String, val model: String, val note: String)
 
     val PRESETS = listOf(
-        Preset("qwen", "通义千问·看图", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-vl-max", "国内直连，便宜。钥匙在阿里云百炼控制台申请"),
-        Preset("doubao", "豆包·看图", "https://ark.cn-beijing.volces.com/api/v3", "doubao-1.5-vision-pro-32k", "火山方舟控制台申请；模型名按控制台里的填"),
+        Preset("qwen", "通义千问·看图", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-vl-max", "国内直连，便宜。密钥在阿里云百炼控制台申请"),
+        Preset("doubao", "豆包·看图", "https://ark.cn-beijing.volces.com/api/v3", "doubao-1.5-vision-pro-32k", "火山方舟控制台申请；模型名按控制台中的填"),
         Preset("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", "海外"),
         Preset("custom", "其他（自己填）", "", "", "任何 OpenAI 兼容格式、支持图片的模型")
     )
@@ -113,7 +113,7 @@ object ExtModels {
         var s = 1
         while (maxOf(o.outWidth, o.outHeight) / (s * 2) >= maxSide) s *= 2
         val bmp0 = app.fds.Upright.decode(f.path, BitmapFactory.Options().apply { inSampleSize = s })
-            ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "图片读不出来")
+            ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "图片无法读取")
         val k = maxSide.toFloat() / maxOf(bmp0.width, bmp0.height)
         val bmp = if (k < 1f) Bitmap.createScaledBitmap(bmp0, (bmp0.width * k).toInt().coerceAtLeast(1), (bmp0.height * k).toInt().coerceAtLeast(1), true) else bmp0
         // 透明底变白底（JPEG 没有透明，否则会变黑）
@@ -131,7 +131,7 @@ object ExtModels {
         val useDs = urlOverride == null && !configured(ctx, vault)
         val url = urlOverride ?: if (useDs) DS_URL else p.getString(K_URL, "").orEmpty()
         val model = modelOverride ?: if (useDs) DS_VISION_MODEL else p.getString(K_MODEL, "").orEmpty()
-        val key = keyOverride ?: (if (useDs) deepseekKey(vault) else vault.load(SLOT_VISION)) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "还没接看图模型")
+        val key = keyOverride ?: (if (useDs) deepseekKey(vault) else vault.load(SLOT_VISION)) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "尚未接看图模型")
         val c = URL(chatUrl(url)).openConnection() as HttpURLConnection
         c.requestMethod = "POST"
         c.connectTimeout = 20_000
@@ -142,7 +142,7 @@ object ExtModels {
         c.outputStream.use { it.write(body(model, question, jpegBase64(f)).toByteArray()) }
         val code = c.responseCode
         val raw = (if (code in 200..299) c.inputStream else (c.errorStream ?: c.inputStream)).bufferedReader().use { it.readText() }
-        if (code == 401 || code == 403) return "看图模型拒绝了（钥匙不对或没开通）：" + answer(raw)
+        if (code == 401 || code == 403) return "看图模型拒绝了（密钥不对或没开通）：" + answer(raw)
         return answer(raw)
     }
 }
@@ -151,7 +151,7 @@ class VisionLookTool(private val context: Context, private val vault: KeyVault) 
     override val descriptor = ToolDescriptor(
         id = "vision.look", version = 1, name = "看图",
         description = "把一张图片交给用户接的看图模型，让它回答你的问题（你自己看不到图时用它）。" +
-            "path：工作区里的 files/…，或手机存储路径。question 写具体：比如“这是游戏建筑贴图，哪些元素重叠、布局乱、大小不协调？逐条列出位置”。" +
+            "path：工作区中的 files/…，或手机存储路径。question 写具体：比如“这是游戏建筑贴图，哪些元素重叠、布局乱、大小不协调？逐条列出位置”。" +
             "做完图先用它检查、按意见改，最多 3 轮再交给用户。图会发给外部服务，每次先问用户。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -175,14 +175,14 @@ class VisionLookTool(private val context: Context, private val vault: KeyVault) 
     }
 
     override fun execute(arguments: JsonObject): JsonObject {
-        if (!ExtModels.usable(context, vault)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户还没接看图模型（「我的」→ 当前模型 → 看图、画图、识别物体），也没填 DeepSeek 钥匙")
+        if (!ExtModels.usable(context, vault)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户尚未接看图模型（「我的」→ 当前模型 → 看图、画图、识别物体），也没填 DeepSeek 密钥")
         val path = arg(arguments, "path")
         val q = arg(arguments, "question").ifEmpty { "详细描述这张图" }
         val f = if (path.startsWith("files/")) app.fds.tools.device.CodeWorkspace.resolve(context, path)
             else app.fds.tools.files.FsGuard.resolve(context, path)
         if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "图片不存在：$path")
         val text = try { ExtModels.ask(context, vault, q, f) } catch (e: ToolException) { throw e } catch (e: Exception) {
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "连不上看图模型：" + (e.message ?: e.javaClass.simpleName).take(150))
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, "无法连接看图模型：" + (e.message ?: e.javaClass.simpleName).take(150))
         }
         if (text.startsWith("看图模型报错") || text.startsWith("看图模型拒绝") || text.startsWith("看图模型返回的内容读不懂"))
             throw ToolException(ErrorCodes.EXECUTION_FAILED, text)

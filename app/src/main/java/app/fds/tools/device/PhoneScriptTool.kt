@@ -67,8 +67,8 @@ class PhoneScriptTool(private val context: Context) : Tool, ScriptCapable {
     override fun describeAction(arguments: JsonObject): String {
         val purpose = (arguments["purpose"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         val code = resolveCode(arguments).trim()
-        return "运行手机脚本：" + purpose + "。脚本里的每一步操作仍按原来的规则执行，你随时可以点“停止任务”。\n脚本内容：\n" + code.take(1200) +
-            (if (code.length > 1200) "\n……（还有 " + (code.length - 1200) + " 字）" else "")
+        return "运行手机脚本：" + purpose + "。脚本中的每一步操作仍按原来的规则执行，你随时可以点击“停止任务”。\n脚本内容：\n" + code.take(1200) +
+            (if (code.length > 1200) "\n…（还有 " + (code.length - 1200) + " 字）" else "")
     }
 
     /** 不能经协调器运行（会和脚本里的工具调用互相等锁）；只由任务循环通过 ScriptCapable 运行。 */

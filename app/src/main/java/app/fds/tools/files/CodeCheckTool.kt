@@ -43,7 +43,7 @@ object FormatCheck {
         val err = ArrayList<String>()
         val warn = ArrayList<String>()
         var text = text0
-        if (text.startsWith("﻿")) { warn.add("文件开头有 BOM 隐藏字符，有些程序读不了，建议去掉"); text = text.removePrefix("﻿") }
+        if (text.startsWith("﻿")) { warn.add("文件开头有 BOM 隐藏字符，有些程序无法读取，建议移除"); text = text.removePrefix("﻿") }
         val smart = text.count { it == '“' || it == '”' || it == '‘' || it == '’' }
         if (smart > 0) warn.add("发现 $smart 个中文弯引号（“ ” ‘ ’）：写代码/配置时通常应该是普通的 \" 和 '，请确认")
         when (kind) {
@@ -83,7 +83,7 @@ object FormatCheck {
                 }
                 var j = i + 1
                 while (j < text.length && text[j] != c && (c == '`' || text[j] != '\n')) { if (text[j] == '\\') j++; j++ }
-                if (j >= text.length || text[j] != c) { err.add("第 $no 行：引号 $c 没有配对"); i = j; continue }
+                if (j >= text.length || text[j] != c) { err.add("第 $no 行：引号 $c 未配对"); i = j; continue }
                 no += text.substring(i, j).count { it == '\n' }; i = j + 1; continue
             }
             val o = open.indexOf(c)
@@ -176,7 +176,7 @@ object FormatCheck {
         var bad = 0
         for ((i, r) in rows.withIndex()) {
             val c = cols(r)
-            if (c == -1) { err.add("第 ${i + 1} 行：引号没有配对"); bad++ }
+            if (c == -1) { err.add("第 ${i + 1} 行：引号未配对"); bad++ }
             else if (c != head && bad < 10) { warn.add("第 ${i + 1} 行有 $c 列，表头是 $head 列"); bad++ }
         }
     }
@@ -248,17 +248,17 @@ class CodeCheckTool(private val context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val f = CodeWorkspace.resolve(context, a(arguments, "path").orEmpty())
         if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, CodeWorkspace.missing(CodeWorkspace.root(context), a(arguments, "path").orEmpty()))
-        if (f.length() > 3_000_000) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件太大，没法检查")
+        if (f.length() > 3_000_000) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件过大，没法检查")
         val text = f.readText()
         val specName = a(arguments, "spec")?.trim().orEmpty()
         val spec = if (specName.isEmpty()) null else SpecCards.text(context, specName)
             ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有叫 $specName 的规范卡，先用 spec.list 看看")
         val kind = a(arguments, "kind") ?: FormatCheck.detect(f.name, text)
         if (kind in setOf("py", "js", "html", "css") && !app.fds.ExtPacks.installed(context, "check"))
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "还没装「代码检查包」：告诉用户去「我的 → 右上角齿轮 → 工具与扩展 → 编程环境与开发模式」里装一下；现在先用 code.exec 运行检查")
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, "尚未装「代码检查包」：告诉用户去「我的 → 右上角齿轮 → 工具与扩展 → 编程环境与开发模式」里装一下；现在先用 code.exec 运行检查")
         if (kind == "text") return buildJsonObject {
             put("ok", true); put("kind", "text")
-            put("note", "认不出格式，只做了通用检查；可以用 kind 指定 json/xml/csv/ini")
+            put("note", "无法识别格式，只做了通用检查；可以用 kind 指定 json/xml/csv/ini")
             put("warnings", buildJsonArray { for (w in FormatCheck.check("text", text).warnings) add(w) })
         }
         val r = FormatCheck.check(kind, text, spec)

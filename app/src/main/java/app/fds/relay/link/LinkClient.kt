@@ -68,7 +68,7 @@ internal class LinkClient(
     private val lines = HashMap<String, Line>()
     /** 一台设备同时只有一条连接。 */
     private fun line(id: String): Line = synchronized(lines) { lines[id]?.takeIf { it.usable } }
-        ?: synchronized(gate(id)) { synchronized(lines) { lines[id]?.takeIf { it.usable } } ?: Line(registry.all().firstOrNull { it.id == id } ?: throw Offline("这台设备已经不在列表里")).open().also { l -> synchronized(lines) { lines[id] = l } } }
+        ?: synchronized(gate(id)) { synchronized(lines) { lines[id]?.takeIf { it.usable } } ?: Line(registry.all().firstOrNull { it.id == id } ?: throw Offline("这台设备已不在列表里")).open().also { l -> synchronized(lines) { lines[id] = l } } }
     private val gates = HashMap<String, Any>()
     private fun gate(id: String) = synchronized(gates) { gates.getOrPut(id) { Any() } }
 
@@ -103,12 +103,12 @@ internal class LinkClient(
                 if (Thread.interrupted()) cut = true
                 val halt = cut || try { stopped() } catch (_: Exception) { true }
                 if (asked == 0L && (halt || t > end)) { asked = t; l.channel.say("stop") { put("seq", seq) } }
-                if (asked != 0L && t - asked > STOP_NS) return lost("已经请那台手机停下，但没有等到它确认。请到那台手机上看一下。")
+                if (asked != 0L && t - asked > STOP_NS) return lost("已请那台手机停下，但没有等到它确认。请到那台手机上看。")
                 if (l.usable) { lostAt = 0; continue }
                 if (lostAt == 0L) lostAt = t
-                if (t - lostAt > RECONNECT_NS) return lost("和那台手机断开了，不知道这一步有没有做完。请到那台手机上看一下，不要直接重做。")
+                if (t - lostAt > RECONNECT_NS) return lost("和那台手机断开了，不知道这一步有没有做完。请到那台手机上看，不要直接重做。")
                 l = try { Thread.sleep(1_000); line(id) } catch (_: InterruptedException) { cut = true; continue }
-                    catch (_: Offline) { if (registry.all().none { it.id == id }) return lost("配对已经解除，不知道这一步有没有做完。"); continue }
+                    catch (_: Offline) { if (registry.all().none { it.id == id }) return lost("配对已解除，不知道这一步有没有做完。"); continue }
                 l.channel.say(if (asked != 0L) LinkWire.message("stop") { put("seq", seq) } else LinkWire.message("status") { put("seq", seq) })
             }
         } finally { if (cut) Thread.currentThread().interrupt() }
@@ -117,7 +117,7 @@ internal class LinkClient(
     // ---- 配对 ----
 
     enum class PairProgress(val label: String, val timeout: String) {
-        OPEN("正在连接配对中转站", "连不上配对中转站，请检查当前网络"),
+        OPEN("正在连接配对中转站", "无法连接配对中转站，请检查当前网络"),
         WAIT("已连上中转站，等待另一台手机回应", "中转站已接通，但另一台手机没有回应，请保持对方配对页打开并换新码"),
         HANDSHAKE("收到对方回应，正在建立加密连接", "已收到对方回应，但加密连接超时，请两端更新后换新码"),
         VERIFY("已建立加密连接，等待核对码", "加密连接已建立，但未收到核对信息，请换新码重试")

@@ -46,7 +46,7 @@ internal fun McpPage(onBack: () -> Unit) {
     val list = remember(version) { McpBook.list(c) }
     var add by remember { mutableStateOf(false) }; var open by remember { mutableStateOf("") }
     SkinPage("外部服务", onBack, bottom = { Row { SkinButton("添加服务", Modifier.weight(1f)) { add = true } } }) {
-        Text("别人用 MCP 做好的服务，连上以后它的工具就能在对话里直接用。需要服务的地址，有的还要令牌，都在它的网站上找。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
+        Text("连接基于 MCP 的第三方服务后，可在对话中直接使用其工具。服务地址和令牌请从该服务的网站获取。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
         if (list.isNotEmpty()) SkinCard { list.forEachIndexed { n, s -> SkinLink(s.title, s.host, if (s.on) "${s.tools.size} 个工具" else "已关闭", first = n == 0) { open = s.id } } }
     }
     if (add) AddPage { id -> add = false; if (id != null) open = id }
@@ -61,16 +61,16 @@ private fun AddPage(onDone: (String?) -> Unit) {
     SkinPage("添加服务", { onDone(null) }, bottom = { Row { SkinButton(if (busy) "正在连接…" else "连接", Modifier.weight(1f), enabled = !busy && url.isNotBlank()) {
         val w = McpBook.wrong(url); if (w != null) { note = w; return@SkinButton }
         busy = true; note = ""
-        scope.launch { val r = withContext(Dispatchers.IO) { try { McpBook.add(c, url, token) to "" } catch (e: Exception) { null to (e.message ?: "没有连上") } }
+        scope.launch { val r = withContext(Dispatchers.IO) { try { McpBook.add(c, url, token) to "" } catch (e: Exception) { null to (e.message ?: "连接失败") } }
             busy = false; note = r.second; r.first?.let { onDone(it.id) } }
     } } }) {
         ProtectSelf()
         if (note.isNotEmpty()) Text(note, Modifier.padding(bottom = 10.dp), style = Type.bodyStrong, color = Color(s.blocked))
         OutlinedTextField(url, { url = it.trim().take(1000) }, Modifier.fillMaxWidth(), label = { Text("服务地址") }, placeholder = { Text("https://…/mcp") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
         Spacer(Modifier.height(10.dp))
-        OutlinedTextField(token, { token = it.replace("\n", "").take(4000) }, Modifier.fillMaxWidth(), label = { Text("令牌，没有就空着") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-        Text("地址和令牌加密存在这台手机里，只发给这个服务。需要用网页登录的服务暂时连不了。", Modifier.padding(top = 10.dp), style = Type.small, color = Color(s.muted))
-        Text("只连你信得过的服务：智能体用它的工具时，会把写在弹窗里的内容发过去。", Modifier.padding(top = 8.dp), style = Type.small, color = Color(s.muted))
+        OutlinedTextField(token, { token = it.replace("\n", "").take(4000) }, Modifier.fillMaxWidth(), label = { Text("令牌（可选）") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+        Text("地址和令牌加密保存在本机，仅发送至该服务。暂不支持需要网页登录的服务。", Modifier.padding(top = 10.dp), style = Type.small, color = Color(s.muted))
+        Text("请仅连接可信的服务：智能体使用其工具时，会将授权窗口中列出的内容发送至该服务。", Modifier.padding(top = 8.dp), style = Type.small, color = Color(s.muted))
     }
 }
 
@@ -82,14 +82,14 @@ private fun ServerPage(v: McpBook.Server, onBack: () -> Unit) {
         ProtectSelf()
         Text(v.host, Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
         SkinCard {
-            SkinSwitch("允许 AI 使用", "关掉后智能体看不到它的工具。打开时，每次用仍按智能体的信任级别询问", v.on, first = true) { on -> McpBook.put(c, v.id, on) }
-            SkinLink("更新工具", if (busy) "正在读取…" else "服务加了新工具、改了说明时用", arrow = false) { if (!busy) { busy = true; note = ""
-                scope.launch { note = withContext(Dispatchers.IO) { try { "已更新，共 ${McpBook.refresh(c, v.id).tools.size} 个工具" } catch (e: Exception) { e.message ?: "没有更新" } }; busy = false } } }
+            SkinSwitch("允许 AI 使用", "关闭后智能体无法使用其工具。开启时，每次使用仍按智能体的信任级别确认", v.on, first = true) { on -> McpBook.put(c, v.id, on) }
+            SkinLink("更新工具", if (busy) "正在读取…" else "服务新增工具或更新说明后使用", arrow = false) { if (!busy) { busy = true; note = ""
+                scope.launch { note = withContext(Dispatchers.IO) { try { "已更新，共 ${McpBook.refresh(c, v.id).tools.size} 个工具" } catch (e: Exception) { e.message ?: "更新失败" } }; busy = false } } }
         }
         if (note.isNotEmpty()) Text(note, Modifier.padding(top = 10.dp), style = Type.small, color = Color(s.muted))
-        SkinSection("它的工具", "说明是服务自己写的。涉及付款和密码的工具不列出，也用不了。") { SkinCard { v.tools.forEachIndexed { n, t -> if (n > 0) SkinLine()
+        SkinSection("可用工具", "说明由服务提供。涉及付款和密码的工具不予列出，也无法使用。") { SkinCard { v.tools.forEachIndexed { n, t -> if (n > 0) SkinLine()
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { Text(t.name, style = Type.bodyStrong); if (t.about.isNotEmpty()) Text(t.about.replace(Regex("\\s+"), " ").take(120), Modifier.padding(top = 2.dp), style = Type.small, color = Color(s.muted)) } } } }
         Spacer(Modifier.height(12.dp))
-        SkinText("删除服务", s.blocked) { SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "删除「${v.title}」", "地址和令牌一起删掉。以后还能重新添加。", { McpBook.remove(c, v.id); "已删除" }) { if (it == "已删除") onBack() else note = it } }
+        SkinText("删除服务", s.blocked) { SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "删除「${v.title}」", "地址和令牌将一并删除，可重新添加。", { McpBook.remove(c, v.id); "已删除" }) { if (it == "已删除") onBack() else note = it } }
     }
 }

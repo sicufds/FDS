@@ -29,20 +29,20 @@ object RelayLogic {
         val visible = all.filter { it.id != "debug.echo" && it.id !in LOCAL_ONLY && G.groupOf(it.id)?.id != G.LEGACY }
         val sb = StringBuilder()
         sb.append("FDS：给 AI 用的安卓手机工具箱。用 fds_call 调用：{\"tool\": id, \"args\": {...}}。多数工具会先在手机上问用户，用户可以勾选本次连接不再询问；计算器直接可用。\n")
-        sb.append("\n【最省事的用法：fds 命令】手机上的文件、应用、屏幕、撤回都用它，不用先看下面的工具。\n")
+        sb.append("\n【最省事的用法：fds 命令】手机上的文件、应用、屏幕、撤回都用它，不用先看下方的工具。\n")
         sb.append("fds_call {\"tool\":\"fds\",\"args\":{\"command\":\"fds file ls /sdcard/Download\"}}\n")
         sb.append("每条命令的结果都写明做了什么，不用每步再读一遍确认。整理文件直接用 file 命令，不要打开文件管理器去点。\n")
         sb.append(app.fds.core.command.FdsCommand.help()).append('\n')
         sb.append("\n【其他工具怎么用】\n")
         sb.append("1. methods 的 task 写 fds.help 通读环境与权限手册，写具体任务查做法。缺可申请的开关可用 perm.request。\n")
-        sb.append("2. 手机里的文件用上面的 fds file。工作区、收集箱、我的文件用 file.read/write/edit/list/op，路径：工作区直接写 files/a.csv；手机存储写 手机:Download/a.txt；收集箱写 收集箱:名字；我的文件写 我的文件:名字。\n")
+        sb.append("2. 手机中的文件用上方的 fds file。工作区、收集箱、我的文件用 file.read/write/edit/list/op，路径：工作区直接写 files/a.csv；手机存储写 手机:Download/a.txt；收集箱写 收集箱:名字；我的文件写 我的文件:名字。\n")
         sb.append("3. 处理数据、算数、批量改文件：先 file.op import 进工作区，用 code.exec 跑 Python，做好再 file.op export 存回手机。\n")
         sb.append("4. 改文件前先读原文；说「做好了」前亲眼验证。付款、输密码、替用户发消息一律不做。\n")
         sb.append("5. 用户没及时回应弹窗时，请求会留 10 分钟，输出里有编号；用 fds wait <编号> 等结果，不要重复提交。\n")
         sb.append("\n【核心工具】\n")
         val other = setOf("life.note", "media.control", "debug.needs_approval", "image.gen", "vision.detect")
         visible.filter { G.groupOf(it.id) == null && it.id !in other }.forEach { sb.append(line(it, true)).append('\n') }
-        sb.append("\n【技能包】需要时直接调；参数不清楚先调一次看报错里的说明\n")
+        sb.append("\n【技能包】需要时直接调；参数不清楚先调一次看报错中的说明\n")
         for (g in G.ALL) {
             val ds = visible.filter { G.groupOf(it.id)?.id == g.id }
             if (ds.isEmpty()) continue
@@ -53,7 +53,7 @@ object RelayLogic {
             sb.append("◆ 其它（生图、识别物体、媒体控制、陪伴日记）\n")
             os.forEach { sb.append("  ").append(line(it, false)).append('\n') }
         }
-        sb.append("\n旧工具名（fs.*、code.read/write/edit、ws.*、inbox.*、memory.save 等）仍然能用，但请用上面的统一工具。\n")
+        sb.append("\n旧工具名（fs.*、code.read/write/edit、ws.*、inbox.*、memory.save 等）仍然能用，但请用上方的统一工具。\n")
         return sb.toString()
     }
 
@@ -184,7 +184,7 @@ object RelayLogic {
                     val whole = t.substringBeforeLast('\n', "")
                     if (whole.length > t.length / 2) whole else if (t.isNotEmpty() && t.last().isHighSurrogate()) t.dropLast(1) else t })
                 v is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(v.take((v.size * part).toInt()))
-                else -> JsonPrimitive("（太长，没有给出）")
+                else -> JsonPrimitive("（过长，没有给出）")
             }
             first.putIfAbsent(k, v)
         }
@@ -194,12 +194,12 @@ object RelayLogic {
                 // 带行号的正文：直接给出下一段从哪一行开始
                 val line = Regex("(\\d+)\\|").matchAt(now.content.substringAfterLast('\n'), 0)?.groupValues?.get(1)?.toIntOrNull()
                 val whole = v.content.startsWith(now.content + "\n")
-                if (line != null && whole) "$k 太长，只给到第 $line 行，接着读用 from_line=${line + 1}"
-                else "$k 太长，只给了前 ${now.content.length} 字，共 ${v.content.length} 字"
-            } else "$k 太长，没有给出" }
+                if (line != null && whole) "$k 过长，只给到第 $line 行，接着读用 from_line=${line + 1}"
+                else "$k 过长，只给了前 ${now.content.length} 字，共 ${v.content.length} 字"
+            } else "$k 过长，没有给出" }
         out["cut"] = JsonPrimitive(notes.joinToString("；"))
         val r = JsonObject(out).toString()
-        return if (r.length <= max) r else buildJsonObject { put("cut", "结果太长（${s.length} 字），没法给出，请缩小范围再查") }.toString()
+        return if (r.length <= max) r else buildJsonObject { put("cut", "结果过长（${s.length} 字），没法给出，请缩小范围再查") }.toString()
     }
 
     /** 给 AI 的结果不要太长。 */

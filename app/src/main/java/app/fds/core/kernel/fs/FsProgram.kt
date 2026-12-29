@@ -60,7 +60,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
     private fun scope(rel: String): String? {
         val r = FsTx.norm(rel)
         val mode = FsGuard.mode(ctx)
-        if (mode !in setOf("all", "folders")) return "用户没有打开「文件管理」权限"
+        if (mode !in setOf("all", "folders")) return "用户未打开「文件管理」权限"
         if (r.isNotEmpty()) try {
             app.fds.tools.files.PhonePaths.resolve(root(), r, mode,
                 if (mode == "folders") FsGuard.folders(ctx) else emptySet())
@@ -91,7 +91,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
         if (preview) {
             val h = task ?: throw IllegalArgumentException("没有任务授权")
             if (actual.isEmpty() || !app.fds.core.kernel.grant.Grants.store.previewReadAllowed(h, "file.read:" + actual.substringBefore('/')))
-                throw IllegalArgumentException("这次任务没有授权把「" + actual.substringBefore('/') + "」交给预演程序")
+                throw IllegalArgumentException("这次任务未授权把「" + actual.substringBefore('/') + "」交给预演程序")
         }
         return resolved
     }
@@ -105,7 +105,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
             // 无任务句柄、无预演用途授权就直接失败，不降级到共享 UID 的老路径
             val h = task
             if (h == null || !app.fds.core.kernel.grant.Grants.store.previewLive(h))
-                return ProgramHost.DryRun(null, "", "没有预演授权，程序没有运行", emptyList())
+                return ProgramHost.DryRun(null, "", "没有预演授权，程序未运行", emptyList())
             return dryRunWith(code, isCancelled, true, null)
         }
         // B01：旧生产路径的临时目录暂保留，直到独立运行器通过验收。
@@ -120,7 +120,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
         var calls = 0
         val inner: (String, String) -> String = preview@{ tool, argText ->
             if (tool == "__say") return@preview ok(JsonObject(emptyMap()))
-            if (++calls > MAX_CALLS) return@preview fail("程序读的次数太多（超过 $MAX_CALLS 次）")
+            if (++calls > MAX_CALLS) return@preview fail("程序读的次数过多（超过 $MAX_CALLS 次）")
             val a = try { Json.parseToJsonElement(argText) as? JsonObject } catch (e: Exception) { null } ?: return@preview fail("参数格式不对")
             val path = (a["path"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             try {
@@ -170,7 +170,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
                         if (!f.isFile) fail("不是文件：$path")
                         else {
                             val limit = if (isolated) 65536L else MAX_READ
-                            if (f.length() > limit) fail("文件太大，超过本次预演读取上限")
+                            if (f.length() > limit) fail("文件过大，超过本次预演读取上限")
                             else {
                                 val out = java.io.ByteArrayOutputStream()
                                 f.inputStream().use { input ->
@@ -194,7 +194,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
                             fail("变更清单无效")
                         else { manifest = ops; ok(JsonObject(emptyMap())) }
                     }
-                    else -> fail("预演里只能用 phone.files（$tool 还没接入新地基）")
+                    else -> fail("预演里只能用 phone.files（$tool 尚未接入新地基）")
                 }
             } catch (e: Exception) { fail((e.message ?: e.javaClass.simpleName).take(160)) }
         }
@@ -234,7 +234,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
 
     // 直接执行清单不经过工具协调器，所以自己登记升级入场：安装期间拒绝，执行中安装会等它真正结束
     override fun apply(m: FsTx.Manifest, permit: app.fds.core.kernel.grant.CommitPermit, isCancelled: () -> Boolean): FsTx.Result {
-        if (!app.fds.update.UpgradeGate.tryEnter()) return FsTx.Result(0, 0, "正在安装更新，没有执行")
+        if (!app.fds.update.UpgradeGate.tryEnter()) return FsTx.Result(0, 0, "正在安装更新，未执行")
         try { return synchronized(app.fds.update.JournalScan) { applyAdmitted(m, permit, isCancelled) } } finally { app.fds.update.UpgradeGate.exit() }
     }
 
@@ -244,7 +244,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
         val paths = m.ops.flatMap { listOf(it.path, it.to) }.filter { it.isNotEmpty() }
         val blocking = try { app.fds.update.JournalScan.unresolved(txDir(ctx)).filter { app.fds.update.JournalScan.conflicts(it, paths) } } catch (e: Exception) { null }
         if (blocking == null || blocking.isNotEmpty())
-            return FsTx.Result(0, 0, "之前有涉及这些文件夹的操作结果不明，请先在「我的」里核对；这次没有执行")
+            return FsTx.Result(0, 0, "之前有涉及这些文件夹的操作结果不明，请先在「我的」里核对；这次未执行")
         val g = app.fds.core.kernel.grant.Grants
         val journal = File(txDir(ctx), System.currentTimeMillis().toString() + "_" + m.fingerprint.take(16) + "_" + java.util.UUID.randomUUID() + ".jsonl")
         val gate = object : FsTx.Gate {

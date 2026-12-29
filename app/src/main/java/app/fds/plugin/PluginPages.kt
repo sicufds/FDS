@@ -96,35 +96,35 @@ internal fun PluginsPage(onBack: () -> Unit) {
     val pick = pickFile({ msg = it }) { incoming = it; msg = "" }
     SkinPage("插件与扩展", onBack, bottom = {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SkinButton("写一个插件", Modifier.weight(1f)) { try { open = Open(Plugins.create(c, freeTitle(list)).id, fresh = true); msg = "" } catch (e: Exception) { msg = e.message ?: "没有新建成功" } }
+            SkinButton("新建插件", Modifier.weight(1f)) { try { open = Open(Plugins.create(c, freeTitle(list)).id, fresh = true); msg = "" } catch (e: Exception) { msg = e.message ?: "新建失败" } }
             SkinButton("导入", Modifier.weight(1f), filled = false) { pick() }
         }
     }) {
         if (msg.isNotEmpty()) Text(msg, Modifier.padding(top = 4.dp, bottom = 12.dp), style = Type.body)
-        if (list.isEmpty()) Text("还没有插件。插件是用代码写的小工具，可以自己写，也可以导入别人发来的 .fdsmod 文件。", Modifier.padding(top = 4.dp, bottom = 16.dp), style = Type.body)
+        if (list.isEmpty()) Text("暂无插件。插件是通过代码编写的工具，可自行编写，也可导入 .fdsmod 文件。", Modifier.padding(top = 4.dp, bottom = 16.dp), style = Type.body)
         else SkinCard { list.forEachIndexed { n, p ->
             val running = p.id in PluginConsole.live
-            PluginRow(p.manifest.title, if (running) "正在运行" else if (p.id in blank) "还没有写代码" else p.manifest.summary.ifEmpty { if (p.ai) "智能体写的" else if (p.mine) "我写的" else "别人写的，未经审核" }, n == 0,
-                if (running) "停止" else if (p.id in blank) "写代码" else if (p.outside) "浮窗" else "运行", !running && p.id !in blank, { open = Open(p.id) }) {
+            PluginRow(p.manifest.title, if (running) "正在运行" else if (p.id in blank) "没有代码" else p.manifest.summary.ifEmpty { if (p.ai) "智能体编写" else if (p.mine) "本人编写" else "他人编写，未经审核" }, n == 0,
+                if (running) "停止" else if (p.id in blank) "编写代码" else if (p.outside) "浮窗" else "运行", !running && p.id !in blank, { open = Open(p.id) }) {
                 if (running) app.runner.plugins.stop(p.id) else if (p.outside && p.id !in blank) msg = PluginFloatService.open(c, p.id).orEmpty() else open = Open(p.id, run = p.id !in blank)
             }
         } }
         Spacer(Modifier.height(12.dp))
-        SkinCard { SkinLink("插件说明书", "从第一行代码开始，一步一步写", first = true) { guide = true } }
+        SkinCard { SkinLink("插件文档", "从零开始的编写教程", first = true) { guide = true } }
         SkinSection("其他") { SkinCard {
-            SkinLink("资料扩展", "给 AI 参考的资料、范例和提示词", first = true) { side = "packs" }
-            SkinLink("外部服务", "连接 MCP 服务，它的工具 AI 可以直接用", remember(side) { McpBook.list(c).size.let { if (it == 0) "未连接" else "$it 个" } }) { side = "mcp" }
-            SkinLink("本地推理", "不联网，在手机上运行 GGUF 模型", remember(side) { if (OptionalPackage.LLM.ready(c)) "已安装" else "未安装" }) { side = "local" }
+            SkinLink("资料扩展", "供 AI 参考的资料、范例和提示词", first = true) { side = "packs" }
+            SkinLink("外部服务", "连接 MCP 服务，供 AI 直接使用其工具", remember(side) { McpBook.list(c).size.let { if (it == 0) "未连接" else "$it 个" } }) { side = "mcp" }
+            SkinLink("本地推理", "不联网，在本机运行 GGUF 模型", remember(side) { if (OptionalPackage.LLM.ready(c)) "已安装" else "未安装" }) { side = "local" }
             // 很少有人用到：有插件需要，或者已经装了，才出现
             if (list.any { PluginPermission.MODEL in it.manifest.permissions } || OptionalPackage.MODEL.installed(c)) ModuleLink(who = "有的插件") { side = "model" }
         } }
     }
-    open?.let { o -> PluginPage(o.id, { guide = true }, o.run) { open = null; if (o.fresh && Plugins.dropIfUntouched(c, o.id)) msg = "没有写内容，没有留下空插件。" } }
+    open?.let { o -> PluginPage(o.id, { guide = true }, o.run) { open = null; if (o.fresh && Plugins.dropIfUntouched(c, o.id)) msg = "内容为空，未保留插件。" } }
     if (guide) PluginGuide { guide = false }
     when (side) {
         "packs" -> PacksPage { side = "" }
         "local" -> SkinPage("本地推理", { side = "" }) {
-            Text("不联网，直接在手机上运行 GGUF 模型。这部分单独下载，不用的人不必装。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
+            Text("不联网，在本机运行 GGUF 模型。该组件需单独下载，可按需安装。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
             SkinCard { LocalPluginCard() }
         }
         "model" -> ModelModulePage { side = "" }
@@ -137,7 +137,7 @@ internal fun PluginsPage(onBack: () -> Unit) {
 @Composable
 internal fun RunningPlugins() {
     val c = LocalContext.current; val live = PluginConsole.live.toList(); if (live.isEmpty()) return
-    SkinSection("正在运行的插件") { SkinCard { live.forEachIndexed { n, id -> app.fds.SkinItem(Plugins.get(c, id)?.manifest?.title ?: "插件", PluginConsole.of(id).lines.lastOrNull()?.take(60) ?: "还没有输出", "停止", n == 0) { (c.applicationContext as FdsApp).runner.plugins.stop(id) } } } }
+    SkinSection("正在运行的插件") { SkinCard { live.forEachIndexed { n, id -> app.fds.SkinItem(Plugins.get(c, id)?.manifest?.title ?: "插件", PluginConsole.of(id).lines.lastOrNull()?.take(60) ?: "暂无输出", "停止", n == 0) { (c.applicationContext as FdsApp).runner.plugins.stop(id) } } } }
 }
 
 /** 正在跑的插件的名字。开始、结束时页面据此刷新。 */
@@ -175,7 +175,7 @@ private fun pickFile(say: (String) -> Unit, onPlugin: (Incoming) -> Unit): () ->
             val bytes = c.contentResolver.openInputStream(uri)!!.use { ContentArchive.bounded(it, ContentArchive.MAX) }
             if (PluginPackage.looksLike(bytes)) { val o = PluginPackage.open(bytes); val no = Plugins.problem(c, o); if (no == null) onPlugin(Incoming(bytes, o)) else say(no) }
             else ModuleHost.importFile(c, uri) { say(it) }
-        } catch (e: Exception) { say("没有导入：" + (e.message ?: "打不开这个文件")) }
+        } catch (e: Exception) { say("未导入：" + (e.message ?: "无法打开该文件")) }
     }
     return { pick.launch(arrayOf("*/*")) }
 }
@@ -207,7 +207,7 @@ private fun PacksPage(onBack: () -> Unit) {
             SkinButton("导入", Modifier.weight(1f), filled = false) { pick() }
         }
     }) {
-        Text("别人整理好的资料、范例和提示词，启用后 AI 可以参考。它只有文字，不能操作手机。", Modifier.padding(top = 4.dp), style = Type.body)
+        Text("他人整理的资料、范例和提示词，启用后供 AI 参考。仅含文字，不能操作手机。", Modifier.padding(top = 4.dp), style = Type.body)
         if (msg.isNotEmpty()) Text(msg, Modifier.padding(top = 12.dp), style = Type.bodyStrong)
         Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { app.fds.modules.ModulesV2Section() }
         Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { app.fds.modules.ModuleTrustSection() }
@@ -227,10 +227,10 @@ internal fun InstallPage(i: Incoming, onBack: () -> Unit, onDone: (String?, Stri
     var busy by remember { mutableStateOf(false) }
     var module by remember { mutableStateOf(false) }
     SkinPage(if (old == null) "安装插件" else "更新插件", onBack, bottom = {
-        SkinButton(if (busy) "等待确认" else if (old == null) "安装" else "更新到第 ${m.version} 版", Modifier.fillMaxWidth(), enabled = !busy) {
+        SkinButton(if (busy) "等待确认" else if (old == null) "安装" else "更新至第 ${m.version} 版", Modifier.fillMaxWidth(), enabled = !busy) {
             busy = true; var id: String? = null
-            SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "安装别人写的插件", m.title + "\n" + asks(m).joinToString("\n") { it.first } + "\n每一步仍会按信任级别询问你。",
-                { id = Plugins.install(c, i.bytes).id; if (old == null) "已安装，从 Z 级开始：每一步都会先问你。" else "已更新到第 ${m.version} 版。" }) { busy = false; onDone(id, it) }
+            SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "安装第三方插件", m.title + "\n" + asks(m).joinToString("\n") { it.first } + "\n每一步仍按信任级别确认。",
+                { id = Plugins.install(c, i.bytes).id; if (old == null) "已安装，默认为 Z 级：每一步均需确认。" else "已更新至第 ${m.version} 版。" }) { busy = false; onDone(id, it) }
         }
     }) {
         ProtectSelf()
@@ -240,7 +240,7 @@ internal fun InstallPage(i: Incoming, onBack: () -> Unit, onDone: (String?, Stri
         }
         Text(m.summary, Modifier.padding(top = 6.dp), style = Type.body)
         Text("第 ${m.version} 版，作者指纹 " + i.opened.author.fingerprint.take(16).chunked(4).joinToString(" "), Modifier.padding(top = 6.dp), style = Type.small, color = Color(s.muted))
-        Text("FDS 没有检查过它会做什么。只装你信得过的人发来的插件。", Modifier.padding(top = 12.dp), style = Type.body)
+        Text("FDS 未审核其行为，请仅安装可信来源的插件。", Modifier.padding(top = 12.dp), style = Type.body)
         Asks(m)
         if (PluginPermission.MODEL in m.permissions && !OptionalPackage.MODEL.ready(c)) { Spacer(Modifier.height(10.dp)); SkinCard { ModuleLink(first = true) { module = true } } }
         SkinSection("代码") { SkinCard { SkinLink(if (code) "收起代码" else "查看全部代码", "共 ${i.opened.code.lines().size} 行", first = true, arrow = false) { code = !code } } }
@@ -255,7 +255,7 @@ private fun ModuleLink(first: Boolean = false, who: String = "这个插件", onO
     val c = LocalContext.current; val ready = remember { mutableStateOf(OptionalPackage.MODEL.ready(c)) }; val fresh = remember { mutableStateOf(OptionalPackage.MODEL.fresh(c)) }
     // 从系统的安装界面回来时重新看一眼
     androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused.let { on -> LaunchedEffect(on) { ready.value = OptionalPackage.MODEL.ready(c); fresh.value = OptionalPackage.MODEL.fresh(c) } }
-    SkinLink(ModelRunner.NAME, if (fresh.value) "插件靠它在手机上运行和训练模型" else if (ready.value) "能运行模型。更新后还能在手机上训练" else who + "要用到它，需要先下载", if (fresh.value) "已安装" else if (ready.value) "有更新" else "未安装", first = first) { onOpen() }
+    SkinLink(ModelRunner.NAME, if (fresh.value) "插件需通过该组件在本机运行和训练模型" else if (ready.value) "可运行模型，更新后支持在本机训练" else who + "使用前需先下载", if (fresh.value) "已安装" else if (ready.value) "有更新" else "未安装", first = first) { onOpen() }
 }
 
 /** 用到才下载：说清它是什么、多大、能碰到什么，再给下载。 */
@@ -263,22 +263,22 @@ private fun ModuleLink(first: Boolean = false, who: String = "这个插件", onO
 internal fun ModelModulePage(onBack: () -> Unit) {
     val s = LocalSkin.current
     SkinPage(ModelRunner.NAME, onBack) {
-        Text("有的插件要在手机上运行自己的模型，或者练一个新的，这部分单独下载，不用的人不必装。", Modifier.padding(top = 4.dp), style = Type.body)
+        Text("部分插件需在本机运行或训练模型。该组件需单独下载，可按需安装。", Modifier.padding(top = 4.dp), style = Type.body)
         Spacer(Modifier.height(14.dp))
         SkinCard { app.fds.LocalPluginCard(OptionalPackage.MODEL) }
-        Text("装好后返回，再点一次「运行」。它会出现在手机的应用列表里，不用时可以直接卸载。", Modifier.padding(top = 10.dp), style = Type.small, color = Color(s.muted))
+        Text("安装后返回并重新点击「运行」。该组件会显示在系统应用列表中，不使用时可直接卸载。", Modifier.padding(top = 10.dp), style = Type.small, color = Color(s.muted))
     }
 }
 
 private fun asks(m: PluginManifest): List<Pair<String, String>> = m.permissions.sorted().map { it.label to it.note } +
-    (if (m.sites.isEmpty()) emptyList() else listOf("联网" to "只能访问：" + m.sites.sorted().joinToString("、"))) .ifEmpty { if (m.permissions.isEmpty()) listOf("不需要权限" to "只能显示文字和问你问题") else emptyList() }
+    (if (m.sites.isEmpty()) emptyList() else listOf("联网" to "仅可访问：" + m.sites.sorted().joinToString("、"))) .ifEmpty { if (m.permissions.isEmpty()) listOf("不需要权限" to "仅可显示文字和向您提问") else emptyList() }
 
 @Composable
 private fun Asks(m: PluginManifest) {
     val s = LocalSkin.current
-    SkinSection("它申请的权限") {
+    SkinSection("申请的权限") {
         SkinCard { asks(m).forEachIndexed { n, (name, note) -> if (n > 0) SkinLine(); Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { Text(name, style = Type.bodyStrong); Text(note, style = Type.small, color = Color(s.muted)) } } }
-        if (m.canLeak) Text("注意：它能看到你的内容，也能联网，有能力把内容传出去。", Modifier.padding(top = 10.dp), style = Type.bodyStrong, color = Color(s.blocked))
+        if (m.canLeak) Text("注意：该插件可读取您的内容并联网，存在内容外传的可能。", Modifier.padding(top = 10.dp), style = Type.bodyStrong, color = Color(s.blocked))
     }
 }
 
@@ -293,7 +293,7 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
     var saved by remember(id) { mutableStateOf(edit.text) }
     var note by remember(id) { mutableStateOf("") }
     val now by rememberUpdatedState(edit.text)
-    fun save() { if (p.mine && now != saved) try { Plugins.saveCode(c, id, now); saved = now; note = "" } catch (e: Exception) { note = e.message ?: "没有保存" } }
+    fun save() { if (p.mine && now != saved) try { Plugins.saveCode(c, id, now); saved = now; note = "" } catch (e: Exception) { note = e.message ?: "未保存" } }
     LaunchedEffect(edit.text) { delay(700); save() }
     DisposableEffect(id) { onDispose { save() } }
     val out = remember(id) { PluginConsole.of(id) }; val running = out.running; val mine = running || out.result != null
@@ -325,7 +325,7 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
         }
     }
     val fault = if (mine) out.result?.takeIf { !it.ok && it != PluginSession.STOPPED } else null
-    SkinPage(p.manifest.title, back, scroll = scroll, action = if (tab == "code" && p.mine) ({ SkinText("说明书") { onGuide() } }) else null, top = {
+    SkinPage(p.manifest.title, back, scroll = scroll, action = if (tab == "code" && p.mine) ({ SkinText("文档") { onGuide() } }) else null, top = {
         SkinTabs(if (p.mine) listOf("use" to "使用", "code" to "代码", "about" to "设置") else listOf("use" to "使用", "about" to "介绍", "code" to "代码"), tab) { tab = it }
     }, bottom = {
         val focus = LocalFocusManager.current
@@ -344,23 +344,23 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
         if (note.isNotEmpty()) Text(note, Modifier.padding(bottom = 10.dp), style = Type.bodyStrong, color = Color(s.blocked))
         when (tab) {
             "use" -> {
-                val about = p.manifest.summary.ifEmpty { if (edit.text.isBlank()) "还没有写代码，先到「代码」里写。" else if (mine) "" else "在别的应用里用，点「浮窗」；在这里试，点「运行」，结果显示在下面。" }
+                val about = p.manifest.summary.ifEmpty { if (edit.text.isBlank()) "没有代码，请先在「代码」中编写。" else if (mine) "" else "在其他应用中使用请点击「浮窗」；在此测试请点击「运行」，结果显示在下方。" }
                 if (about.isNotEmpty()) { Text(about, style = Type.body); Spacer(Modifier.height(14.dp)) }
                 val menu by androidx.compose.runtime.produceState<PluginTools.Menu?>(null, id, saved) { value = withContext(Dispatchers.IO) { PluginTools.of(c, p) } }
-                SkinCard { SkinLink("信任级别", "决定哪些步骤要先问你", remember(level, version) { CageAccess.summary(c, p.subject) }, first = true) { level = true }
-                    SkinLink("自动启动", "打开你选的应用时，它自己开始", remember(auto, version) { PluginAuto.get(c, p.id)?.let { "${it.apps.size} 个应用" } ?: "关" }) { auto = true }
-                    SkinSwitch("允许 AI 运行", "在对话里说「运行${p.manifest.title}」，手机里的智能体就能启动它" + (if (menu?.tools.isNullOrEmpty()) "" else "，也能用它准备的工具") + "。它仍然只用自己的权限", ai) { on ->
+                SkinCard { SkinLink("信任级别", "决定哪些步骤需要确认", remember(level, version) { CageAccess.summary(c, p.subject) }, first = true) { level = true }
+                    SkinLink("自动启动", "打开指定应用时自动运行", remember(auto, version) { PluginAuto.get(c, p.id)?.let { "${it.apps.size} 个应用" } ?: "关闭" }) { auto = true }
+                    SkinSwitch("允许 AI 运行", "在对话中输入「运行${p.manifest.title}」，本地智能体即可启动" + (if (menu?.tools.isNullOrEmpty()) "" else "，并可使用其提供的工具") + "。插件仍仅使用自身权限", ai) { on ->
                         if (!on) { PluginAllow.put(c, p.id, false); ai = false }
-                        else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "允许 AI 运行「${p.manifest.title}」", "以后手机里的智能体可以启动和停止它、用它准备的工具，并看到它这次运行的输出。插件按自己的信任级别做事，该问你的照样问；启动它的智能体被禁止做的，它也做不了。接在外面的 AI 不能启动。",
+                        else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "允许 AI 运行「${p.manifest.title}」", "本地智能体可启动和停止该插件、使用其提供的工具，并查看本次运行的输出。插件按自身的信任级别执行，仍需确认的操作照常询问；启动它的智能体被禁止的操作，插件同样无法执行。外部 AI 不能启动。",
                             { PluginAllow.put(c, p.id, true); "" }) { ai = PluginAllow.on(c, p.id); note = it } }
-                    if (PluginPermission.SCREEN in p.manifest.permissions) SkinSwitch("直接看屏幕", if (direct && !LiveShare.ready()) "高级权限没有在运行，系统还是会问。到「设置 → 工具与扩展 → 高级权限」启动" else "开始看屏幕时，系统不再弹「共享屏幕」", direct) { on ->
+                    if (PluginPermission.SCREEN in p.manifest.permissions) SkinSwitch("直接读取屏幕", if (direct && !LiveShare.ready()) "高级权限未运行，系统仍会询问。请在「设置 → 工具与扩展 → 高级权限」中启动" else "开始读取屏幕时，系统不再弹出「共享屏幕」", direct) { on ->
                         if (!on) { LiveShare.put(c, p.id, false); direct = false }
-                        else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "让「${p.manifest.title}」直接看屏幕", "以后它一运行就能开始看，看的是整个屏幕，不能只共享一个应用。FDS 仍然只把你允许的应用交给它，它在看的时候通知栏会一直显示。要用到高级权限。",
+                        else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "允许「${p.manifest.title}」直接读取屏幕", "该插件运行后可直接读取整个屏幕，无法仅共享单个应用。FDS 仅向其提供您允许的应用画面，读取期间通知栏持续显示。需要高级权限。",
                             { LiveShare.put(c, p.id, true); "" }) { direct = LiveShare.on(c, p.id); note = it } } }
                 menu?.let { m ->
-                    if (m.tools.isNotEmpty()) SkinSection("给 AI 的工具", if (ai) "在对话里直接说要做的事，智能体会自己选用。" else "打开「允许 AI 运行」后，智能体才能用。") { SkinCard { m.tools.forEachIndexed { n, t -> if (n > 0) SkinLine()
+                    if (m.tools.isNotEmpty()) SkinSection("提供给 AI 的工具", if (ai) "在对话中直接说明需求，智能体将自动选用。" else "开启「允许 AI 运行」后，智能体方可使用。") { SkinCard { m.tools.forEachIndexed { n, t -> if (n > 0) SkinLine()
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { Text(t.name, style = Type.bodyStrong); Text(t.about, Modifier.padding(top = 2.dp), style = Type.small, color = Color(s.muted)) } } } }
-                    else if (m.error.isNotEmpty()) { Spacer(Modifier.height(12.dp)); Text("给 AI 的工具读不出来：${m.error}", style = Type.small, color = Color(s.blocked)) }
+                    else if (m.error.isNotEmpty()) { Spacer(Modifier.height(12.dp)); Text("无法读取提供给 AI 的工具：${m.error}", style = Type.small, color = Color(s.blocked)) }
                 }
                 if (mine) Output(out, if (fault != null && fault.line > 0) ({ tab = "code" }) else null, { fetch = true }) { tab = "about" }
             }
@@ -368,8 +368,8 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
                 // 哪里错了，写在代码上面，对着改
                 if (fault != null) { SkinCard {
                     Text((if (fault.line > 0) "第 ${fault.line} 行：" else "") + fault.message, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = Type.bodyStrong, color = Color(s.blocked))
-                    if (p.mine && "中文符号" in fault.message) { SkinLine(); SkinText("把中文符号全部换成英文") { edit = TextFieldValue(PluginErrors.fixWide(edit.text)) } }
-                    if (p.mine && "没有申请" in fault.message) { SkinLine(); SkinText("去设置里打开") { tab = "about" } }
+                    if (p.mine && "中文符号" in fault.message) { SkinLine(); SkinText("将中文符号全部替换为英文符号") { edit = TextFieldValue(PluginErrors.fixWide(edit.text)) } }
+                    if (p.mine && "未申请" in fault.message) { SkinLine(); SkinText("前往设置开启") { tab = "about" } }
                 }; Spacer(Modifier.height(12.dp)) }
                 if (p.mine) Editor(edit, fault?.line ?: 0) { edit = CodeEdit.typed(edit, it) } else CodeView(edit.text)
             }
@@ -388,16 +388,16 @@ internal fun AutoPage(p: Plugins.Plugin, onBack: () -> Unit) {
     fun put(r: PluginAuto.Rule) { rule = r; PluginAuto.put(c, p.id, r) }
     SkinPage("自动启动", onBack) {
         ProtectSelf()
-        Text("打开下面的应用时，「${p.manifest.title}」会自己开始，屏幕边上出现它的圆钮。它的权限不变，该问你的照样问。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
+        Text("打开以下应用时，「${p.manifest.title}」将自动运行，并在屏幕边缘显示圆钮。权限不变，仍需确认的操作照常询问。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
         val apps = rule.apps.map { it to app.fds.CageRuntime.appName(c, it) }.sortedBy { it.second }
         if (apps.isNotEmpty()) { SkinCard {
             apps.forEachIndexed { n, (pkg, name) -> app.fds.SkinItem(name, "应用", "移除", n == 0) { put(rule.copy(apps = rule.apps - pkg)) } }
-            SkinSwitch("离开时停止", "切到别的应用，它就停下", rule.leave) { put(rule.copy(leave = it)) }
+            SkinSwitch("离开时停止", "切换至其他应用时停止", rule.leave) { put(rule.copy(leave = it)) }
         }; Spacer(Modifier.height(12.dp)) }
-        if (rule.apps.size < 20) app.fds.AppPicker("添加应用（输入名字查找）") { if (it != c.packageName) put(rule.copy(apps = rule.apps + it)) }
+        if (rule.apps.size < 20) app.fds.AppPicker("添加应用（输入名称搜索）") { if (it != c.packageName) put(rule.copy(apps = rule.apps + it)) }
         val lack = remember(rule) { listOfNotNull(if (app.fds.tools.screen.FdsAccessibilityService.instance == null) "无障碍服务" else null, if (!android.provider.Settings.canDrawOverlays(c)) "「显示在其他应用上层」" else null) }
-        if (lack.isNotEmpty()) Text("还要打开" + lack.joinToString("和") + "，不然它不知道你打开了什么应用。", Modifier.padding(top = 12.dp), style = Type.bodyStrong, color = Color(s.blocked))
-        Text("你手动停掉之后，离开这个应用再回来才会再次开始。智能体正在做任务时不会开始。", Modifier.padding(top = 12.dp), style = Type.small, color = Color(s.muted))
+        if (lack.isNotEmpty()) Text("还需开启" + lack.joinToString("和") + "，否则无法识别当前应用。", Modifier.padding(top = 12.dp), style = Type.bodyStrong, color = Color(s.blocked))
+        Text("手动停止后，需离开并重新打开该应用才会再次运行。智能体执行任务期间不会运行。", Modifier.padding(top = 12.dp), style = Type.small, color = Color(s.muted))
     }
 }
 
@@ -424,7 +424,7 @@ private fun Editor(value: TextFieldValue, bad: Int, onChange: (TextFieldValue) -
         Numbers(lines, bad)
         BasicTextField(value, onChange, Modifier.weight(1f).horizontalScroll(rememberScrollState()).heightIn(min = 220.dp).padding(end = 16.dp), textStyle = MONO.copy(color = Color(s.ink)), cursorBrush = SolidColor(Color(s.primary)),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)) { field ->
-            Box { if (value.text.isEmpty()) Text("在这里写代码", style = MONO, color = Color(s.muted)); field() }
+            Box { if (value.text.isEmpty()) Text("在此编写代码", style = MONO, color = Color(s.muted)); field() }
         }
     }
 }
@@ -441,15 +441,15 @@ internal fun CodeView(code: String) {
 @Composable
 private fun Output(out: PluginConsole, toCode: (() -> Unit)?, onModule: () -> Unit, onSettings: () -> Unit) {
     val s = LocalSkin.current; val r = out.result
-    SkinSection("输出", if (out.running) "正在运行" else if (r == null) "" else if (r.ok) "运行完成" else if (r == PluginSession.STOPPED) "已停止" else "出错了") {
+    SkinSection("输出", if (out.running) "正在运行" else if (r == null) "" else if (r.ok) "运行完成" else if (r == PluginSession.STOPPED) "已停止" else "发生错误") {
         SkinCard { SelectionContainer { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (out.dropped > 0) Text("前面 ${out.dropped} 行没有显示", style = Type.small, color = Color(s.muted))
+            if (out.dropped > 0) Text("前 ${out.dropped} 行未显示", style = Type.small, color = Color(s.muted))
             for (l in out.lines) Text(l, style = MONO)
-            if (out.lines.isEmpty() && r?.ok != false) Text(if (out.running) "还没有输出" else "没有输出。用 print 可以显示文字", style = Type.small, color = Color(s.muted))
+            if (out.lines.isEmpty() && r?.ok != false) Text(if (out.running) "暂无输出" else "没有输出。可使用 print 显示文字", style = Type.small, color = Color(s.muted))
             if (r != null && !r.ok && r != PluginSession.STOPPED) Text((if (r.line > 0) "第 ${r.line} 行：" else "") + r.message, style = Type.bodyStrong, color = Color(s.blocked))
         } }
-            if (toCode != null && r != null) { SkinLine(); SkinText("到代码里看第 ${r.line} 行") { toCode() } }
-            if (r != null && "没有申请" in r.message) { SkinLine(); SkinText("去设置里打开") { onSettings() } }
+            if (toCode != null && r != null) { SkinLine(); SkinText("查看代码第 ${r.line} 行") { toCode() } }
+            if (r != null && "未申请" in r.message) { SkinLine(); SkinText("前往设置开启") { onSettings() } }
             if (r != null && ModelRunner.NAME in r.message) { SkinLine(); SkinText("下载${ModelRunner.NAME}") { onModule() } }
         }
     }
@@ -459,10 +459,10 @@ private fun Output(out: PluginConsole, toCode: (() -> Unit)?, onModule: () -> Un
 private fun About(p: Plugins.Plugin, onClose: () -> Unit, onModule: () -> Unit) {
     val c = LocalContext.current; val s = LocalSkin.current; val m = p.manifest
     var msg by remember { mutableStateOf("") }
-    val put: ((PluginManifest) -> PluginManifest) -> Unit = { f -> try { Plugins.saveAbout(c, p.id, f) } catch (e: Exception) { msg = e.message ?: "没有保存" } }
+    val put: ((PluginManifest) -> PluginManifest) -> Unit = { f -> try { Plugins.saveAbout(c, p.id, f) } catch (e: Exception) { msg = e.message ?: "未保存" } }
     val pack = { val b = Plugins.share(c, p.id); val name = m.title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().take(40).ifEmpty { "插件" } + ".fdsmod"; name to b }
     val keep = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) try { c.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(pack().second) }; msg = "已保存" } catch (e: Exception) { msg = "没有保存：" + (e.message ?: "") }
+        if (uri != null) try { c.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(pack().second) }; msg = "已保存" } catch (e: Exception) { msg = "未保存：" + (e.message ?: "") }
     }
     if (p.mine) {
         var title by remember(p.id) { mutableStateOf(m.title) }
@@ -475,15 +475,15 @@ private fun About(p: Plugins.Plugin, onClose: () -> Unit, onModule: () -> Unit) 
         // 写完马上返回也要存上
         val last by rememberUpdatedState(commit)
         DisposableEffect(p.id) { onDispose { if (Plugins.get(c, p.id) != null) last() } }
-        OutlinedTextField(title, { title = it.replace("\n", "").take(48) }, Modifier.fillMaxWidth(), label = { Text("名字") }, singleLine = true)
+        OutlinedTextField(title, { title = it.replace("\n", "").take(48) }, Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
         Spacer(Modifier.height(10.dp))
-        OutlinedTextField(summary, { summary = it.take(240) }, Modifier.fillMaxWidth(), label = { Text("简介，一句话说明它做什么") })
-        SkinSection("它需要什么", "没打开的，插件用不了。打开也只是可以申请，每一步仍按信任级别询问。") {
+        OutlinedTextField(summary, { summary = it.take(240) }, Modifier.fillMaxWidth(), label = { Text("简介（一句话说明用途）") })
+        SkinSection("所需权限", "未开启的权限插件无法使用。开启仅表示可以申请，每一步仍按信任级别确认。") {
             SkinCard { PluginPermission.values().forEachIndexed { n, x -> SkinSwitch(x.label, x.note, x in m.permissions, n == 0) { on -> put { it.copy(permissions = if (on) it.permissions + x else it.permissions - x) } } } }
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(sites, { sites = it }, Modifier.fillMaxWidth(), label = { Text("联网的网站，一行一个；不联网就空着") }, isError = wrong,
-                supportingText = if (wrong) ({ Text("写成 example.com 这样，最多 ${PluginManifest.MAX_SITES} 个") }) else null)
-            if (m.canLeak) Text("别人安装时会看到提醒：它有能力把内容传出去。", Modifier.padding(top = 8.dp), style = Type.small, color = Color(s.muted))
+            OutlinedTextField(sites, { sites = it }, Modifier.fillMaxWidth(), label = { Text("可访问的网站（每行一个，不联网则留空）") }, isError = wrong,
+                supportingText = if (wrong) ({ Text("格式如 example.com，最多 ${PluginManifest.MAX_SITES} 个") }) else null)
+            if (m.canLeak) Text("他人安装时将提示：该插件存在内容外传的可能。", Modifier.padding(top = 8.dp), style = Type.small, color = Color(s.muted))
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(m.summary, Modifier.weight(1f, fill = false), style = Type.body); Pill("未经审核", s.selected, s.ink) }
@@ -493,14 +493,14 @@ private fun About(p: Plugins.Plugin, onClose: () -> Unit, onModule: () -> Unit) 
     if (PluginPermission.MODEL in m.permissions) { Spacer(Modifier.height(12.dp)); SkinCard { ModuleLink(first = true, onOpen = onModule) } }
     SkinSection("管理") {
         SkinCard {
-            SkinLink("发给别人", if (p.mine) "做成 .fdsmod 文件，对方导入就能用" else "把原来的安装包转给别人", first = true) {
-                msg = try { send(c, pack()); "" } catch (e: Exception) { e.message ?: "没有成功" } }
-            SkinLink("存到手机") { if (p.mine && m.summary.isBlank()) msg = "先写一句说明，别人才知道它做什么" else keep.launch(m.title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifEmpty { "插件" } + ".fdsmod") }
+            SkinLink("分享", if (p.mine) "生成 .fdsmod 文件，对方导入后即可使用" else "将原安装包分享给他人", first = true) {
+                msg = try { send(c, pack()); "" } catch (e: Exception) { e.message ?: "操作失败" } }
+            SkinLink("保存到手机") { if (p.mine && m.summary.isBlank()) msg = "请先填写简介，便于他人了解用途" else keep.launch(m.title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifEmpty { "插件" } + ".fdsmod") }
         }
         if (msg.isNotEmpty()) Text(msg, Modifier.padding(top = 10.dp), style = Type.small, color = Color(s.muted))
         Spacer(Modifier.height(12.dp))
         SkinText("删除插件", s.blocked) {
-            SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "删除插件「${m.title}」", if (p.mine) "代码也会一起删除，找不回来。想留着就先「存到手机」。" else "它的权限一起收回。以后还能重新导入。",
+            SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "删除插件「${m.title}」", if (p.mine) "代码将一并删除，无法恢复。如需保留，请先「保存到手机」。" else "其权限将一并收回，可重新导入。",
                 { Plugins.remove(c, p.id); "已删除" }) { if (it == "已删除") onClose() else msg = it }
         }
     }
@@ -510,7 +510,7 @@ private fun send(c: Context, pack: Pair<String, ByteArray>) {
     val dir = File(c.cacheDir, "share").apply { mkdirs(); listFiles()?.filter { it.name.endsWith(".fdsmod") }?.forEach { it.delete() } }
     val f = File(dir, pack.first).apply { writeBytes(pack.second) }
     val uri = androidx.core.content.FileProvider.getUriForFile(c, c.packageName + ".fileprovider", f)
-    c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "发给别人"))
+    c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "分享"))
 }
 
 /** 说明书。内容在 assets/plugin-guide.md，仓库里看到的是同一份。 */
@@ -519,7 +519,7 @@ internal fun PluginGuide(onBack: () -> Unit) {
     val c = LocalContext.current; val s = LocalSkin.current
     var parts by remember { mutableStateOf<List<GuidePart>>(emptyList()) }
     LaunchedEffect(Unit) { parts = withContext(Dispatchers.IO) { GuidePart.parse(c.assets.open("plugin-guide.md").use { it.readBytes().decodeToString() }) } }
-    SkinPage("插件说明书", onBack) {
+    SkinPage("插件文档", onBack) {
         val clip = androidx.compose.ui.platform.LocalClipboardManager.current
         for (p in parts) when (p.kind) {
             GuidePart.Kind.HEAD -> Text(p.text, Modifier.padding(top = 24.dp, bottom = 4.dp), style = Type.strong)

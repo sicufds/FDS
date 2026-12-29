@@ -33,8 +33,8 @@ class FdsTaskTool(context: Context) : Tool {
     private val appContext = context.applicationContext
 
     override val descriptor = ToolDescriptor(
-        id = "fds.task", version = 1, name = "给 FDS 派一件事",
-        description = "把一件事交给 FDS 里的 AI 去做，和用户在行动页输入一样，不用点屏幕。立刻返回 job，用 fds.task_result 取结果。AI 正在忙时会拒绝。",
+        id = "fds.task", version = 1, name = "向 FDS 下达任务",
+        description = "把一件事交给 FDS 中的 AI 去做，和用户在行动页输入一样，不用点屏幕。立刻返回 job，用 fds.task_result 取结果。AI 正在忙时会拒绝。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject { put("task", buildJsonObject { put("type", "string"); put("maxLength", 4000) }) })
@@ -45,12 +45,12 @@ class FdsTaskTool(context: Context) : Tool {
     )
 
     override fun describeAction(arguments: JsonObject): String =
-        "给 FDS 派一件事：" + ((arguments["task"] as? JsonPrimitive)?.contentOrNull ?: "").take(100)
+        "向 FDS 下达任务：" + ((arguments["task"] as? JsonPrimitive)?.contentOrNull ?: "").take(100)
 
     override fun execute(arguments: JsonObject): JsonObject {
         val task = (arguments["task"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         if (task.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "task 不能为空")
-        val app = appContext as? FdsApp ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "FDS 还没准备好")
+        val app = appContext as? FdsApp ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "FDS 尚未准备好")
         if (app.runner.running) throw ToolException(ErrorCodes.EXECUTION_FAILED, "AI 正在做另一件事，等它做完再派")
         val id = java.util.UUID.randomUUID().toString().replace("-", "").take(20)
         val t0 = System.currentTimeMillis()
@@ -64,18 +64,18 @@ class FdsTaskTool(context: Context) : Tool {
                 put("seconds", (System.currentTimeMillis() - t0) / 1000)
                 put("answer", answer.take(4000))
                 // 开头和结尾都要：走了哪条路在开头，结果在结尾
-                put("events", buildJsonArray { synchronized(events) { (if (events.size <= 100) events else events.take(40) + listOf("……（省略 " + (events.size - 100) + " 条）……") + events.takeLast(60)).forEach { add(it) } } })
+                put("events", buildJsonArray { synchronized(events) { (if (events.size <= 100) events else events.take(40) + listOf("…（省略 " + (events.size - 100) + " 条）…") + events.takeLast(60)).forEach { add(it) } } })
             }
             FdsTasks.jobs[id] = FdsTasks.Job(completed, clear = NotificationDelivery.delivered.get() == seen)
         }
-        if (!ok) { FdsTasks.jobs.remove(id); throw ToolException(ErrorCodes.EXECUTION_FAILED, "没能开始（AI 正忙或没配好）") }
+        if (!ok) { FdsTasks.jobs.remove(id); throw ToolException(ErrorCodes.EXECUTION_FAILED, "未能开始（AI 正忙或没配好）") }
         return buildJsonObject { put("job", id); put("status", "running"); put("next", "用 fds.task_result {job:\"$id\"} 取结果") }
     }
 }
 
 class FdsTaskResultTool : Tool {
     override val descriptor = ToolDescriptor(
-        id = "fds.task_result", version = 1, name = "取派出去的事的结果",
+        id = "fds.task_result", version = 1, name = "获取任务结果",
         description = "取 fds.task 派出去的事做得怎么样：结果、用时、过程。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -86,7 +86,7 @@ class FdsTaskResultTool : Tool {
         approval = ApprovalMode.NEVER, timeoutMs = 5_000, readOnly = true
     )
 
-    override fun describeAction(arguments: JsonObject): String = "看派出去的事的结果"
+    override fun describeAction(arguments: JsonObject): String = "获取已下达任务的结果"
 
     override fun execute(arguments: JsonObject): JsonObject {
         val id = (arguments["job"] as? JsonPrimitive)?.contentOrNull.orEmpty()

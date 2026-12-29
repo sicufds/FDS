@@ -472,7 +472,7 @@ class NotesReadTool : Tool {
     override fun describeAction(arguments: JsonObject): String = "读取笔记"
 
     override fun execute(arguments: JsonObject): JsonObject =
-        buildJsonObject { put("notes", TaskNotes.read().ifEmpty { "（还没有笔记）" }) }
+        buildJsonObject { put("notes", TaskNotes.read().ifEmpty { "（尚未笔记）" }) }
 }
 
 /** Mini tools the AI writes for the user: one self-contained web page, shown inside FDS without network access. */
@@ -519,7 +519,7 @@ class OpenAppInfoTool(context: Context) : Tool {
 
     override val descriptor = quickDescriptor(
         "device.open_app_info", "打开应用信息页",
-        "打开某个应用在系统设置里的“应用信息”页（package 是包名，先用 device.list_apps 查准确包名）。强行停止、清除缓存、权限都在这个页面里，打开后用屏幕工具点击对应按钮。",
+        "打开某个应用在系统设置中的“应用信息”页（package 是包名，先用 device.list_apps 查准确包名）。强行停止、清除缓存、权限都在这个页面里，打开后用屏幕工具点击对应按钮。",
         schemaOf(buildJsonObject { put("package", strProp(120)) }, listOf("package"))
     )
 

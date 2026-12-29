@@ -31,7 +31,7 @@ private fun strArg(a: JsonObject, k: String): String? = (a[k] as? JsonPrimitive)
 class FsSearchTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "fs.search", version = 1, name = "搜索文件",
-        description = "按名字找手机存储里的文件或文件夹。query：名字里包含的文字（不分大小写，可留空只按后缀找）；" +
+        description = "按名字找手机存储中的文件或文件夹。query：名字里包含的文字（不分大小写，可留空只按后缀找）；" +
             "ext：后缀如 pdf、apk（可选）；path：只在这个文件夹里找（可选，默认整个允许范围）；最多返回 50 个，最近修改的在前。",
         inputSchema = buildJsonObject {
             put("type", "object")

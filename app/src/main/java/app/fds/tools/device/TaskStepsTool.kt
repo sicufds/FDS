@@ -120,10 +120,10 @@ class TaskStepsTool(context: Context) : Tool {
         val next = StepList.next(steps)
         return buildJsonObject {
             // 1.9.103：只有 set / show 才回整份清单；标记进度时只回进度和下一步，省得每次重复一大段
-            if (op == "set" || op == "show") put("checklist", text.ifEmpty { "（还没有清单）" })
+            if (op == "set" || op == "show") put("checklist", text.ifEmpty { "（尚未清单）" })
             put("done", steps.count { it.state == "done" })
             put("total", steps.size)
-            put("next", if (steps.isEmpty()) "还没有清单" else if (next < 0) "全部完成" else "第 " + (next + 1) + " 步：" + steps[next].text)
+            put("next", if (steps.isEmpty()) "尚未清单" else if (next < 0) "全部完成" else "第 " + (next + 1) + " 步：" + steps[next].text)
         }
     }
 

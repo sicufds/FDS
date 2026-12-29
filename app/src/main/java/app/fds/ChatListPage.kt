@@ -40,7 +40,7 @@ object ChatList {
     data class Row(val id: String, val name: String, val preview: String, val time: Long?, val provider: String)
 
     fun preview(answer: String?): String =
-        (answer ?: "").replace(Regex("\\s+"), " ").replace(Regex("[*`#|]"), "").trim().take(40).ifEmpty { "还没聊过" }
+        (answer ?: "").replace(Regex("\\s+"), " ").replace(Regex("[*`#|]"), "").trim().take(40).ifEmpty { "暂无对话" }
 
     /** 最近聊过的在前，没聊过的按原顺序放后面。 */
     fun sort(rows: List<Row>): List<Row> = rows.withIndex().sortedWith(compareByDescending<IndexedValue<Row>> { it.value.time ?: Long.MIN_VALUE }.thenBy { it.index }).map { it.value }
@@ -81,7 +81,7 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
             val last = try { store?.view()?.lastOrNull() } catch (e: Throwable) { null }
             val p = Characters.providerOf(c, id)
             ChatList.Row(id, Characters.nameOf(c, id), ChatList.preview(last?.answer), last?.timeMs,
-                when { p == null -> ""; Breed.isSmall(c, id) -> "小模型 · 第 " + Breed.version(c, id) + " 版"; AgentModel.local(p) -> "本地 · " + (AgentModel.fileName(p) ?: "需重选"); p == "web" -> "网页版"; p.startsWith("web:") -> WebBrains.name(c, p.removePrefix("web:")) + " 网页版"; else -> Providers.byId(p).name.substringBefore("（") })
+                when { p == null -> ""; Breed.isSmall(c, id) -> "小模型 · 第 " + Breed.version(c, id) + " 版"; AgentModel.local(p) -> "本地 · " + (AgentModel.fileName(p) ?: "需重新选择"); p == "web" -> "网页版"; p.startsWith("web:") -> WebBrains.name(c, p.removePrefix("web:")) + " 网页版"; else -> Providers.byId(p).name.substringBefore("（") })
         })
     }
     val sk = LocalSkin.current
@@ -92,7 +92,7 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
                 IconTap(Glyph.plus, "新建智能体或群聊", Modifier.offset(x = 10.dp)) { plusMenu = true }
                 DropdownMenu(plusMenu, { plusMenu = false }) {
                     DropdownMenuItem(text = { Text("新智能体") }, onClick = { plusMenu = false; creating = true })
-                    DropdownMenuItem(text = { Text("养一个小模型") }, onClick = { plusMenu = false; breeding = true })
+                    DropdownMenuItem(text = { Text("创建自训练模型") }, onClick = { plusMenu = false; breeding = true })
                     DropdownMenuItem(text = { Text("新群聊") }, onClick = { plusMenu = false; newGroup = true })
                 }
             }
@@ -105,13 +105,13 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
         }
         val chats = rows.filter { it.name.contains(term, true) || it.preview.contains(term, true) || it.provider.contains(term, true) }
         SkinSearch(q, "搜索名称、模型或最近消息") { q = it }
-        if (busy) Text("任务进行中，可以打开正在执行的那个对话。", style = Type.small, color = Color(sk.muted))
+        if (busy) Text("任务正在执行，可打开当前执行任务的对话。", style = Type.small, color = Color(sk.muted))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (matches.isEmpty() && chats.isEmpty()) Text("没有匹配的对话", style = Type.body, color = Color(sk.muted))
             else SkinCard {
                 matches.forEachIndexed { n, (g, last) ->
-                    ChatRow(g.name, null, g.members.size.toString() + " 人 · " + (if (last == null) "还没聊过" else (if (last.from == "user") "我" else Characters.nameOf(c, last.from)) + "：" + ChatList.preview(last.text)),
-                        ChatList.timeText(last?.time), n == 0, "群聊设置", { if (busy) done(c, "任务进行中，做完或停止后再打开群聊") else onOpenGroup(g.id) }, { groupMenu = g.id }) { AgentDot(g.name, 46, "group_" + g.id) }
+                    ChatRow(g.name, null, g.members.size.toString() + " 人 · " + (if (last == null) "暂无对话" else (if (last.from == "user") "我" else Characters.nameOf(c, last.from)) + "：" + ChatList.preview(last.text)),
+                        ChatList.timeText(last?.time), n == 0, "群聊设置", { if (busy) done(c, "任务正在执行，请在完成或停止后打开群聊") else onOpenGroup(g.id) }, { groupMenu = g.id }) { AgentDot(g.name, 46, "group_" + g.id) }
                 }
                 chats.forEachIndexed { n, r ->
                     // 名字旁边的方块是信任级别
@@ -145,28 +145,28 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
             picking = false
         } else AlertDialog(properties = TypedDialog, onDismissRequest = { creating = false }, title = { Text("新智能体") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it.take(30) }, label = { Text("名字") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it.take(30) }, label = { Text("名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 // 最重要的是“用哪个 AI”：做成显眼的大按钮
                 androidx.compose.material3.Surface(shape = Round.button,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp).clickable { picking = true }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("用哪个 AI", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("选择 AI", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text(display(model), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text("云端钥匙、网页版、本地小模型都可以", style = MaterialTheme.typography.bodySmall,
+                            Text("支持云端密钥、网页版和本地模型", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
-                        Text("换 ›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+                        Text("更换 ›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
                     }
                 }
-                Text("权限：从 C 级「仅对话」开始，只能聊天和跑隔离代码。建好后点「权限」调整，它才能做事。", style = MaterialTheme.typography.bodySmall,
+                Text("权限：默认为 C 级「仅对话」，仅支持对话和运行隔离代码。创建后可在「权限」中调整。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
-                Text("它是谁", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp))
+                Text("角色设定", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp))
                 OutlinedTextField(persona, { persona = it.take(2000); if (AgentTemplates.byId(tpl).let { t -> fill(t) != persona }) tpl = "blank" },
-                    placeholder = { Text("用自己的话写：它是谁、怎么说话、擅长什么。留空也行，以后慢慢教。") },
+                    placeholder = { Text("描述角色的身份、表达方式和专长。可留空，后续补充。") },
                     minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
-                Text("不知道怎么写？点一个示范填进去再改：", style = MaterialTheme.typography.bodySmall,
+                Text("可选择示例并修改：", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (x in AgentTemplates.ALL.filter { it.id != "blank" }) androidx.compose.material3.AssistChip(
@@ -196,7 +196,7 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
         AlertDialog(properties = TypedDialog, onDismissRequest = { newGroup = false }, title = { Text("新群聊") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(gname, { gname = it.take(30) }, label = { Text("群名") }, singleLine = true)
-                Text("选择成员。第一位是主持人；参与回复的智能体越多，模型用量可能越高。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                Text("选择成员。第一位为主持人；参与回复的智能体越多，模型用量可能越高。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                 for (r in rows) Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(r.id in picked, { on -> if (on) picked.add(r.id) else picked.remove(r.id) })
                     Text(r.name + (if (picked.firstOrNull() == r.id) "（主持）" else ""))
@@ -205,16 +205,16 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
             confirmButton = { TextButton(enabled = picked.size >= 2, onClick = {
                 Groups.create(c, gname.ifBlank { picked.joinToString("、") { Characters.nameOf(c, it) }.take(20) }, picked.toList())
                 newGroup = false; tick++
-            }) { Text("建群") } },
+            }) { Text("创建") } },
             dismissButton = { TextButton(onClick = { newGroup = false }) { Text("取消") } })
     }
     val confirm = rememberConfirm()
     groupMenu?.let { gid ->
         AlertDialog(onDismissRequest = { groupMenu = null }, title = { Text(Groups.all(c).firstOrNull { it.id == gid }?.name ?: "群聊") },
             text = { Column {
-                TextButton(onClick = { pickGroup.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("换群头像") }
+                TextButton(onClick = { pickGroup.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("更换群头像") }
                 if (AgentAvatars.has(c, "group_" + gid)) TextButton(onClick = { AgentAvatars.clear(c, "group_" + gid); groupMenu = null }) { Text("恢复默认头像") }
-                TextButton(onClick = { confirm.ask("删除这个群聊？", "群里的聊天记录会一起删除，不能恢复。群里的智能体不受影响。") { Groups.delete(c, gid); AgentAvatars.clear(c, "group_" + gid); groupMenu = null; tick++ } }) {
+                TextButton(onClick = { confirm.ask("删除这个群聊？", "群聊记录将一并删除，无法恢复。群内智能体不受影响。") { Groups.delete(c, gid); AgentAvatars.clear(c, "group_" + gid); groupMenu = null; tick++ } }) {
                     Text("删除群聊", color = MaterialTheme.colorScheme.error) }
             } },
             confirmButton = { TextButton(onClick = { groupMenu = null }) { Text("关闭") } })
@@ -226,20 +226,20 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
         var base by remember { mutableStateOf<String?>(null) }
         var pickingBase by remember { mutableStateOf(false) }
         var warn by remember { mutableStateOf("") }
-        if (pickingBase) AgentModelPicker(base, emptyList(), { v -> AgentModel.fileName(v) ?: "选一个本地模型" }, { pickingBase = false }) { v ->
+        if (pickingBase) AgentModelPicker(base, emptyList(), { v -> AgentModel.fileName(v) ?: "选择本地模型" }, { pickingBase = false }) { v ->
             pickingBase = false
-            if (AgentModel.local(v)) { base = v; warn = "" } else warn = "小模型只能用手机上的本地模型（千问 0.5B / 1.5B 等）"
-        } else AlertDialog(properties = TypedDialog, onDismissRequest = { breeding = false }, title = { Text("养一个小模型") },
+            if (AgentModel.local(v)) { base = v; warn = "" } else warn = "仅支持本地模型（千问 0.5B / 1.5B 等）"
+        } else AlertDialog(properties = TypedDialog, onDismissRequest = { breeding = false }, title = { Text("创建自训练模型") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("它是你自己养的一个独立的“人”：用手机上的小模型聊天，喂语料、训练，一版版长大。不求有用，好玩就行。",
+                Text("使用本地小模型创建独立角色，可导入语料进行训练，并逐版本迭代。仅供体验，能力有限。",
                     style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(bname, { bname = it.take(30) }, label = { Text("名字") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(bname, { bname = it.take(30) }, label = { Text("名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Surface(shape = Round.button, color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth().clickable { pickingBase = true }) {
                     Column(Modifier.padding(14.dp)) {
                         Text("底座模型", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text(AgentModel.fileName(base) ?: "点这里选择或下载", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("千问 0.5B 约 0.5GB，1.5B 约 1.1GB；也可以导入自己的 GGUF", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text(AgentModel.fileName(base) ?: "点击选择或下载", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("千问 0.5B 约 0.5 GB，1.5B 约 1.1 GB；也可导入 GGUF 文件", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
                 if (warn.isNotBlank()) Text(warn, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -253,7 +253,7 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
                 }
                 breeding = false; tick++
                 if (id != null) room = id
-            }) { Text("创建并进入培养室") } },
+            }) { Text("创建并进入训练中心") } },
             dismissButton = { TextButton(onClick = { breeding = false }) { Text("取消") } })
     }
 }
@@ -347,7 +347,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
     val keyed = remember { Providers.ALL.filter { app.core.keyVault.hasKey(Providers.slot(it.id)) } }
     var msg by remember { mutableStateOf("") }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) msg = if (AgentAvatars.set(c, id, uri)) "头像已更换" else "这张图读不了，换一张试试"
+        if (uri != null) msg = if (AgentAvatars.set(c, id, uri)) "头像已更换" else "该图片无法读取，请更换图片"
     }
     var kbVer by remember { mutableStateOf(0) }
     val kbNow = KbImport.of(id); val kbSeen = KbImport.version.intValue
@@ -356,7 +356,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
     fun apply() {
         if (id == Characters.activeId(prefs)) try { app.core.persona.useCharacter(c, id) } catch (e: Throwable) { }
     }
-    fun provName(p: String?) = when { p == null -> "跟随默认"; AgentModel.local(p) -> "本地 · " + (AgentModel.fileName(p) ?: "需重选"); p == "web" -> "网页版（跟随默认网站）"; p.startsWith("web:") -> "网页版 · " + WebBrains.name(c, p.removePrefix("web:")); else -> Providers.ALL.firstOrNull { it.id == p }?.name?.substringBefore("（") ?: p }
+    fun provName(p: String?) = when { p == null -> "跟随默认"; AgentModel.local(p) -> "本地 · " + (AgentModel.fileName(p) ?: "需重新选择"); p == "web" -> "网页版（跟随默认网站）"; p.startsWith("web:") -> "网页版 · " + WebBrains.name(c, p.removePrefix("web:")); else -> Providers.ALL.firstOrNull { it.id == p }?.name?.substringBefore("（") ?: p }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { RoleAvatar(id, name, 56) }
@@ -367,16 +367,16 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
             TextButton(onClick = onDone) { Text("完成") }
         }
         HorizontalDivider(Modifier.padding(vertical = 6.dp))
-        SetRow("头像", if (AgentAvatars.version.intValue >= 0 && AgentAvatars.has(c, id)) "自己的图片" else "默认") { sheet = "avatar" }
-        SetRow("名字", name) { sheet = "name" }
+        SetRow("头像", if (AgentAvatars.version.intValue >= 0 && AgentAvatars.has(c, id)) "自定义图片" else "默认") { sheet = "avatar" }
+        SetRow("名称", name) { sheet = "name" }
         if (Breed.isSmall(c, id)) {
-            SetRow("培养室", "喂语料、训练、换新版本 · 第 " + Breed.version(c, id) + " 版") { sheet = "room" }
+            SetRow("训练中心", "导入语料、训练、更换版本 · 第 " + Breed.version(c, id) + " 版") { sheet = "room" }
             if (sheet == "room") SmallModelRoom(id) { sheet = ""; prov = Characters.providerOf(c, id) }
         }
         SetRow("AI 模型", provName(prov)) { sheet = "ai" }
         val learningModel = if (AgentModel.local(prov)) AgentModel.fileName(prov) else null
         if (learningModel != null) {
-            SetRow("回答偏好", "在手机上训练") { sheet = "learn" }
+            SetRow("回答偏好", "在本机训练") { sheet = "learn" }
             if (sheet == "learn") LearningDialog(id, learningModel, app.core.localLlm) { sheet = "" }
         }
         // 权限：和对话页顶部、AI 权限页是同一份设置
@@ -390,13 +390,13 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
         val kbFiles = remember(id, kbVer, kbSeen) { Knowledge.files(c, id) }
         SetRow("资料库", if (kbFiles.isEmpty()) "添加参考文件" else kbFiles.size.toString() + " 份资料") { sheet = "kb" }
         val exList = remember(id, kbVer) { Examples.all(c, id) }
-        SetRow("范例", if (exList.isEmpty()) "在聊天中收藏回答" else exList.size.toString() + " 段") { sheet = "ex" }
+        SetRow("范例", if (exList.isEmpty()) "收藏对话中的回答" else exList.size.toString() + " 段") { sheet = "ex" }
         var advanced by remember(id) { mutableStateOf(false) }
         SetRow("高级设置", if (advanced) "收起" else "开发者模式、工作区") { advanced = !advanced }
         if (advanced) {
-        SetRow("开发者模式", if (ps.devMode) "已开启" else "关") { sheet = "custom" }
+        SetRow("开发者模式", if (ps.devMode) "已开启" else "关闭") { sheet = "custom" }
         val ws = Workspaces.assigned(c, Workspaces.agentOfCharacter(id))
-        SetRow("工作区", ws?.removePrefix("/storage/emulated/0/") ?: "还没有，它要用时会问你", null)
+        SetRow("工作区", ws?.removePrefix("/storage/emulated/0/") ?: "未创建，需要时将请求授权", null)
         }
         if (msg.isNotEmpty()) Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
@@ -409,16 +409,16 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
     when (sheet) {
         "name" -> {
             var v by remember { mutableStateOf(name) }
-            AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("名字") },
+            AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("名称") },
                 text = { OutlinedTextField(v, { v = it.take(30) }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
                 confirmButton = { TextButton(onClick = {
                     name = v.trim().ifBlank { "智能体" }; pp.edit().putString("name", name).apply(); apply(); sheet = ""
-                }) { Text("好") } },
+                }) { Text("确定") } },
                 dismissButton = { TextButton(onClick = { sheet = "" }) { Text("取消") } })
         }
         "avatar" -> AlertDialog(onDismissRequest = { sheet = "" }, title = { Text("头像") },
             text = { Column {
-                TextButton(onClick = { sheet = ""; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("从相册选一张") }
+                TextButton(onClick = { sheet = ""; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("从相册选择") }
                 if (AgentAvatars.has(c, id)) TextButton(onClick = { AgentAvatars.clear(c, id); sheet = "" }) { Text("恢复默认") }
             } },
             confirmButton = { TextButton(onClick = { sheet = "" }) { Text("关闭") } })
@@ -428,23 +428,23 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
             apply()
             sheet = ""
         }
-        "habit" -> AlertDialog(onDismissRequest = { sheet = "" }, title = { Text("说话做事") },
+        "habit" -> AlertDialog(onDismissRequest = { sheet = "" }, title = { Text("表达与行为") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OptionRow("语气", Options.TONES, tone) { tone = it; ps.tone = it; apply() }
-                OptionRow("回答长短", Options.LENGTHS, len) { len = it; ps.length = it; apply() }
-                OptionRow("遇到拿不准的事", Options.INITIATIVES, init) { init = it; ps.initiative = it; apply() }
+                OptionRow("回答长度", Options.LENGTHS, len) { len = it; ps.length = it; apply() }
+                OptionRow("不确定时的处理方式", Options.INITIATIVES, init) { init = it; ps.initiative = it; apply() }
             } },
             confirmButton = { TextButton(onClick = { sheet = "" }) { Text("完成") } })
         "kb" -> AlertDialog(onDismissRequest = { sheet = "" }, title = { Text("资料库") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("把笔记、范文、设定、说明书等文字资料喂给它。它做事时会先找相关的几段参考。不用显卡、不用懂训练，资料只存在你手机里，只有相关的几段会随任务发给它用的 AI。",
+                Text("添加笔记、范文、设定、说明书等文字资料，执行任务时将检索相关内容作为参考。资料仅保存在本机，相关片段会随任务发送至所用的 AI。",
                     style = MaterialTheme.typography.bodySmall)
                 val list = remember(id, kbVer, kbSeen) { Knowledge.files(c, id) }
                 for (f in list) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(f.name + "（" + StorageUsage.human(f.length()) + "）", modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TextButton(onClick = { Knowledge.delete(c, id, f.name); kbVer++ }) { Text("移除") }
                 }
-                val kbMsg = kbNow?.let { if (it.running) "正在放进去：第 " + (it.done + 1).coerceAtMost(it.total) + " 份，共 " + it.total + " 份…" else it.text }.orEmpty()
+                val kbMsg = kbNow?.let { if (it.running) "正在添加：第 " + (it.done + 1).coerceAtMost(it.total) + " 份，共 " + it.total + " 份…" else it.text }.orEmpty()
                 if (kbMsg.isNotEmpty()) Text(kbMsg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             } },
             confirmButton = { if (kbNow?.running == true) TextButton(onClick = { KbImport.stop(id) }) { Text("停止") } else TextButton(onClick = { pickKb.launch(arrayOf("text/*", "application/json", "application/octet-stream", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation")) }) { Text("添加资料") } },
@@ -455,10 +455,10 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
                 var answer by remember(id) { mutableStateOf("") }
                 var notice by remember(id) { mutableStateOf("") }
                 val samples = remember(id, kbVer) { Examples.all(c, id) }
-                Text("已保存 ${samples.size} / ${Examples.MAX} 组。范例用于回答参考，不改变模型权重。选择云端时，相关范例可能随请求发给服务商。", style = MaterialTheme.typography.bodySmall)
+                Text("已保存 ${samples.size} / ${Examples.MAX} 组。范例仅供回答参考，不改变模型权重。使用云端模型时，相关范例可能随请求发送至服务商。", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(question, { question = it.take(Examples.MAX_Q) }, label = { Text("示例问题") },
                     maxLines = 3, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(answer, { answer = it.take(Examples.MAX_A) }, label = { Text("希望它怎样回答") },
+                OutlinedTextField(answer, { answer = it.take(Examples.MAX_A) }, label = { Text("期望的回答") },
                     maxLines = 6, modifier = Modifier.fillMaxWidth())
                 Button(enabled = question.isNotBlank() && answer.isNotBlank() && samples.size < Examples.MAX, onClick = {
                     try {
@@ -469,7 +469,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
                         notice = "已保存到当前智能体"
                     } catch (_: Exception) { notice = "保存失败，请检查存储空间" }
                 }) { Text("保存范例") }
-                if (samples.size >= Examples.MAX) Text("范例已满，请先移除不需要的记录。")
+                if (samples.size >= Examples.MAX) Text("范例数量已达上限，请先移除不需要的记录。")
                 if (notice.isNotBlank()) Text(notice, style = MaterialTheme.typography.bodySmall)
                 for (e in samples.reversed()) Column(Modifier.padding(top = 8.dp)) {
                     Text("问：" + e.q.take(60), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -482,10 +482,10 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
             var v by remember { mutableStateOf(skill) }
             AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("专长") },
                 text = { Column {
-                    Text("教它做事的标准和方法：它擅长什么、做这类事要注意什么、你喜欢怎样的结果。人设管「怎么说」，专长管「会什么」。",
+                    Text("设定 AI 执行任务的标准和方法，包括擅长领域、注意事项和期望结果。「人设」定义表达方式，「专长」定义执行能力。",
                         style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(v, { v = it.take(PersonaStore.MAX_SKILL) }, minLines = 6, maxLines = 14, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        placeholder = { Text("例：写视频脚本时先给 3 个开头选我挑；每段不超过 50 字；结尾要有反转") })
+                        placeholder = { Text("例：编写视频脚本时先提供 3 个开头供选择；每段不超过 50 字；结尾需有反转") })
                 } },
                 confirmButton = { TextButton(onClick = { skill = v; ps.skill = v; apply(); sheet = "" }) { Text("保存") } },
                 dismissButton = { TextButton(onClick = { sheet = "" }) { Text("取消") } })
@@ -494,7 +494,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
             var v by remember { mutableStateOf(style) }
             AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("人设") },
                 text = { Column {
-                    Text("它是谁、擅长什么、怎么说话。只影响说话做事的方式，绕不过 FDS 的安全规则。", style = MaterialTheme.typography.bodySmall)
+                    Text("设定身份、专长和表达方式。仅影响表达与行为，不能绕过 FDS 的安全规则。", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(v, { v = it.take(PersonaStore.MAX_STYLE) }, minLines = 6, maxLines = 14, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 } },
                 confirmButton = { TextButton(onClick = { style = v; pp.edit().putString("style", v).apply(); apply(); sheet = "" }) { Text("保存") } },
@@ -520,30 +520,30 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
             AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("开发者模式") },
                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("启用（由你自己配置发给 AI 的内容）", modifier = Modifier.weight(1f)); Switch(on, { on = it })
+                        Text("启用（自定义发送至 AI 的内容）", modifier = Modifier.weight(1f)); Switch(on, { on = it })
                     }
                     if (on) {
-                        Text("系统提示词（已填入现在的人设，直接改）", style = MaterialTheme.typography.labelLarge)
+                        Text("系统提示词（已填入当前人设，可直接修改）", style = MaterialTheme.typography.labelLarge)
                         OutlinedTextField(v, { v = it.take(PersonaStore.MAX_CUSTOM) }, minLines = 5, maxLines = 12, modifier = Modifier.fillMaxWidth())
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("附带 FDS 工具说明")
-                                Text("关掉后只发你写的提示词；工具还在，但 AI 可能不太会用。权限不受影响。", style = MaterialTheme.typography.bodySmall,
+                                Text("关闭后仅发送您编写的提示词；工具仍可使用，但 AI 可能无法正确调用。权限不受影响。", style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(docs, { docs = it })
                         }
-                        Text("API 参数（留空 = 用默认）", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
-                        OutlinedTextField(model, { model = it.take(120) }, label = { Text("模型名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Text("API 参数（留空则使用默认值）", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+                        OutlinedTextField(model, { model = it.take(120) }, label = { Text("模型名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedTextField(temp, { temp = it.take(6) }, label = { Text("temperature") }, singleLine = true, modifier = Modifier.weight(1f))
                             OutlinedTextField(topP, { topP = it.take(6) }, label = { Text("top_p") }, singleLine = true, modifier = Modifier.weight(1f))
                         }
                         OutlinedTextField(maxT, { maxT = it.take(8) }, label = { Text("最大输出 token") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(extra, { extra = it.take(4000) }, label = { Text("其他参数（JSON 格式，可不填）") }, minLines = 2, maxLines = 6, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(extra, { extra = it.take(4000) }, label = { Text("其他参数（JSON 格式，可选）") }, minLines = 2, maxLines = 6, modifier = Modifier.fillMaxWidth())
                         // 1.9.211：说清发到哪个服务、用哪个模型；参数不合法直接报错
-                        Text(if (svc == null) "这个智能体用网页版：API 参数不生效，只有提示词生效。"
-                            else "会发到：" + dest,
+                        Text(if (svc == null) "该智能体使用网页版：API 参数不生效，仅提示词生效。"
+                            else "发送至：" + dest,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         for (x in probs) Text("• " + x, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
@@ -553,17 +553,17 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
                     val text = v; val o = on; val d = docs
                     val fields = mapOf("model" to model, "temperature" to temp, "top_p" to topP, "max_tokens" to maxT, "extra" to extra)
                     SensitiveConfirm.request(c, "保存开发者模式",
-                        "「" + name + "」" + (if (o) "以后按你配置的提示词和 API 参数做事，发到：" + dest else "恢复用人设") + "。确认是你本人操作。",
+                        "「" + name + "」" + (if (o) "启用后，将使用您配置的提示词和 API 参数，并发送至：" + dest else "恢复使用人设") + "。请确认由您本人操作。",
                         action = { ps.devMode = o; ps.customSystem = if (o) text else ""; ps.toolsDoc = d; fields.forEach { (k, x) -> ps.setApiField(k, x) }; "已保存" },
                         onResult = { r -> msg = "开发者模式：" + r; custom = ps.activeCustom; apply() })
                 }) { Text("验证并保存") } },
                 dismissButton = { TextButton(onClick = { sheet = "" }) { Text("取消") } })
         }
         "delete" -> AlertDialog(onDismissRequest = { sheet = "" }, title = { Text("删除「" + name + "」？") },
-            text = { Text("它的聊天记录和人设会一起删掉。") },
+            text = { Text("聊天记录和人设将一并删除。") },
             confirmButton = { TextButton(onClick = {
                 sheet = ""
-                if (Characters.delete(c, prefs, id)) { AgentAvatars.clear(c, id); onDone() } else msg = "正在用的智能体不能删，先切到别的"
+                if (Characters.delete(c, prefs, id)) { AgentAvatars.clear(c, id); onDone() } else msg = "当前使用的智能体无法删除，请先切换至其他智能体"
             }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { sheet = "" }) { Text("取消") } })
     }

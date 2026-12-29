@@ -130,7 +130,7 @@ internal class Tex private constructor(val container: String, val raw: ByteArray
         noDecode?.let { throw Unsupported(it) }
         if (l !in 0 until levels || layer !in 0 until layers || face !in 0 until faces) throw Broken("没有这一张：共 $levels 级、$layers 层、$faces 面")
         val x = wide(l); val y = high(l)
-        if (x.toLong() * y > MAX_PIXELS) throw Unsupported("贴图太大（${x}×$y）")
+        if (x.toLong() * y > MAX_PIXELS) throw Unsupported("贴图过大（${x}×$y）")
         if (universal) return Pixels(x, y, TextureCodec.basis(raw, l, layer, face))
         val f = fmt!!; val all = level(l)
         val row = if (container == "KTX1") f.row1(x) else x * f.bytes
@@ -166,7 +166,7 @@ internal class Tex private constructor(val container: String, val raw: ByteArray
 
         fun parse(b: ByteArray, headOnly: Boolean = false): Tex = when {
             starts(b, K1) -> ktx1(b, headOnly); starts(b, K2) -> ktx2(b, headOnly); starts(b, "DDS ") -> dds(b, headOnly); starts(b, Png.MAGIC) -> png(b)
-            else -> throw Unsupported("这里能看的贴图是 KTX、KTX2、DDS、PNG，这个文件" + sniff(b).first.let { if (it == "bin" || it == "?") "认不出是什么" else "像是 $it" })
+            else -> throw Unsupported("这里能看的贴图是 KTX、KTX2、DDS、PNG，这个文件" + sniff(b).first.let { if (it == "bin" || it == "?") "无法识别是什么" else "像是 $it" })
         }
 
         private fun size(w: Int, h: Int) { if (w !in 1..65536 || h !in 0..65536) throw Broken("宽高不合理：$w×$h") }
@@ -185,7 +185,7 @@ internal class Tex private constructor(val container: String, val raw: ByteArray
             val r = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN); val o = when (r.getInt(12)) { 0x04030201 -> ByteOrder.LITTLE_ENDIAN; 0x01020304 -> ByteOrder.BIG_ENDIAN; else -> throw Broken("KTX 的字节序标记不对") }; r.order(o)
             val type = r.getInt(16); val format = r.getInt(24); val internal = r.getInt(28); val base = r.getInt(32)
             val w = r.getInt(36); val h = maxOf(1, r.getInt(40)); size(w, h); val d = maxOf(1, r.getInt(44)); val layers = maxOf(1, r.getInt(48)); val faces = r.getInt(52); val lv = r.getInt(56); val kv = r.getInt(60)
-            if (faces !in setOf(1, 6) || lv !in 0..17 || layers > 4096 || d > 4096 || kv < 0) throw Broken("KTX 文件头里的数字不合理")
+            if (faces !in setOf(1, 6) || lv !in 0..17 || layers > 4096 || d > 4096 || kv < 0) throw Broken("KTX 文件头中的数字不合理")
             val f = Fmt.gl(internal, format, if (type == 0) 0x1401 else type); val n = maxOf(1, lv); val at = LongArray(n); val len = LongArray(n)
             if (!head) { if (kv > b.size - 64) throw Broken("KTX 不完整"); var p = 64L + kv
                 for (l in 0 until n) { if (p + 4 > b.size) throw Broken("KTX 不完整：缺第 $l 级"); val s = r.getInt(p.toInt()).toLong() and 0xFFFFFFFFL
@@ -199,7 +199,7 @@ internal class Tex private constructor(val container: String, val raw: ByteArray
             if (b.size < 80) throw Broken("KTX2 文件头不完整")
             val r = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN); val vk = r.getInt(12)
             val w = r.getInt(20); val h = maxOf(1, r.getInt(24)); size(w, h); val d = maxOf(1, r.getInt(28)); val layers = maxOf(1, r.getInt(32)); val faces = r.getInt(36); val lv = r.getInt(40); val scheme = r.getInt(44)
-            if (faces !in setOf(1, 6) || lv !in 0..17 || layers > 4096 || d > 4096) throw Broken("KTX2 文件头里的数字不合理")
+            if (faces !in setOf(1, 6) || lv !in 0..17 || layers > 4096 || d > 4096) throw Broken("KTX2 文件头中的数字不合理")
             val n = maxOf(1, lv); val at = LongArray(n); val len = LongArray(n); val full = LongArray(n); val f = Fmt.vk(vk)
             val dfd = r.getInt(48); val dl = r.getInt(52)
             // 数据格式描述里的颜色模型：163 = ETC1S，166 = UASTC
@@ -266,7 +266,7 @@ internal class Tex private constructor(val container: String, val raw: ByteArray
 
         /** 从大到小编出 n 级。 */
         private fun chain(f: Fmt, p: Pixels, n: Int, ktx1: Boolean, quality: Int): List<ByteArray> {
-            if (p.w.toLong() * p.h > MAX_PIXELS) throw Unsupported("图太大（${p.w}×${p.h}）")
+            if (p.w.toLong() * p.h > MAX_PIXELS) throw Unsupported("图过大（${p.w}×${p.h}）")
             if (!f.encodes) throw Unsupported("没有 ${f.label} 的编码器")
             if (p.transparent && f.name == "BC1_RGBA") throw Unsupported("BC1 在这里只能存不透明的图，这张图有透明的地方")
             val out = ArrayList<ByteArray>(); var x = p
@@ -326,7 +326,7 @@ internal object Png {
     }
 
     fun read(b: ByteArray): Pixels {
-        val i = info(b); if (i.w.toLong() * i.h > Tex.MAX_PIXELS) throw Unsupported("图太大（${i.w}×${i.h}）"); if (i.laced) throw Unsupported("这是隔行存放的 PNG，先用 image.edit 另存一份再转")
+        val i = info(b); if (i.w.toLong() * i.h > Tex.MAX_PIXELS) throw Unsupported("图过大（${i.w}×${i.h}）"); if (i.laced) throw Unsupported("这是隔行存放的 PNG，先用 image.edit 另存一份再转")
         var pal = ByteArray(0); var tr: ByteArray? = null; val z = ByteArrayOutputStream()
         chunks(b) { k, p, n -> if (n > b.size - p) throw Broken("PNG 不完整"); when (k) { "PLTE" -> pal = b.copyOfRange(p, p + n); "tRNS" -> tr = b.copyOfRange(p, p + n); "IDAT" -> z.write(b, p, n) }; k != "IEND" }
         val ch = when (i.color) { 0, 3 -> 1; 2 -> 3; 4 -> 2; else -> 4 }; val row = (i.w * ch * i.bits + 7) / 8; val bpp = maxOf(1, ch * i.bits / 8)

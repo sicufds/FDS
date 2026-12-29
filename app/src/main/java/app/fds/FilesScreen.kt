@@ -71,7 +71,7 @@ fun FilesScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
         if (cwd.path != root.path) cwd = cwd.parentFile ?: root else onBack()
     }
     fun run(block: () -> String) {
-        try { msg = block() } catch (e: Exception) { msg = "没成功：" + (e.message ?: "未知原因") }
+        try { msg = block() } catch (e: Exception) { msg = "操作失败：" + (e.message ?: "未知原因") }
         tick++
     }
     fun uriOf(f: File): Uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", f)
@@ -87,7 +87,7 @@ fun FilesScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
             OutlinedTextField(editText, { editText = it }, modifier = Modifier.fillMaxWidth().weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
-                    run { FileOps.saveText(context, f, editText); editing = null; "已保存（旧版本在回收站）" }
+                    run { FileOps.saveText(context, f, editText); editing = null; "已保存（旧版本在回收站中）" }
                 }) { Text("保存") }
                 TextButton(onClick = { editing = null }) { Text("取消") }
             }
@@ -108,7 +108,7 @@ fun FilesScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
                 } catch (e: Exception) {
                     context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
                 }
-            }) { Text("去授权") }
+            }) { Text("前往授权") }
             TextButton(onClick = { permOk = FsGuard.hasAllFilesPermission() }) { Text("我已授权，刷新") }
             return@Column
         }
@@ -121,12 +121,12 @@ fun FilesScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
             if (clip != null) {
                 TextButton(onClick = {
                     val c = clip!!
-                    run { val d = FileOps.paste(c, cwd, clipMove); if (clipMove) clip = null; "已放到这里：" + d.name }
+                    run { val d = FileOps.paste(c, cwd, clipMove); if (clipMove) clip = null; "已粘贴至：" + d.name }
                 }) { Text("粘贴(" + clip!!.name.take(8) + ")") }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("在这个文件夹里搜名字") })
+            OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("在当前文件夹中搜索名称") })
             Button(onClick = {
                 val q = query.trim().lowercase()
                 if (q.isEmpty()) { results = null } else {
@@ -134,20 +134,20 @@ fun FilesScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
                         .filter { it != cwd && it.name.lowercase().contains(q) }.take(200).toList()
                     msg = "找到 " + results!!.size + " 项（最多显示 200）"
                 }
-            }) { Text("搜") }
+            }) { Text("搜索") }
         }
         if (canAsk) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(aiText, { aiText = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("让 AI 帮忙，如：把这里的截图整理一下") })
+                OutlinedTextField(aiText, { aiText = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("输入整理要求，例如：整理此处的截图") })
                 TextButton(onClick = {
                     if (aiText.isNotBlank()) { onAsk("在手机文件夹「$rel」里：" + aiText.trim()); aiText = "" }
-                }) { Text("交给AI") }
+                }) { Text("提交给 AI") }
             }
         }
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
 
         val list = remember(cwd, tick, results) { results ?: FileOps.list(cwd) }
-        if (list.isEmpty()) Text("（空的）", style = MaterialTheme.typography.bodyMedium)
+        if (list.isEmpty()) Text("（空）", style = MaterialTheme.typography.bodyMedium)
         LazyColumn(Modifier.fillMaxWidth()) {
             items(list) { f ->
                 Row(
@@ -193,25 +193,25 @@ fun FilesScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
                                     type = mimeOf(f); putExtra(Intent.EXTRA_STREAM, uriOf(f))
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                                context.startActivity(Intent.createChooser(send, "分享").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "请在分享面板里选发给谁"
+                                context.startActivity(Intent.createChooser(send, "分享").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "请在分享面板中选择发送对象"
                             }
-                        }) { Text("分享给别人") }
+                        }) { Text("分享给他人") }
                         if (FileOps.isTextFile(f)) TextButton(onClick = {
                             picked = null
                             run { editText = FileOps.readText(f); editing = f; "" }
                         }) { Text("编辑文本") }
                     }
                     TextButton(onClick = { renameTarget = f; picked = null; ask = Ask.RENAME; askText = f.name }) { Text("重命名") }
-                    TextButton(onClick = { clip = f; clipMove = false; picked = null; msg = "已复制，去目标文件夹点「粘贴」" }) { Text("复制") }
-                    TextButton(onClick = { clip = f; clipMove = true; picked = null; msg = "已剪切，去目标文件夹点「粘贴」" }) { Text("移动") }
+                    TextButton(onClick = { clip = f; clipMove = false; picked = null; msg = "已复制，请在目标文件夹点击「粘贴」" }) { Text("复制") }
+                    TextButton(onClick = { clip = f; clipMove = true; picked = null; msg = "已剪切，请在目标文件夹点击「粘贴」" }) { Text("移动") }
                     TextButton(onClick = {
                         picked = null
                         msg = "正在压缩…"
                         Thread {
-                            val m = try { "已压缩：" + FileOps.zip(f).name } catch (e: Exception) { "没成功：" + (e.message ?: "") }
+                            val m = try { "已压缩：" + FileOps.zip(f).name } catch (e: Exception) { "操作失败：" + (e.message ?: "") }
                             android.os.Handler(android.os.Looper.getMainLooper()).post { msg = m; tick++ }
                         }.start()
-                    }) { Text("压缩成 zip") }
+                    }) { Text("压缩为 zip") }
                     TextButton(onClick = { val x = f; picked = null; confirmDelete = x }) { Text("删除（进回收站）") }
                 }
             }
@@ -222,8 +222,8 @@ fun FilesScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("删除「" + f.name + "」？") },
-            text = { Text("不会真删，会先放进回收站，30 天内可恢复。") },
-            confirmButton = { TextButton(onClick = { confirmDelete = null; run { FileOps.delete(context, f); "已放进回收站" } }) { Text("删除") } },
+            text = { Text("文件将移至回收站，30 天内可恢复。") },
+            confirmButton = { TextButton(onClick = { confirmDelete = null; run { FileOps.delete(context, f); "已移至回收站" } }) { Text("删除") } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("取消") } }
         )
     }

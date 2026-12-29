@@ -150,7 +150,7 @@ class PluginFloatService : Service() {
 
     private fun target() {
         val s = Skin.of(this); val n = PluginConsole.live.size
-        val v = TextView(this).apply { text = "拖到这里关闭" + (if (n > 1) "，$n 个插件会停下" else if (n == 1) "，插件会停下" else ""); textSize = 15f; gravity = Gravity.CENTER; setTextColor(s.ink); minHeight = dp(64); setPadding(dp(24), dp(12), dp(24), dp(12)) }
+        val v = TextView(this).apply { text = "拖至此处关闭" + (if (n > 1) "，$n 个插件将停止" else if (n == 1) "，插件将停止" else ""); textSize = 15f; gravity = Gravity.CENTER; setTextColor(s.ink); minHeight = dp(64); setPadding(dp(24), dp(12), dp(24), dp(12)) }
         val q = params(); q.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; q.width = dp(300); q.height = ViewGroup.LayoutParams.WRAP_CONTENT; q.y = dp(28)
         try { wm.addView(v, q); bin = v; lit(false) } catch (_: Exception) { }
     }
@@ -196,7 +196,7 @@ class PluginFloatService : Service() {
     private fun foreground() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "插件浮窗", NotificationManager.IMPORTANCE_LOW))
         val off = PendingIntent.getService(this, 2, Intent(this, PluginFloatService::class.java).setAction(CLOSE), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("插件浮窗已打开").setContentText("点圆钮展开，拖到屏幕下面关闭").setOngoing(true)
+        val n = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("插件浮窗已打开").setContentText("点击圆钮展开，拖至屏幕底部关闭").setOngoing(true)
             .addAction(Notification.Action.Builder(null, "关闭浮窗", off).build()).build()
         if (android.os.Build.VERSION.SDK_INT >= 34) startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(NOTE, n)
     }
@@ -229,7 +229,7 @@ class PluginFloatService : Service() {
         /** 智能体启动了一个插件：露出圆钮，用户看得见、停得掉。没有悬浮窗权限时，在行动页里停。 */
         fun show(c: Context, id: String) { if (Settings.canDrawOverlays(c)) try { c.startForegroundService(Intent(c, PluginFloatService::class.java).putExtra(ID, id).putExtra(SHOW, true)) } catch (_: Exception) { } }
         /** 行动页点一下：收成圆钮运行，FDS 退到后面。返回要告诉用户的话。 */
-        fun go(c: Context, id: String): String? = if (!Settings.canDrawOverlays(c)) open(c, id) else if (!auto(c, id)) "没有打开，请再试一次。" else { back(c); null }
+        fun go(c: Context, id: String): String? = if (!Settings.canDrawOverlays(c)) open(c, id) else if (!auto(c, id)) "打开失败，请重试。" else { back(c); null }
         private fun back(c: Context) { var x: Context? = c; while (x is ContextWrapper && x !is Activity) x = x.baseContext; (x as? Activity)?.moveTaskToBack(true) }
         /** 智能体启动的跑完了，圆钮留几秒让用户看到结果，再收走。 */
         fun leave() { Handler(Looper.getMainLooper()).postDelayed({ now?.let { if (it.guest && !it.open && PluginConsole.live.isEmpty()) it.stopSelf() } }, 6_000) }
@@ -238,12 +238,12 @@ class PluginFloatService : Service() {
         /** 打开浮窗并让 FDS 退到后面。返回要告诉用户的话；空表示已经打开。 */
         fun open(c: Context, id: String?): String? {
             if (!Settings.canDrawOverlays(c)) return try {
-                c.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "先允许 FDS「显示在其他应用上层」，回来再点一次「浮窗」。"
-            } catch (_: Exception) { "请到系统设置的应用信息里，允许 FDS「显示在其他应用上层」。" }
+                c.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "请先允许 FDS「显示在其他应用上层」，返回后重新点击「浮窗」。"
+            } catch (_: Exception) { "请在系统的应用信息中允许 FDS「显示在其他应用上层」。" }
             return try {
                 c.startForegroundService(Intent(c, PluginFloatService::class.java).putExtra(ID, id))
                 back(c); null
-            } catch (_: Exception) { "浮窗没有打开，请再试一次。" }
+            } catch (_: Exception) { "浮窗打开失败，请重试。" }
         }
     }
 }
@@ -304,8 +304,8 @@ internal object PluginFloat {
     fun run(c: Context, p: Plugins.Plugin, code: String, by: PluginAi.Start? = null, ended: () -> Unit = {}): String? {
         val app = c.applicationContext as FdsApp
         app.runner.plugins.why(p.id)?.let { return it }
-        if (code.isBlank()) return "这个插件还没有写代码。"
-        if (PluginPermission.MODEL in p.manifest.permissions && !OptionalPackage.MODEL.ready(c)) return "它要用「${ModelRunner.NAME}」，请先在 FDS 的插件页里下载。"
+        if (code.isBlank()) return "该插件没有代码。"
+        if (PluginPermission.MODEL in p.manifest.permissions && !OptionalPackage.MODEL.ready(c)) return "需要「${ModelRunner.NAME}」，请先在 FDS 插件页下载。"
         val out = PluginConsole.of(p.id); out.begin(); if (by == null) PluginAi.forget(p.id); var last = ""
         if (app.runner.startPlugin(PluginRun(p, code, by?.call), by) { last = it; ended() }) { PluginUse.note(c, p.id); return null }
         out.refuse(last); return last
@@ -335,14 +335,14 @@ internal object PluginFloat {
         val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(8))
             background = GradientDrawable().apply { setColor(s.card); cornerRadius = 16 * d; setStroke(dp(1), s.outline) } }
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(text(if (st.list != null) "选一个插件" else st.title ?: "还没有插件", 17f, s.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, lp(0, weight = 1f))
+        head.addView(text(if (st.list != null) "选择插件" else st.title ?: "暂无插件", 17f, s.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, lp(0, weight = 1f))
         head.addView(act("收起", a::fold)); head.addView(act("关闭", a::close)); box.addView(head, lp())
         val body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         if (st.list != null) {
             for ((id, name) in st.list) body.addView(text(name, 15f, s.ink).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = dp(48); setOnClickListener { a.pick(id) } }, lp())
-            if (st.list.isEmpty()) body.addView(text("还没有写好的插件，先在 FDS 里写或导入。", 15f, s.ink), lp(top = 4))
+            if (st.list.isEmpty()) body.addView(text("没有可运行的插件，请先在 FDS 中编写或导入。", 15f, s.ink), lp(top = 4))
         } else if (st.panel != null) body.addView(st.face!!.view(c, st.panel), lp(top = 4))
-        else if (st.lines.isEmpty()) body.addView(text(if (st.running) "正在运行" else "运行后会收成一个小圆钮：点一下展开，拖动换位置，拖到屏幕下面就关闭。", 13f, s.muted), lp())
+        else if (st.lines.isEmpty()) body.addView(text(if (st.running) "正在运行" else "运行后收为圆钮：点击展开，拖动移位，拖至屏幕底部关闭。", 13f, s.muted), lp())
         else for (l in st.lines) body.addView(text(l, 13f, s.ink).apply { typeface = Typeface.MONOSPACE; maxLines = 4; ellipsize = TextUtils.TruncateAt.END }, lp())
         box.addView(MaxHeightScrollView(c, if (st.list == null && st.panel != null) c.resources.displayMetrics.heightPixels / 2 else minOf(dp(200), c.resources.displayMetrics.heightPixels / 3)).apply { addView(body) }, lp(top = 2))
         if (st.list == null && st.title != null) box.addView(text(if (st.running) "停止" else "运行", 15f, if (st.running) s.ink else s.onPrimary, true).apply {
@@ -352,7 +352,7 @@ internal object PluginFloat {
         if (st.others.isNotEmpty()) { box.addView(text(if (st.list != null) "正在运行" else "其他正在运行的", 13f, s.muted), lp(top = 12))
             for ((id, name) in st.others) { val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
                 row.addView(text(name, 15f, s.ink).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = dp(44); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setOnClickListener { a.pick(id) } }, lp(0, weight = 1f)); row.addView(act("停止") { a.stop(id) }); box.addView(row, lp()) } }
-        val foot = LinearLayout(c); foot.addView(act(if (st.list != null) "返回" else "换插件", a::choose), lp(0, weight = 1f)); foot.addView(act("打开 FDS", a::fds), lp(0, weight = 1f)); box.addView(foot, lp(top = 4))
+        val foot = LinearLayout(c); foot.addView(act(if (st.list != null) "返回" else "切换插件", a::choose), lp(0, weight = 1f)); foot.addView(act("打开 FDS", a::fds), lp(0, weight = 1f)); box.addView(foot, lp(top = 4))
         return box
     }
 }

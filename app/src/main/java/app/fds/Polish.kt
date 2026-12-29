@@ -40,8 +40,8 @@ fun doneLine(asks: Int, calls: Int, ms: Long): String {
     val took = if (s < 60) s.toString() + " 秒" else (s / 60).toString() + " 分 " + String.format(java.util.Locale.US, "%02d", s % 60) + " 秒"
     return listOfNotNull(
         "用时 " + took,
-        if (asks > 0) "问了 AI $asks 次" else null,
-        if (calls > 0) "用了 $calls 次工具" else "没动手机"
+        if (asks > 0) "AI 请求 $asks 次" else null,
+        if (calls > 0) "工具调用 $calls 次" else "未操作手机"
     ).joinToString(" · ")
 }
 

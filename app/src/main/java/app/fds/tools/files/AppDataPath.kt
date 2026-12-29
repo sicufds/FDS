@@ -30,7 +30,7 @@ internal class AppDataPath(val area: String, val pkg: String, val inside: String
         fun make(area: String, pkg: String, inside: String): AppDataPath {
             if (area !in AREAS) bad("area 只能写 data、obb、media"); if (pkg.length > 255 || !PKG.matches(pkg)) bad("包名不对：${pkg.take(60)}。用 device.list_apps 查")
             val p = inside.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }
-            if (p.any { it == ".." || it.any(Char::isISOControl) }) bad("路径里不能有 .. 或特殊字符"); if (inside.length > 900) bad("路径太长")
+            if (p.any { it == ".." || it.any(Char::isISOControl) }) bad("路径里不能有 .. 或特殊字符"); if (inside.length > 900) bad("路径过长")
             return AppDataPath(area, pkg, p.joinToString("/"))
         }
         private fun bad(m: String): Nothing = throw ToolException(ErrorCodes.INVALID_ARGUMENTS, m)

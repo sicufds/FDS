@@ -116,8 +116,8 @@ internal object AdbLink {
         try { gcm(Cipher.DECRYPT_MODE, theirs) } catch (_: java.security.GeneralSecurityException) { throw WrongCode() }
         Unit
     } } } finally { code.fill('\u0000') }
-    class WrongCode : IOException("配对码不对，或系统的配对窗口已经关闭")
-    class NotPaired : IOException("系统不认识 FDS 的钥匙，需要重新配对")
+    class WrongCode : IOException("配对码不对，或系统的配对窗口已关闭")
+    class NotPaired : IOException("系统不认识 FDS 的密钥，需要重新配对")
     private const val PEER = 8192
 
     private fun id(s: String) = ByteBuffer.wrap(s.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).int
@@ -142,7 +142,7 @@ internal object AdbLink {
                 when (n.cmd) {
                     id("OKAY") -> if (peer == 0) { peer = n.a; if (input.isNotEmpty()) send(o, "WRTE", 1, peer, input) }
                     id("WRTE") -> { got.write(n.data); send(o, "OKAY", 1, peer); if (got.size() > 65_536) break }
-                    id("CLSE") -> { if (peer == 0) throw IOException("系统没有执行启动命令"); break }
+                    id("CLSE") -> { if (peer == 0) throw IOException("系统未执行启动命令"); break }
                 } }
             got.toString("UTF-8")
         }

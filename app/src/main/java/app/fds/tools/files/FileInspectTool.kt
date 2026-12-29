@@ -36,7 +36,7 @@ class FileInspectTool(private val context: Context) : Tool {
             ".npk 游戏资源包、KTX/DDS 贴图、音频视频（时长、尺寸、标题）、SQLite 数据库（有哪些表，entry 写表名看内容）；" +
             "gguf 本地模型给架构、层数、上下文长度、量化方式；文字和代码给开头；图片给尺寸；其它文件给文件头和可读字符串。" +
             "path 相对存储根目录（不知道路径先 fs.search）。想看压缩包里某个文字文件的内容，再传 entry（压缩包内路径，如 assets/config.json），offset 接着读。" +
-            "什么格式都认不出时，bytes 写「开始,长度」按字节看，如 0,256，一次最多 4096。" +
+            "什么格式都无法识别时，bytes 写「开始,长度」按字节看，如 0,256，一次最多 4096。" +
             "Excel/PDF 要读内容或改动，用 ws.import 放进工作区再用 Python 处理。只读，每次先问用户。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -58,7 +58,7 @@ class FileInspectTool(private val context: Context) : Tool {
         val p = arg(arguments, "path") ?: ""
         val e = arg(arguments, "entry")?.takeIf { it.isNotBlank() }
         val size = try { FsGuard.resolveRead(context, p).takeIf { it.isFile }?.let { "（" + FileOps.sizeText(it.length()) + "）" } ?: "" } catch (x: Exception) { "" }
-        return "让 AI 查看文件内容：$p$size" + (if (e != null) "里的 $e" else "") + "。只读，不会改动文件。"
+        return "让 AI 查看文件内容：$p$size" + (if (e != null) "中的 $e" else "") + "。只读，不会改动文件。"
     }
 
     override fun execute(arguments: JsonObject): JsonObject {
@@ -66,7 +66,7 @@ class FileInspectTool(private val context: Context) : Tool {
         // 1.8.19：工作区里的文件（files/…，包括收集箱 files/inbox/…）也能直接看
         val inWs = if (p.startsWith("files/") || p.startsWith("repos/")) try { app.fds.tools.device.CodeWorkspace.resolve(context, p).takeIf { it.isFile } } catch (e: Exception) { null } else null
         val f = inWs ?: FsGuard.resolveRead(context, p)
-        if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "文件不存在，或者这是个文件夹（文件夹用 fs.list；工作区里的文件写 files/…）")
+        if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "文件不存在，或者这是个文件夹（文件夹用 fs.list；工作区中的文件写 files/…）")
         return look(f, arguments)
     }
 
@@ -108,7 +108,7 @@ class FileInspectTool(private val context: Context) : Tool {
     private fun dump(f: File, range: String): JsonObject {
         val (at, n) = Regex("\\s*(\\d{1,15})\\s*[,，]\\s*(\\d{1,6})\\s*").matchEntire(range)?.destructured?.let { (a, b) -> a.toLong() to b.toInt() } ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "bytes 写成「开始,长度」，如 0,256")
         if (n !in 1..4096) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "一次最多看 4096 个字节"); val b = Src(f).use { it.part(at, n) }
-        return buildJsonObject { base(f, Packs.name(readHead(f, 512)).ifEmpty { "binary" }); put("from", at); put("count", b.size); put("text", Packs.hex(b, at).ifEmpty { "已经到文件末尾" }) }
+        return buildJsonObject { base(f, Packs.name(readHead(f, 512)).ifEmpty { "binary" }); put("from", at); put("count", b.size); put("text", Packs.hex(b, at).ifEmpty { "已到文件末尾" }) }
     }
 
     private fun packList(f: File, kind: String, query: String, from: Int): JsonObject {
@@ -123,7 +123,7 @@ class FileInspectTool(private val context: Context) : Tool {
 
     /** 复制一份再打开：不在原来的位置留下任何附带文件。 */
     private fun database(f: File, table: String, from: Int): JsonObject {
-        if (f.length() > 200L * 1048576) throw ToolException(ErrorCodes.EXECUTION_FAILED, "数据库超过 200 MB，读不了")
+        if (f.length() > 200L * 1048576) throw ToolException(ErrorCodes.EXECUTION_FAILED, "数据库超过 200 MB，无法读取")
         val t = File.createTempFile("look", ".db", context.cacheDir)
         try { f.copyTo(t, true); android.database.sqlite.SQLiteDatabase.openDatabase(t.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY or android.database.sqlite.SQLiteDatabase.NO_LOCALIZED_COLLATORS) { }.use { db ->
             fun q(n: String) = "\"" + n.replace("\"", "\"\"") + "\""
@@ -136,7 +136,7 @@ class FileInspectTool(private val context: Context) : Tool {
             db.rawQuery("SELECT * FROM " + q(n) + " LIMIT 51 OFFSET " + from, null).use { c -> val out = StringBuilder(c.columnNames.joinToString("\t")); var k = 0
                 while (k < 50 && out.length < 20_000 && c.moveToNext()) { out.append('\n').append((0 until c.columnCount).joinToString("\t") { i -> if (c.getType(i) == android.database.Cursor.FIELD_TYPE_BLOB) "（${c.getBlob(i)?.size ?: 0} 字节）" else c.getString(i)?.replace('\n', ' ')?.replace('\t', ' ')?.take(300) ?: "" }); k++ }
                 return buildJsonObject { put("kind", "sqlite_table"); put("table", n); put("offset", from); put("text", out.toString()); if (c.moveToNext()) put("next_offset", from + k) } }
-        } } catch (e: android.database.sqlite.SQLiteException) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "数据库打不开（可能加密或损坏）") } finally { t.delete(); File(t.path + "-journal").delete() }
+        } } catch (e: android.database.sqlite.SQLiteException) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "数据库无法打开（可能加密或损坏）") } finally { t.delete(); File(t.path + "-journal").delete() }
     }
 
     /** 音频、视频：系统认得就给时长、尺寸、标题。不是就返回空。 */
@@ -197,7 +197,7 @@ class FileInspectTool(private val context: Context) : Tool {
             else -> ""
         }
         return buildJsonObject {
-            base(f, if (hint.startsWith("这是 PDF")) "pdf" else "binary"); put("format", Packs.name(head).ifEmpty { "认不出" }); put("bytes_hint", "按字节看：bytes 写「开始,长度」，如 0,256")
+            base(f, if (hint.startsWith("这是 PDF")) "pdf" else "binary"); put("format", Packs.name(head).ifEmpty { "无法识别" }); put("bytes_hint", "按字节看：bytes 写「开始,长度」，如 0,256")
             put("magic_hex", magic)
             put("strings", buildJsonArray { for (s in strings) add(s) })
             if (hint.isNotEmpty()) put("hint", hint)
@@ -267,7 +267,7 @@ class FileInspectTool(private val context: Context) : Tool {
     private fun apkInfo(f: File): JsonObject {
         val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS
         val pi = try { context.packageManager.getPackageArchiveInfo(f.path, flags) } catch (e: Exception) { null }
-            ?: return buildJsonObject { put("error", "系统读不出这个 apk 的信息（可能是拆分包或已损坏）") }
+            ?: return buildJsonObject { put("error", "系统无法读取这个 apk 的信息（可能是拆分包或已损坏）") }
         val ai = pi.applicationInfo
         if (ai != null) { ai.sourceDir = f.path; ai.publicSourceDir = f.path }
         val label = try { ai?.loadLabel(context.packageManager)?.toString() } catch (e: Exception) { null }

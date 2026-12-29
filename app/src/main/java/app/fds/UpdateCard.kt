@@ -57,7 +57,7 @@ fun UpdateCard() {
         if (busy) return
         busy = true
         lastTry = System.currentTimeMillis()
-        if (manual) { status = "正在检查……"; note = "正在检查……" }
+        if (manual) { status = "正在检查…"; note = "正在检查…" }
         scope.launch {
             try {
                 val r = withContext(Dispatchers.IO) { Updater.check(context) }
@@ -65,9 +65,9 @@ fun UpdateCard() {
                 info = r
                 status = if (r == null) "已是最新版（" + Updater.localVersion(context) + "）" else "发现新版本 " + r.version
                 val have = dl?.version
-                note = if (have != null && manual && (r == null || !Updater.isNewer(r.version, have))) "没有比 $have 更新的版本。" else ""
+                note = if (have != null && manual && (r == null || !Updater.isNewer(r.version, have))) "没有高于 $have 的版本。" else ""
             } catch (e: Exception) {
-                if (manual) { status = e.message ?: "检查失败，稍后再试。"; note = status }
+                if (manual) { status = e.message ?: "检查失败，请稍后重试。"; note = status }
             } finally { busy = false }
         }
     }
@@ -76,7 +76,7 @@ fun UpdateCard() {
     fun download(known: Updater.Info) {
         if (busy) return
         busy = true
-        status = "正在核对最新版本……"
+        status = "正在核对最新版本…"
         note = status
         scope.launch {
             try {
@@ -90,7 +90,7 @@ fun UpdateCard() {
                     Updater.startDownload(context, pick)
                     dl = Updater.progress(context)
                 }
-                note = if (pick.version != known.version) "已有更新的 " + pick.version + "，直接下载这个版本。" else ""
+                note = if (pick.version != known.version) "已有更新的 " + pick.version + "，直接下载该版本。" else ""
             } finally { busy = false }
         }
     }
@@ -133,7 +133,7 @@ fun UpdateCard() {
     val confirm = rememberConfirm()
     @Composable fun Links(cancelText: String, got: Long = 0) = Row {
         TextButton(enabled = !busy, onClick = { check(true) }) { Text("重新检查") }
-        TextButton(onClick = { if (got <= 0) cancel() else confirm.ask("$cancelText？", "已经下好的 " + StorageUsage.human(got) + " 会一起删掉，要更新时得重新下载。") { cancel() } }) { Text(cancelText) }
+        TextButton(onClick = { if (got <= 0) cancel() else confirm.ask("$cancelText？", "已下载的 " + StorageUsage.human(got) + " 将一并删除，更新时需重新下载。") { cancel() } }) { Text(cancelText) }
     }
     fun later(go: Boolean) { scope.launch { withContext(Dispatchers.IO) { if (go) Updater.proceed(context) else Updater.pause(context); dl = Updater.progress(context) } } }
 
@@ -151,7 +151,7 @@ fun UpdateCard() {
         val i = info
         val w = waitingPerm
         if (w != null) {
-            Text("请在刚打开的设置页打开“允许安装应用”，然后回到这里，会自动开始下载，不用再点。", style = MaterialTheme.typography.bodyMedium)
+            Text("请在已打开的设置页中允许 FDS 安装应用，返回后将自动开始下载。", style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = { cancel() }) { Text("取消") }
         } else if (d != null) {
             val newer = i?.takeIf { Updater.isNewer(it.version, d.version) }
@@ -163,15 +163,15 @@ fun UpdateCard() {
             when (d.state) {
                 1 -> {
                     Text("正在后台下载 " + d.version + "：" + d.percent + "%", style = MaterialTheme.typography.bodyMedium)
-                    Text("可以离开这个页面，进度在通知栏里看。", style = MaterialTheme.typography.bodySmall)
-                    if (d.message.isNotBlank()) Text("网络不太稳，正在自动重试（" + d.message + "）", style = MaterialTheme.typography.bodySmall)
+                    Text("可离开本页，下载进度在通知栏显示。", style = MaterialTheme.typography.bodySmall)
+                    if (d.message.isNotBlank()) Text("网络不稳定，正在自动重试（" + d.message + "）", style = MaterialTheme.typography.bodySmall)
                     Switch()
                     if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { later(false) }) { Text("暂停下载") }
                     Links("删除下载", maxOf(1L, d.done))
                 }
                 2 -> {
-                    Text(d.version + " 已下载好，随时可以安装。", style = MaterialTheme.typography.bodyMedium)
+                    Text(d.version + " 已下载，可随时安装。", style = MaterialTheme.typography.bodyMedium)
                     Switch()
                     if (newer == null) Button(modifier = Modifier.fillMaxWidth(), onClick = {
                         Updater.confirmUpdate(context, d.version) { note = it }
@@ -183,14 +183,14 @@ fun UpdateCard() {
                     Links("删除安装包", d.done)
                 }
                 4 -> {
-                    Text(d.version + " 已暂停，下好了 " + StorageUsage.human(d.done) + (if (d.total > 0) "（" + d.percent + "%）" else ""), style = MaterialTheme.typography.bodyMedium)
+                    Text(d.version + " 已暂停，已下载 " + StorageUsage.human(d.done) + (if (d.total > 0) "（" + d.percent + "%）" else ""), style = MaterialTheme.typography.bodyMedium)
                     Button(modifier = Modifier.fillMaxWidth(), onClick = { later(true) }) { Text("继续下载") }
                     Switch()
                     Links("删除下载", d.done)
                 }
                 else -> {
-                    Text("下载没成功" + (if (d.message.isNotBlank()) "：" + d.message else "，可能是网络断了。"), style = MaterialTheme.typography.bodyMedium)
-                    Button(modifier = Modifier.fillMaxWidth(), onClick = { later(true) }) { Text(if (d.done > 0) "继续下载 " + d.version + "（已有 " + StorageUsage.human(d.done) + "）" else "重新下载 " + d.version) }
+                    Text("下载失败" + (if (d.message.isNotBlank()) "：" + d.message else "，可能是网络中断。"), style = MaterialTheme.typography.bodyMedium)
+                    Button(modifier = Modifier.fillMaxWidth(), onClick = { later(true) }) { Text(if (d.done > 0) "继续下载 " + d.version + "（已下载 " + StorageUsage.human(d.done) + "）" else "重新下载 " + d.version) }
                     Switch()
                     if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall)
                     Links("删除下载", d.done)
@@ -249,25 +249,25 @@ private fun SecureComponentSection() {
     }
     fun run(block: () -> String) {
         busy = true
-        scope.launch { msg = try { withContext(Dispatchers.IO) { block() } } catch (e: Exception) { e.message ?: "没成功" }; busy = false }
+        scope.launch { msg = try { withContext(Dispatchers.IO) { block() } } catch (e: Exception) { e.message ?: "操作失败" }; busy = false }
     }
     Text(app.fds.update.SecureComponent.label(state), style = MaterialTheme.typography.bodyMedium)
     var consent by remember { mutableStateOf(app.fds.update.SecureComponent.workerConsent(context)) }
     if (state == app.fds.update.SecureComponent.State.READY) {
-        Text(if (consent) "本次运行已允许（重启 FDS 后需要重新允许）：你在「文件管理」里允许的文件夹，可以交给安全执行组件处理（组件不能联网，只生成变更清单，真正改动仍要你批准）。"
-             else "未允许：AI 整理文件等功能需要把你在「文件管理」里允许的文件夹交给安全执行组件处理。组件不能联网，真正改动仍要你批准。",
+        Text(if (consent) "本次运行已允许（重启 FDS 后需重新允许）：「文件管理」中已授权的文件夹可由安全执行组件处理（组件不联网，仅生成变更清单，实际改动仍需您批准）。"
+             else "未允许：AI 整理文件等功能需由安全执行组件处理「文件管理」中已授权的文件夹。组件不联网，实际改动仍需您批准。",
              style = MaterialTheme.typography.bodySmall)
         Button(modifier = Modifier.fillMaxWidth(), onClick = {
             if (consent) {   // 撤销是收紧权限，不需要验证
-                msg = try { app.fds.update.SecureComponent.revokeWorker(context); "" } catch (e: Exception) { e.message ?: "没成功" }
+                msg = try { app.fds.update.SecureComponent.revokeWorker(context); "" } catch (e: Exception) { e.message ?: "操作失败" }
                 consent = app.fds.update.SecureComponent.workerConsent(context)
             } else {
                 val expected = app.fds.update.SecureComponent.consentSnapshot()
-                app.fds.update.SensitiveConfirm.request(context, "允许交给安全执行组件处理", "本次运行期间，你在「文件管理」里允许的文件夹可以交给安全执行组件读取。组件不能联网，真正改动仍要你批准。",
-                { app.fds.update.SecureComponent.allowWorker(context, expected); "已允许（只对之后开始的任务生效）" }) {
+                app.fds.update.SensitiveConfirm.request(context, "允许安全执行组件处理", "本次运行期间，安全执行组件可读取「文件管理」中已授权的文件夹。组件不联网，实际改动仍需您批准。",
+                { app.fds.update.SecureComponent.allowWorker(context, expected); "已允许（仅对此后开始的任务生效）" }) {
                 msg = it; consent = app.fds.update.SecureComponent.workerConsent(context) }
             }
-        }) { Text(if (consent) "撤销这个允许" else "本次运行允许交给安全执行组件处理") }
+        }) { Text(if (consent) "撤销允许" else "本次运行允许安全执行组件处理") }
     }
     if (msg.isNotBlank()) Text(msg, style = MaterialTheme.typography.bodySmall)
     val observed = record
@@ -276,29 +276,29 @@ private fun SecureComponentSection() {
     val original = damage
     val p = plan
     when {
-        unreadable -> Text("暂时读不到更新记录，已停止更新，请稍后重试")
+        unreadable -> Text("无法读取更新记录，更新已停止，请稍后重试")
         original != null -> {
-            Text("更新记录损坏，任务已暂停。重建会以当前已装版本为防降级下限，之前记录的历史下限会丢失。", style = MaterialTheme.typography.bodySmall)
-            Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { app.fds.update.SensitiveConfirm.request(context, "重建更新记录", "以当前已装版本为防降级下限，之前的历史下限会丢失。",
-                { app.fds.update.PairUpdater.rebuildState(context, original) }) { msg = it } }) { Text("我知道了，重建更新记录") }
+            Text("更新记录损坏，任务已暂停。重建将以当前已安装版本作为防降级下限，此前记录的下限将丢失。", style = MaterialTheme.typography.bodySmall)
+            Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { app.fds.update.SensitiveConfirm.request(context, "重建更新记录", "将以当前已安装版本作为防降级下限，此前记录的下限将丢失。",
+                { app.fds.update.PairUpdater.rebuildState(context, original) }) { msg = it } }) { Text("确认重建更新记录") }
         }
         ps == "unknown" -> {
-            Text("上次安装结果和预期不一致，任务已暂停。请在系统「应用管理」里看一下 FDS 和安全执行组件的版本。", style = MaterialTheme.typography.bodySmall)
-            Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { app.fds.update.SensitiveConfirm.request(context, "解除「结果不明」", "这次安装的结果不会记为成功，只解除暂停。确认你已经核对过两个程序的版本。",
-                { app.fds.update.PairUpdater.acknowledgeUnknown(context, tx); "已解除，这次结果没有记为成功" }) { msg = it } }) { Text("我已核对，解除") }
+            Text("上次安装结果与预期不一致，任务已暂停。请在系统「应用管理」中核对 FDS 和安全执行组件的版本。", style = MaterialTheme.typography.bodySmall)
+            Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { app.fds.update.SensitiveConfirm.request(context, "解除「结果不明」", "本次安装结果不会记为成功，仅解除暂停。请确认已核对两个程序的版本。",
+                { app.fds.update.PairUpdater.acknowledgeUnknown(context, tx); "已解除，本次结果未记为成功" }) { msg = it } }) { Text("已核对，解除") }
         }
         ps != null -> {
-            Text("正在安装更新，任务暂停中。如果没看到系统弹窗，可以放弃这次安装。", style = MaterialTheme.typography.bodySmall)
+            Text("正在安装更新，任务已暂停。如未出现系统弹窗，可放弃本次安装。", style = MaterialTheme.typography.bodySmall)
             Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { run { app.fds.update.PairUpdater.reconcile(context).ifEmpty { "已核实" } } }) { Text("重新核实") }
-            Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { run { app.fds.update.PairUpdater.abandon(context, tx) } }) { Text("放弃这次安装") }
+            Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { run { app.fds.update.PairUpdater.abandon(context, tx) } }) { Text("放弃本次安装") }
         }
         p != null -> {
             Text(p.summary(), style = MaterialTheme.typography.bodySmall)
-            Text("安装时会先停止正在跑的任务，装完核对前不能开始新任务。", style = MaterialTheme.typography.bodySmall)
+            Text("安装时将先停止正在运行的任务，安装核对完成前无法开始新任务。", style = MaterialTheme.typography.bodySmall)
             Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
                 plan = null
-                app.fds.update.SensitiveConfirm.request(app.fds.update.SensitivePolicy.OPTIONAL, context, "确认安装更新", p.summary() + "\n安装时会先停止正在跑的任务。",
-                    { app.fds.update.PairUpdater.install(context, p); "已交给系统安装，请在系统弹窗里确认。" }) {
+                app.fds.update.SensitiveConfirm.request(app.fds.update.SensitivePolicy.OPTIONAL, context, "确认安装更新", p.summary() + "\n安装时将先停止正在运行的任务。",
+                    { app.fds.update.PairUpdater.install(context, p); "已提交系统安装，请在系统弹窗中确认。" }) {
                     msg = it
                     scope.launch(Dispatchers.IO) { app.fds.update.PairUpdater.discard(p) }
                 }
@@ -314,7 +314,7 @@ private fun SecureComponentSection() {
                 val preview = channel == PairRelease.Channel.PREVIEW
                 Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
                     if (busy) return@Button
-                    msg = "正在查找并核对……"
+                    msg = "正在查找并核对…"
                     busy = true
                     scope.launch {
                         msg = try {
@@ -323,9 +323,9 @@ private fun SecureComponentSection() {
                                 if (preview) "没有可用的已签名预览版。" else "没有可用的已签名稳定版。"
                             } else {
                                 plan = withContext(Dispatchers.IO) { app.fds.update.PairUpdater.prepare(context, m) }
-                                "已下载并核对签名和身份，请确认下面的内容。"
+                                "已下载并核对签名和身份，请确认以下内容。"
                             }
-                        } catch (e: Exception) { e.message ?: "没成功，稍后再试" }
+                        } catch (e: Exception) { e.message ?: "操作失败，请稍后重试" }
                         busy = false
                     }
                 }) { Text(if (preview) "单次检查预览版（测试用）" else when (state) {
@@ -349,29 +349,29 @@ internal fun UnresolvedFileOpsSection() {
     var items by remember { mutableStateOf<List<app.fds.update.JournalScan.Item>>(emptyList()) }
     var msg by remember { mutableStateOf("") }
     fun reload() { scope.launch { items = withContext(Dispatchers.IO) {
-        try { app.fds.update.JournalScan.unresolved(app.fds.core.kernel.fs.FsProgram.txDir(context)) } catch (e: Exception) { msg = "读取操作记录失败，仍暂停文件执行和安装"; emptyList() } } } }
+        try { app.fds.update.JournalScan.unresolved(app.fds.core.kernel.fs.FsProgram.txDir(context)) } catch (e: Exception) { msg = "无法读取操作记录，文件执行和安装继续暂停"; emptyList() } } } }
     LaunchedEffect(Unit) { while (true) { reload(); delay(5000) } }
     if (items.isEmpty()) { if (msg.isNotBlank()) Text(msg); return }
     // 要你处理的事放在「我的」最上面，用醒目的底色
     androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text("需要你处理", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+    Text("待处理事项", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
     val journals = items.count { it.i < 0 }
     val summary = if (journals == 0) "有 ${items.size} 条文件操作结果不明。涉及的文件夹和安装更新已暂停。"
-        else if (journals == items.size) "有 ${journals} 份账本无法核实。文件变更和安装更新已暂停。"
-        else "有 ${journals} 份账本无法核实，另有 ${items.size - journals} 条待核对操作。文件变更和安装更新已暂停。"
+        else if (journals == items.size) "有 ${journals} 份记录无法核实。文件变更和安装更新已暂停。"
+        else "有 ${journals} 份记录无法核实，另有 ${items.size - journals} 条待核对操作。文件变更和安装更新已暂停。"
     Text(summary,
         style = MaterialTheme.typography.bodyMedium)
     if (msg.isNotBlank()) Text(msg, style = MaterialTheme.typography.bodySmall)
     val root = try { app.fds.tools.files.FsGuard.root() } catch (e: Exception) { null }
     fun state(p: String) = if (p.isEmpty() || root == null) "" else if (java.io.File(root, p).exists()) "（现在存在）" else "（现在不存在）"
     for (it in items.take(10)) {
-        val desc = if (it.i < 0) "账本需要核对：" + (it.journal?.name ?: "")
+        val desc = if (it.i < 0) "记录需要核对：" + (it.journal?.name ?: "")
             else "原计划：" + it.op + " " + it.path + state(it.path) + (if (it.to.isNotEmpty()) " → " + it.to + state(it.to) else "")
         Text(desc, style = MaterialTheme.typography.bodySmall)
         if (it.state == "unreadable") {
-            Text("这份记录现在读不了（" + it.path + "），先保持暂停。", style = MaterialTheme.typography.bodySmall)
+            Text("该记录当前无法读取（" + it.path + "），继续暂停。", style = MaterialTheme.typography.bodySmall)
             Button(modifier = Modifier.fillMaxWidth(), onClick = { msg = ""; reload() }) { Text("重新读取") }
             continue
         }
@@ -384,14 +384,14 @@ internal fun UnresolvedFileOpsSection() {
         }
         Text("清单 " + it.fingerprint.take(12) + " · 第 " + (it.i + 1) + " 条")
         Button(modifier = Modifier.fillMaxWidth(), onClick = {
-            app.fds.update.SensitiveConfirm.request(context, "确认已核对这一条", desc + "\n只记录你的核对，不代表当时操作成功，不会重试或补救。", {
+            app.fds.update.SensitiveConfirm.request(context, "确认已核对该条记录", desc + "\n仅记录您的核对结果，不代表操作成功，不会重试或补救。", {
                 try { val fdsApp = context.applicationContext as app.fds.FdsApp
                     fdsApp.runner.stopAll()
                     check(app.fds.update.UpgradeGate.awaitIdle(30_000L)) { "当前任务仍未结束" }
-                    app.fds.update.UpgradeGate.review(it); "已记录你的核对（不代表当时操作成功）" }
-                catch (e: Exception) { "没能记录，仍保持结果不明：" + (e.message ?: "") }
+                    app.fds.update.UpgradeGate.review(it); "已记录核对结果（不代表操作成功）" }
+                catch (e: Exception) { "记录失败，结果仍不明：" + (e.message ?: "") }
             }) { m -> msg = m; reload() }
-        }) { Text("我已核对这一条") }
+        }) { Text("已核对该条记录") }
     }
     }
     }
@@ -414,12 +414,12 @@ private fun RepairCorruptRow(item: app.fds.update.JournalScan.Item, done: (Strin
     if (t == null) {
         Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
             ticket = try { app.fds.update.JournalScan.preview(app.fds.core.kernel.fs.FsProgram.txDir(context), item) }
-                catch (e: Exception) { done(e.message ?: "没法预览"); null }
-        }) { Text("查看并处理这份损坏记录") }
+                catch (e: Exception) { done(e.message ?: "无法预览"); null }
+        }) { Text("查看并处理损坏的记录") }
         return
     }
-    Text(if (t.review != null) "这份记录缺少开头和逐项撤回凭据。可在下一页查看清单，再点取消去核对文件。仅查看不会解除暂停。"
-        else "无法可靠列出完整清单。请先核对文件，无法确认时请取消并保留暂停。",
+    Text(if (t.review != null) "该记录缺少开头和逐项撤回凭据。可在下一页查看清单，取消后核对文件。仅查看不会解除暂停。"
+        else "无法可靠列出完整清单。请先核对文件，无法确认时请取消并保持暂停。",
         style = MaterialTheme.typography.bodyMedium)
     Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
         app.fds.update.JournalScan.cancelPreview(t); ticket = null; done("已取消")
@@ -432,8 +432,8 @@ private fun RepairCorruptRow(item: app.fds.update.JournalScan.Item, done: (Strin
                 fa.runner.stopAll()
                 check(app.fds.update.UpgradeGate.awaitIdle(30_000L)) { "当前任务仍未结束" }
                 app.fds.update.UpgradeGate.repair(t)
-                "已保留原件并记录你的接管：这份记录的结果仍然不明，也不能据此撤回"
-            } catch (e: Exception) { "没有完成，仍保持暂停：" + (e.message ?: "") }
+                "已保留原件并记录接管：该记录的结果仍不明确，且不能据此撤回"
+            } catch (e: Exception) { "操作失败，继续暂停：" + (e.message ?: "") }
         }) { m -> app.fds.update.JournalScan.cancelPreview(t); ticket = null; busy = false; done(m) }
     }) { Text(if (t.review != null) "查看清单并决定是否接管" else "保留原件并接管未核实结果") }
 }

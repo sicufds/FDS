@@ -57,7 +57,7 @@ fun StorageCard() {
         if (busy) return
         busy = true
         Thread {
-            val m = try { work() } catch (e: Throwable) { "没做成：" + (e.message ?: "") }
+            val m = try { work() } catch (e: Throwable) { "操作失败：" + (e.message ?: "") }
             ui.post { msg = m; busy = false; tick++ }
         }.start()
     }
@@ -70,7 +70,7 @@ fun StorageCard() {
     if (list == null) { Text("正在计算…", style = MaterialTheme.typography.bodySmall); return }
     val total = list.sumOf { it.bytes }
     val free = try { context.filesDir.usableSpace } catch (e: Throwable) { 0L }
-    Text("FDS 共占 " + StorageUsage.human(total) + " · 手机还剩 " + StorageUsage.human(free), style = MaterialTheme.typography.bodyMedium)
+    Text("FDS 占用 " + StorageUsage.human(total) + " · 本机剩余 " + StorageUsage.human(free), style = MaterialTheme.typography.bodyMedium)
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
 
     for (r in list) {
@@ -90,12 +90,12 @@ fun StorageCard() {
                 when (r.label) {
                     "撤回备份" -> {
                         FlowRow {
-                            TextButton(onClick = { job { "已清掉无效备份 " + StorageUsage.human(UndoLog.cleanOrphans(context)) } }) { Text("清无效备份") }
+                            TextButton(onClick = { job { "已清理无效备份 " + StorageUsage.human(UndoLog.cleanOrphans(context)) } }) { Text("清理无效备份") }
                             TextButton(onClick = { job { "按上限清理了 " + StorageUsage.human(UndoLog.enforceNow(context)) } }) { Text("按上限清理") }
                             TextButton(onClick = { askUndoClear = true }) { Text("全部清空", color = MaterialTheme.colorScheme.error) }
                         }
                         var ucap by remember { mutableStateOf(UndoLog.limitMb(context)) }
-                        Text("单次备份最大（自动：总共不超过 " + StorageUsage.human(UndoLog.autoCap(UndoLog.freeBytes(context) + r.bytes)) + "）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("单次备份上限（自动：总量不超过 " + StorageUsage.human(UndoLog.autoCap(UndoLog.freeBytes(context) + r.bytes)) + "）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow {
                             for ((v, label) in UndoLog.LIMIT_CHOICES) TextButton(onClick = {
                                 UndoLog.setLimitMb(context, v); ucap = v
@@ -107,7 +107,7 @@ fun StorageCard() {
                     "回收站" -> {
                         TextButton(onClick = { showBin = true }) { Text("查看、恢复或清空") }
                         var rcap by remember { mutableStateOf(StorageUsage.recycleCapMb(context)) }
-                        Text("最多占", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("占用上限", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow {
                             for ((v, label) in StorageUsage.RECYCLE_CHOICES) TextButton(onClick = {
                                 StorageUsage.setRecycleCapMb(context, v); rcap = v
@@ -124,7 +124,7 @@ fun StorageCard() {
     if (askUndoClear) AlertDialog(
         onDismissRequest = { askUndoClear = false },
         title = { Text("清空全部撤回备份？") },
-        text = { Text("清空后，AI 以前做的改动就不能再撤回了。以后的改动照常备份。") },
+        text = { Text("清空后，AI 此前的改动将无法撤回。后续改动照常备份。") },
         confirmButton = { TextButton(onClick = {
             askUndoClear = false
             job { "已清空撤回备份 " + StorageUsage.human(UndoLog.clearAll(context)) }
@@ -140,7 +140,7 @@ private fun V2Tasks(key: Int, onMsg: (String) -> Unit) {
     val context = LocalContext.current
     val tasks = remember(key) { try { app.fds.tools.device.PythonUndo.store(context).tasks().filter { !it.undone }.sortedByDescending { it.time }.take(10) } catch (e: Throwable) { emptyList() } }
     if (tasks.isEmpty()) return
-    Text("最近的任务（点文件名只撤回这一个）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Text("近期任务（点击文件名仅撤回该文件）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 6.dp))
     var open by remember(key) { mutableStateOf<String?>(null) }
     var confirm by remember(key) { mutableStateOf<Pair<String, String?>?>(null) }
@@ -148,9 +148,9 @@ private fun V2Tasks(key: Int, onMsg: (String) -> Unit) {
     for (t in tasks) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { open = if (open == t.id) null else t.id }, modifier = Modifier.weight(1f)) {
-                Text(fmt.format(java.util.Date(t.time)) + (if (t.id.startsWith(UndoStore.UNDO)) " · 撤回前的样子，" else " · 改了 ") + t.changes.count { !it.back } + " 个文件", maxLines = 1)
+                Text(fmt.format(java.util.Date(t.time)) + (if (t.id.startsWith(UndoStore.UNDO)) " · 撤回前的样子，" else " · 改动 ") + t.changes.count { !it.back } + " 个文件", maxLines = 1)
             }
-            TextButton(onClick = { confirm = t.id to null }) { Text("撤回整个") }
+            TextButton(onClick = { confirm = t.id to null }) { Text("撤回全部") }
         }
         if (open == t.id) for (c in t.changes.filter { !it.back }) TextButton(onClick = { confirm = t.id to c.path }) {
             Text(File(c.path).name + (if (c.hash == null) "（新建）" else "（" + StorageUsage.human(c.size) + "）"),
@@ -160,11 +160,11 @@ private fun V2Tasks(key: Int, onMsg: (String) -> Unit) {
     confirm?.let { (id, path) ->
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text(if (path == null) "撤回这个任务的全部改动？" else "只撤回「" + File(path).name + "」？") },
-            text = { Text("文件会回到任务开始前的样子；任务里新建的文件会被删掉。如果之后你自己又改过，会停下来提醒你。") },
+            title = { Text(if (path == null) "撤回这个任务的全部改动？" else "仅撤回「" + File(path).name + "」？") },
+            text = { Text("文件将恢复至任务开始前的状态，任务中新建的文件将被删除。如文件此后被您修改，将停止并提示。") },
             confirmButton = { TextButton(onClick = {
                 confirm = null
-                onMsg(try { app.fds.tools.device.PythonUndo.store(context).undo(id, path) } catch (e: Throwable) { "没撤回成：" + (e.message ?: "") })
+                onMsg(try { app.fds.tools.device.PythonUndo.store(context).undo(id, path) } catch (e: Throwable) { "撤回失败：" + (e.message ?: "") })
             }) { Text("撤回") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } }
         )
