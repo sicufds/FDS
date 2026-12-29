@@ -27,6 +27,9 @@
     constructor(u, b) { this.href = /^[a-z]+:/.test(u) ? u : String(b || '').replace(/[^/]*$/, '') + u; this.pathname = this.href.replace(/^[a-z]+:\/\//, '') }
     toString() { return this.href }
   };
+  // WebAssembly 的内存不算在系统给隔离环境的堆上限里，不拦会一直涨到几 GB。到了上限就让 Python 报 MemoryError
+  const CAP = 512 * 1048576, grow = WebAssembly.Memory.prototype.grow;
+  WebAssembly.Memory.prototype.grow = function (n) { if (this.buffer.byteLength + n * 65536 > CAP) throw new RangeError('内存超过上限'); return grow.call(this, n) };
   g.location = { href: 'file:///x/', toString() { return this.href } };
   const boot = {}, file = n => { const f = boot[String(n).split('/').pop()]; if (!f) throw new Error('没有这个文件：' + n); return f };
   g.readbuffer = n => { const f = file(n); return f.buffer.slice(f.byteOffset, f.byteOffset + f.byteLength) };

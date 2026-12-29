@@ -43,7 +43,7 @@ class PyTaskDeviceTest {
         val r = call("task_start", JSONObject().put("code", code.trimIndent()).put("inputs", JSONArray(inputs.map { (k, v) -> JSONObject().put("alias", k).put("source", v) })).put("outputs", JSONArray(outputs)).put("wall_ms", wall).put("wait_ms", wait).put("request_id", request))
         return s(r, "task_id").also { made.add(it) } }
     private fun id(t: String) = JSONObject().put("task_id", t)
-    private fun wait(t: String, most: Long = 150_000): PyTask { val end = SystemClock.elapsedRealtime() + most; while (true) { val x = PyTasks.store(ctx).get(t)!!; if (x.state.over) return x.also { Log.i("FdsPython", "task ${x.state} ${x.ranMs(0)} ms read=${x.read} ${x.fault?.message.orEmpty().take(200)} log=${PyTasks.store(ctx).log(t).page(0, 400).text}") }; check(SystemClock.elapsedRealtime() < end) { "没有结束：" + x.state }; Thread.sleep(50) } }
+    private fun wait(t: String, most: Long = 150_000): PyTask { val end = SystemClock.elapsedRealtime() + most; while (true) { val x = PyTasks.store(ctx).get(t)!!; if (x.state.over) return x.also { Log.i("FdsPython", "NOTICE task ${x.state} ${x.ranMs(0)} ms read=${x.read} ${x.fault?.message.orEmpty().take(200)} log=${PyTasks.store(ctx).log(t).page(0, 400).text}") }; check(SystemClock.elapsedRealtime() < end) { "没有结束：" + x.state }; Thread.sleep(50) } }
 
     private val sample = """
         import fds, hashlib
@@ -77,7 +77,7 @@ class PyTaskDeviceTest {
 
     @Test fun endlessCodeStopsWhenAskedAndTheNextTaskRuns() {
         val t = start("while True: pass"); while (PyTasks.store(ctx).get(t)!!.state < PyState.RUNNING) Thread.sleep(50); Thread.sleep(1500)
-        val from = SystemClock.elapsedRealtime(); val r = call("task_stop", id(t)); assertEquals("true", s(r, "exit_confirmed")); assertEquals("cancelled", s(r, "state")); Log.i("FdsPython", "stopped in ${SystemClock.elapsedRealtime() - from} ms"); call("task_stop", id(t))
+        val from = SystemClock.elapsedRealtime(); val r = call("task_stop", id(t)); assertEquals("true", s(r, "exit_confirmed")); assertEquals("cancelled", s(r, "state")); Log.i("FdsPython", "NOTICE stopped in ${SystemClock.elapsedRealtime() - from} ms"); call("task_stop", id(t))
         val polite = start("import fds\nwhile not fds.cancelled(): pass\nprint('收尾')"); while (PyTasks.store(ctx).get(polite)!!.state < PyState.RUNNING) Thread.sleep(50); Thread.sleep(500); call("task_stop", id(polite))
         assertEquals(PyState.CANCELLED, wait(polite).state); assertTrue("收尾" in PyTasks.store(ctx).log(polite).page(0, 100).text)
         val slow = start("while True: pass", wall = 2000); assertEquals(PyState.TIMED_OUT, wait(slow).state)
@@ -85,7 +85,7 @@ class PyTaskDeviceTest {
     }
 
     @Test fun runawayMemoryFailsAndFdsSurvives() {
-        assertEquals("sandbox_died", wait(start("a = []\nwhile True: a.append(bytearray(20_000_000))")).fault!!.code.let { if (it == "script_error") "sandbox_died" else it }); assertEquals(PyState.SUCCEEDED, wait(start("print(1)")).state)
+        val x = wait(start("a = []\nwhile True: a.append(bytearray(20_000_000))")); assertEquals("out_of_memory", x.fault!!.code); assertTrue(x.ranMs(0) < 60_000); assertEquals(PyState.SUCCEEDED, wait(start("print(1)")).state)
     }
 
     @Test fun outputsLandInTheWorkspaceAndErrorsShowTheLine() {

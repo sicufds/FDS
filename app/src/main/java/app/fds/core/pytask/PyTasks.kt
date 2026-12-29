@@ -137,9 +137,9 @@ internal object PyTasks {
                 when (r.how) {
                     PyBox.End.DONE -> if (r.out.optBoolean("ok") && asked() == null) {
                         val need = File(st.home(id), "out").walkTopDown().filter { it.isFile }.sumOf { it.length() }
-                        if (File(t.root).canonicalPath.startsWith(ctx.filesDir.canonicalPath) && File(t.root, "files").walkTopDown().filter { it.isFile }.sumOf { it.length() } + need > DataFiles.MAX_TOTAL) fail(PyState.FAILED, PyFault("no_space", "工作区空间不足（上限 1 GB），结果未保存。请清理后重试"))
+                        if (need > 0 && File(t.root).canonicalPath.startsWith(ctx.filesDir.canonicalPath) && File(t.root, "files").walkTopDown().filter { it.isFile }.sumOf { it.length() } + need > DataFiles.MAX_TOTAL) fail(PyState.FAILED, PyFault("no_space", "工作区空间不足（上限 1 GB），结果未保存。请清理后重试"))
                         else { val made = b.commit(); end(id) { it.copy(state = PyState.SUCCEEDED, files = made) } }
-                    } else if (asked() != null) fail(PyState.CANCELLED, stopped("代码已自行结束")) else { val e = r.out.optString("error"); fail(PyState.FAILED, PyFault("script_error", e.take(1500), r.out.optString("where").take(200), r.out.optString("source_line").take(200))) }
+                    } else if (asked() != null) fail(PyState.CANCELLED, stopped("代码已自行结束")) else { val e = r.out.optString("error"); fail(PyState.FAILED, PyFault(if (e.startsWith("MemoryError")) "out_of_memory" else "script_error", if (e.startsWith("MemoryError")) "代码使用的内存超过 512 MB，请改为分段处理" else e.take(1500), r.out.optString("where").take(200), r.out.optString("source_line").take(200))) }
                     PyBox.End.CANCELLED -> fail(PyState.CANCELLED, stopped("隔离环境已关闭"))
                     PyBox.End.TIMEOUT -> fail(PyState.TIMED_OUT, PyFault("timeout", "运行超过 ${t.wallMs / 1000} 秒，已中止，隔离环境已关闭"))
                     PyBox.End.DIED -> fail(PyState.FAILED, PyFault("sandbox_died", r.message.ifEmpty { "隔离环境意外结束" }))
