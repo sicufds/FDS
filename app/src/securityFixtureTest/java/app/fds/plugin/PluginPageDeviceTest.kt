@@ -92,7 +92,12 @@ class PluginPageDeviceTest {
         inst.runOnMainSync { page.setContent { FdsTheme { PluginPage(p.id, {}) {} } } }
         // 标题没有钻到状态栏下面，底部按钮整个露在外面
         val head = Rect().also { text("点一下").getBoundsInScreen(it) }; assertTrue("title $head in ${reachable()}", head.top >= reachable().top)
-        text("运行"); Thread.sleep(800); tap(inside("运行")); seen("碰到了"); over()
+        text("运行"); Thread.sleep(800); tap(inside("运行"))
+        // 系统组件太旧、跑不了插件的手机：不能只是失败，要在页面上说清楚怎么办
+        val old = try { PluginSandbox.open(ctx).close(); false } catch (e: IllegalStateException) { if (e.message != PluginSandbox.TOO_OLD) throw e; true }
+        android.util.Log.i("FdsLive", "NOTICE plugin page: runtime too old $old")
+        if (old) { wait("why it cannot run") { it.text?.toString()?.contains("Android System WebView") == true }; return }
+        seen("碰到了"); over()
 
         // 打开键盘：按键条和「运行」都要在键盘上面
         tap(button("代码")); text("print")

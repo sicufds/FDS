@@ -80,6 +80,8 @@ class LauncherDeviceTest {
 
             val taken = runCatching { own { app.fds.tools.device.OpenAppTool(ctx).execute(args("package" to dialer)) } }.exceptionOrNull(); assertTrue("$taken", "用户正开着" in taken?.message.orEmpty())
             assertTrue("$taken", runCatching { own { app.fds.tools.device.OpenAppTool(ctx).execute(args("package" to "com.android.settings")) } }.isFailure || dialer == front())
+            // 设置不在名单里，FDS 会问用户；整套测试一起跑时弹得出整页。没人回答就拒绝，页面要自己收掉，用户的应用回到前面
+            dump("after asking for settings"); until("the question went away: ${front()}", 10_000) { front() == dialer }
             assertTrue(runCatching { own { app.fds.tools.device.NavTool().execute(args("action" to "home")) } }.isFailure); assertEquals(dialer, front())
             note("back: " + own { app.fds.tools.screen.BackTool().execute(args()) }.toString().take(200)); assertEquals(dialer, front())
 
