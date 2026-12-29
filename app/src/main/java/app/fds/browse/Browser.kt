@@ -115,6 +115,8 @@ object Browser {
         // 有常驻的页面：用前台服务托着，不然切到后台一会儿系统就把它关了
         if (list().any { it.keep }) { if (BrowserService.show(ctx, n)) return } else BrowserService.stop()
         nm.notify(NOTE, n)
+        // 刚从前台服务换成普通通知时，系统移走旧的可能比这条新的还晚，会把新的一起带走：过一会儿看一眼，没了就补上
+        main.postDelayed({ try { if (list().none { it.keep } && nm.activeNotifications.none { it.id == NOTE }) notice()?.let { nm.notify(NOTE, it) } } catch (_: Exception) { } }, 1_000)
     } catch (_: Exception) { } }
     internal fun notice(): Notification? { val nm = ctx.getSystemService(NotificationManager::class.java); val l = list(); if (l.isEmpty()) return null
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "内置浏览器", NotificationManager.IMPORTANCE_LOW))
@@ -269,9 +271,9 @@ object Browser {
         internal fun drawn(): Boolean { val l = CountDownLatch(1); onMain { web.postVisualStateCallback(0, object : WebView.VisualStateCallback() { override fun onComplete(id: Long) { web.postOnAnimation { web.postOnAnimation { l.countDown() } } } }) }
             if (!l.await(2, TimeUnit.SECONDS)) return false; Thread.sleep(60); return true }
         /** 像手指点了一下。 */
-        internal fun tap(x: Float, y: Float) { val t = SystemClock.uptimeMillis()
-            fun send(act: Int, at: Long) = onMain { MotionEvent.obtain(t, at, act, x, y, 0).let { it.source = android.view.InputDevice.SOURCE_TOUCHSCREEN; web.dispatchTouchEvent(it); it.recycle() } }
-            send(MotionEvent.ACTION_DOWN, t); Thread.sleep(60); send(MotionEvent.ACTION_UP, SystemClock.uptimeMillis()) }
+        internal fun tap(x: Float, y: Float) = onMain { val t = SystemClock.uptimeMillis()
+            // 按下和松开一次发完，相隔 60 毫秒写在事件里：分两次发，手机一卡就隔得太久，网页会当成长按，等于没点
+            for ((act, at) in listOf(MotionEvent.ACTION_DOWN to t - 60, MotionEvent.ACTION_UP to t)) MotionEvent.obtain(t - 60, at, act, x, y, 0).let { it.source = android.view.InputDevice.SOURCE_TOUCHSCREEN; web.dispatchTouchEvent(it); it.recycle() } }
         internal fun key(code: Int) = onMain { web.requestFocus(); web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
         internal fun shot(): Bitmap? { val b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888); val l = CountDownLatch(1); var ok = false
             main.post { try { android.view.PixelCopy.request(room.window!!, b, { ok = it == android.view.PixelCopy.SUCCESS; l.countDown() }, back) } catch (_: Exception) { l.countDown() } }
