@@ -36,7 +36,7 @@ class PyTaskDeviceTest {
     @Before fun prepare() { check(ctx.packageName == "app.fds.android.securitytest"); assumeTrue("要 WebView 137 以上", PyBox.maybe && able); dir.deleteRecursively(); dir.mkdirs() }
     @After fun clean() { dir.deleteRecursively(); made.forEach { PyTasks.stop(ctx, it); try { PyTasks.remove(ctx, it) } catch (_: Exception) { }; File(CodeWorkspace.root(ctx), "files/python/$it").deleteRecursively() } }
 
-    private fun call(tool: String, a: JSONObject, who: String = "local:main"): JsonObject = CageRuntime.calledBy(who, this) {
+    private fun call(tool: String, a: JSONObject, who: String = PyTasks.USER): JsonObject = CageRuntime.calledBy(who, this) {
         PyTaskTools.all(ctx).first { it.descriptor.id == "python.$tool" }.execute(Json.parseToJsonElement(a.toString()).jsonObject) }
     private fun s(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.content.orEmpty()
     private fun start(code: String, inputs: Map<String, String> = emptyMap(), outputs: List<String> = emptyList(), wall: Long = 120_000, wait: Long = 0, request: String = ""): String {
@@ -135,7 +135,7 @@ class PyTaskDeviceTest {
 
     private companion object {
         /** 有没有 JSPI 要真的启动一次才知道。 */
-        val able: Boolean by lazy { val c = InstrumentationRegistry.getInstrumentation().targetContext; val (t, _) = PyTasks.start(c, PyTasks.Spec("local:main", "", "", "print(1)", emptyList(), emptyList(), 60_000, 1 shl 20))
+        val able: Boolean by lazy { val c = InstrumentationRegistry.getInstrumentation().targetContext; val (t, _) = PyTasks.start(c, PyTasks.Spec(PyTasks.USER, "", "", "print(1)", emptyList(), emptyList(), 60_000, 1 shl 20))
             while (!PyTasks.store(c).get(t.id)!!.state.over) Thread.sleep(50); PyTasks.store(c).get(t.id)!!.let { it.fault?.code != "sandbox_unavailable" }.also { PyTasks.remove(c, t.id) } }
     }
 }

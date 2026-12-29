@@ -17,7 +17,7 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Downloads.init(this)
+        starting = false; Downloads.init(this)
         if (intent?.action == PAUSE) Downloads.active.forEach { Downloads.pause(it.id) }
         try { startForeground(NOTE, note(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC); live = this } catch (_: Exception) { stopSelf(); return START_NOT_STICKY }
         if (Downloads.active.isEmpty()) close()
@@ -44,8 +44,10 @@ class DownloadService : Service() {
             return base(c, if (l.size > 1) "正在下载 ${l.size} 个文件" else "正在下载 " + i?.title.orEmpty(), (if (known) "$pct%" else "下载中") + i?.note.orEmpty().let { if (it.isEmpty()) "" else " · $it" }).setOngoing(true).setProgress(100, pct, !known)
                 .addAction(Notification.Action.Builder(null, "暂停", PendingIntent.getService(c, 1, Intent(c, DownloadService::class.java).setAction(PAUSE), PendingIntent.FLAG_IMMUTABLE)).build()).build() }
 
-        internal fun show(c: Context) { if (live != null) return; try { c.startForegroundService(Intent(c, DownloadService::class.java)) } catch (_: Exception) { } }
-        internal fun refresh(c: Context) = main.post { val s = live ?: return@post; if (Downloads.active.isEmpty()) s.close() else manager(c).notify(NOTE, note(c)) }
+        /** 已经请求启动、系统还没送到。这时不能再请求，也不能停，否则系统会直接结束应用。只在主线程上读写。 */
+        private var starting = false
+        internal fun show(c: Context) { main.post { if (live == null && !starting && Downloads.active.isNotEmpty()) try { c.startForegroundService(Intent(c, DownloadService::class.java)); starting = true } catch (_: Exception) { } } }
+        internal fun refresh(c: Context) = main.post { val s = live ?: return@post; if (Downloads.active.isEmpty()) { if (!starting) s.close() } else manager(c).notify(NOTE, note(c)) }
         internal fun finished(c: Context, i: Downloads.Item) { try { manager(c).notify(i.id, DONE, base(c, i.title + " 下载完成", when (i.kind) { Downloads.Kind.PHONE -> "已保存至「下载/FDS」，文件名：${i.saved}"; Downloads.Kind.MODEL -> "请返回 FDS 的「模型」页选用"; Downloads.Kind.KEEP -> "请返回 FDS 安装" })
             .setSmallIcon(android.R.drawable.stat_sys_download_done).setAutoCancel(true).build()) } catch (_: Exception) { } }
     }

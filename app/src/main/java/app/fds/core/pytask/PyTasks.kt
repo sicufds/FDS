@@ -125,6 +125,7 @@ internal object PyTasks {
         fun chatOnly() = t.owner != USER && CageAccess.effective(ctx, t.owner) == app.fds.core.cage.CageNetworkPolicy.Level.CHAT
         fun gone(i: PyInput): String? = if (chatOnly()) "权限已收回，任务不能继续读取文件" else if (i.phone && CageAccess.generation(t.owner) != generation) "运行期间权限有变化，请重新提交任务" else null
         val lock = (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fds:python").apply { setReferenceCounted(false) }
+        fun stopped(how: String) = PyFault("cancelled", (if (chatOnly()) "提交任务的智能体权限已收回，任务已停止，" else "任务已停止，") + how)
         fun fail(state: PyState, f: PyFault) = end(id) { it.copy(state = state, fault = f) }
         try {
             lock.acquire(t.wallMs + 120_000)
@@ -138,8 +139,8 @@ internal object PyTasks {
                         val need = File(st.home(id), "out").walkTopDown().filter { it.isFile }.sumOf { it.length() }
                         if (File(t.root).canonicalPath.startsWith(ctx.filesDir.canonicalPath) && File(t.root, "files").walkTopDown().filter { it.isFile }.sumOf { it.length() } + need > DataFiles.MAX_TOTAL) fail(PyState.FAILED, PyFault("no_space", "工作区空间不足（上限 1 GB），结果未保存。请清理后重试"))
                         else { val made = b.commit(); end(id) { it.copy(state = PyState.SUCCEEDED, files = made) } }
-                    } else if (asked() != null) fail(PyState.CANCELLED, PyFault("cancelled", "任务已停止，代码已自行结束")) else { val e = r.out.optString("error"); fail(PyState.FAILED, PyFault("script_error", e.take(1500), r.out.optString("where").take(200), r.out.optString("source_line").take(200))) }
-                    PyBox.End.CANCELLED -> fail(PyState.CANCELLED, PyFault("cancelled", "任务已停止，隔离环境已关闭"))
+                    } else if (asked() != null) fail(PyState.CANCELLED, stopped("代码已自行结束")) else { val e = r.out.optString("error"); fail(PyState.FAILED, PyFault("script_error", e.take(1500), r.out.optString("where").take(200), r.out.optString("source_line").take(200))) }
+                    PyBox.End.CANCELLED -> fail(PyState.CANCELLED, stopped("隔离环境已关闭"))
                     PyBox.End.TIMEOUT -> fail(PyState.TIMED_OUT, PyFault("timeout", "运行超过 ${t.wallMs / 1000} 秒，已中止，隔离环境已关闭"))
                     PyBox.End.DIED -> fail(PyState.FAILED, PyFault("sandbox_died", r.message.ifEmpty { "隔离环境意外结束" }))
                 }

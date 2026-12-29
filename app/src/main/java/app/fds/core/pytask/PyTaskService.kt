@@ -16,7 +16,7 @@ import android.os.Looper
 class PyTaskService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        PyTasks.store(this)
+        starting = false; PyTasks.store(this)
         if (intent?.action == STOP) PyTasks.stopAll(this)
         try { startForeground(NOTE, note(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); live = this } catch (_: Exception) { stopSelf(); return START_NOT_STICKY }
         if (PyTasks.active.isEmpty()) close()
@@ -41,7 +41,9 @@ class PyTaskService : Service() {
                 .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true).setProgress(100, pct, total == null)
                 .addAction(Notification.Action.Builder(null, "停止", PendingIntent.getService(c, 2, Intent(c, PyTaskService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)).build()).build() }
 
-        internal fun show(c: Context) { if (live == null) try { c.startForegroundService(Intent(c, PyTaskService::class.java)) } catch (_: Exception) { } }
-        internal fun refresh(c: Context) = main.post { val s = live ?: return@post; if (PyTasks.active.isEmpty()) s.close() else manager(c).notify(NOTE, note(c)) }
+        /** 已经请求启动、系统还没送到。这时不能再请求，也不能停：停在它前面，系统会当成没有按时显示通知，直接结束应用。只在主线程上读写。 */
+        private var starting = false
+        internal fun show(c: Context) = main.post { if (live == null && !starting && PyTasks.active.isNotEmpty()) try { c.startForegroundService(Intent(c, PyTaskService::class.java)); starting = true } catch (_: Exception) { } }
+        internal fun refresh(c: Context) = main.post { val s = live ?: return@post; if (PyTasks.active.isEmpty()) { if (!starting) s.close() } else manager(c).notify(NOTE, note(c)) }
     }
 }
