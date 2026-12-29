@@ -55,7 +55,7 @@ class PluginDeviceTest {
         run("print(1)\nprnt(2)").first.let { assertEquals(it.toString(), 2, it.line); assertTrue(it.message, "prnt" in it.message) }
         run("print(1)\nprint(“你好”)").first.let { assertEquals(it.toString(), 2, it.line); assertTrue(it.message, "中文符号" in it.message) }
         run("print(1)\nprint(2\nprint(3)").first.let { assertTrue(it.toString(), !it.ok && it.line in 2..3) }
-        run("if (true) {\n  print(1)\n").first.let { assertFalse(it.ok); assertTrue(it.toString(), "没写完" in it.message) }
+        run("if (true) {\n  print(1)\n").first.let { assertFalse(it.ok); assertTrue(it.toString(), "不完整" in it.message) }
         // 清单、忘写 await 都有说法
         assertEquals(listOf("a.txt"), run("for (const f of await fds.json('file ls')) print(f.name)", Desk { true to """[{"name":"a.txt"}]""" }).second)
         assertTrue(run("print(fds('x'))").second.single().contains("await"))

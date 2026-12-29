@@ -53,6 +53,6 @@ class FileReadDeviceTest {
     @Test fun soundGivesItsLengthAndUnknownGivesBytes() {
         val n = 16_000; val b = ByteBuffer.allocate(44 + n).order(ByteOrder.LITTLE_ENDIAN); b.put("RIFF".toByteArray()).putInt(36 + n).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16_000).putShort(2).putShort(16).put("data".toByteArray()).putInt(n)
         val f = File(dir, "声音").also { it.writeBytes(b.array()) }; assertEquals("1.0", look(f)["seconds"].toString())
-        val odd = File(dir, "怪").also { it.writeBytes(byteArrayOf(0, 1, 2, 3, 0, 9)) }; assertTrue("认不出" in look(odd).toString()); assertTrue("00000002  02 03" in look(odd, "bytes" to "2,2")["text"].toString())
+        val odd = File(dir, "怪").also { it.writeBytes(byteArrayOf(0, 1, 2, 3, 0, 9)) }; assertTrue("无法识别" in look(odd).toString()); assertTrue("00000002  02 03" in look(odd, "bytes" to "2,2")["text"].toString())
     }
 }

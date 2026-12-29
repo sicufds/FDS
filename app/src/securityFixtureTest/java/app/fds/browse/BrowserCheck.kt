@@ -27,7 +27,7 @@ internal object BrowserCheck {
             val text = use("read").str("text"); note("browser: read " + text.replace('\n', '|').take(500)); assertTrue(text, "你好" in text)
             val hit = use("click", "n" to number(text, "按我")); assertEquals("点到了", hit.str("title")); assertTrue(hit.str("text"), "点过" in hit.str("text"))
             assertEquals("只说变化: $hit", "true", hit.str("changed_only")); assertTrue(hit.str("text"), "名字" !in hit.str("text")); var now = use("read").str("text"); assertEquals("编号不变", number(text, "名字"), number(now, "名字")); use("read", "find" to "密码").str("text").let { assertTrue(it, "密码" in it && "提交" !in it && it.length < 200) }; val typed = use("type", "n" to number(now, "名字"), "text" to "小明 abc"); note("browser: typed $typed"); assertEquals("true", typed.str("typed")); assertEquals("填了小明 abc", p.js("JSON.stringify({t:document.title})").str("t"))
-            assertTrue("自己填" in why("type", "n" to number(now, "密码"), "text" to "x"))
+            assertTrue("本人填写" in why("type", "n" to number(now, "密码"), "text" to "x"))
             use("type", "n" to number(now, "搜索"), "text" to "词"); assertEquals("提交了", use("go", "action" to "enter").str("title"))
             now = use("read").str("text"); val asked = use("click", "n" to number(now, "「删」")); assertEquals("没删", asked.str("title")); assertTrue(asked.toString(), "取消" in asked.str("notice"))
             // 点不过去的地方：付款网站、局域网
@@ -39,7 +39,7 @@ internal object BrowserCheck {
             val copied = java.util.concurrent.CountDownLatch(1); val seen = android.graphics.Bitmap.createBitmap(Browser.W, Browser.H, android.graphics.Bitmap.Config.ARGB_8888); var got = false
             onMain { p.seen(true); p.copy(seen) { got = it; copied.countDown() } }; assertTrue("copied", copied.await(5, java.util.concurrent.TimeUnit.SECONDS) && got); assertEquals(0x2040ff, seen.getPixel(900, 500) and 0xffffff); onMain { p.seen(false) }
             // 用户伸手：智能体停下；他走了再继续
-            p.yours = true; assertTrue("自己用" in why("read")); p.yours = false
+            p.yours = true; assertTrue("正在使用" in why("read")); p.yours = false
             // 社交网站只看不发，同一个页面换个地址
             put("https://x.com/home"); now = use("read").str("text"); assertTrue("只看不发" in why("click", "n" to number(now, "点赞"))); assertEquals("一", p.js("JSON.stringify({t:document.title})").str("t"))
             // 搜索框里写的是热搜词，也认得出来；评论、弹幕照样不替用户写
@@ -87,7 +87,7 @@ internal object BrowserCheck {
 <button id=e onclick="const d=new Uint8Array(2000000);for(let i=0;i<d.length;i++)d[i]=i%251;const a=document.createElement('a');a.href=window.URL.createObjectURL(new Blob([d]));a.download='销量 表.csv';a.click();window.URL.revokeObjectURL(a.href)">导出</button><iframe src="https://example.com/" style="width:600px;height:300px"></iframe></body>""", onMain)
             var t = use("read").str("text"); note("browser: boxes " + t.replace('\n', '|').take(700)); if (!p.frames.on) assertTrue(t, "无法读取，可以截图看" in t) else {
             assertTrue(t, t.indexOf("外面") < t.indexOf("账号") && t.indexOf("账号") < t.indexOf("后面"))
-            assertEquals("true", use("type", "n" to number(t, "账号"), "text" to "小明 abc").str("typed")); assertTrue("自己填" in runCatching { use("type", "n" to number(t, "密码"), "text" to "x") }.exceptionOrNull()!!.message!!)
+            assertEquals("true", use("type", "n" to number(t, "账号"), "text" to "小明 abc").str("typed")); assertTrue("本人填写" in runCatching { use("type", "n" to number(t, "密码"), "text" to "x") }.exceptionOrNull()!!.message!!)
             assertEquals("true", use("type", "n" to number(t, "下拉"), "text" to "乙").str("typed"))
             for ((w, then) in listOf("登录" to "点过", "最下面" to "到底")) { val r = use("click", "n" to number(t, "「$w")); note("browser: $w -> ${r.str("text").take(200)}"); assertEquals("true", r.str("changed_only")); assertTrue(r.str("text"), then in r.str("text")) }
             t = use("read").str("text"); assertTrue(t, "小明 abc" in t && "现在是「乙」" in t && "点过" in t)
@@ -104,7 +104,7 @@ internal object BrowserCheck {
             // 真的 https 网页上，系统自己会不会说有下载：只记下来，两种都行
             if (p.frames.on) { onMain { p.web.loadUrl("https://example.com/") }; p.settle(15_000, 1_500); p.file = null; p.said = ""
                 p.js("(function(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['你好']));a.download='a.txt';a.click();return '{}'})()"); val told = runCatching { wait("", 4_000) { p.file != null } }.isSuccess; p.made(true); note("browser: ${p.host} told by the system $told, file ${p.file?.name} ${p.file?.size}"); assertEquals(6L, p.file?.size) }
-            page(p, "换了", onMain); assertTrue("重新点" in runCatching { p.save(o) }.exceptionOrNull()!!.message!!)
+            page(p, "换了", onMain); assertTrue("重新点击" in runCatching { p.save(o) }.exceptionOrNull()!!.message!!)
         } finally { Browser.close(me) }
     }
 
@@ -118,7 +118,7 @@ internal object BrowserCheck {
             fun show(then: String) = page(p, """<body style="margin:0"><div style="height:3000px">上面</div><button id=b style="position:relative;width:300px;height:80px" onclick="window.hit=(window.hit||0)+1">目标</button><div style="height:3000px"></div><script>let n=0;addEventListener('scroll',()=>{if(n++)return;$then})</script></body>""", onMain)
             show("b.style.top='200px'"); use("click", "n" to number(use("read").str("text"))); note("browser: moved -> ${hits()}"); assertEquals("1" to "0", hits())
             show("const d=document.createElement('div');d.textContent='广告';d.style='position:fixed;inset:0;background:#fff';d.onclick=()=>window.wrong=1;document.body.append(d)")
-            val covered = runCatching { use("click", "n" to number(use("read").str("text"))) }.exceptionOrNull()?.message.orEmpty(); note("browser: covered -> $covered ${hits()}"); assertTrue(covered, "盖住" in covered); assertEquals("0" to "0", hits())
+            val covered = runCatching { use("click", "n" to number(use("read").str("text"))) }.exceptionOrNull()?.message.orEmpty(); note("browser: covered -> $covered ${hits()}"); assertTrue(covered, "遮挡" in covered); assertEquals("0" to "0", hits())
             show("let y=0;setInterval(()=>{y=y?0:200;b.style.top=y+'px'},40)")
             val moving = runCatching { use("click", "n" to number(use("read").str("text"))) }.exceptionOrNull()?.message; note("browser: moving -> $moving ${hits()}"); assertEquals("0", hits().second)
         } finally { Browser.close(me) }
@@ -179,7 +179,7 @@ internal object BrowserCheck {
             // 停一会儿不动，画面还在
             Thread.sleep(3_000); assertTrue("still there", part(0xe08020) > 35)
             fun hint(t: String): Boolean { val q = ArrayDeque(ui.windows.mapNotNull { it.root }); while (q.isNotEmpty()) { val n = q.removeFirst(); if (n.hintText?.toString()?.contains(t) == true) return true; for (i in 0 until n.childCount) n.getChild(i)?.let(q::add) }; return false }
-            onMain { p.web.evaluateJavascript("document.getElementById('p').focus()") { } }; wait("dots for a password", 8_000) { hint("填密码") }
+            onMain { p.web.evaluateJavascript("document.getElementById('p').focus()") { } }; wait("dots for a password", 8_000) { hint("输入密码") }
             onMain { p.web.evaluateJavascript("document.getElementById('t').focus()") { } }; wait("plain again", 8_000) { hint("点击网页输入框") }
             // 键盘出来：打字的框整个在键盘上面，网页还看得见
             fun all() = sequence { val q = ArrayDeque(ui.windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNull { it.root }); while (q.isNotEmpty()) { val n = q.removeFirst(); yield(n); for (i in 0 until n.childCount) n.getChild(i)?.let(q::add) } }
@@ -192,12 +192,12 @@ internal object BrowserCheck {
             fun edit() = all().firstOrNull { it.hintText?.toString()?.let { h -> "点击网页输入框" in h || "输入密码" in h } == true }
             fun shown() = edit()?.let { if (it.isShowingHintText) "" else it.text?.toString().orEmpty() }
             fun inPage(id: String) = p.js("JSON.stringify({v:document.getElementById('$id').value})").str("v")
-            fun write(t: String) { assertTrue(edit()!!.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t) })); Thread.sleep(300); assertTrue(all().first { it.text?.toString() == "填进去" }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) }
+            fun write(t: String) { assertTrue(edit()!!.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t) })); Thread.sleep(300); assertTrue(all().first { it.text?.toString() == "填写" }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) }
             fun press(k: Int) { val t = android.os.SystemClock.uptimeMillis(); for (a in 0..1) assertTrue(ui.injectInputEvent(android.view.KeyEvent(t, t, a, k, 0, 0, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, android.view.InputDevice.SOURCE_KEYBOARD), true)) }
             onMain { p.web.evaluateJavascript("document.getElementById('t').value='1112'") { } }; wait("brought down: ${shown()}", 8_000) { shown() == "1112" }
-            press(android.view.KeyEvent.KEYCODE_DEL); wait("one less: ${shown()}", 5_000) { shown() == "111" }; assertEquals("1112", inPage("t")); assertTrue(all().first { it.text?.toString() == "填进去" }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)); wait("changed: ${inPage("t")}", 5_000) { inPage("t") == "111" }
+            press(android.view.KeyEvent.KEYCODE_DEL); wait("one less: ${shown()}", 5_000) { shown() == "111" }; assertEquals("1112", inPage("t")); assertTrue(all().first { it.text?.toString() == "填写" }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)); wait("changed: ${inPage("t")}", 5_000) { inPage("t") == "111" }
             write("改了"); wait("replaced: ${inPage("t")}", 5_000) { inPage("t") == "改了" }; write(""); wait("emptied: ${inPage("t")}", 5_000) { inPage("t") == "" }
-            onMain { p.web.evaluateJavascript("document.getElementById('p').value='abc';document.getElementById('p').focus()") { } }; wait("password again", 8_000) { hint("填密码") }; assertEquals("", shown())
+            onMain { p.web.evaluateJavascript("document.getElementById('p').value='abc';document.getElementById('p').focus()") { } }; wait("password again", 8_000) { hint("输入密码") }; assertEquals("", shown())
             press(android.view.KeyEvent.KEYCODE_DEL); wait("password shorter: ${inPage("p").length}", 5_000) { inPage("p") == "ab" }; write("xyz"); wait("password replaced", 5_000) { inPage("p") == "xyz" }; wait("not kept", 5_000) { shown() == "" }; note("browser: editing ok")
             assertTrue(Browser.looking); c.startActivity(android.content.Intent(c, app.fds.MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); wait("not looking", 10_000) { !Browser.looking }
         } finally { Browser.closeAll(); onMain { } }

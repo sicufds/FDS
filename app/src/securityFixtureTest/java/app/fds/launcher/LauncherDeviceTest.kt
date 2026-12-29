@@ -78,7 +78,7 @@ class LauncherDeviceTest {
             assertEquals(dialer, front()); assertFalse(own { app.fds.tools.screen.HandWatch.busy() })
             note("focused on the user's screen: " + sh("dumpsys window displays").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it || "mDisplayId" in it }.joinToString(" / ") { it.trim() }.take(700))
 
-            val taken = runCatching { own { app.fds.tools.device.OpenAppTool(ctx).execute(args("package" to dialer)) } }.exceptionOrNull(); assertTrue("$taken", "用户正开着" in taken?.message.orEmpty())
+            val taken = runCatching { own { app.fds.tools.device.OpenAppTool(ctx).execute(args("package" to dialer)) } }.exceptionOrNull(); assertTrue("$taken", "用户正在使用" in taken?.message.orEmpty())
             assertTrue("$taken", runCatching { own { app.fds.tools.device.OpenAppTool(ctx).execute(args("package" to "com.android.settings")) } }.isFailure || dialer == front())
             // 设置不在名单里，FDS 会问用户；整套测试一起跑时弹得出整页。没人回答就拒绝，页面要自己收掉，用户的应用回到前面
             dump("after asking for settings"); until("the question went away: ${front()}", 10_000) { front() == dialer }

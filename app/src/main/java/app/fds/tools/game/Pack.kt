@@ -51,7 +51,7 @@ internal object Pack {
         return buildJsonObject {
             put("supported", true); put("type", "NXPK"); put("count", p.count); put("file_bytes", p.length); put("raw_bytes", raw); put("has_names", named); put("mode_fields", p.fields.joinToString(","))
             put("formats", top(kinds)); put("compressions", top(zips)); if (bad.isNotEmpty()) put("unsupported", top(bad))
-            val (z, r) = p.sums(); put("checksum", "存储：${z?.label ?: "认不出"}；原始：${r?.label ?: "认不出"}")
+            val (z, r) = p.sums(); put("checksum", "存储：${z?.label ?: "未知"}；原始：${r?.label ?: "未知"}")
             put("matched", hit); put("entries", JsonArray(rows)); if (hit > from + rows.size) put("next_offset", from + rows.size)
             if (hit > 0) put("hint", "看其中一个的内容加 entry（编号或文件名）；取出来用导出")
         }

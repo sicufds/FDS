@@ -75,7 +75,7 @@ internal object PluginTools {
         val props = s.schema["properties"] as JsonObject; val need = (s.schema["required"] as JsonArray).map { (it as JsonPrimitive).content }
         need.firstOrNull { args[it] == null || args[it] is JsonNull }?.let { return "少了参数 $it。它要：${props.keys.joinToString("、")}" }
         for ((k, v) in args) {
-            val p = props[k] as? JsonObject ?: return "没有 $k 参数。可用参数：${props.keys.joinToString("、").ifEmpty { "什么都不用" }}"
+            val p = props[k] as? JsonObject ?: return "没有 $k 参数。可用参数：${props.keys.joinToString("、").ifEmpty { "无" }}"
             if (v is JsonNull) continue
             val t = (p["type"] as JsonPrimitive).content; val x = v as? JsonPrimitive
             val ok = when (t) { "string" -> x?.isString == true; "number" -> x != null && !x.isString && x.doubleOrNull != null; "integer" -> x != null && !x.isString && x.longOrNull != null
