@@ -63,6 +63,9 @@ internal object LinkKeeper {
         ApplicationExitInfo.REASON_OTHER, ApplicationExitInfo.REASON_UNKNOWN -> "被系统关掉"
         else -> null   // 自己退出、更新等，不算意外
     }
+    /** 系统留着的最近几次意外中断，新的在前。只看最后一条会漏：更新一次，前面被关掉的就看不到了。 */
+    fun exits(c: Context): List<String> = try { c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 16).filter { it.processName == c.packageName }
+        .mapNotNull { e -> why(e.reason)?.let { SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(e.timestamp)) + " " + it + "（${e.reason}/${e.status}" + e.description.orEmpty().take(80).let { d -> if (d.isEmpty()) "" else " $d" } + "）" } }.take(6) } catch (_: Exception) { emptyList() }
     /** FDS 启动时记一次，写进日志；同一次不重复写。 */
     fun note(c: Context) { try {
         val e = c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 10).firstOrNull { it.processName == c.packageName } ?: return

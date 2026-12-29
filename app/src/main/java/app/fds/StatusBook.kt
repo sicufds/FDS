@@ -162,7 +162,7 @@ internal object StatusBook {
         }, "fds-status").apply { isDaemon = true; start() } }
 
     fun report(c: Context, history: Boolean): String { val who = CageRuntime.caller()?.subject
-        val head = "FDS ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · 现在 ${time(System.currentTimeMillis())} · 这次从 ${time(began)} 开始运行" + LinkKeeper.last(c).let { if (it.isEmpty()) "" else "\n上次中断：$it" } +
+        val head = "FDS ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · 现在 ${time(System.currentTimeMillis())} · 这次从 ${time(began)} 开始运行" + LinkKeeper.exits(c).let { if (it.isEmpty()) "" else "\n最近几次中断：" + it.joinToString("") { x -> "\n- $x" } } +
             (who?.let { try { "\n你的权限级别：" + CageAccess.summary(c, it) } catch (_: Exception) { "" } }.orEmpty())
         return text(book, look(c), head, history) }
 }

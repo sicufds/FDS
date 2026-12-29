@@ -12,8 +12,8 @@ import javax.crypto.spec.SecretKeySpec
 
 /** 两边说话的格式。只在本机回环上。 */
 internal object ShellWire {
-    /** 2：能单独开一块屏幕。3：能读触摸屏。装了新版而服务还是旧的，对不上就要重新启动一次。 */
-    const val VERSION = 3
+    /** 2：能单独开一块屏幕。3：能读触摸屏。4：触摸屏认得 Type A。装了新版而服务还是旧的，对不上就要重新启动一次。 */
+    const val VERSION = 4
     const val PROOF = "fds_launcher_proof"
     const val STOP = -1
     const val OPEN = -2

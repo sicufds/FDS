@@ -157,6 +157,10 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
                 // 手还按着就先不等，等他离开时自己开始；系统不让接的要当场说
                 val end = System.nanoTime() + 1_500_000_000L; while (!app.fds.launcher.TouchLink.joined && app.fds.launcher.TouchLink.why.isEmpty() && app.fds.launcher.TouchLink.open && System.nanoTime() < end) Thread.sleep(10)
                 app.fds.launcher.TouchLink.why.takeIf { it.isNotEmpty() }?.let { together = false; rest(); throw No(it) }; JsonNull }
+            // 只说这台手机能不能用、为什么，不看手指在哪，所以和 size 一样不用权限
+            "touchable" -> { val t = app.fds.launcher.TouchLink.can(); val shield = out.context?.let { app.fds.tools.screen.TouchShield.enabled(it) } == true
+                buildJsonObject { put("protocol", t.protocol); put("device", t.device); put("maxFingers", t.most); put("tracking", if (t.protocol.isEmpty()) "" else if (t.byId) "id" else "position")
+                    put("observe", t.observe); put("concurrent", t.concurrent && !shield); put("reason", t.why.ifEmpty { if (shield) "「屏蔽人手触摸」开着，不能一起操作。先在 AI 权限里关掉它" else "" }) } }
             "apart" -> { together = false; letGo("不再一起操作"); rest(); JsonNull }
             "now" -> JsonPrimitive(moment(System.nanoTime()))
             // 只是屏幕有多大，不看画面，所以不用任何权限

@@ -381,6 +381,15 @@ print("隔了 " + (f.timestamp - h.timestamp) + " 毫秒")
 
 f.timestamp 是这一帧拍下的时刻，h.timestamp 是上一个动作做到的时刻，await touch.now() 是现在。
 
+不确定这台手机能不能用时，先问一声：
+
+```
+const c = await touch.capabilities()
+if (!c.concurrent) print("现在不能一起操作：" + c.reason)
+```
+
+c.observe 和 c.concurrent 是能不能用；c.reason 是不能用的原因；c.protocol 是触摸屏的协议，"B" 或 "A"；c.maxFingers 是最多几根手指，0 是手机没写明；c.tracking 是怎么分清手指，"id" 靠编号，"position" 靠位置；c.device 是触摸屏的名字。不用权限，也不会读手指在哪。concurrent 为真只表示已知没有障碍，系统最后让不让，要真正打开时才知道。
+
 touch.observe 和 touch.concurrent 要安卓 12 以上，并且先启动 FDS 自带的高级权限服务（「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限）。用户打字时、锁屏时、在 FDS 和受保护的应用里，touch.observe 什么也不给。
 
 ## 17. 自己处理像素
@@ -869,6 +878,7 @@ tool("count_files", {
 - await h.cancel()：马上停在原地；await h.moveBy(横, 竖, 毫秒)：挪一点；h.timestamp、f.timestamp：发生的时刻。
 - const t = await touch.observe([左, 上, 右, 下])：看真实的手指；await t.next()、t.on("down", f)、t.on("up", f)、t.pressed、t.stop()。
 - const both = await touch.concurrent()：和用户的手同时操作；await both.stop()；await touch.now()：现在的时刻。
+- await touch.capabilities()：这台手机的触摸屏能做到什么，不能用时有 reason。不用权限。
 - press(x, y, 毫秒) 长按；taps(x, y, 几下, 间隔) 连点；drag(x1, y1, x2, y2, 毫秒, 先按多久) 拖动。
 - swipeHold(x1, y1, x2, y2, 毫秒, 停多久)；draw(位置清单, 毫秒)；pinch(x, y, 从, 到, 毫秒)；rotate(x, y, 半径, 角度, 毫秒)。前面都要写 await。
 - await model("位置")：打开一个模型；await m.run(画面)：运行；await m.close()：关掉。

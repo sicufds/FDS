@@ -153,6 +153,52 @@ class LauncherDeviceTest {
         } finally { app.fds.tools.screen.HeldFingers.letGo("测试结束"); TouchLink.quit(this); inst.runOnMainSync { pad?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) } }; sh("settings put secure enabled_accessibility_services null"); sh("settings put secure accessibility_enabled 0") }
     }
 
+    /** 荣耀、华为那种触摸屏（Type A，没有 ABS_MT_SLOT）：用系统自带的 uinput 造一块一样的，真人两根、插件两根在一个独立的窗口里同时操作。 */
+    private fun framedScreen() {
+        val name = app.fds.tools.screen.FdsAccessibilityService::class.java.name; val wm = ctx.getSystemService(android.view.WindowManager::class.java); val m = android.util.DisplayMetrics(); @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m); val w = m.widthPixels; val h = m.heightPixels
+        class Seen(val act: Int, val who: Int, val at: Map<Int, Pair<Int, Int>>, val dev: Int)
+        val seen = java.util.Collections.synchronizedList(ArrayList<Seen>()); val hands = java.util.Collections.synchronizedList(ArrayList<TouchLink.Hand>()); var pad: android.view.View? = null; val at = IntArray(2); val P = app.fds.tools.screen.Strokes::P; fun s() = app.fds.tools.screen.FdsAccessibilityService.instance!!
+        sh("settings put secure enabled_accessibility_services ${ctx.packageName}/$name"); sh("settings put secure accessibility_enabled 1"); sh("appops set ${ctx.packageName} SYSTEM_ALERT_WINDOW allow")
+        val pipe = ui.executeShellCommandRw("uinput -"); val put = ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]); fun say(x: String) { put.write((x + "\n").toByteArray()); put.flush() }
+        try {
+            fun abs(code: Int, max: Int) = """{"code":$code,"info":{"value":0,"minimum":0,"maximum":$max,"fuzz":0,"flat":0,"resolution":0}}"""
+            say("""{"id":1,"command":"register","name":"input_mt_wrapper","vid":1,"pid":2,"bus":"usb","configuration":[{"type":100,"data":[1,3]},{"type":101,"data":[330]},{"type":103,"data":[53,54,57,58]},{"type":110,"data":[1]}],"abs_info":[${abs(53, w - 1)},${abs(54, h - 1)},${abs(57, 9)},${abs(58, 100)}]}""")
+            until("a screen without slots", 10_000) { "input_mt_wrapper" in sh("getevent -pl") }; val p = TouchMath.panels(sh("getevent -pl")).filter { it.way != TouchMath.Way.SLOTS }; note("frames: $p"); assertEquals(TouchMath.Way.FRAMES_ID, p.single().way)
+            until("accessibility", 40_000) { app.fds.tools.screen.FdsAccessibilityService.instance?.rootInActiveWindow != null }
+            inst.runOnMainSync { pad = android.view.View(ctx).apply { setOnTouchListener { _, e -> val l = (0 until e.pointerCount).associate { e.getPointerId(it) to (e.getX(it).toInt() to e.getY(it).toInt()) }; seen.add(Seen(e.actionMasked, e.getPointerId(e.actionIndex), l, e.deviceId)); true } }
+                wm.addView(pad, android.view.WindowManager.LayoutParams(-1, 500, android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.graphics.PixelFormat.OPAQUE)) }
+            until("pad") { pad!!.getLocationOnScreen(at); pad!!.isLaidOut }; Thread.sleep(1500)
+            var pressed = false
+            /** 一帧：编号、窗口里的横竖。一根都没有就是全部抬起，写法照荣耀的驱动。 */
+            fun hand(vararg f: Triple<Int, Int, Int>) { val e = ArrayList<Int>(); for ((id, x, y) in f) e.addAll(listOf(3, 53, x + at[0], 3, 54, y + at[1], 3, 58, 40, 3, 57, id, 0, 2, 0)); if (f.isEmpty()) e.addAll(listOf(0, 2, 0)); if (f.isEmpty() == pressed) { pressed = f.isNotEmpty(); e.addAll(listOf(1, 330, if (pressed) 1 else 0)) }
+                e.addAll(listOf(0, 0, 0)); say("""{"id":1,"command":"inject","events":[${e.joinToString(",")}]}"""); Thread.sleep(40) }
+            hand(Triple(0, 60, 60)); hand(); until("the system reads it itself", 5_000) { seen.any { it.act == 1 } }; assertEquals(60, seen.first().at.values.first().first)
+
+            val can = TouchLink.can(); note("frames: ${can.protocol} ${can.device} ${can.most} id ${can.byId} together ${can.concurrent} ${can.why}"); assertTrue(can.observe && can.concurrent && can.protocol.isNotEmpty())
+            TouchLink.start(ctx, this); TouchLink.onHand = { hands.add(it) }; Thread.sleep(300); seen.clear()
+            // 手还按着：先不接，等它离开
+            hand(Triple(0, 60, 60)); until("felt", 5_000) { hands.any { it.kind == 0 && kotlin.math.abs(it.x - 60 - at[0]) <= 2 } }; TouchLink.join(true); Thread.sleep(400); assertFalse(TouchLink.joined); hand(); until("joined: ${TouchLink.why}", 5_000) { TouchLink.joined }; Thread.sleep(200); seen.clear(); hands.clear()
+
+            val x1 = w / 6; val x2 = w / 3; val x3 = w * 3 / 5; val x4 = w * 4 / 5; fun near(a: Pair<Int, Int>?, x: Int, y: Int) = a != null && kotlin.math.abs(a.first - x) <= 2 && kotlin.math.abs(a.second - y) <= 2
+            hand(Triple(0, x1, 100)); val f = app.fds.tools.screen.HeldFingers.press(s(), listOf(P(x3 + at[0], 100 + at[1]), P(x4 + at[0], 100 + at[1])), null) { null }; hand(Triple(0, x1, 100), Triple(1, x2, 100)); until("four fingers", 3_000) { seen.lastOrNull()?.at?.size == 4 }
+            val first = seen.last().at; val a = first.entries.single { near(it.value, x1, 100) }.key; val b = first.entries.single { near(it.value, x2, 100) }.key; val mine = first.keys - a - b
+            // 插件的两根往下走，真人的两根同时交叉
+            val go = Thread { f.go(listOf(listOf(P(x3 + at[0], 300 + at[1]), P(x4 + at[0], 300 + at[1]))), 600) }.apply { start() }; for (n in 1..12) hand(Triple(1, x2 + (x1 - x2) * n / 12, 100 + n), Triple(0, x1 + (x2 - x1) * n / 12, 100 + n))
+            go.join(5_000); Thread.sleep(200); seen.last().at.let { note("frames: crossed $it, $a and $b are the hand"); assertEquals(4, it.size); assertTrue(near(it[a], x2, 112) && near(it[b], x1, 112)); assertTrue(mine.all { k -> it.getValue(k).second > 290 }) }
+            // 先按下的先抬起，其余三根都不受影响；再按回来
+            hand(Triple(1, x1, 112)); until("one hand finger up", 3_000) { seen.last().at.size == 4 && seen.last().act == 6 || seen.last().at.size == 3 }; assertEquals(a, seen.last { it.act == 6 }.who); hand(Triple(1, x1, 130)); until("three left", 3_000) { near(seen.last().at[b], x1, 130) && seen.last().at.size == 3 }; assertEquals(null, f.over)
+            hand(Triple(1, x1, 130), Triple(0, x2, 60)); until("back again", 3_000) { seen.last().at.size == 4 }
+            // 插件先松手，真人的两根还在；最后真人松手
+            f.release(); hand(Triple(1, x1, 140), Triple(0, x2, 70)); until("only the hand", 3_000) { seen.last().at.size == 2 && near(seen.last().at[b], x1, 140) }; hand(); until("all up", 3_000) { seen.last().act == 1 }
+            assertEquals("没有取消", 0, seen.count { it.act == 3 }); assertEquals(1, seen.count { it.act == 0 }); assertEquals(4, seen.count { it.act == 5 }); assertEquals(4, seen.count { it.act == 6 }); assertEquals(3, hands.count { it.kind == 0 }); assertEquals(3, hands.count { it.kind == 1 })
+            // 还回去；FDS 突然断开也还回去
+            TouchLink.join(false); until("given back", 5_000) { !TouchLink.joined }; Thread.sleep(300); seen.clear(); hand(Triple(0, 60, 60)); hand(); until("native again", 5_000) { seen.any { it.act == 1 } }; assertTrue(seen[0].dev > 0)
+            TouchLink.join(true); until("joined again", 5_000) { TouchLink.joined }; TouchLink.quit(this); Thread.sleep(800); seen.clear(); hand(Triple(0, 60, 60)); hand(); until("native after a drop", 5_000) { seen.any { it.act == 1 } }; assertTrue(seen[0].dev > 0)
+            // 触摸屏自己没了：线断开，不留着半条
+            TouchLink.start(ctx, this); put.close(); until("the link ends with the screen", 5_000) { !TouchLink.open || TouchLink.why.isNotEmpty() }; note("frames: gone -> ${TouchLink.why}")
+        } finally { try { put.close() } catch (_: Exception) { }; app.fds.tools.screen.HeldFingers.letGo("测试结束"); TouchLink.quit(this); inst.runOnMainSync { pad?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) } }; sh("settings put secure enabled_accessibility_services null"); sh("settings put secure accessibility_enabled 0") }
+    }
+
     @Test fun aBrowserOnAScreenNobodySees() = app.fds.browse.BrowserCheck.run(ctx, { inst.runOnMainSync(it) }) { note(it) }
     @Test fun aBoxFromAnotherSiteInsideThePage() = app.fds.browse.BrowserCheck.boxes(ctx, { inst.runOnMainSync(it) }) { note(it) }
     @Test fun aButtonThatMovesOrGetsCovered() = app.fds.browse.BrowserCheck.moves(ctx, { inst.runOnMainSync(it) }) { note(it) }
@@ -215,7 +261,7 @@ class LauncherDeviceTest {
         live.javaClass.declaredFields.first { it.type == java.net.Socket::class.java }.apply { isAccessible = true }.let { (it.get(live) as java.net.Socket).close() }
         until("it comes back by itself") { BuiltInShell.ping() }; assertEquals(pid, sh("pidof fds_launcher"))
 
-        ownScreen(); twoHands()
+        ownScreen(); twoHands(); framedScreen()
 
         // 关掉无线调试以后还在不在：各家不一样，只记下来
         sh("settings put global adb_wifi_enabled 0"); Thread.sleep(2_500); note("still running after wireless debugging is off: ${BuiltInShell.ping()}")

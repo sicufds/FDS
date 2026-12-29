@@ -38,6 +38,12 @@ class LocalLlm(context: Context) {
         /** 插件装了没有。 */
         fun installed(c: Context): Boolean = try { c.packageManager.getPackageInfo(PKG, 0); c.packageManager.checkSignatures(c.packageName, PKG) == android.content.pm.PackageManager.SIGNATURE_MATCH } catch (e: Exception) { false }
         const val MISSING = "本地模型需要先安装「FDS 本地模型插件」（在 FDS 发布页下载）。其他功能不受影响。"
+        /** 签名前面已经核对过：走到连接这一步还不行，是手机系统没让 FDS 把插件叫起来。 */
+        const val BLOCKED = "手机系统拦住了，FDS 叫不起本地模型插件。请允许它「关联启动」：\n" +
+            "• 荣耀 / 华为：设置 → 应用和服务 → 应用启动管理 → FDS 本地模型插件，关掉「自动管理」，允许关联启动和后台活动\n" +
+            "• 小米 / OPPO / vivo：设置 → 应用 → FDS 本地模型插件，允许自启动和关联启动\n" +
+            "允许后回来再发一次。插件不用重新下载。"
+        const val DIED = "本地模型插件中途被系统关掉了，多半是内存不够。请关掉一些应用再试，或者换一个小一点的模型。"
     }
 
     @Synchronized
@@ -50,10 +56,10 @@ class LocalLlm(context: Context) {
             override fun onServiceDisconnected(n: ComponentName?) { service = null; loadedPath = null }
             override fun onBindingDied(n: ComponentName?) { service = null; loadedPath = null }
         }
-        val ok = try { app.bindService(Intent().setComponent(ComponentName(PKG, CLS)), c, Context.BIND_AUTO_CREATE) } catch (e: SecurityException) { false }
-        if (!ok) throw IllegalStateException("连不上本地模型插件（插件和 FDS 的签名不一致？请从 FDS 发布页重新下载）")
+        val ok = try { app.bindService(Intent().setComponent(ComponentName(PKG, CLS)), c, Context.BIND_AUTO_CREATE) } catch (e: SecurityException) { throw IllegalStateException("本地模型插件不接受 FDS 的连接。请卸载插件，从 FDS 发布页重新安装") }
+        if (!ok) { try { app.unbindService(c) } catch (_: Exception) { }; throw IllegalStateException(BLOCKED) }
         conn = c
-        if (!latch.await(20, TimeUnit.SECONDS)) throw IllegalStateException("本地模型插件没有响应")
+        if (!latch.await(20, TimeUnit.SECONDS)) { try { app.unbindService(c) } catch (_: Exception) { }; conn = null; throw IllegalStateException("本地模型插件 20 秒没有响应。" + BLOCKED) }
         return service ?: throw IllegalStateException("本地模型插件没有响应")
     }
 
@@ -66,7 +72,9 @@ class LocalLlm(context: Context) {
             override fun handleMessage(msg: Message) { out = msg.data ?: Bundle(); latch.countDown() }
         }
         s.send(Message.obtain(null, what).also { it.data = data; it.replyTo = Messenger(h) })
-        if (!latch.await(timeoutSec, TimeUnit.SECONDS)) throw IllegalStateException("本地模型插件超时")
+        // 插件被系统关掉就不会有回复了，不要一直等到超时
+        val end = System.nanoTime() + timeoutSec * 1_000_000_000L
+        while (!latch.await(500, TimeUnit.MILLISECONDS)) { if (service !== s) throw IllegalStateException(DIED); if (System.nanoTime() > end) throw IllegalStateException("本地模型插件超时。模型越大越慢，可以换一个小一点的") }
         out.getString("err")?.let { throw IllegalStateException(it) }
         return out
     }

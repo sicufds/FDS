@@ -88,7 +88,7 @@ on(kind,f){if(kind!=='down'&&kind!=='up')throw new Error('on 的第一个写 "do
 next(){return this.past.length?Promise.resolve(this.past.shift()):new Promise(r=>this.w.push(r))}
 stop(){if(!eyes[this.id])return Promise.resolve();delete eyes[this.id];this.fingers=[];return ask('unobserve',{watch:this.id}).then(()=>{if(this.kept){this.kept=false;open--;end()}})}}
 const touch={observe:a=>{if(a instanceof Promise)throw new Error('区域'+LOST);return ask('observe',{area:box(a)}).then(id=>new Watch(id))},
-concurrent:()=>ask('together').then(()=>({stop:()=>ask('apart').then(()=>undefined)})),now:()=>ask('now')};
+concurrent:()=>ask('together').then(()=>({stop:()=>ask('apart').then(()=>undefined)})),capabilities:()=>ask('touchable'),now:()=>ask('now')};
 const withHold=async(at,f)=>{const h=await hold(at);try{await f(h)}finally{await h.up()}};
 const turn=(x,y,r,d)=>{const a=d*Math.PI/180;return[[x+r*Math.cos(a),y+r*Math.sin(a)],[x-r*Math.cos(a),y-r*Math.sin(a)]]};
 let pan=null;

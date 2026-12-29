@@ -25,6 +25,18 @@ internal object TouchLink {
     @Volatile private var user: Any? = null
     private lateinit var ctx: Context
 
+    /** 上一次想接过来时系统没让，原因留着；接成功过就清掉。 */
+    @Volatile private var barred = ""
+    /** 这台手机能做到什么。只看触摸屏的说明，不读手指，也不接过来。只能在后台线程调用。 */
+    class Can(val protocol: String, val device: String, val most: Int, val byId: Boolean, val observe: Boolean, val concurrent: Boolean, val why: String)
+    fun can(): Can {
+        fun no(why: String) = Can("", "", 0, false, false, false, why)
+        if (!BuiltInShell.ready()) return no(NEED)
+        val text = try { BuiltInShell.run2("getevent -pl").second } catch (e: java.io.IOException) { return no(e.message ?: NEED) }
+        val c = TouchMath.caps(text) ?: return no(TouchMath.why(text, emptyList()))
+        return Can(if (c.way == TouchMath.Way.SLOTS) "B" else "A", c.name, c.most, c.way != TouchMath.Way.FRAMES, true, barred.isEmpty(), barred)
+    }
+
     val open get() = live?.over == false
     /** 现在两边的手指合在一起发：插件的手势要从这条线走。 */
     val joined get() = live?.let { it.on && !it.over } == true
@@ -49,8 +61,8 @@ internal object TouchLink {
         val v = Live(s, i, o); live?.let(::end); live = v; s.soTimeout = 0; arrived?.countDown()
         Thread({ try { while (!v.over) when (i.readInt()) {
             TouchWire.HAND -> { val h = Hand(i.readInt(), i.readInt(), Math.round(i.readFloat()), Math.round(i.readFloat()), i.readLong()); try { onHand?.invoke(h) } catch (_: Exception) { } }
-            TouchWire.JOINED -> { v.on = i.readInt() == 1; ShellWire.get(i, 1000); v.told.countDown() }
-            TouchWire.WRONG -> { v.on = i.readInt() == 1; v.why = String(ShellWire.get(i, 1000)); v.told.countDown() }
+            TouchWire.JOINED -> { v.on = i.readInt() == 1; ShellWire.get(i, 1000); if (v.on) barred = ""; v.told.countDown() }
+            TouchWire.WRONG -> { v.on = i.readInt() == 1; v.why = String(ShellWire.get(i, 1000)); if ("不让两边一起操作" in v.why) barred = v.why; v.told.countDown() }
             else -> throw java.io.IOException()
         } } catch (_: Exception) { } finally { end(v) } }, "fds-touch-hands").apply { isDaemon = true; start() }
         ping(v)

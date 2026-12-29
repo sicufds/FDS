@@ -67,6 +67,84 @@ add device 3: /dev/input/event1
         abs(0x39, 9); abs(0x35, 1); sync(); assertTrue(h.feed(0, 3, 0)); assertTrue(h.down.isEmpty())
     }
 
+    /** 荣耀、华为的 input_mt_wrapper：没有 ABS_MT_SLOT，每一帧全部重说。 */
+    private val honor = """add device 1: /dev/input/event4
+  name:     "huawei,ts_pen"
+  events:
+    ABS (0003): ABS_X                 : value 0, min 0, max 1, fuzz 0, flat 0, resolution 0
+  input props:
+    INPUT_PROP_DIRECT
+add device 2: /dev/input/event3
+  name:     "input_mt_wrapper"
+  events:
+    KEY (0001): KEY_F1                BTN_TOOL_FINGER       BTN_TOUCH
+    ABS (0003): ABS_X                 : value 0, min 0, max 1079, fuzz 0, flat 0, resolution 0
+                ABS_MT_TOUCH_MAJOR    : value 0, min 0, max 1, fuzz 0, flat 0, resolution 0
+                ABS_MT_POSITION_X     : value 0, min 0, max 1079, fuzz 0, flat 0, resolution 0
+                ABS_MT_POSITION_Y     : value 0, min 0, max 2339, fuzz 0, flat 0, resolution 0
+                ABS_MT_TRACKING_ID    : value 0, min 0, max 9, fuzz 0, flat 0, resolution 0
+                ABS_MT_PRESSURE       : value 0, min 0, max 100, fuzz 0, flat 0, resolution 0
+  input props:
+    INPUT_PROP_DIRECT
+"""
+    @Test fun aScreenThatRepeatsEveryFingerIsFoundToo() {
+        val p = TouchMath.panels(honor).single(); assertEquals(TouchMath.Panel("/dev/input/event3", 0, 1079, 0, 2339, 0, TouchMath.Way.FRAMES_ID), p); assertTrue(p.reader() is TouchMath.Frames)
+        assertEquals(TouchMath.Way.FRAMES, TouchMath.panels(honor.replace("ABS_MT_TRACKING_ID ", "ABS_MT_BLOB_ID ")).single().way)
+        assertTrue(TouchMath.panels(honor.replace("BTN_TOUCH", "BTN_TOUCH*")).single().held); assertEquals("不写明的也算", 1, TouchMath.panels(honor.replace("INPUT_PROP_DIRECT", "<none>")).size)
+        assertTrue("触摸板不算", TouchMath.panels(honor.replace("INPUT_PROP_DIRECT", "INPUT_PROP_POINTER")).isEmpty())
+        // 接了手柄一类的 Type B 设备时，手机自己的屏幕不能漏；没写明的不混进来
+        assertEquals(listOf(TouchMath.Way.SLOTS, TouchMath.Way.FRAMES_ID), TouchMath.panels(list + honor).map { it.way }); assertEquals(1, TouchMath.panels(list + honor.replace("INPUT_PROP_DIRECT", "<none>")).size)
+        TouchMath.caps(honor)!!.let { assertEquals("input_mt_wrapper", it.name); assertEquals(10, it.most) }; TouchMath.caps(list)!!.let { assertEquals("touchpanel", it.name); assertEquals(10, it.most); assertEquals(TouchMath.Way.SLOTS, it.way) }; assertNull(TouchMath.caps(""))
+    }
+
+    /** 一帧：每根手指是 编号、横、竖；编号写空就是不带。 */
+    private fun TouchMath.Reader.frame(vararg f: Triple<Int?, Int, Int>, btn: Int? = null): Map<Int, Pair<Int, Int>> {
+        for ((id, x, y) in f) { feed(3, 0x35, x); feed(3, 0x36, y); feed(3, 0x3a, 40); if (id != null) feed(3, 0x39, id); assertFalse(feed(0, 2, 0)) }
+        if (f.isEmpty()) feed(0, 2, 0); if (btn != null) feed(1, 0x14a, btn); assertTrue(feed(0, 0, 0)); return down.mapValues { it.value.x to it.value.y }
+    }
+
+    @Test fun repeatedFingersKeepTheirNumbers() {
+        val h = TouchMath.Frames(true); assertTrue(h.clear)
+        assertEquals(mapOf(0 to (100 to 500)), h.frame(Triple(0, 100, 500), btn = 1)); assertFalse(h.clear)
+        assertEquals(mapOf(0 to (100 to 500), 1 to (900 to 500)), h.frame(Triple(0, 100, 500), Triple(1, 900, 500)))
+        // 交叉，说的先后也换了
+        assertEquals(mapOf(0 to (510 to 500), 1 to (490 to 500)), h.frame(Triple(1, 490, 500), Triple(0, 510, 500))); assertEquals(mapOf(0 to (900 to 500), 1 to (100 to 500)), h.frame(Triple(1, 100, 500), Triple(0, 900, 500)))
+        // 先按下的先抬起，剩下那根编号不变；再按下来的是新手指
+        assertEquals(mapOf(1 to (100 to 500)), h.frame(Triple(1, 100, 500))); assertEquals(mapOf(0 to (300 to 300), 1 to (110 to 500)), h.frame(Triple(1, 110, 500), Triple(0, 300, 300)))
+        assertTrue(h.frame(btn = 0).isEmpty()); assertTrue(h.clear)
+        // 同一帧里一根抬起、另一根按下：不能当成同一根在移动
+        h.frame(Triple(3, 10, 10), btn = 1); assertEquals(mapOf(1 to (800 to 800)), h.frame(Triple(4, 800, 800)))
+    }
+
+    @Test fun fingersWithoutNumbersAreToldApartByWhereTheyGo() {
+        val h = TouchMath.Frames(false); fun f(a: Int, b: Int, swap: Boolean = false) = Triple<Int?, Int, Int>(null, a, 500).let { p -> Triple<Int?, Int, Int>(null, b, 520).let { q -> if (swap) h.frame(q, p) else h.frame(p, q) } }
+        f(100, 900); for (n in 1..20) { val at = f(100 + n * 40, 900 - n * 40, n % 2 == 0); assertEquals("$n", mapOf(0 to (100 + n * 40 to 500), 1 to (900 - n * 40 to 520)), at) }
+        assertEquals(setOf(1), h.frame(Triple(null, 95, 520)).keys); assertTrue(h.frame().isEmpty())
+    }
+
+    @Test fun repeatedFramesFollowTheSystemsRules() {
+        val h = TouchMath.Frames(true)
+        h.feed(3, 0x35, 5); h.feed(3, 0x36, 6); h.feed(3, 0x39, 0); assertTrue("最后一根后面没有隔开的也算", h.feed(0, 0, 0)); assertEquals(1, h.down.size)
+        h.feed(3, 0x35, 5); h.feed(3, 0x36, 6); h.feed(3, 0x39, 0); h.feed(3, 0x3a, 0); h.feed(0, 2, 0); h.feed(0, 0, 0); assertTrue("压力是 0 就是没碰到", h.down.isEmpty())
+        h.frame(Triple(0, 5, 5), btn = 1); assertTrue("说了没碰着就是抬起", h.frame(Triple(0, 5, 5), btn = 0).isEmpty())
+        // 漏了事件：全部当作松开，剩下的半帧不听，下一帧照常
+        h.frame(Triple(0, 5, 5), btn = 1); assertTrue(h.feed(0, 3, 0)); assertTrue(h.down.isEmpty()); h.feed(3, 0x35, 9); h.feed(0, 2, 0); assertFalse(h.feed(0, 0, 0)); assertEquals(1, h.frame(Triple(0, 7, 7)).size)
+        // 开始读之前就按着的，要等它离开
+        val late = TouchMath.Frames(true, held = true); assertFalse(late.clear); late.frame(Triple(0, 1, 1)); assertFalse(late.clear); late.frame(btn = 0); assertTrue(late.clear)
+    }
+
+    /** 真人两根、插件两根，一起按下、移动、交叉、分别抬起：谁也不打断谁。 */
+    @Test fun twoHandsAndTwoPluginFingersOnARepeatingScreen() {
+        val h = TouchMath.Frames(true); val m = TouchMath.Merge(); val all = ArrayList<TouchMath.Merge.Step>(); val on = HashMap<Int, P>()
+        fun take(l: List<TouchMath.Merge.Step>) { for (s in l) { all.add(s); when (s.act) { Act.DOWN -> assertNull(on.put(s.who, s.all.first { it.first == s.who }.second)); Act.UP -> assertNotNull(on.remove(s.who)); Act.MOVE -> s.all.forEach { (i, p) -> assertTrue(i in on); on[i] = p }; Act.CANCEL -> fail() } } }
+        fun hand(vararg f: Triple<Int?, Int, Int>) = take(m.set("hand0", h.frame(*f).mapValues { P(it.value.first.toFloat(), it.value.second.toFloat()) }))
+        fun plug(vararg p: Pair<Int, P>) = take(m.set("plugin", mapOf(*p)))
+        hand(Triple(0, 100, 100)); plug(0 to P(500f, 900f), 1 to P(700f, 900f)); hand(Triple(0, 100, 100), Triple(1, 400, 100)); assertEquals(4, on.size); val a = on.entries.first { it.value == P(100f, 100f) }.key; val b = on.entries.first { it.value == P(400f, 100f) }.key
+        hand(Triple(1, 100, 100), Triple(0, 400, 100)); assertEquals(P(400f, 100f), on[a]); assertEquals(P(100f, 100f), on[b]); plug(0 to P(520f, 900f), 1 to P(720f, 900f))
+        hand(Triple(1, 100, 110)); assertFalse(a in on); assertEquals(P(100f, 110f), on[b]); assertEquals(3, on.size); plug(1 to P(720f, 950f)); assertEquals(2, on.size); assertEquals(P(100f, 110f), on[b]); hand(); plug(); assertTrue(on.isEmpty())
+        assertEquals(4, all.count { it.act == Act.DOWN }); assertEquals(4, all.count { it.act == Act.UP })
+    }
+
     @Test fun twoSourcesBecomeOneStream() {
         val m = TouchMath.Merge(); fun hand(vararg p: Pair<Int, P>) = m.set("hand", mapOf(*p))
         fun plug(vararg p: Pair<Int, P>) = m.set("plugin", mapOf(*p))
