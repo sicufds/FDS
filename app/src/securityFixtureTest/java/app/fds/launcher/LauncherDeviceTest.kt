@@ -193,7 +193,9 @@ class LauncherDeviceTest {
             assertEquals("没有取消", 0, seen.count { it.act == 3 }); assertEquals(1, seen.count { it.act == 0 }); assertEquals(4, seen.count { it.act == 5 }); assertEquals(4, seen.count { it.act == 6 }); assertEquals(3, hands.count { it.kind == 0 }); assertEquals(3, hands.count { it.kind == 1 })
             // 还回去；FDS 突然断开也还回去
             TouchLink.join(false); until("given back", 5_000) { !TouchLink.joined }; Thread.sleep(300); seen.clear(); hand(Triple(0, 60, 60)); hand(); until("native again", 5_000) { seen.any { it.act == 1 } }; assertTrue(seen[0].dev > 0)
-            TouchLink.join(true); until("joined again", 5_000) { TouchLink.joined }; TouchLink.quit(this); Thread.sleep(800); seen.clear(); hand(Triple(0, 60, 60)); hand(); until("native after a drop", 5_000) { seen.any { it.act == 1 } }; assertTrue(seen[0].dev > 0)
+            TouchLink.join(true); until("joined again", 5_000) { TouchLink.joined }; val left = System.nanoTime(); TouchLink.quit(this); seen.clear()
+            // 模拟器有十来块触摸屏，要挨个还，这一块排在最后
+            until("native after a drop", 5_000) { hand(Triple(0, 60, 60)); hand(); seen.any { it.act == 1 && it.dev > 0 } }; note("frames: native ${(System.nanoTime() - left) / 1_000_000} ms after a drop")
             // 触摸屏自己没了：线断开，不留着半条
             TouchLink.start(ctx, this); put.close(); until("the link ends with the screen", 5_000) { !TouchLink.open || TouchLink.why.isNotEmpty() }; note("frames: gone -> ${TouchLink.why}")
         } finally { try { put.close() } catch (_: Exception) { }; app.fds.tools.screen.HeldFingers.letGo("测试结束"); TouchLink.quit(this); inst.runOnMainSync { pad?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) } }; sh("settings put secure enabled_accessibility_services null"); sh("settings put secure accessibility_enabled 0") }
