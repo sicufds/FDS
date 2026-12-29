@@ -11,6 +11,7 @@
 | app.find | 查已装应用 | 轻(应用列表) | 否 | 否 |  |
 | device.list_apps | 列已装应用 | 轻 | 否 | 否 |  |
 | device.get_info | 设备信息 | 轻 | 否 | 否 |  |
+| fds.status | FDS 自己的状态明细 | 轻(权限开没开、何时变的) | 否 | 否 | 不含密钥、令牌、配对码、连接地址 |
 | device.open_app | 打开应用 | 否 | 否 | 是(界面) | 付款类应用硬拦 |
 | device.open_app_info | 打开应用详情页 | 否 | 否 | 是(界面) |  |
 | device.open_settings | 打开系统设置页 | 否 | 否 | 是(界面) |  |

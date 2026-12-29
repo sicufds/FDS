@@ -113,6 +113,7 @@ class FdsCore(context: Context) {
         register(app.fds.tools.ext.WebAskResultTool())
         register(OpenAppTool(context))
         register(GetInfoTool(context))
+        register(StatusTool(context))
         register(OpenUrlTool(context))
         register(app.fds.tools.device.OpenLinkTool(context))
         register(app.fds.tools.device.TaskStepsTool(context))

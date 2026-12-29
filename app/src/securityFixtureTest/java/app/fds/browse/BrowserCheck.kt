@@ -97,7 +97,7 @@ internal object BrowserCheck {
             // 真的网站
             if (try { java.net.InetAddress.getByName("example.com"); true } catch (_: Exception) { false }) assertTrue(t, "〔嵌着的 example.com〕" in t && "example.com 到这里" in t) else note("browser: offline, real box not checked") }
             // 网页自己拼出来的文件
-            note("browser: export -> " + use("click", "n" to number(t, "导出")).str("notice")); try { wait("offers", 15_000) { p.file != null || use("read").str("text").isEmpty() } } catch (_: AssertionError) { throw AssertionError("no file: ${p.said} ${p.js("JSON.stringify({ev:ev.slice(-30),y:scrollY,at:document.getElementById('e').getBoundingClientRect().top})")}") }; val o = p.file!!; note("browser: made ${o.name} ${o.sized()} ${o.host}"); assertEquals("销量 表.csv", o.name); assertEquals(2_000_000L, o.size); assertTrue(o.made)
+            note("browser: export -> " + use("click", "n" to number(t, "导出")).str("notice")); try { wait("offers", 15_000) { if (p.file == null) use("read"); p.file != null } } catch (_: AssertionError) { throw AssertionError("no file: ${p.said} ${p.js("JSON.stringify({ev:ev.slice(-30),y:scrollY,at:document.getElementById('e').getBoundingClientRect().top})")}") }; val o = p.file!!; note("browser: made ${o.name} ${o.sized()} ${o.host}"); assertEquals("销量 表.csv", o.name); assertEquals(2_000_000L, o.size); assertTrue(o.made)
             val s = System.nanoTime(); val (name, size) = p.save(o, ""); note("browser: made file saved as $name $size in ${(System.nanoTime() - s) / 1_000_000} ms"); assertEquals(2_000_000L, size)
             val id = c.contentResolver.query(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf("_id"), "_display_name=?", arrayOf(name), null)!!.use { assertTrue(it.moveToFirst()); it.getLong(0) }; val u = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, id)
             val got = c.contentResolver.openInputStream(u)!!.use { it.readBytes() }; c.contentResolver.delete(u, null, null); assertEquals(2_000_000, got.size); assertTrue("content", got.indices.all { (got[it].toInt() and 255) == it % 251 })
@@ -105,6 +105,22 @@ internal object BrowserCheck {
             if (p.frames.on) { onMain { p.web.loadUrl("https://example.com/") }; p.settle(15_000, 1_500); p.file = null; p.said = ""
                 p.js("(function(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['你好']));a.download='a.txt';a.click();return '{}'})()"); val told = runCatching { wait("", 4_000) { p.file != null } }.isSuccess; p.made(true); note("browser: ${p.host} told by the system $told, file ${p.file?.name} ${p.file?.size}"); assertEquals(6L, p.file?.size) }
             page(p, "换了", onMain); assertTrue("重新点" in runCatching { p.save(o, "") }.exceptionOrNull()!!.message!!)
+        } finally { Browser.close(me) }
+    }
+
+    /** 滚到位以后网页才变：挪了位置就点新位置，被盖住就不点，更不会点到盖在上面的东西；一直在动的也不点。 */
+    fun moves(c: android.content.Context, onMain: (() -> Unit) -> Unit, note: (String) -> Unit) {
+        val me = "local:web-test"; val tools = BrowserTool.all(c).associateBy { it.descriptor.id.removePrefix("browser.") }
+        fun use(id: String, vararg p: Pair<String, Any>) = CageRuntime.calledBy(me, Any()) { tools.getValue(id).execute(buildJsonObject { p.forEach { (k, v) -> if (v is Int) put(k, v) else put(k, v.toString()) } }) }
+        fun number(text: String) = Regex("\\[(\\d+)] [^\\n\\[]*目标").find(text)?.groupValues?.get(1)?.toInt() ?: throw AssertionError("no target in $text")
+        try { val p = Browser.open(c, me, "测试")
+            fun hits() = p.js("JSON.stringify({hit:String(window.hit||0),wrong:String(window.wrong||0)})").let { it.str("hit") to it.str("wrong") }
+            fun show(then: String) = page(p, """<body style="margin:0"><div style="height:3000px">上面</div><button id=b style="position:relative;width:300px;height:80px" onclick="window.hit=(window.hit||0)+1">目标</button><div style="height:3000px"></div><script>let n=0;addEventListener('scroll',()=>{if(n++)return;$then})</script></body>""", onMain)
+            show("b.style.top='200px'"); use("click", "n" to number(use("read").str("text"))); note("browser: moved -> ${hits()}"); assertEquals("1" to "0", hits())
+            show("const d=document.createElement('div');d.textContent='广告';d.style='position:fixed;inset:0;background:#fff';d.onclick=()=>window.wrong=1;document.body.append(d)")
+            val covered = runCatching { use("click", "n" to number(use("read").str("text"))) }.exceptionOrNull()?.message.orEmpty(); note("browser: covered -> $covered ${hits()}"); assertTrue(covered, "盖住" in covered); assertEquals("0" to "0", hits())
+            show("let y=0;setInterval(()=>{y=y?0:200;b.style.top=y+'px'},40)")
+            val moving = runCatching { use("click", "n" to number(use("read").str("text"))) }.exceptionOrNull()?.message; note("browser: moving -> $moving ${hits()}"); assertEquals("0", hits().second)
         } finally { Browser.close(me) }
     }
 

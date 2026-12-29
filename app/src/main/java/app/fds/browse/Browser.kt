@@ -147,6 +147,8 @@ object Browser {
         /** 上一次被拦下的跳转、网页弹过的话，说一次就清掉。 */
         @Volatile internal var said = ""
         @Volatile private var starts = 0
+        /** 换过几次页面。 */
+        internal val turn get() = starts
         /** 网页要给的一个文件，还没有下载。智能体做下一步之前不换：用户同意的是哪个，下的就是哪个。 */
         @Volatile internal var file: PageFiles.Offer? = null
         /** 用户自己在用时：网页给文件、要文件，都直接问他。 */
@@ -263,9 +265,9 @@ object Browser {
                 if (o?.str("ready") == "complete" && kotlin.math.abs(n - last) <= 3) { if (++calm >= 2) return } else calm = 0
                 last = n; Thread.sleep(200) } }
         internal fun load(u: String) { val before = starts; onMain { web.loadUrl(u) }; val end = SystemClock.uptimeMillis() + 8_000; while (starts == before && said.isEmpty() && SystemClock.uptimeMillis() < end) Thread.sleep(50); settle(12_000) }
-        /** 等画面跟上网页现在的样子。刚滚动完就点，手指会落在旧位置上，等于没点。 */
-        internal fun drawn() { val l = CountDownLatch(1); onMain { web.postVisualStateCallback(0, object : WebView.VisualStateCallback() { override fun onComplete(id: Long) { web.postOnAnimation { web.postOnAnimation { l.countDown() } } } }) }
-            l.await(2, TimeUnit.SECONDS); Thread.sleep(60) }
+        /** 等画面跟上网页现在的样子。刚滚动完就点，手指会落在旧位置上，等于没点。返回 false = 等了 2 秒还没跟上，这时不能点。 */
+        internal fun drawn(): Boolean { val l = CountDownLatch(1); onMain { web.postVisualStateCallback(0, object : WebView.VisualStateCallback() { override fun onComplete(id: Long) { web.postOnAnimation { web.postOnAnimation { l.countDown() } } } }) }
+            if (!l.await(2, TimeUnit.SECONDS)) return false; Thread.sleep(60); return true }
         /** 像手指点了一下。 */
         internal fun tap(x: Float, y: Float) { val t = SystemClock.uptimeMillis()
             fun send(act: Int, at: Long) = onMain { MotionEvent.obtain(t, at, act, x, y, 0).let { it.source = android.view.InputDevice.SOURCE_TOUCHSCREEN; web.dispatchTouchEvent(it); it.recycle() } }

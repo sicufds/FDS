@@ -92,8 +92,9 @@ P.last={at,lines};
 return JSON.stringify({title:document.title||'',url:location.href,text:lines.join('\n'),names:found,frames,diff,cut:left<0,busy:document.readyState!=='complete'})};
 P.tell=i=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});return JSON.stringify(what(e))};
 P.state=()=>JSON.stringify({ready:document.readyState,moved:P.moved,url:location.href});
-P.at=i=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});
-e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const o=what(e);
+// still = 只看现在在哪，不滚动：点之前再核对一次用
+P.at=(i,still)=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});
+if(!still)e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const o=what(e);
 const f=e.ownerDocument.defaultView;const all=[...e.getClientRects()].filter(r=>r.width>0&&r.height>0);const r=all[0]||e.getBoundingClientRect();
 const cx=r.left+r.width/2,cy=r.top+r.height/2;const hit=(e.getRootNode().elementFromPoint||document.elementFromPoint).call(e.getRootNode().elementFromPoint?e.getRootNode():document,cx,cy);
 if(hit&&hit!==e&&!e.contains(hit)&&!hit.contains(e)&&!(e.labels&&[...e.labels].some(l=>l.contains(hit))))o.under=label(hit).slice(0,40)||up(hit).toLowerCase();
@@ -103,10 +104,10 @@ const point=(o,x,y,f)=>{while(f!==window&&f.frameElement){const q=f.frameElement
 const v=window.visualViewport;const s=v?v.scale:1;o.x=(x-(v?v.offsetLeft:0))*s*devicePixelRatio;o.y=(y-(v?v.offsetTop:0))*s*devicePixelRatio;o.cx=x;o.cy=y;
 o.inside=x>=0&&y>=0&&x<innerWidth&&y<innerHeight;return o};
 // 框里的一点在这一层的哪里。框比屏幕高时，把那一点挪到看得见的地方
-P.through=(id,cx,cy)=>{const e=boxes.get(id);if(!e||!e.isConnected)return JSON.stringify({gone:true});const w=e.ownerDocument.defaultView,g=getComputedStyle(e);
+P.through=(id,cx,cy,still)=>{const e=boxes.get(id);if(!e||!e.isConnected)return JSON.stringify({gone:true});const w=e.ownerDocument.defaultView,g=getComputedStyle(e);
 const spot=()=>{const r=e.getBoundingClientRect();return[r.left+e.clientLeft+parseFloat(g.paddingLeft)+cx,r.top+e.clientTop+parseFloat(g.paddingTop)+cy]};
-e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});let[x,y]=spot();
-if(x<0||y<0||x>=w.innerWidth||y>=w.innerHeight){w.scrollBy({left:x<0||x>=w.innerWidth?x-w.innerWidth/2:0,top:y<0||y>=w.innerHeight?y-w.innerHeight/2:0,behavior:'instant'});[x,y]=spot()}
+if(!still)e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});let[x,y]=spot();
+if(!still&&(x<0||y<0||x>=w.innerWidth||y>=w.innerHeight)){w.scrollBy({left:x<0||x>=w.innerWidth?x-w.innerWidth/2:0,top:y<0||y>=w.innerHeight?y-w.innerHeight/2:0,behavior:'instant'});[x,y]=spot()}
 const o={};const hit=e.getRootNode().elementFromPoint(x,y);if(hit&&hit!==e)o.under=label(hit).slice(0,40)||up(hit).toLowerCase();return JSON.stringify(point(o,x,y,w))};
 P.type=(i,text,more)=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});const o=what(e);
 if(o.secret)return JSON.stringify({secret:true});

@@ -67,6 +67,7 @@ cage 管「能不能做」，命令层管「怎么说」，互不冲突。
 | app | open、list |
 | screen | read、ocr、tap、press、type、scroll、swipe、back、home、recents、wait、shot |
 | web | get，读公开网页或接口的文字（1.9.296） |
+| status | FDS 自己的权限和服务状态、上次状态、变化原因；加 history 看全部记录（1.9.341） |
 | undo | 不写编号列出改动，写编号撤回 |
 | wait | 等用户回应一个错过的弹窗，见 FDS-CAGE 13.17 |
 

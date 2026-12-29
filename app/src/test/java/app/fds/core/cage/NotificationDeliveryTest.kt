@@ -67,7 +67,7 @@ class NotificationDeliveryTest {
 
     @Test fun everyKnownToolIsDirectOnlyIfListed() {
         val direct = ToolEffects.ids.filter { after(it) == NotificationDelivery.After.DIRECT }.toSet()
-        assertEquals(setOf("calc.eval", "methods", "screen.read", "screen.read_image", "screen.elements", "screen.wait_for",
+        assertEquals(setOf("calc.eval", "methods", "fds.status", "screen.read", "screen.read_image", "screen.elements", "screen.wait_for",
             "screen.capture", "image.view", "screen.wait_text", "notifications.read", "fds.task_result", "screen.back", "screen.scroll", "screen.nav",
             "device.open_app", "device.list_apps", "app.find", "user.ask", "user.help", "perm.request", "trust.request", "display.own",
             "plugin.list", "plugin.result", "plugin.stop",

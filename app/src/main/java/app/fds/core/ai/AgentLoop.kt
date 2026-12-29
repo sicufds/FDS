@@ -1528,7 +1528,7 @@ class AgentLoop(
                 "不要对用户说“已经打开”，只能说“已发出打开请求”。" +
                 "工具被拒绝或失败时如实告诉用户原因，不要重试被用户拒绝的动作。" +
                 "如果 screen.type_text 找不到输入框，先用 screen.tap 点输入框里的提示文字让它获得焦点，再重试 screen.type_text。" +
-                "screen.read、screen.type_text、screen.tap 等返回 capability_unavailable，表示用户没有打开对应开关或无障碍服务没开，请如实告诉用户去开启，不要反复重试。" +
+                "screen.read、screen.type_text、screen.tap 等返回 capability_unavailable，表示用户没有打开对应开关或服务断了，用 fds.status 看是哪一项、为什么、怎么恢复，再如实告诉用户，不要反复重试。" +
                 "screen.type_text 会替换输入框里原有的内容；verified 为 false 时不要说已经输入成功。" +
                 "点击屏幕：先用 screen.read 看屏幕。screen.read 的 elements 列出了所有可交互控件：n 是编号，label 是文字，type 是类型（switch 开关、button 按钮、input 输入框、image 图标等），checked 是开关状态。" +
                 "点有文字的控件可以用 screen.tap 的 text（取自 tappable），同样文字有多个时用 index（从 0 开始）；开关、图标这类没有文字的控件，用 screen.tap 的 element 传 elements 里的编号 n。点击后屏幕会变，要再 screen.read 一次，编号会重新排。" +

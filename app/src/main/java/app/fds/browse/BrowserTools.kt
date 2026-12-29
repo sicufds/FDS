@@ -42,7 +42,7 @@ class BrowserTool private constructor(private val context: Context, private val 
             "read" -> look(p, arguments.num("offset")?.toInt() ?: 0, find = arguments.str("find").trim())
             "shot" -> shot(p, arguments)
             "click" -> { val n = n(arguments); val f = find(n, p); check(p, f, p.tell(f, n).also { same(n, p, it) }, PageRules::click)
-                val at = spot(p, f, n); check(p, f, at, PageRules::click); p.drawn(); p.said = ""; p.tap(at.num("x")!!.toFloat(), at.num("y")!!.toFloat()); after(p, f) }
+                val at = aim(p, f, n, PageRules::click); p.said = ""; p.tap(at.num("x")!!.toFloat(), at.num("y")!!.toFloat()); after(p, f) }
             "type" -> { val n = n(arguments); val f = find(n, p); check(p, f, p.tell(f, n).also { same(n, p, it) }, PageRules::type)
                 val r = p.ask(f, "type", JsonPrimitive(n % Frames.STEP), JsonPrimitive(arguments.str("text")), JsonPrimitive(arguments.yes("append")))
                 if (r.yes("gone")) no("[$n] 不在页面里了，重新用 browser.read 看"); if (r.yes("secret")) refuse("密码和验证码只能由用户自己填"); if (r.yes("none")) no("没有这个选项")
@@ -73,9 +73,9 @@ class BrowserTool private constructor(private val context: Context, private val 
     private fun upload(p: Browser.Page, a: JsonObject): JsonObject {
         val f = app.fds.tools.files.FsGuard.resolveRead(context, a.str("path")); if (!f.isFile) no("手机里没有这个文件，或者它是文件夹")
         val n = n(a); val w = find(n, p); check(p, w, p.tell(w, n).also { same(n, p, it) }, PageRules::upload)
-        val at = spot(p, w, n); check(p, w, at, PageRules::upload)
+        val at = aim(p, w, n, PageRules::upload)
         p.said = ""; p.give = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", f)
-        try { p.drawn(); p.tap(at.num("x")!!.toFloat(), at.num("y")!!.toFloat()); val end = System.currentTimeMillis() + 5_000; while (p.give != null && System.currentTimeMillis() < end) Thread.sleep(50)
+        try { p.tap(at.num("x")!!.toFloat(), at.num("y")!!.toFloat()); val end = System.currentTimeMillis() + 5_000; while (p.give != null && System.currentTimeMillis() < end) Thread.sleep(50)
             if (p.give != null) no("点了 [$n]，网页没有来要文件。换一个「选文件」或「上传」的编号") } finally { p.give = null }
         return JsonObject(after(p, w) + mapOf("given" to JsonPrimitive(f.name), "hint" to JsonPrimitive("文件已经交给网页。有的网站马上开始传，有的还要再点提交；看页面上写了什么，不要只凭这一步说传好了")))
     }
@@ -94,12 +94,22 @@ class BrowserTool private constructor(private val context: Context, private val 
     private fun check(p: Browser.Page, f: Frames.Frame?, o: JsonObject, rule: (String, PageRules.Item) -> String?) { val i = o.item(); f?.hosts?.forEach { h -> p.stop(h)?.let { refuse("这一块属于 $h：$it") } }
         (listOf(p.host) + f?.hosts.orEmpty()).firstNotNullOfOrNull { rule(it, i) }?.let(::refuse) }
     /** 这个编号在整块屏幕上的位置。 */
-    private fun spot(p: Browser.Page, f: Frames.Frame?, n: Int): JsonObject { val first = p.ask(f, "at", JsonPrimitive(n % Frames.STEP)); same(n, p, first); var at = first; var under = at.str("under"); var x = f
+    private fun spot(p: Browser.Page, f: Frames.Frame?, n: Int, still: Boolean = false): JsonObject { val first = p.ask(f, "at", JsonPrimitive(n % Frames.STEP), JsonPrimitive(still)); same(n, p, first); var at = first; var under = at.str("under"); var x = f
         fun bad(): Nothing = no("[$n] 不在页面里了，重新用 browser.read 看")
         if (at.yes("gone") || !at.yes("inside")) bad()
-        while (x != null) { at = p.ask(x.parent, "through", JsonPrimitive(x.id), at["cx"]!!, at["cy"]!!); if (at.yes("gone") || !at.yes("inside")) bad(); under = under.ifEmpty { at.str("under") }; x = x.parent }
+        while (x != null) { at = p.ask(x.parent, "through", JsonPrimitive(x.id), at["cx"]!!, at["cy"]!!, JsonPrimitive(still)); if (at.yes("gone") || !at.yes("inside")) bad(); under = under.ifEmpty { at.str("under") }; x = x.parent }
         if (under.isNotEmpty()) no("[$n] 被「$under」盖住了，先关掉它，或者用 browser.shot 看看画面")
         return JsonObject(first + mapOf("x" to at["x"]!!, "y" to at["y"]!!)) }
+
+    /**
+     * 滚到位、等画面画好，落手指之前再原地核对一次：用户没在用、页面没换、还是那个东西、没被盖住、位置没动、规矩还允许。
+     * 等的这一会儿里网页可能弹出东西或挪了位置，按旧位置点会点到别的上面。
+     */
+    private fun aim(p: Browser.Page, f: Frames.Frame?, n: Int, rule: (String, PageRules.Item) -> String?): JsonObject { val turn = p.turn; var at = spot(p, f, n); check(p, f, at, rule); var drew = false
+        repeat(3) { if (!p.drawn()) return@repeat; drew = true; here(p); if (p.turn != turn) no("页面刚刚换了，没有点。先用 browser.read 重新看")
+            val now = spot(p, f, n, still = true); check(p, f, now, rule); fun far(k: String) = kotlin.math.abs(now.num(k)!! - at.num(k)!!) > 8
+            if (!far("x") && !far("y")) return now; at = now }
+        no(if (drew) "[$n] 一直在动，没有点。过一会儿用 browser.read 重新看" else "网页的画面一直没有更新，没有点。过一会儿用 browser.read 重新看") }
 
     /** 用户在用时不插手；到了不该看的网站也不看。 */
     private fun here(p: Browser.Page) {

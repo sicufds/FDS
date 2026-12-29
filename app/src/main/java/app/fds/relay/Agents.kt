@@ -33,7 +33,7 @@ internal object Remember {
         "code.lua", "code.phone", "code.read", "code.run", "code.symbol", "code.write", "compute.python", "contacts.find",
         "dev.ship", "device.get_info", "device.list_apps", "device.open_app", "device.open_app_info", "device.open_link",
         "device.open_settings", "device.open_url", "diagram.draw", "display.color_mode", "display.font_scale",
-        "display.rotate", "display.screen_timeout", "doc.read", "fds.open", "fds.task", "fds.task_result", "file.inspect",
+        "display.rotate", "display.screen_timeout", "doc.read", "fds.open", "fds.status", "fds.task", "fds.task_result", "file.inspect",
         "files.read", "files.undo_last", "files.write", "flashlight.set", "fs.copy", "fs.dataset_open", "fs.edit", "fs.hash", "fs.keep", "fs.list", "fs.mkdir",
         "fs.move", "fs.open", "fs.pack", "fs.picture_read", "fs.picture_write", "fs.read", "fs.restore", "fs.search", "fs.share", "fs.text_read", "fs.unpack", "fs.write", "fs.zip", "gh.artifact",
         "gh.create_repo", "gh.diff", "gh.dispatch", "gh.pull", "gh.push", "gh.run_log", "gh.runs", "gh.whoami",

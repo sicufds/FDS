@@ -61,6 +61,8 @@ class RelayService : Service() {
     companion object {
         private const val CHANNEL = "fds_relay"
         private const val NOTE_ID = 4721
+        /** 做一步最多留住手机这么久不睡。 */
+        private const val STEP = 5 * 60_000L
         /** 代码里（import fds）写的命令，内容原样写入。检查和普通命令完全一样，外部 AI 直接用它也得不到更多。 */
         private const val SCRIPT = "fds script"
 
@@ -102,7 +104,7 @@ class RelayService : Service() {
             var image: Pair<String, String>? = null
             val (ok, out) = try {
                 if (!lease.live()) false to "通行证已失效"
-                else RemoteCaller.run(agent) { handle(tool, args, sess, agent, Principals.externalId(lease.connectionId)) { image = it } }
+                else LinkKeeper.awake(this, STEP) { RemoteCaller.run(agent) { handle(tool, args, sess, agent, Principals.externalId(lease.connectionId)) { image = it } } }
             } catch (e: Exception) { false to ("FDS 出错了：" + (e.message ?: e.javaClass.simpleName).take(120)) }
             // 命令的输出本来就是文字，原样给；工具的结果是 JSON，要保证完整
             val text = if (tool == "fds_tools" || RelayLogic.command(tool, args) != null) RelayLogic.clip(out, 20000) else RelayLogic.deliver(out)
@@ -115,7 +117,7 @@ class RelayService : Service() {
         val lease = LegacyRelaySession(); var image: Pair<String, String>? = null
         val watch = Thread { try { while (lease.live()) { if (stopped()) { lease.revoke(); break }; Thread.sleep(150) } } catch (_: InterruptedException) { } }.apply { isDaemon = true; start() }
         return try {
-            val (ok, out) = RemoteCaller.run(name) { handle(tool, args, lease, name, Principals.deviceId(link)) { image = it } }
+            val (ok, out) = LinkKeeper.awake(this, STEP) { RemoteCaller.run(name) { handle(tool, args, lease, name, Principals.deviceId(link)) { image = it } } }
             val text = if (tool == "fds_tools" || RelayLogic.command(tool, args) != null) RelayLogic.clip(out, 20000) else RelayLogic.deliver(out)
             app.fds.relay.link.LinkHost.Done(ok, text, image?.first, image?.second, lease.marks.map { it.name }.toSet())
         } finally { watch.interrupt(); lease.revoke() }
@@ -132,6 +134,7 @@ class RelayService : Service() {
             return START_NOT_STICKY
         }
         running = this
+        app.fds.relay.pair.PairingHost.resume(this); LinkKeeper.arm(this, app.fds.relay.pair.PairingHost.state == "已连上")
         try { app.fds.AgentGrants.adopt(this, ExternalPairing.current.connections().associate { it.id to it.createdAt }) } catch (e: Exception) { }
         return START_STICKY
     }
@@ -370,7 +373,7 @@ class RelayService : Service() {
                     log("没成功：$summary（" + res.code + "）")
                     lease.marks += NotificationDelivery.marks(mapped.toolId, mapped.args, null, false)
                     val hint = if (res.code == ErrorCodes.CAPABILITY_UNAVAILABLE)
-                        "。请让用户在 FDS 里打开对应的开关（如系统设置、剪贴板、通知、截图识字、Shizuku），或确认无障碍服务开着。" else ""
+                        "。请让用户在 FDS 里打开对应的开关（如系统设置、剪贴板、通知、截图识字、Shizuku），或确认无障碍服务开着。是哪一项、什么时候断的、为什么，用 fds status 看。" else ""
                     false to ("没成功（" + res.code + "）：" + res.message + hint)
                 }
                 is ToolResult.Denied -> false to if (needAsk) "用户拒绝了。" else "权限或前台应用刚刚变化，这一步没有执行，请重新提交。"

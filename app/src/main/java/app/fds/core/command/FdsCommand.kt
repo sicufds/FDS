@@ -345,6 +345,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             "screen own" -> { val d = (a.list.firstOrNull()?.text ?: "status").lowercase().let { mapOf("on" to "open", "off" to "close")[it] ?: it }; if (d !in setOf("open", "close", "status")) throw CommandError("只能写 open、close 或 status。" + v.usage());
                 { val r = call("display.own", o("action" to d)); when { r.str("on") != "own" -> "现在用的是用户的屏幕。"; d == "open" -> "你有自己的屏幕了（${r.str("width")}×${r.str("height")}），之后的 fds screen 和 fds app open 都在上面。先打开要用的应用。" + r.str("note").let { if (it.isEmpty()) "" else "\n$it" }; else -> "现在用的是你自己的屏幕。" } } }
             "screen shot" -> ({ plain(call("screen.capture", o())) })
+            "status " -> { val all = when (a.list.firstOrNull()?.text?.lowercase()) { null -> false; "history", "all", "log" -> true; else -> throw CommandError("后面只能写 history。" + v.usage()) }
+                { plain(call("fds.status", if (all) o("history" to true) else o())) } }
             "undo " -> { val ids = a.list.map { it.text.removePrefix("#").toIntOrNull() ?: if (it.text == "list") null else throw CommandError("「${it.text}」不是编号。" + v.usage()) }
                 if (ids.isEmpty() || ids == listOf(null)) ({ call("undo", o("action" to "list")).arr("changes").let { l -> if (l.isEmpty()) "没有可以撤回的改动。" else "最近的改动，撤回用 fds undo <编号>（可以写几个）：" + l.joinToString("") { "\n" + (it as? JsonPrimitive)?.contentOrNull } } })
                 else ({ ids.joinToString("\n") { id -> "#$id " + plain(call("undo", o("action" to "restore", "id" to (id ?: throw CommandError("编号和 list 不能一起写。"))))) } }) }
@@ -379,7 +381,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
         const val ROOT = "/sdcard"
         private val HELP = setOf("help", "--help", "-h", "-help")
         private val MISSING = listOf("不存在", "找不到", "not_found")
-        private val NOUNS = mapOf("files" to "file", "fs" to "file", "apps" to "app", "screens" to "screen", "ui" to "screen", "文件" to "file", "应用" to "app", "屏幕" to "screen", "system" to "sys", "shell" to "sys", "adb" to "sys", "系统" to "sys", "网页" to "web", "浏览器" to "browser", "http" to "web", "url" to "web", "撤回" to "undo")
+        private val NOUNS = mapOf("files" to "file", "fs" to "file", "apps" to "app", "screens" to "screen", "ui" to "screen", "文件" to "file", "应用" to "app", "屏幕" to "screen", "system" to "sys", "shell" to "sys", "adb" to "sys", "系统" to "sys", "网页" to "web", "浏览器" to "browser", "http" to "web", "url" to "web", "撤回" to "undo", "error" to "status", "errors" to "status", "diag" to "status", "health" to "status", "状态" to "status")
         /** 要用 file.inspect 读的格式。 */
         private val PACKED = setOf("zip", "apk", "jar", "aar", "rwmod", "gguf", "7z")
         /** 系统设置里能一步打开的页面，中文名也认。 */
@@ -436,6 +438,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
             Verb("web", "get", "<网址>", "读一个公开网页或接口的文字，不带登录信息。", 1, 1, "fds web get https://example.com", setOf("fetch", "read", "open", "curl"), mapOf("offset" to "从第几个字开始读"), reads = true),
             Verb("sys", "", "<系统命令>", "用高级权限执行一条系统命令，例如停用应用、限制后台、看电池。只认列出的写法。" + SystemCommand.list(), 1, 1, "fds sys pm disable-user --user 0 com.example.app"),
             Verb("on", "", "<设备> <命令>", "让用户的另一台手机执行一条 fds 命令，写法和本机一样；不写内容就列出有哪些设备。需要确认时弹窗在那台手机上。", 0, 100, "fds on 备用机 screen read"),
+            Verb("status", "", "[history]", "FDS 自己的状态：每项权限和服务是否正常、上次怎样、什么时候变的、为什么、怎么恢复。只看不改。加 history 看全部变化记录。", 0, 1, "fds status", reads = true),
             Verb("undo", "", "[编号…]", "不写编号：列出最近的文件改动。写编号：撤回那几条。", 0, 20, "fds undo 12 13"),
             Verb("wait", "", "<编号>", "等用户回应一个还没回应的请求，返回它的结果，一次最多等 40 秒。编号写在那一步的输出里。", 1, 1, "fds wait 3", reads = true)
         )

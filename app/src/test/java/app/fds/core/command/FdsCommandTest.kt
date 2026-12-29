@@ -32,6 +32,7 @@ class FdsCommandTest {
                     fs[key(a)] = fs[key(a)]!!.replace(a["find"]!!.jsonPrimitive.content, a["replace"]!!.jsonPrimitive.content); ok("""{"edited":"x","count":$n}""") }
                 "approval.result" -> if (a["id"]!!.jsonPrimitive.int == 3) ok("""{"commit":"abc"}""") else false to "没有这个请求"
                 "fs.hash" -> fs[key(a)]?.let { ok("""{"name":"x","sha256":"h-$it"}""") } ?: fail("target_not_found", "文件不存在")
+                "fds.status" -> ok(if (a["history"] == null) """{"text":"【不正常】没有"}""" else """{"text":"【变化记录】全部"}""")
                 "fs.search" -> ok("""{"count":1,"results":[{"path":"Download/发票.pdf","dir":false,"bytes":2048}]}""")
                 "device.list_apps" -> ok("""{"total":2,"shown":1,"apps":[{"label":"设置","package":"com.android.settings"}]}""")
                 "screen.tap" -> ok("""{"tapped":true,"note":"画面变了，用 screen.read_image 看一眼。"}""")
@@ -209,6 +210,11 @@ class FdsCommandTest {
         val hidden = """{"withheld":true,"note":"画面里露出了通知"}"""
         for (l in listOf("fds screen read", "fds file ls", "fds undo", "fds file cat a.txt")) assertEquals(l, false, one(hidden, l).first)
         assertTrue(one(hidden, "fds screen read").second.contains("画面里露出了通知"))
+    }
+
+    @Test fun statusOnlyReads() {
+        val p = Phone(); p.cmd.readOnly = true; assertEquals("【不正常】没有", good(p, "fds status")); assertEquals("【变化记录】全部", good(p, "fds status history")); assertEquals("【不正常】没有", good(p, "fds error"))
+        assertEquals(setOf("fds.status"), p.tools().toSet()); assertTrue(bad(p, "fds status fix").contains("只能写 history"))
     }
 
     @Test fun undoListsFirstAndNeedsExplicitNumbers() {

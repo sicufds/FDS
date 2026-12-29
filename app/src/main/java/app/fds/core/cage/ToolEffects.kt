@@ -54,7 +54,7 @@ internal object ToolEffects {
     init {
         // A 基础
         put("calc.eval compute.python code.js code.lua code.run methods spec.list spec.read task.steps user.ask notes.write notes.read " +
-            "screen.wait diagram.draw device.get_info schedule.list schedule.remove debug.echo debug.needs_approval", Cls.A)
+            "screen.wait diagram.draw device.get_info fds.status schedule.list schedule.remove debug.echo debug.needs_approval", Cls.A)
         put("ui.preview", Cls.A, Cls.D1, holds = setOf(Holds.FILE))
         put("perm.request workspace.request trust.request", Cls.REQUEST)
         // D1 自己的工作区和 FDS 内部数据

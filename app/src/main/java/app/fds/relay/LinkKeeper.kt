@@ -1,0 +1,86 @@
+package app.fds.relay
+
+import android.app.ActivityManager
+import android.app.AlarmManager
+import android.app.ApplicationExitInfo
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import app.fds.relay.pair.PairingHost
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * 让外部连接在手机息屏休眠后还在。手机睡着时 CPU 停了，应用里的计时器跟着停：断线后「过几秒重连」可能几小时都等不到，心跳也不发。
+ * 所以隔一段时间用系统闹钟叫醒一次，留几十秒把该做的做完，马上放手，不一直耗着电。
+ */
+internal object LinkKeeper {
+    private const val MINUTE = 60_000L
+    /** 连着的隔 15 分钟看一眼，断着的隔 5 分钟。系统深度休眠时自己会放慢到 9 分钟以上。 */
+    fun gap(connected: Boolean): Long = if (connected) 15 * MINUTE else 5 * MINUTE
+
+    private fun alarms(c: Context) = c.getSystemService(AlarmManager::class.java)
+    private fun intent(c: Context) = PendingIntent.getBroadcast(c, 4722, Intent(c, LinkReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    fun arm(c: Context, connected: Boolean) { try { alarms(c).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + gap(connected), intent(c)) } catch (_: Exception) { } }
+    fun disarm(c: Context) { try { alarms(c).cancel(intent(c)) } catch (_: Exception) { } }
+
+    /** 做这件事期间不让手机睡着。最长 maxMs，到点系统自己收回。 */
+    fun <T> awake(c: Context, maxMs: Long, block: () -> T): T { val lock = hold(c, maxMs); try { return block() } finally { free(lock) } }
+    fun hold(c: Context, maxMs: Long): PowerManager.WakeLock? = try { c.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fds:link").apply { setReferenceCounted(false); acquire(maxMs) } } catch (_: Exception) { null }
+    fun free(lock: PowerManager.WakeLock?) { try { if (lock?.isHeld == true) lock.release() } catch (_: Exception) { } }
+
+    /** 被闹钟叫醒：FDS 被系统关掉过就重新开始；断着就立刻连；连着就等一轮心跳，断了能当场发现。 */
+    fun beat(c: Context) {
+        if (!PairingHost.wanted(c)) { disarm(c); return }
+        arm(c, PairingHost.state == "已连上"); PairingHost.sync(c)
+        val end = SystemClock.elapsedRealtime() + if (PairingHost.state == "已连上") 40_000 else 30_000; val was = PairingHost.state == "已连上"
+        while (SystemClock.elapsedRealtime() < end && (was || PairingHost.state != "已连上")) Thread.sleep(500)
+    }
+
+    // ---- 省电限制 ----
+    fun unlimited(c: Context) = try { c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName) } catch (_: Exception) { false }
+    /** 打开系统自己的询问，由用户决定。 */
+    fun ask(c: Context) {
+        for (i in listOf(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + c.packageName)), Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)))
+            try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) { }
+    }
+
+    // ---- 上次是被什么结束的 ----
+    fun why(reason: Int): String? = when (reason) {
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "内存不够，被系统关掉"
+        ApplicationExitInfo.REASON_SIGNALED -> "被系统直接结束"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "用电或占用太多，被系统关掉"
+        ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED -> "被强制停止或清理后台"
+        ApplicationExitInfo.REASON_ANR -> "没有响应，被系统关掉"
+        ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "出错退出"
+        ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "权限改动后系统重启了它"
+        ApplicationExitInfo.REASON_OTHER, ApplicationExitInfo.REASON_UNKNOWN -> "被系统关掉"
+        else -> null   // 自己退出、更新等，不算意外
+    }
+    /** FDS 启动时记一次，写进日志；同一次不重复写。 */
+    fun note(c: Context) { try {
+        val e = c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 10).firstOrNull { it.processName == c.packageName } ?: return
+        val p = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE); if (e.timestamp <= p.getLong("last_exit_at", 0L)) return
+        val said = why(e.reason)?.let { "FDS 在 " + SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(e.timestamp)) + " " + it }
+        p.edit().putLong("last_exit_at", e.timestamp).putString("last_exit", said.orEmpty()).apply()
+        if (said != null) (c.applicationContext as app.fds.FdsApp).log.add("【后台】$said（${e.reason}/${e.status} ${e.description.orEmpty().take(80)}）")
+    } catch (_: Exception) { } }
+    fun last(c: Context): String = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getString("last_exit", null).orEmpty()
+}
+
+/** 只收自己定的闹钟。 */
+class LinkReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val c = context.applicationContext; val done = goAsync()
+        // 系统只保证到这个函数返回之前不睡，所以先在这里拿住，再交给线程；广播本身最多留 10 秒
+        val lock = LinkKeeper.hold(c, 60_000)
+        val work = Thread { try { LinkKeeper.beat(c) } catch (_: Exception) { } finally { LinkKeeper.free(lock) } }.apply { start() }
+        Thread { try { work.join(8_000); done.finish() } catch (_: Exception) { } }.start()
+    }
+}

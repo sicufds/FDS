@@ -35,6 +35,7 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Lets FDS see which apps have a launcher icon (needed on Android 11+). -->
     <queries>
@@ -320,6 +321,7 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".LaterReceiver" android:exported="false" />
+        <receiver android:name=".relay.LinkReceiver" android:exported="false" />
         <!-- 配对更新：系统多包安装事务回执（只收本应用发给自己的显式 PendingIntent） -->
         <receiver
             android:name=".update.PairInstallReceiver"

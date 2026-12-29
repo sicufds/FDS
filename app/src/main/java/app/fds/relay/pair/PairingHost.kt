@@ -3,6 +3,7 @@ package app.fds.relay.pair
 import android.content.Context
 import app.fds.relay.DeviceTrustKey
 import app.fds.relay.ExternalPairing
+import app.fds.relay.LinkKeeper
 import app.fds.relay.RelayLogic
 import app.fds.relay.RelayV3Transport
 import app.fds.relay.link.Devices
@@ -34,9 +35,13 @@ object PairingHost {
             try { app.fds.relay.RelayService.start(c) } catch (_: Exception) { }
         } else {
             stop()
+            LinkKeeper.disarm(c)
             app.fds.relay.RelayService.stop(c)
         }
     }
+
+    /** 服务被系统重启以后接着连：以前只有打开 FDS 才会连，半夜被关掉就一直断到早上。已经在连的什么都不做。 */
+    @Synchronized fun resume(c: Context) { if (wanted(c)) start(c) }
 
     @Synchronized private fun start(c: Context) {
         transport?.let { t -> Thread { t.nudge() }.start(); return }
@@ -56,7 +61,7 @@ object PairingHost {
                 val resource = origin + "/mcp-v3/" + DeviceTrustKey.deviceId()
                 val core = (app as app.fds.FdsApp).core.coordinator
                 val bridge = if (ai) PairingBridge.create(app, resource, VerifiedTools.onPhone(app, core)) else null
-                val t = RelayV3Transport(origin, bridge ?: RelayV3Transport.Reject, if (phones) Devices.host(app) else null, onState = { state = it })
+                val t = RelayV3Transport(origin, bridge ?: RelayV3Transport.Reject, if (phones) Devices.host(app) else null, onState = { state = it; LinkKeeper.arm(app, it == "已连上") })
                 synchronized(this) {
                     // 启动途中被关掉（或关了又开）：这一条作废，不留没人管的连接
                     if (launch !== mine) return@Thread

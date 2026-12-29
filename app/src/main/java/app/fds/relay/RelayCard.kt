@@ -94,7 +94,21 @@ fun RelayCard() {
                     copied = true
                 }) { Text(if (copied) "已复制" else "复制地址") }
             }
+            KeepRow()
             key(state) { ExternalPairingCard() }
         }
     }
+}
+
+/** 息屏后还能不能连：系统的省电限制没放开时，手机休眠后会断网。只有用户自己能改。 */
+@Composable
+internal fun KeepRow() {
+    val c = LocalContext.current
+    var free by remember { mutableStateOf(LinkKeeper.unlimited(c)) }
+    LaunchedEffect(Unit) { while (true) { delay(1500); free = LinkKeeper.unlimited(c) } }
+    val last = remember { LinkKeeper.last(c) }
+    Text(if (free) "息屏后保持连接：已允许" else "息屏一段时间后，系统会断开连接。允许 FDS 在后台不受省电限制，才能一直连着，会多用一点电。",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!free) TextButton(onClick = { LinkKeeper.ask(c) }) { Text("允许息屏后保持连接") }
+    if (last.isNotEmpty()) Text("$last。常发生的话，在系统设置里允许 FDS 自启动和后台运行。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

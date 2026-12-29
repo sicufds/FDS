@@ -163,6 +163,7 @@ internal fun DevicesContent() {
                 SkinLine(); SkinText("显示配对码") { note = ""; said = ""; val x = try { Devices.current?.offer() } catch (_: Exception) { null }; if (x == null) note = if (PairingHost.state != "已连上") "还没连上中转站，等一下再点" else "点得太快，过一分钟再试" else offer = x }
             }
         }
+        if (on) app.fds.relay.KeepRow()
         Say(note)
         if (Devices.broken) { Say("配对记录损坏，这台手机暂时不接受控制。", true); SkinText("清空，重新配对") { Thread { Devices.startOver(c) }.start() } }
         if (on) Say("需要先开好无障碍（读屏和点击）和悬浮窗（弹确认框）。付款、密码、银行类应用任何时候都碰不了。")

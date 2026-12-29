@@ -36,6 +36,15 @@ jobs:
         with:
           gradle-version: "8.11.1"
           cache-disabled: true
+      # 先构建再开模拟器：构建出错和模拟器出错分得开，构建时也不占着模拟器的内存
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore app/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 7 -dname "CN=FDS Disposable Emulator"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android"
+          mkdir -p "$ANDROID_USER_HOME"
+          gradle -PfdsSecurityEmulator=true :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Run on an emulator
         shell: bash
         env:
@@ -43,7 +52,6 @@ jobs:
           CLASSES: ${{ inputs.classes }}
         run: |
           set -euo pipefail
-          keytool -genkeypair -keystore app/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 7 -dname "CN=FDS Disposable Emulator"
           export ANDROID_USER_HOME="$RUNNER_TEMP/android" ANDROID_AVD_HOME="$RUNNER_TEMP/android/avd"
           mkdir -p "$ANDROID_AVD_HOME" out
           sudo chown "$(id -u):$(id -g)" /dev/kvm
@@ -54,26 +62,15 @@ jobs:
           avdmanager create avd --force --name t --package "system-images;android-$API;google_apis;x86_64" <<< no
           emulator -avd t -port 5554 -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect -accel on > out/emulator.log 2>&1 &
           trap 'adb -s emulator-5554 emu kill || true' EXIT
-          gradle -PfdsSecurityEmulator=true :app:assembleDebug :app:assembleDebugAndroidTest
-          for i in $(seq 1 150); do [ "$(timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ] && break; sleep 2; done
+          up=0
+          for i in $(seq 1 150); do [ "$(timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ] && { up=1; break; }; sleep 2; done
+          if [ $up != 1 ]; then echo "FAILED 模拟器没有开机，测试没有跑"; tail -40 out/emulator.log | sed 's/^/FAILED log /'; exit 1; fi
           adb -s emulator-5554 shell settings put global hide_error_dialogs 1
           adb -s emulator-5554 logcat -b main,system,crash -v time > out/device.log &
           code=0
           gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$CLASSES" || code=$?
           sleep 2
           grep -h 'NOTICE ' out/device.log | sed 's/.*NOTICE /::notice::/' | cut -c1-220 || true
-          python3 - <<'PY'
-          import pathlib, xml.etree.ElementTree as ET
-          n = 0
-          for p in pathlib.Path('app/build/outputs/androidTest-results/connected').rglob('TEST-*.xml'):
-              for c in ET.parse(p).iter('testcase'):
-                  bad = [e for e in c if e.tag in ('failure', 'error', 'skipped')]
-                  n += not bad
-                  for e in bad:
-                      print('FAILED', c.attrib['name'], ' '.join((e.text or '').split())[:1500])
-          print('passed', n)
-          pathlib.Path('out/passed').write_text(str(n))
-          PY
-          if [ $code != 0 ] || [ "$(cat out/passed)" = 0 ]; then grep -hE 'adbd  *\(|AdbDebugging|AdbService|fds_launcher|FdsLive|AndroidRuntime|app_process|avc: .*(securitytest|shell:s0)' out/device.log | grep -vE 'jdwp|BlockingConn|adbd_auth|host-|service ' | tail -60 | sed 's/^/FAILED log /' | cut -c1-1100; fi
-          [ "$(cat out/passed)" != 0 ] || code=1
+          python3 scripts/device-test-results.py app/src/securityFixtureTest/java app/build/outputs/androidTest-results/connected "$CLASSES" || code=1
+          if [ $code != 0 ]; then grep -hE 'adbd  *\(|AdbDebugging|AdbService|fds_launcher|FdsLive|AndroidRuntime|app_process|avc: .*(securitytest|shell:s0)' out/device.log | grep -vE 'jdwp|BlockingConn|adbd_auth|host-|service ' | tail -60 | sed 's/^/FAILED log /' | cut -c1-1100 || true; fi
           exit $code

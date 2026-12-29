@@ -43,7 +43,7 @@ internal object NotificationDelivery {
         RemoteMarks.of(id, ToolEffects.of(id) { (args[it] as? JsonPrimitive)?.contentOrNull.orEmpty() }, data == null || NotificationFrame.visible(data), ok) + if (ok) carried(id, args) else emptySet()
 
     // Until a sink can prove its own recipient, it cannot consume notification-derived arguments.
-    private val localReads = setOf("calc.eval", "methods", "screen.read", "screen.read_image",
+    private val localReads = setOf("calc.eval", "methods", "fds.status", "screen.read", "screen.read_image",
         "screen.elements", "screen.capture", "image.view", "screen.wait_for", "screen.wait_text", "notifications.read", "fds.task_result")
     /** 参数只用来指定应用、方向或给用户看的话，带不走内容。 */
     private val navigation = setOf("screen.back", "screen.scroll", "screen.nav", "device.open_app", "device.list_apps",

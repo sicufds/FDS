@@ -28,16 +28,19 @@ class PluginPageDeviceTest {
     private val ctx = inst.targetContext
     private val prefs = ctx.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
     private var saved: Map<String, String?> = emptyMap()
+    private var settings: Map<String, String> = emptyMap()
     private lateinit var page: MainActivity
 
     @Before fun setUp() {
         check(ctx.packageName == "app.fds.android.securitytest")
         saved = listOf("cage_records_v1", "principal_policies").associateWith { prefs.getString(it, null) }
         Plugins.all(ctx).forEach { Plugins.remove(ctx, it.id) }
-        shell("settings put secure show_ime_with_hard_keyboard 1")
+        // 模拟器的键盘碰到真实触摸后，会弹出整屏的「试试手写笔」教程，挡住页面。自己准备好，不靠别的测试先跑过
+        settings = mapOf("show_ime_with_hard_keyboard" to "1", "stylus_handwriting_enabled" to "0").mapValues { (k, v) -> shell("settings get secure $k").decodeToString().trim().also { shell("settings put secure $k $v") } }
     }
     @After fun tearDown() {
         if (::page.isInitialized) inst.runOnMainSync { page.finish() }
+        for ((k, v) in settings) shell(if (v == "null" || v.isEmpty()) "settings delete secure $k" else "settings put secure $k $v")
         Plugins.all(ctx).forEach { Plugins.remove(ctx, it.id) }
         prefs.edit().apply { for ((k, v) in saved) if (v == null) remove(k) else putString(k, v) }.commit()
     }
