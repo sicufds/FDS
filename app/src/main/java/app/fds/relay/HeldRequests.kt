@@ -82,7 +82,7 @@ internal class HeldRequests(private val now: () -> Long, private val keepMs: Lon
             when (i.state) {
                 State.DONE -> { i.told = true; return i.result ?: (false to "结果不明，请先查看再决定。") }
                 State.REFUSED -> return false to REFUSED
-                State.EXPIRED -> return false to "$id 号请求已作废，未执行：用户一直没有回应，或连接、权限有变化。请直接问用户。"
+                State.EXPIRED -> return false to "$id 号请求已作废，未执行：用户未回应，或连接、权限已变更。请直接询问用户。"
                 else -> {}
             }
             val left = end - now()
@@ -95,10 +95,10 @@ internal class HeldRequests(private val now: () -> Long, private val keepMs: Lon
 
     companion object {
         const val KEEP_MS = 10 * 60_000L
-        const val REFUSED = "用户在手机上拒绝了这个操作。请停下来问用户，不要换个方法重试。"
-        const val SILENT = "用户 60 秒内没有回应，这一步未执行。请告诉用户去看手机，等用户说好了再试。"
+        const val REFUSED = "用户在手机上拒绝了该操作。请停止并询问用户，不要更换方法重试。"
+        const val SILENT = "用户 60 秒内未回应，本步骤未执行。请提醒用户查看手机，待用户确认后重试。"
 
-        fun waiting(id: Int) = "用户 60 秒内没有回应（不是拒绝），这一步尚未执行。请求留在手机通知栏里，10 分钟内用户点允许就会自动执行，编号 $id。" +
+        fun waiting(id: Int) = "用户 60 秒内未回应（并非拒绝），本步骤尚未执行。请求保留在手机通知栏，用户在 10 分钟内允许后自动执行，编号 $id。" +
             "不要重复提交；用 fds wait $id 等结果，或告诉用户去看手机。"
 
         /**

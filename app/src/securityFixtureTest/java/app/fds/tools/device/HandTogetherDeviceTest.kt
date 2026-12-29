@@ -68,7 +68,7 @@ class HandTogetherDeviceTest {
         fun press(name: String, f: java.util.concurrent.Future<*>) { val v = button(name, f); Thread.sleep(500); val p = IntArray(2); v.getLocationOnScreen(p); sh("input tap ${p[0] + v.width / 2} ${p[1] + v.height / 2}") }
         fun JsonObject.done() = this["done"]!!.jsonPrimitive.boolean
         ask().let { f -> press("做好了", f); assertTrue(f.get(10, TimeUnit.SECONDS).done()) }; until("closed") { HelpMark.showing == null }
-        ask().let { f -> press("不帮", f); val r = f.get(10, TimeUnit.SECONDS); assertFalse(r.done()); assertTrue(r["declined"]!!.jsonPrimitive.boolean) }; until("closed") { HelpMark.showing == null }
+        ask().let { f -> press("拒绝", f); val r = f.get(10, TimeUnit.SECONDS); assertFalse(r.done()); assertTrue(r["declined"]!!.jsonPrimitive.boolean) }; until("closed") { HelpMark.showing == null }
         val m = ctx.resources.displayMetrics
         ask("x" to m.widthPixels / 2, "y" to m.heightPixels / 2).let { f -> button("做好了", f); assertTrue("AI 不能替人点", runCatching { !tap() }.getOrDefault(true)); Thread.sleep(500); assertFalse(f.isDone)
             // 人碰了屏幕，画面也变了：不用点按钮

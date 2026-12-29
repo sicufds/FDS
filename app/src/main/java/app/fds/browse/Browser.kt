@@ -202,7 +202,7 @@ object Browser {
                 override fun onPermissionRequest(r: PermissionRequest) = r.deny()
                 override fun onJsAlert(v: WebView, u: String, m: String, r: JsResult): Boolean { if (yours) asker?.invoke(m.take(500)) { } else said = "网页弹出：" + m.take(200); r.confirm(); return true }
                 // 智能体在用时，网页问「确定吗」一律当作取消：多半是删除、离开这类不好恢复的事
-                override fun onJsConfirm(v: WebView, u: String, m: String, r: JsResult): Boolean { val a = asker; if (yours && a != null) { a(m.take(500)) { if (it) r.confirm() else r.cancel() }; return true }; said = "网页问「${m.take(200)}」，已替你选了取消。要确定的话请用户自己来"; r.cancel(); return true }
+                override fun onJsConfirm(v: WebView, u: String, m: String, r: JsResult): Boolean { val a = asker; if (yours && a != null) { a(m.take(500)) { if (it) r.confirm() else r.cancel() }; return true }; said = "网页提示「${m.take(200)}」，已代为选择取消。如需确认，请由用户自行操作"; r.cancel(); return true }
                 override fun onJsPrompt(v: WebView, u: String, m: String, d: String?, r: android.webkit.JsPromptResult): Boolean { said = "网页要您填：" + m.take(200) + "，已取消"; r.cancel(); return true }
                 override fun onJsBeforeUnload(v: WebView, u: String, m: String, r: JsResult): Boolean { r.confirm(); return true }
             }
@@ -210,7 +210,7 @@ object Browser {
             room.setContentView(web, android.view.ViewGroup.LayoutParams(-1, -1)); room.show(); web.viewTreeObserver.addOnDrawListener { fresh = true }
         }
         private fun offer(o: PageFiles.Offer?) { val t = taker
-            if (o == null) { said = "网页给了一个文件，但是无法获取，无法保存。看看它有没有其他下载方式"; if (yours) t?.invoke(PageFiles.NONE) }
+            if (o == null) { said = "网页提供的文件无法获取。请查看是否有其他下载方式"; if (yours) t?.invoke(PageFiles.NONE) }
             else if (yours && t != null) t(o) else if (file == null) { file = o; said = "网页要下载「${o.name}」${o.sized()}，尚未下。要的话用 browser.download，会先问用户" } }
         /** 网页自己拼出来的文件：先让网页留住它，名字和大小记下来。 */
         private fun grab(u: String, mime: String, turn: Int) { if (dead) return
@@ -223,7 +223,7 @@ object Browser {
         /** 存下网页自己拼出来的文件，返回名字和大小；有网址的走后台下载，见 [PageFiles.job]。在后台线程调用。 */
         internal fun save(o: PageFiles.Offer): Pair<String, Long> =
             PageFiles.keep(c, o) { k, size -> val end = SystemClock.uptimeMillis() + 20_000; var v: String? = null
-                while (v == null) { val r = js("__fdsp.piece($k,$size)"); if (r.yes("gone") || SystemClock.uptimeMillis() > end) throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页已经换了，这个文件没有了。回到那一页重新点一次下载"); if (r.yes("wait")) Thread.sleep(15) else v = r.str("v") }
+                while (v == null) { val r = js("__fdsp.piece($k,$size)"); if (r.yes("gone") || SystemClock.uptimeMillis() > end) throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页已变更，该文件已失效。请返回原页面重新点击下载"); if (r.yes("wait")) Thread.sleep(15) else v = r.str("v") }
                 android.util.Base64.decode(v, android.util.Base64.DEFAULT) }
 
         /** 这个网站进不进得去。用户自己动手时只拦本机和局域网。 */
@@ -252,7 +252,7 @@ object Browser {
             main.post { try { web.evaluateJavascript(script) { }; web.evaluateJavascript("(function(){try{return $code}catch(e){return JSON.stringify({error:String(e)})}})()") { out = it; l.countDown() } } catch (_: Exception) { l.countDown() } }
             if (!l.await(12, TimeUnit.SECONDS)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页未响应，可以用 browser.go 重新载入")
             val s = try { (Json.parseToJsonElement(out ?: "null") as? JsonPrimitive)?.contentOrNull } catch (_: Exception) { null }
-            return try { Json.parseToJsonElement(s!!) as JsonObject } catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, if (at != starts) "页面刚换了，重新读一次" else "这个页面无法读取") }
+            return try { Json.parseToJsonElement(s!!) as JsonObject } catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, if (at != starts) "页面已变更，请重新读取" else "这个页面无法读取") }
         }
         /** 问这一层：frame 空 = 网页自己，不空 = 嵌着的框。 */
         internal fun ask(frame: Frames.Frame?, what: String, vararg a: kotlinx.serialization.json.JsonElement): JsonObject = if (frame != null) frames.call(frame, what, *a) else js("__fdsp.$what(${a.joinToString(",")})")
@@ -262,7 +262,7 @@ object Browser {
                 r = if ("x" in r) ask(at, what, r["x"]!!, r["y"]!!) else ask(at, what, *a) }; return at to r }
         /** 等页面载入、内容不再大变。最多等 most 毫秒。 */
         internal fun settle(most: Long, first: Long = 250, frame: Frames.Frame? = null) { val end = SystemClock.uptimeMillis() + most; Thread.sleep(first); var last = -1; var calm = 0
-            while (SystemClock.uptimeMillis() < end) { if (dead) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这个页面崩溃了，重新打开试试")
+            while (SystemClock.uptimeMillis() < end) { if (dead) throw ToolException(ErrorCodes.EXECUTION_FAILED, "该页面已崩溃，请重新打开")
                 val o = try { js("__fdsp.state()") } catch (_: ToolException) { null }; val n = (o?.num("moved")?.toInt() ?: -2) + (if (frame == null) 0 else try { frames.call(frame, "state").num("moved")?.toInt() ?: 0 } catch (_: ToolException) { return settle(maxOf(500, end - SystemClock.uptimeMillis()), 300) })
                 if (o?.str("ready") == "complete" && kotlin.math.abs(n - last) <= 3) { if (++calm >= 2) return } else calm = 0
                 last = n; Thread.sleep(200) } }

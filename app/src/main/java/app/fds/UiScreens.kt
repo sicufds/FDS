@@ -308,7 +308,7 @@ fun PersonaScreen(persona: PersonaStore, characters: @Composable () -> Unit = {}
 private val STATE_LABELS = listOf(
     "idle" to "待机", "thinking" to "思考", "working" to "工作", "done" to "完成",
     "welcome" to "欢迎", "listening" to "倾听", "waiting" to "等待", "error" to "出错",
-    "sleep" to "休眠", "peek" to "偷看", "poked" to "被点击", "held" to "被拿起",
+    "sleep" to "休眠", "peek" to "偷看", "poked" to "被点击", "held" to "拖动中",
     "stomp" to "生气跺脚", "scared" to "害怕", "blush" to "脸红", "success" to "成功",
     "happy" to "表情：开心", "tsun" to "表情：傲娇", "curious" to "表情：好奇",
     "confused" to "表情：疑惑", "shy" to "表情：害羞", "proud" to "表情：得意",

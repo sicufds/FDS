@@ -214,7 +214,7 @@ class RelayV3Transport(
                 gen = g
                 connected = true
                 failures = 0
-                onState("已连上")
+                onState("已连接")
                 val socket = ws
                 link?.online({ t -> synchronized(this) { check(key === attempt && connected && g == gen); send(t) } },
                     { b -> synchronized(this) { check(key === attempt && connected && g == gen && socket?.send(okio.ByteString.of(*b)) == true) } }, g)

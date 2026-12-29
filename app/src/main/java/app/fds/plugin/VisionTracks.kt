@@ -32,7 +32,7 @@ internal class VisionTracks(e: JsonElement?) {
 
     /** at：这一帧的时刻，毫秒。 */
     fun update(at: Double, bounds: Frame.Area, seen: List<Seen>, shiftX: Double, shiftY: Double, ahead: Double): JsonArray {
-        if (at <= last) throw VisionError("ORDER", "这一帧已算过，或者比上一帧还早。画面没动时（f.still）跳过它")
+        if (at <= last) throw VisionError("ORDER", "该帧已计算，或早于上一帧。画面未变化（f.still）时请跳过")
         val dt = if (last.isInfinite()) 0.0 else (at - last) / 1000; last = at
         live.removeAll { at - it.seen > lost }
         // 先按速度推到现在的位置，再找离得最近的
@@ -69,7 +69,7 @@ internal class VisionTracks(e: JsonElement?) {
         fun number(e: JsonElement?, k: String, from: Double, to: Double, none: Double): Double = if (e == null || e is JsonNull) none else (e as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it.isFinite() && it in from..to } ?: VisionBatch.arg("$k 要写 ${from.toLong()} 到 ${to.toLong()}")
         fun box(o: JsonObject, who: String): DoubleArray { val a = (o["box"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.doubleOrNull?.takeIf { v -> v.isFinite() && v in -1e6..1e6 } }
             if (a == null || a.size != 4 || a.any { it == null }) VisionBatch.arg("$who 的 box 写成 [左, 上, 右, 下]"); return DoubleArray(4) { a[it]!! }.also { if (it[2] <= it[0] || it[3] <= it[1]) VisionBatch.arg("$who 的 box 不对：右边要比左边大，下边要比上边大") } }
-        fun seen(e: JsonElement?): List<Seen> { val l = e as? JsonArray ?: VisionBatch.arg("找到的东西写成清单，没有就写 []"); if (l.size > MAX) throw VisionError("LIMIT", "一帧最多 $MAX 个")
+        fun seen(e: JsonElement?): List<Seen> { val l = e as? JsonArray ?: VisionBatch.arg("目标应为清单，没有时写 []"); if (l.size > MAX) throw VisionError("LIMIT", "一帧最多 $MAX 个")
             return l.mapIndexed { i, x -> val who = "第 ${i + 1} 个"; val o = x as? JsonObject ?: VisionBatch.arg("$who 要写成 { box, classId, score }"); val b = box(o, who); val c = number(o["classId"], "$who 的 classId", 0.0, 9999.0, 0.0)
                 Seen(b[0], b[1], b[2], b[3], c.toInt().also { if (it.toDouble() != c) VisionBatch.arg("$who 的 classId 要写整数") }, number(o["score"], "$who 的 score", 0.0, 1.0, 1.0)) } }
     }

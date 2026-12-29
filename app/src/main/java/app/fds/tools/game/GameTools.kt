@@ -40,8 +40,8 @@ internal object Game {
     fun small(f: File): ByteArray { if (f.length() > Npk.MAX_ENTRY) bad("文件超过 ${Npk.MAX_ENTRY / 1048576} MB"); return f.readBytes() }
     fun workspace(c: Context, path: String, what: String): File { if (!inWorkspace(path)) bad("$what 要写工作区中的路径，以 files/ 开头"); return CodeWorkspace.resolve(c, path) }
     /** 新文件：已经有的不覆盖。 */
-    fun fresh(f: File, path: String): File { if (f.exists()) bad("$path 已有了，换个名字"); f.parentFile?.mkdirs(); return f }
-    fun room(c: Context, more: Long) { if (!app.fds.Workspaces.currentIsExternal(c) && DataFiles.total(c) + more > DataFiles.MAX_TOTAL) throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区放不下了（上限 1GB），先清理，或者分几批做") }
+    fun fresh(f: File, path: String): File { if (f.exists()) bad("$path 已存在，请更换名称"); f.parentFile?.mkdirs(); return f }
+    fun room(c: Context, more: Long) { if (!app.fds.Workspaces.currentIsExternal(c) && DataFiles.total(c) + more > DataFiles.MAX_TOTAL) throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区空间不足（上限 1GB），请先清理，或分批处理") }
     fun save(f: File, b: ByteArray) { val t = File(f.parentFile, "." + f.name + ".part"); try { t.writeBytes(b); check(t.renameTo(f)) { "写不进去" } } finally { t.delete() } }
     fun folder(name: String) = name.replace(Regex("[^\\w\\u4e00-\\u9fff.-]"), "_").trim('.').ifEmpty { "pack" }.take(60)
     fun stopped() { if (Thread.currentThread().isInterrupted) throw ToolException(ErrorCodes.EXECUTION_FAILED, "已停止") }
@@ -139,7 +139,7 @@ class TextureConvertTool(private val context: Context) : Tool {
         if (TextureCodec.ready && !old) TextureCodec.check(b)?.let { throw Broken("编出来的文件未通过 libktx 检查：$it") }
         val back = Tex.parse(b); val near = psnr(p, back.pixels()); Game.room(context, b.size.toLong()); Game.save(out, b)
         buildJsonObject { put("supported", true); put("path", name); put("bytes", b.size); with(Game) { texture(back) }; put("checked", if (TextureCodec.ready && !old) "libktx 读取通过" else "已读回核对")
-            put("similarity", near); if (p.transparent && back.hasAlpha == false) put("note", "这种格式没有透明通道，图中的透明没有了") }
+            put("similarity", near); if (p.transparent && back.hasAlpha == false) put("note", "该格式不支持透明通道，图中的透明信息已丢失") }
     }
 
     private fun psnr(a: Pixels, b: Pixels): String { var e = 0.0; val n = a.w * a.h
@@ -162,7 +162,7 @@ class ArchiveRebuildTool(private val context: Context) : Tool {
         val more = src.length() + changes.values.sumOf { it.size.toLong() }; if (changes.values.sumOf { it.size.toLong() } > Npk.MAX_ENTRY) Game.bad("一次换的内容加起来不能超过 ${Npk.MAX_ENTRY / 1048576} MB，分几次做")
         val out = if (inside) { Game.room(context, more); CodeWorkspace.resolve(context, name) } else FsGuard.resolve(context, name).also { FsGuard.requireNotRoot(it) }
         if (out.canonicalFile == src.canonicalFile) Game.bad("out 不能是原包")
-        Game.fresh(out, name); if (out.parentFile?.isDirectory != true) Game.bad("建不了文件夹：$name"); if (out.parentFile!!.usableSpace < more + 50_000_000) Game.bad("空间不足，要 ${more / 1048576 + 50} MB")
+        Game.fresh(out, name); if (out.parentFile?.isDirectory != true) Game.bad("无法新建文件夹：$name"); if (out.parentFile!!.usableSpace < more + 50_000_000) Game.bad("空间不足，要 ${more / 1048576 + 50} MB")
         Npk.open(src).use { p ->
             val notes = ArrayList<String>()
             for ((id, d) in changes) { val e = p.entries.getOrNull(id) ?: Game.bad("包里没有第 $id 个资源（共 ${p.count} 个，从 0 开始）"); if (e.problem != null) continue

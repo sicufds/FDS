@@ -21,7 +21,7 @@ internal object Pack {
     fun open(c: Context, file: File, inner: String): Npk {
         if (inner.isEmpty()) return try { Npk.open(file) } catch (e: Unsupported) {
             val l = if (Packs.kind(Src(file).use { it.part(0, 16) }) == "zip") Packs.list(file, "zip").filter { it.name.endsWith(".npk", true) } else emptyList()
-            throw if (l.isEmpty()) e else Unsupported("这是压缩包，里面有资源包。加 inner 写明是哪一个：" + l.take(20).joinToString("、") { it.name }) }
+            throw if (l.isEmpty()) e else Unsupported("这是压缩包，其中包含资源包。请用 inner 指定：" + l.take(20).joinToString("、") { it.name }) }
         val at = ZipSlice.find(file, inner) ?: throw Broken("里面没有 $inner")
         if (at.stored) return Npk.open(file, at.offset, at.size)
         // 压缩着的不能跳着读，先解到临时文件，关掉时删
@@ -88,7 +88,7 @@ internal object Pack {
                 // 包里的文件名只取最后一段，前面加编号：不会写到别的文件夹，也不会重名
                 val base = "%06d_".format(java.util.Locale.US, e.id) + Game.folder(e.key.substringAfterLast('/')); val name = if (base.endsWith(".$kind", true) || kind in setOf("bin", "txt") && '.' in e.key.substringAfterLast('/')) base else "$base.$kind"
                 val f = File(dir, name); Game.save(f, d); var shown = ""
-                if (png && kind in setOf("ktx", "dds")) shown = try { val g = File(dir, name.substringBeforeLast('.') + ".png"); Game.save(g, Png.write(Tex.parse(d).pixels())); CodeWorkspace.rel(c, g) } catch (x: Unsupported) { "转不了：" + x.message } catch (x: Broken) { "转不了：" + x.message }
+                if (png && kind in setOf("ktx", "dds")) shown = try { val g = File(dir, name.substringBeforeLast('.') + ".png"); Game.save(g, Png.write(Tex.parse(d).pixels())); CodeWorkspace.rel(c, g) } catch (x: Unsupported) { "无法转换：" + x.message } catch (x: Broken) { "无法转换：" + x.message }
                 done.add(buildJsonObject { put("id", e.id); put("name", e.key); put("path", CodeWorkspace.rel(c, f)); put("bytes", d.size); if (shown.isNotEmpty()) put("png", shown) })
             } catch (x: Unsupported) { failed.add(buildJsonObject { put("id", e.id); put("reason", x.message) }) } catch (x: Broken) { failed.add(buildJsonObject { put("id", e.id); put("reason", x.message) }) }
         }

@@ -106,7 +106,7 @@ class LongPressTool : Tool {
             put("long_pressed", true)
             put("x", x); put("y", y)
             put("package", pkg)
-            ScreenChange.report(service, before, this, "长按后界面没变：这里可能没有长按菜单，或者没按在内容上。")
+            ScreenChange.report(service, before, this, "长按后界面未变化：此处可能没有长按菜单，或未按在内容上。")
         }
     }
 }
@@ -164,7 +164,7 @@ class SwipeTool : Tool {
         return buildJsonObject {
             put("swiped", true)
             put("package", pkg)
-            ScreenChange.report(service, before, this, "滑动后界面没变：可能到头了，或者这里不能这样滑。")
+            ScreenChange.report(service, before, this, "滑动后界面未变化：可能已到边界，或此处不支持该方向滑动。")
         }
     }
 }

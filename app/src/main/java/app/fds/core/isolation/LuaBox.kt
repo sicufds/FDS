@@ -67,7 +67,7 @@ internal object LuaBox {
             return job.get(limitMs + 4000, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) { throw Trouble("Lua 没有按时回应，已停止") }
         catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw Trouble("已停止") }
-        catch (_: ExecutionException) { throw Trouble("Lua 进程意外结束，可能是内存不够") }
+        catch (_: ExecutionException) { throw Trouble("Lua 进程意外结束，可能是内存不足") }
         finally { try { app.unbindService(conn) } catch (_: Exception) { } }
     }
 

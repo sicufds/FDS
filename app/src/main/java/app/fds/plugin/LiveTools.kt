@@ -37,7 +37,7 @@ internal class WatchTool(private val c: Context) : Tool {
     override fun describeAction(arguments: JsonObject) = "连续看「" + CageRuntime.visibleApps().orEmpty().joinToString("、") { CageRuntime.appName(c, it) }.ifEmpty { "当前应用" } + "」的画面，直到插件停止"
     override fun execute(arguments: JsonObject): JsonObject {
         val d = desk(); val apps = CageRuntime.visibleApps()
-        if (apps.isNullOrEmpty() || !CageRuntime.touchAllowed()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "前面的应用换了，请重新开始")
+        if (apps.isNullOrEmpty() || !CageRuntime.touchAllowed()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "前台应用已切换，请重新开始")
         d.allow(apps)
         // 这里只有应用名，没有画面内容
         return NotificationFrame.markClear(buildJsonObject { put("watching", true) })
@@ -61,7 +61,7 @@ internal class HoldTool : Tool {
         val pkg = s.rootInActiveWindow?.packageName?.toString().orEmpty()
         if (pkg.isNotEmpty() && app.fds.tools.screen.ScreenPrivacy.isProtected(pkg)) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "前面的应用受保护，不能操作")
         val p = points(arguments); val n = arguments.text("times").toIntOrNull() ?: 0
-        if (n > 0) { if (!s.tapMany(p.map { it.x to it.y }, n, arguments.text("ms").toLong(), arguments.text("gap").toLong())) throw ToolException(ErrorCodes.EXECUTION_FAILED, "没有点下去，多半是你碰了屏幕") }
+        if (n > 0) { if (!s.tapMany(p.map { it.x to it.y }, n, arguments.text("ms").toLong(), arguments.text("gap").toLong())) throw ToolException(ErrorCodes.EXECUTION_FAILED, "点击未生效，可能是您触摸了屏幕") }
         else try { d.holding(s, p, CageRuntime.held(), CageRuntime.visibleApps().orEmpty()) } catch (e: app.fds.tools.screen.HeldFingers.Lost) { throw ToolException(ErrorCodes.EXECUTION_FAILED, e.message.orEmpty()) }
         return buildJsonObject { put("ok", true) }
     }
@@ -73,10 +73,10 @@ internal class TouchTool(private val c: Context) : Tool {
         inputSchema = buildJsonObject { put("type", "object"); put("properties", buildJsonObject { put("mode", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { add(JsonPrimitive("observe")); add(JsonPrimitive("together")) }) }) }); put("additionalProperties", false) },
         risk = RiskLevel.MEDIUM, requiredCapabilities = emptySet(), approval = ApprovalMode.NEVER, timeoutMs = 10_000, readOnly = true)
     override fun describeAction(arguments: JsonObject): String { val apps = CageRuntime.visibleApps().orEmpty().joinToString("、") { CageRuntime.appName(c, it) }.ifEmpty { "当前应用" }
-        return if (arguments.text("mode") == "together") "在「$apps」里和你的手同时操作。这段时间你的触摸由 FDS 转给应用，插件停止就恢复" else "知道你的手指在「$apps」里哪里按下、松开，直到插件停止。打字时不看" }
+        return if (arguments.text("mode") == "together") "在「$apps」里和你的手同时操作。这段时间你的触摸由 FDS 转给应用，插件停止就恢复" else "获取您在「$apps」中按下和松开手指的位置，直到插件停止。打字时不读取" }
     override fun execute(arguments: JsonObject): JsonObject {
         val d = desk(); val apps = CageRuntime.visibleApps()
-        if (apps.isNullOrEmpty() || !CageRuntime.touchAllowed()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "前面的应用换了，请重新开始")
+        if (apps.isNullOrEmpty() || !CageRuntime.touchAllowed()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "前台应用已切换，请重新开始")
         d.allowTouch(apps); return NotificationFrame.markClear(buildJsonObject { put("ok", true) })
     }
 }
@@ -114,10 +114,10 @@ internal class PictureWriteTool(private val c: Context) : Tool {
         val p = desk().picture(arguments.text("picture").toIntOrNull() ?: 0) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这张图")
         val f = FsGuard.resolve(c, arguments.text("path"))
         if (!f.name.endsWith(".png", true)) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件名要以 .png 结尾")
-        if (f.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "已有同名文件，换个名字")
+        if (f.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "已有同名文件，请更换名称")
         val b = Bitmap.createBitmap(IntArray(p.w * p.h) { Frame.flip(p.px[it]) or (255 shl 24) }, p.w, p.h, Bitmap.Config.ARGB_8888)
         val png = PngScale.write(ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(), p.scale); b.recycle()
-        f.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "文件夹建不了" } }
+        f.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "无法新建文件夹" } }
         java.nio.file.Files.newOutputStream(f.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE).use { it.write(png) }
         return buildJsonObject { put("written", f.name) }
     }

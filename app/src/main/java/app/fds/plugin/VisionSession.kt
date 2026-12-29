@@ -71,12 +71,12 @@ internal class VisionSession(private val host: Host) {
         "visionTrackUpdate" -> track(o)
         "visionSetOpen" -> { val names = VisionSet.names((o["classes"] as? JsonArray ?: VisionBatch.arg("classes 写成名字的清单，比如 [\"猫\", \"狗\"]")).map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content })
             if (sets.size >= OPEN) throw VisionError("LIMIT", "最多同时开 $OPEN 个"); val s = VisionSet.open(host.folder((o["path"] as? JsonPrimitive)?.content.orEmpty()), names); val n = host.id(); sets[n] = s; buildJsonObject { put("id", n); put("count", s.count) } }
-        "visionSetAdd" -> { val s = set(o); val f = host.shot(num(o, "id"))?.frame ?: host.picture(num(o, "id")) ?: throw VisionError("EXPIRED", "这一帧太旧，已丢掉了。拿到画面就马上存，或者先用 cut 剪下来")
-            val n = s.add(f, o["boxes"] as? JsonArray ?: VisionBatch.arg("框写成清单，这张里什么都没有就写 []"), host::encode); buildJsonObject { put("count", s.count); put("boxes", n); put("number", s.last) } }
+        "visionSetAdd" -> { val s = set(o); val f = host.shot(num(o, "id"))?.frame ?: host.picture(num(o, "id")) ?: throw VisionError("EXPIRED", "该帧已过期。请在取得画面后立即保存，或先用 cut 截取")
+            val n = s.add(f, o["boxes"] as? JsonArray ?: VisionBatch.arg("标注框应为清单，没有目标时写 []"), host::encode); buildJsonObject { put("count", s.count); put("boxes", n); put("number", s.last) } }
         "visionSetList" -> buildJsonArray { for ((n, b) in set(o).numbers()) add(buildJsonObject { put("number", n); put("boxes", b) }) }
         "visionSetRead" -> { val s = set(o); val n = num(o, "number"); val id = host.decode(s.raw(n)); val f = host.picture(id)!!
             buildJsonObject { put("id", id); put("width", f.width); put("height", f.height); put("boxes", buildJsonArray { for (b in s.boxes(n, f.width, f.height)) add(buildJsonObject { put("x", Math.round((b.l + b.r) / 2)); put("y", Math.round((b.t + b.b) / 2)); put("box", JsonArray(listOf(b.l, b.t, b.r, b.b).map { JsonPrimitive(Math.round(it * 10) / 10.0) })); put("classId", b.kind); put("name", s.classes.getOrNull(b.kind) ?: "") }) }) } }
-        "visionSetFix" -> { val f = host.picture(num(o, "id")) ?: throw VisionError("EXPIRED", "这张图已丢掉了，重新 set.read 一次"); JsonPrimitive(set(o).fix(num(o, "number"), f, o["boxes"] as? JsonArray ?: VisionBatch.arg("框写成清单"))) }
+        "visionSetFix" -> { val f = host.picture(num(o, "id")) ?: throw VisionError("EXPIRED", "该图片已释放，请重新执行 set.read"); JsonPrimitive(set(o).fix(num(o, "number"), f, o["boxes"] as? JsonArray ?: VisionBatch.arg("框写成清单"))) }
         "visionSetRemove" -> { val s = set(o); s.remove(num(o, "number")); buildJsonObject { put("count", s.count) } }
         "visionSetTrain" -> train(o)
         "visionSetWatch" -> watchTraining()
@@ -91,7 +91,7 @@ internal class VisionSession(private val host: Host) {
 
     private fun train(o: JsonObject): JsonElement {
         if (run != null) throw VisionError("BUSY", "上一次尚未练完"); val s = set(o); val gym = host.gym; val (train, check) = s.split()
-        if (host.battery() < 15) throw VisionError("LIMIT", "电量不到 15%，充上电再练")
+        if (host.battery() < 15) throw VisionError("LIMIT", "电量低于 15%，请充电后再训练")
         val first = host.open(s.raw(train[0])); val plan = VisionTrain.plan(o["options"], first.w, first.h, train.size); val file = host.scratch()
         host.awake(true)
         try { if (!plan.quiet) host.say("（正在准备 ${train.size} 张图）"); VisionTrain.write(file, s, train, plan, host::shrink) { host.stopped || Thread.interrupted() }; gym.start(file, VisionTrain.options(plan, s.classes.size)); run = Run(s, plan, train.size, check) }
@@ -109,11 +109,11 @@ internal class VisionSession(private val host: Host) {
             val step = text("step").toInt(); val seconds = text("seconds").toLong()
             when (text("state")) {
                 "run" -> { val left = VisionTrain.left(step, r.plan.steps, seconds); val part = step * 10 / r.plan.steps
-                    if (!r.asked) { r.early = if (r.plan.minutes > 0 && System.nanoTime() - r.began > r.plan.minutes * 60_000_000_000L) "到了 ${r.plan.minutes} 分钟" else if (host.battery() < 10) "电量不到 10%" else ""; if (r.early.isNotEmpty()) { r.asked = true; gym.finish() } }
-                    if (!r.plan.quiet && part > r.told) { r.told = part; host.say("（练了 ${part * 10}%" + (left?.let { "，还要约 " + VisionTrain.words(it) } ?: "") + (if (text("hot") == "true") "，手机太热，正在歇一会儿" else "") + "）") }
+                    if (!r.asked) { r.early = if (r.plan.minutes > 0 && System.nanoTime() - r.began > r.plan.minutes * 60_000_000_000L) "到了 ${r.plan.minutes} 分钟" else if (host.battery() < 10) "电量低于 10%" else ""; if (r.early.isNotEmpty()) { r.asked = true; gym.finish() } }
+                    if (!r.plan.quiet && part > r.told) { r.told = part; host.say("（练了 ${part * 10}%" + (left?.let { "，还要约 " + VisionTrain.words(it) } ?: "") + (if (text("hot") == "true") "，手机温度过高，正在等待降温" else "") + "）") }
                     return buildJsonObject { put("done", false); put("step", step); put("steps", r.plan.steps); put("percent", step * 100 / r.plan.steps); put("seconds", seconds); if (left != null) put("left", left); put("loss", text("loss").toDouble()); put("hot", text("hot") == "true") } }
                 "done" -> { val to = r.set.model(); val part = java.io.File(to.path + ".part"); try { part.writeBytes(gym.take()); check(part.renameTo(to)) { "模型存不进去，手机空间可能不够" } } finally { part.delete() }
-                    if (!r.plan.quiet) host.say("（练好了，正在用没练过的 ${r.check.size} 张图检查）"); val score = VisionTrain.Score()
+                    if (!r.plan.quiet) host.say("（训练完成，正在用未参与训练的 ${r.check.size} 张图片检验）"); val score = VisionTrain.Score()
                     host.trying(to) { m -> for (n in r.check) { if (host.stopped) throw VisionError("CANCELLED", "已停止"); val f = host.open(r.set.raw(n)); val opt = VisionDetect.options(null, bounds(f), m.inputs, m.outputs); val g = VisionDetect.Fit(opt.area, opt.width, opt.height)
                         score.add(VisionDetect.decode(host.infer(m, VisionDetect.prepare(f, opt, g)).first { it.name == opt.output }, opt, g).items, r.set.boxes(n, f.w, f.h)) } }
                     end(); return buildJsonObject { put("done", true); put("path", to.path.replace("/storage/emulated/0/", "/sdcard/")); put("classes", JsonArray(r.set.classes.map { JsonPrimitive(it) })); put("hit", score.hit); put("all", score.all); put("extra", score.extra); put("train", r.train); put("val", r.check.size); put("steps", step); put("seconds", seconds); if (r.early.isNotEmpty()) put("early", r.early) } }
@@ -122,12 +122,12 @@ internal class VisionSession(private val host: Host) {
         } catch (e: Throwable) { end(); throw e }
     }
 
-    private fun trail(o: JsonObject) = tracks[num(o, "tracker")] ?: throw VisionError("CLOSED", "这个 tracker 已关闭了")
-    private fun set(o: JsonObject) = sets[num(o, "set")] ?: throw VisionError("CLOSED", "这个 dataset 不能用了")
+    private fun trail(o: JsonObject) = tracks[num(o, "tracker")] ?: throw VisionError("CLOSED", "该 tracker 已关闭")
+    private fun set(o: JsonObject) = sets[num(o, "set")] ?: throw VisionError("CLOSED", "该 dataset 已不可用")
 
     /** 旧的一帧到新的一帧，画面整体挪了多少。只是拿两张图来比，不管现在屏幕上是什么。 */
     private fun motion(o: JsonObject): JsonElement {
-        fun pic(k: String) = num(o, k).let { host.shot(it)?.frame ?: host.picture(it) } ?: throw VisionError("EXPIRED", "有一帧太旧，已丢掉了。旧的那一帧先用 cut 剪下来留着")
+        fun pic(k: String) = num(o, k).let { host.shot(it)?.frame ?: host.picture(it) } ?: throw VisionError("EXPIRED", "有一帧已过期，较早的帧请先用 cut 截取保留")
         val skip = (o["skip"] as? JsonArray).orEmpty().also { if (it.size > 20) VisionBatch.arg("skip 最多写 20 块") }.map { LiveDesk.area(it) ?: VisionBatch.arg("skip 写成 [[左, 上, 右, 下], …]") }
         val from = System.nanoTime(); val r = VisionMotion.find(pic("old"), pic("id"), LiveDesk.area(o["area"]), skip) { host.stopped }; val best = r.moves.firstOrNull()
         fun two(v: Double) = Math.round(v * 100) / 100.0
@@ -137,12 +137,12 @@ internal class VisionSession(private val host: Host) {
 
     private fun detect(o: JsonObject, queued: Long): JsonElement {
         val from = System.nanoTime(); val m = host.model(num(o, "model")) ?: throw VisionError("MODEL_CLOSED", "模型已关闭")
-        val id = num(o, "id"); val s = host.shot(id); val f = s?.frame ?: host.picture(id) ?: throw VisionError("EXPIRED", "这一帧太旧，已丢掉了。拿到画面就马上用，或者先用 cut 剪下来")
+        val id = num(o, "id"); val s = host.shot(id); val f = s?.frame ?: host.picture(id) ?: throw VisionError("EXPIRED", "该帧已过期。请在取得画面后立即使用，或先用 cut 截取")
         // 剪下来和读进来的图不会变，只有屏幕上的才要核对
-        fun same() { if (host.stopped || Thread.interrupted()) throw VisionError("CANCELLED", "已停止"); if (s != null && host.epoch() != s.epoch) throw VisionError("CONTEXT", "画面已经换了应用、大小或位置，这一帧不作数了。取新的一帧再算") }
+        fun same() { if (host.stopped || Thread.interrupted()) throw VisionError("CANCELLED", "已停止"); if (s != null && host.epoch() != s.epoch) throw VisionError("CONTEXT", "画面的应用、大小或位置已变更，该帧无效，请取新的一帧") }
         val opt = VisionDetect.options(o["options"], bounds(f), m.inputs, m.outputs); val g = VisionDetect.Fit(opt.area, opt.width, opt.height); same()
         val x = VisionDetect.prepare(f, opt, g); val start = System.nanoTime()
-        val got = host.infer(m, x).firstOrNull { it.name == opt.output } ?: throw VisionError("FORMAT", "模型没有给出「${opt.output}」"); val done = System.nanoTime()
+        val got = host.infer(m, x).firstOrNull { it.name == opt.output } ?: throw VisionError("FORMAT", "模型未返回「${opt.output}」"); val done = System.nanoTime()
         val found = VisionDetect.decode(got, opt, g) { if (host.stopped) throw VisionError("CANCELLED", "已停止") }; same()
         val now = System.nanoTime(); fun ms(n: Long) = Math.round(n / 1e4) / 100.0
         return buildJsonObject {
@@ -156,11 +156,11 @@ internal class VisionSession(private val host: Host) {
     private fun ints(vararg v: Int) = JsonArray(v.map { JsonPrimitive(it) })
 
     private fun track(o: JsonObject): JsonElement {
-        val k = trail(o); val id = num(o, "id"); val s = host.shot(id) ?: throw VisionError("EXPIRED", "这一帧太旧，已丢掉了；也不能用剪下来或读进来的图")
+        val k = trail(o); val id = num(o, "id"); val s = host.shot(id) ?: throw VisionError("EXPIRED", "该帧已过期，且不支持截取或读取的图片")
         val of = num(o, "frameId"); if (of >= 0 && of != id) VisionBatch.arg("这些框是在另一帧上找到的")
         val seen = VisionTracks.seen(o["items"]); val shift = (o["shift"] as? JsonArray).let { l -> if (o["shift"] == null || o["shift"] is JsonNull) listOf(0.0, 0.0) else if (l == null || l.size != 2) VisionBatch.arg("shift 写成 [横, 竖]") else l.map { VisionTracks.number(it, "shift", -20_000.0, 20_000.0, 0.0) } }
         val ahead = VisionTracks.number(o["predictMs"], "predictMs", 0.0, 350.0, 0.0)
-        if (host.stopped) throw VisionError("CANCELLED", "已停止"); if (host.epoch() != s.epoch) throw VisionError("CONTEXT", "画面已经换了应用、大小或位置，这一帧不作数了。取新的一帧再算")
+        if (host.stopped) throw VisionError("CANCELLED", "已停止"); if (host.epoch() != s.epoch) throw VisionError("CONTEXT", "画面的应用、大小或位置已变更，该帧无效，请取新的一帧")
         if (k.epoch != s.epoch) { k.t.reset(); k.epoch = s.epoch }
         val at = s.at / 1e6; val l = k.t.update(at, bounds(s.frame), seen, shift[0], shift[1], ahead)
         // 对外的时刻都用插件的那个钟
@@ -172,10 +172,10 @@ internal class VisionSession(private val host: Host) {
     private fun num(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.intOrNull ?: -1
 
     private fun run(o: JsonObject, queued: Long): JsonElement {
-        val from = System.nanoTime(); val b = batches[num(o, "batch")] ?: throw VisionError("CLOSED", "这个 batch 已关闭了")
-        val id = num(o, "id"); val s = host.shot(id) ?: throw VisionError("EXPIRED", "这一帧太旧，已丢掉了；也不能用剪下来或读进来的图。拿到画面就马上用")
-        fun alive() { if (host.stopped || Thread.interrupted()) throw VisionError("CANCELLED", "已停止"); if (b.shut) throw VisionError("CLOSED", "这个 batch 已关闭了") }
-        fun same() { alive(); if (host.epoch() != s.epoch) throw VisionError("CONTEXT", "画面已经换了应用、大小或位置，这一帧不作数了。取新的一帧再算") }
+        val from = System.nanoTime(); val b = batches[num(o, "batch")] ?: throw VisionError("CLOSED", "该 batch 已关闭")
+        val id = num(o, "id"); val s = host.shot(id) ?: throw VisionError("EXPIRED", "该帧已过期，且不支持截取或读取的图片。请在取得画面后立即使用")
+        fun alive() { if (host.stopped || Thread.interrupted()) throw VisionError("CANCELLED", "已停止"); if (b.shut) throw VisionError("CLOSED", "该 batch 已关闭") }
+        fun same() { alive(); if (host.epoch() != s.epoch) throw VisionError("CONTEXT", "画面的应用、大小或位置已变更，该帧无效，请取新的一帧") }
         val f = s.frame; val bounds = bounds(f); val jobs = VisionBatch.jobs(o["jobs"], bounds, b.templates); same()
         val start = System.nanoTime(); val results = VisionBatch.run(f, jobs, ::alive); val done = System.nanoTime()
         // 算的这一会儿画面换了：算好的也不交出去

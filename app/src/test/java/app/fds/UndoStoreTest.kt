@@ -157,7 +157,7 @@ class UndoStoreTest {
         ran(store, "t", listOf(a, b), "new")
         store.undo("t", a.path); assertEquals("a0", a.readText()); assertEquals("new", b.readText())
         assertFalse(store.tasks().single { it.id == "t" }.undone)
-        assertEquals("这个文件已撤回过了", store.undo("t", a.path))
+        assertEquals("该文件已撤回", store.undo("t", a.path))
         store.undo("t"); assertEquals("b0", b.readText()); assertTrue(store.tasks().single { it.id == "t" }.undone)
     }
 

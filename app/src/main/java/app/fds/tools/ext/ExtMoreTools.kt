@@ -43,7 +43,7 @@ class WebAskTool(private val context: Context) : Tool {
     )
 
     override fun describeAction(arguments: JsonObject): String =
-        "去网页版 " + eArg(arguments, "site").ifEmpty { "chatgpt" } + " 问一句（用你登录的账号，在后台网页里，不碰屏幕）：" + eArg(arguments, "question").take(120)
+        "去网页版 " + eArg(arguments, "site").ifEmpty { "chatgpt" } + " 提问（使用您登录的账号，在后台网页中进行，不占用屏幕）：" + eArg(arguments, "question").take(120)
 
     override fun execute(arguments: JsonObject): JsonObject {
         val q = eArg(arguments, "question").ifEmpty { throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "question 不能为空") }
@@ -72,10 +72,10 @@ class WebAskTool(private val context: Context) : Tool {
         val r = echoGuard(q, ses.ask(q.take(8000), newChat, 150_000, chat = chat))
         return when (r.status) {
             "OK" -> buildJsonObject { put("site", site); put("answer", r.text.take(6000)); put("chat", ses.lastChat ?: "") }
-            "NEED_LOGIN" -> throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页版 $site 没登录，已展开网页让用户登录")
-            "LIMIT" -> throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页版 $site 额度用完或太频繁：" + r.detail.take(80))
-            else -> if (r.text.isNotBlank()) buildJsonObject { put("site", site); put("answer", r.text.take(6000)); put("note", "回答可能没写完：" + r.detail.take(80)) }
-                else throw ToolException(ErrorCodes.EXECUTION_FAILED, "没问到（" + r.status + "）：" + r.detail.take(120))
+            "NEED_LOGIN" -> throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页版 $site 未登录，已展开网页供用户登录")
+            "LIMIT" -> throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页版 $site 额度已用尽或请求过于频繁：" + r.detail.take(80))
+            else -> if (r.text.isNotBlank()) buildJsonObject { put("site", site); put("answer", r.text.take(6000)); put("note", "回答可能不完整：" + r.detail.take(80)) }
+                else throw ToolException(ErrorCodes.EXECUTION_FAILED, "提问失败（" + r.status + "）：" + r.detail.take(120))
         }
     }
 }
@@ -91,7 +91,7 @@ internal fun isEcho(question: String, answer: String): Boolean {
 }
 
 private fun echoGuard(q: String, r: app.fds.webai.WebReply): app.fds.webai.WebReply =
-    if (r.text.isNotBlank() && isEcho(q, r.text)) app.fds.webai.WebReply("ECHO", "", "取回来的是问题本身，不是回答：这个网页版可能改版了，换一家问（如 deepseek）") else r
+    if (r.text.isNotBlank() && isEcho(q, r.text)) app.fds.webai.WebReply("ECHO", "", "取回的是问题本身，不是回答：该网页版可能已改版，请更换服务商（如 deepseek）") else r
 
 private fun toJson(site: String, r: app.fds.webai.WebReply): JsonObject = buildJsonObject {
     put("status", if (r.status == "OK") "done" else r.status.lowercase()); put("site", site)

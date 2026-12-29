@@ -159,19 +159,19 @@ class PlanRunner(
                 val any = list(s, "any").map { fill(it) }
                 val timeoutMs = (((s["timeout"] as? JsonPrimitive)?.intOrNull ?: 3).coerceIn(1, 30)) * 1000L
                 if (!seen(any, timeoutMs)) {
-                    if (op == "assert") throw Fail(id, "屏幕上有：" + any.joinToString(" / "), "没看到")
-                    notes.add("第 $id 步没看到：" + any.joinToString(" / "))
+                    if (op == "assert") throw Fail(id, "屏幕上有：" + any.joinToString(" / "), "未看到")
+                    notes.add("第 $id 步未看到：" + any.joinToString(" / "))
                 }
             }
             "read" -> {
                 val into = str(s, "into").ifEmpty { "result" }
                 val pattern = str(s, "pattern")
-                val rx = if (pattern.isEmpty()) null else try { Regex(pattern) } catch (e: Exception) { throw Fail(id, "正则可用", "pattern 写错了：" + (e.message ?: "").take(80)) }
+                val rx = if (pattern.isEmpty()) null else try { Regex(pattern) } catch (e: Exception) { throw Fail(id, "正则可用", "pattern 格式错误：" + (e.message ?: "").take(80)) }
                 fun pickFrom(text: String): String? = if (rx == null) text.take(2000).ifBlank { null } else
                     rx.find(text)?.let { m -> if (m.groupValues.size > 1) m.groupValues[1] else m.value }
                 // 1.9.120：读屏读不到（计算器显示屏、游戏这类自己画的字）就截图识字再找一次，不回头问 AI
                 val v = pickFrom(screenText()) ?: pickFrom(ocrText())
-                if (v == null) throw Fail(id, "屏幕上有符合 $pattern 的字（读屏和截图识字都试过）", "没找到")
+                if (v == null) throw Fail(id, "屏幕上有符合 $pattern 的字（读屏和截图识字都试过）", "未找到")
                 vars[into] = v.trim()
             }
             "set" -> vars[str(s, "var").ifEmpty { "x" }] = fill(str(s, "value"))
@@ -205,7 +205,7 @@ class PlanRunner(
     }
 
     private fun open(app: String, id: String) {
-        if (app.isEmpty()) throw Fail(id, "应用名", "没写要打开哪个应用")
+        if (app.isEmpty()) throw Fail(id, "应用名", "未指定要打开的应用")
         val wantsClone = Regex("(?i)(分身|双开|clone)").containsMatchIn(app)
         val base = app.replace(Regex("(?i)(分身|双开|clone|原版)"), "").trim(' ', '（', '）', '(', ')')
         val args = if (!wantsClone && Regex("^[a-zA-Z][\\w]*(\\.[\\w]+)+$").matches(app)) {

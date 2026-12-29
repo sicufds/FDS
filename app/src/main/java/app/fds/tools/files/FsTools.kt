@@ -143,7 +143,7 @@ object FsGuard {
 
     /** 把文件夹放进它自己里面：改名会失败，接着的「复制再删除」会连同刚复制的一起删掉。 */
     fun requireOutside(src: File, dst: File) {
-        if (dst.toPath().startsWith(src.toPath())) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "不能把文件夹放进它自己里面")
+        if (dst.toPath().startsWith(src.toPath())) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "不能将文件夹移入其自身")
     }
 
     fun requireNotRoot(f: File) {
@@ -158,7 +158,7 @@ object FsGuard {
     fun size(f: File): Long = if (f.isFile) f.length() else f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     fun checkSize(f: File) {
-        if (size(f) > MAX_COPY_BYTES) throw ToolException(ErrorCodes.EXECUTION_FAILED, "过大（超过 300MB），请用户自己处理")
+        if (size(f) > MAX_COPY_BYTES) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件过大（超过 300MB），请由用户自行处理")
     }
 }
 
@@ -361,7 +361,7 @@ class FsCopyTool(private val context: Context) : Tool {
         val src = FsGuard.resolveRead(context, arg(arguments, "from"))
         val dst = FsGuard.resolve(context, arg(arguments, "to"))
         if (!src.exists()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "源文件不存在")
-        if (dst.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, if (dst.isDirectory) "目标是已有的文件夹，要写明放进去之后的文件名" else "目标已存在，不会覆盖")
+        if (dst.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, if (dst.isDirectory) "目标是已有的文件夹，请写明目标文件名" else "目标已存在，不会覆盖")
         FsGuard.requireOutside(src, dst)
         FsGuard.checkSize(src)
         dst.parentFile?.mkdirs()
@@ -386,7 +386,7 @@ class FsMoveTool(private val context: Context) : Tool {
         val dst = FsGuard.resolve(context, arg(arguments, "to"))
         FsGuard.requireNotRoot(src)
         if (!src.exists()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "源文件不存在")
-        if (dst.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, if (dst.isDirectory) "目标是已有的文件夹，要写明放进去之后的文件名" else "目标已存在，不会覆盖")
+        if (dst.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, if (dst.isDirectory) "目标是已有的文件夹，请写明目标文件名" else "目标已存在，不会覆盖")
         FsGuard.requireOutside(src, dst)
         app.fds.UndoLog.recordMove(context, src, dst) {
             dst.parentFile?.mkdirs()
@@ -492,7 +492,7 @@ class FsShareTool(private val context: Context) : Tool {
         } catch (e: ActivityNotFoundException) {
             throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有能接收文件的应用")
         }
-        return buildJsonObject { put("opened", true); put("note", "用户需要自己选择目标并按发送") }
+        return buildJsonObject { put("opened", true); put("note", "需由用户选择目标并点击发送") }
     }
 }
 

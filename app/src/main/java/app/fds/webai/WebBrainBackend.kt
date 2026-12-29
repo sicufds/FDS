@@ -53,9 +53,9 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
             when (reply.status) {
                 "NEED_LOGIN" -> throw IOException("网页版需要重新登录：请到“工具”页点击“打开网页（登录）”，登录后再让我继续。")
                 "NEED_HUMAN" -> throw IOException("网页要求人工验证（验证码等）：请到“工具”页点击“打开网页（登录）”，完成验证后再让我继续。")
-                "LIMIT" -> throw IOException("这个网站的额度用完了或请求太频繁：" + reply.detail + "。可以请稍后重试，或换一个网站/切回 API 模式。")
+                "LIMIT" -> throw IOException("该网站额度已用尽或请求过于频繁：" + reply.detail + "。可以请稍后重试，或换一个网站/切回 API 模式。")
                 "OK" -> {}
-                else -> throw IOException("网页 AI 没有回复：" + reply.detail.ifBlank { reply.status })
+                else -> throw IOException("网页 AI 未响应：" + reply.detail.ifBlank { reply.status })
             }
             started = true
             // 1.9.103：一轮可以带好几个互不依赖的调用（网页版每来回一轮要十几秒，这是最大的提速）
@@ -216,7 +216,7 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
 
     private fun build(text: String, calls: List<Pair<String, JsonObject>>): JsonObject {
         val content = text.replace(TAG, "").replace(FENCE, "").replace(Regex("```[a-zA-Z]*\\s*```"), "").trim()
-            .let { if (it.contains("DSML")) "（网页版 AI 的工具调用格式不对，未完成。再说一次试试，或换成用密钥的模式。）" else it }
+            .let { if (it.contains("DSML")) "（网页版 AI 的工具调用格式错误，未完成。请重新提交，或改用密钥模式。）" else it }
             // 1.9.113：有调用时只留前面那句给人看的话（网页把代码块渲染成「代码」+ 半截标签时，以前会把原始调用显示出来）
             .let { c -> if (calls.isEmpty()) c else Regex("<tool_call|```|(^|\\n)\\s*(代码|Code|code|json|JSON|Python|python|fds)\\s*(\\n|$)").find(c)?.let { m -> c.substring(0, m.range.first).trim() } ?: c }
         return buildJsonObject {
@@ -312,12 +312,12 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
         }
 
         private const val MAX_RESULT = 3000
-        private val NOTICES = listOf("已停止", "发生错误，已停止", "好的，先不做。")
+        private val NOTICES = listOf("已停止", "发生错误，已停止", "任务未执行。如需调整，请说明修改要求，将重新制定方案。")
 
         /** True for FDS's own stop/error replies (kept in history for the user, but meaningless to the AI). */
         internal fun isNotice(content: String): Boolean {
             val t = content.trim()
-            return t.isEmpty() || NOTICES.any { t.startsWith(it) } || t.startsWith("连接 AI 失败") || t.startsWith("网页 AI 没有回复")
+            return t.isEmpty() || NOTICES.any { t.startsWith(it) } || t.startsWith("连接 AI 失败") || t.startsWith("网页 AI 未响应")
         }
     }
 }

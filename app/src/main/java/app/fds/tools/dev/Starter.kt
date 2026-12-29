@@ -28,7 +28,7 @@ object Starter {
      * empty：几乎是空的（只有 README 之类），多半是上次没建完，可以把起步代码补进去。
      */
     class RepoExists(val repo: String, val fromFds: Boolean, val empty: Boolean = false) :
-        Exception("你的 GitHub 上已有叫 " + repo.substringAfter('/') + " 的仓库了")
+        Exception("你的 GitHub 上已有叫 " + repo.substringAfter('/') + " 的仓库")
 
     /** 删仓库要的令牌权限页（比平时多勾一个 delete_repo）。 */
     const val TOKEN_URL_WITH_DELETE = "https://github.com/settings/tokens/new?scopes=repo,workflow,delete_repo&description=FDS"
@@ -61,7 +61,7 @@ object Starter {
             c.setRequestProperty("Accept", "application/vnd.github+json")
             c.setRequestProperty("User-Agent", "FDS-Android")
             val code = c.responseCode
-            if (code == 401) throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "这个令牌不能用（可能复制少了，或者已过期），请重新生成再粘贴")
+            if (code == 401) throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "该令牌无效（可能复制不完整或已过期），请重新生成后粘贴")
             if (code !in 200..299) throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "GitHub 返回错误 [$code]，请稍后重试")
             val scopes = c.getHeaderField("X-OAuth-Scopes") ?: return emptyList()
             val have = scopes.split(',').map { it.trim() }.toSet()
@@ -69,7 +69,7 @@ object Starter {
         } catch (e: ToolException) {
             throw e
         } catch (e: Exception) {
-            throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "无法连接 GitHub：" + (e.message ?: e.javaClass.simpleName) + "。国内网络有时无法打开 GitHub，换个网络或请稍后重试")
+            throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "无法连接 GitHub：" + (e.message ?: e.javaClass.simpleName) + "。当前网络可能无法访问 GitHub，请切换网络或稍后重试")
         } finally {
             c.disconnect()
         }
@@ -84,7 +84,7 @@ object Starter {
             try {
                 ctx.assets.open(base + storedPath(p)).use { inp -> out.outputStream().use { inp.copyTo(it) } }
             } catch (e: java.io.FileNotFoundException) {
-                throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "FDS 安装包里少了起步文件 $p（这是 FDS 自己的问题，不是网络）。请更新 FDS 后再试")
+                throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "FDS 安装包缺少起步文件 $p（与网络无关）。请更新 FDS 后重试")
             }
         }
         return list.size
@@ -106,7 +106,7 @@ object Starter {
     fun create(ctx: Context, token: String, kind: Kind, name: String, step: (String) -> Unit): Created {
         val owner = GitHub.whoami(token)
         val repo = "$owner/$name"
-        step("看看 GitHub 上有没有同名仓库")
+        step("检查 GitHub 上是否存在同名仓库")
         val existing = GitHub.call(token, "GET", "/repos/$repo")
         if (existing.code in 200..299) {
             val marker = try { GitHub.call(token, "GET", "/repos/$repo/contents/fds.json").code in 200..299 } catch (e: Exception) { false }
@@ -143,7 +143,7 @@ object Starter {
             }
         }
         if (lastErr != null) throw lastErr
-        step("放进起步代码")
+        step("写入起步代码")
         copyStarter(ctx, kind, GitHub.dir(ctx, repo))
         step("提交到 GitHub")
         try {
@@ -151,7 +151,7 @@ object Starter {
         } catch (e: ToolException) {
             val m = e.message ?: ""
             if (kind == Kind.ANDROID && (m.contains("[404]") || m.contains("[403]")))
-                throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "提交被 GitHub 拒绝：令牌多半没勾 workflow。请重新生成令牌，勾上 repo 和 workflow 两项")
+                throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED, "提交被 GitHub 拒绝：令牌可能未勾选 workflow。请重新生成令牌，并勾选 repo 和 workflow")
             throw e
         }
         var url = ""
@@ -190,7 +190,7 @@ object Starter {
             return
         }
         if (r.code == 403) throw ToolException(app.fds.core.tool.ErrorCodes.EXECUTION_FAILED,
-            "令牌没有“删除仓库”的权限。点击“去开删除权限”，生成新令牌时勾上 repo、workflow、delete_repo 三项，粘贴后再删；或者直接换个名字")
+            "令牌没有删除仓库的权限。请点击“前往开启删除权限”，生成新令牌时勾选 repo、workflow、delete_repo，粘贴后再删除；也可以更换名称")
         GitHub.json(r)
     }
 

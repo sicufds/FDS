@@ -27,7 +27,7 @@ class WorkspaceRequestTool(private val context: Context, private val asker: (Str
     override val descriptor = ToolDescriptor(
         id = "workspace.request",
         version = 1,
-        name = "申请自己的工作区",
+        name = "申请独立工作区",
         description = "向用户申请一个只属于你的工作区（手机存储中的文件夹，用户看得到）。要处理的文件多或大、任务要做很久时先申请。" +
             "划好后 code.*、ws.import 等工作区工具都用这个文件夹，没有容量上限；工作区外的文件用 ws.import 复制进来再改，原件不动。" +
             "name 写工作区名（如 语料微调），reason 一句大白话说用途，size_mb 估一下要多少空间。",
@@ -55,7 +55,7 @@ class WorkspaceRequestTool(private val context: Context, private val asker: (Str
     override fun execute(arguments: JsonObject): JsonObject {
         val id = Workspaces.currentId()
         Workspaces.assigned(context, id)?.let { have ->
-            return buildJsonObject { put("workspace", have); put("note", "你已有自己的工作区了，直接用") }
+            return buildJsonObject { put("workspace", have); put("note", "已有独立工作区，请直接使用") }
         }
         if (!app.fds.tools.files.FsGuard.hasAllFilesPermission()) throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE,
             "要在手机存储里建工作区，需要先开「所有文件访问」：用 perm.request switches=files 请用户开启")
@@ -64,17 +64,17 @@ class WorkspaceRequestTool(private val context: Context, private val asker: (Str
         val mb = (arguments["size_mb"] as? JsonPrimitive)?.intOrNull ?: 0
         val free = try { app.fds.tools.files.FsGuard.root().usableSpace / (1024L * 1024) } catch (e: Exception) { -1L }
         val reason = s(arguments, "reason")
-        val q = app.fds.RemoteCaller.label() + " 想要一个自己的工作区：\n" + Workspaces.TOP + "/" + name +
+        val q = app.fds.RemoteCaller.label() + " 申请独立工作区：\n" + Workspaces.TOP + "/" + name +
             (if (reason.isNotEmpty()) "\n用途：$reason" else "") +
-            (if (mb > 0) "\n大概需要 $mb MB" else "") +
+            (if (mb > 0) "\n预计需要 $mb MB" else "") +
             (if (free >= 0) "（手机还剩 " + (free / 1024) + " GB）" else "") +
-            "\n它只在这个文件夹里写东西，别处的文件会先复制进来再改，原件不动。"
+            "\n仅在该文件夹中写入，其他位置的文件将先复制再修改，原文件不变。"
         val ans = asker(q, listOf("同意", "不同意")) ?: ""
         if (ans != "同意") return buildJsonObject {
             put("granted", false)
             put("note", "用户没同意（或没回答），继续用默认工作区，别再追问")
         }
-        if (!dir.isDirectory && !dir.mkdirs()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "建不了文件夹：" + dir.path)
+        if (!dir.isDirectory && !dir.mkdirs()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "无法新建文件夹：" + dir.path)
         Workspaces.assign(context, id, dir)
         return buildJsonObject {
             put("granted", true)

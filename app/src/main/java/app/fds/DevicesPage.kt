@@ -90,7 +90,7 @@ internal fun DevicesContent() {
                             if (reverse == null) said = "本机无法登记反向配对码，请检查中转连接或稍后重试"
                         }
                         Say("双向连接需两端均更新，稍后请再次核对数字。两个方向分别授权。")
-                    } else if (!returning) Say("如需双向，请先在本机开启「允许其他手机控制这台」，再重新配对。")
+                    } else if (!returning) Say("如需双向控制，请先在本机开启「允许其他手机控制本机」，再重新配对。")
                     Say(said)
                 } else {
                     Say("正在登记反向邀请…")
@@ -134,9 +134,9 @@ internal fun DevicesContent() {
             }
         }
     }
-    SkinSection("这台能控制的手机", "本机智能体可在另一台手机上执行任务。权限由对方手机判断，需要确认时在对方手机上弹窗。") {
+    SkinSection("本机可控制的手机", "本机智能体可在另一台手机上执行任务。权限由对方手机判断，需要确认时在对方手机上弹窗。") {
         SkinCard {
-            targets.forEachIndexed { n, r -> SkinItem(r.name, if (Devices.isConnected(r.id)) "已连上" else if (r.state.name == "COMMITTING") "已核对，等待首次连接" else "", "移除", n == 0) {
+            targets.forEachIndexed { n, r -> SkinItem(r.name, if (Devices.isConnected(r.id)) "已连接" else if (r.state.name == "COMMITTING") "已核对，等待首次连接" else "", "移除", n == 0) {
                 confirm.ask("移除「${r.name}」？", "本机将无法再控制该设备。对方手机上的记录需在其「我的设备」中撤销。") { Thread { Devices.remove(c, r.id) }.start() } } }
             if (targets.isNotEmpty()) SkinLine()
             if (!typing) SkinText("添加受控设备") { typing = true; said = ""; code = "" }
@@ -159,8 +159,8 @@ internal fun DevicesContent() {
         SkinCard {
             SkinSwitch("允许其他手机控制本机", if (on) PairingHost.state else "关闭时任何设备均无法连接", on, true) { v -> on = v; note = ""; Thread { Devices.allow(c, v) }.start() }
             if (on) {
-                controllers.forEach { r -> SkinItem(r.name, if (Devices.current?.connected(r.id) == true) "已连上" else if (r.state.name == "COMMITTING") "已核对，等待首次连接" else CageAccess.summary(c, Principals.deviceId(r.id)), "权限") { open = Principals.Principal(Principals.deviceId(r.id), r.name, true) } }
-                SkinLine(); SkinText("显示配对码") { note = ""; said = ""; val x = try { Devices.current?.offer() } catch (_: Exception) { null }; if (x == null) note = if (PairingHost.state != "已连上") "尚未连接中转站，请稍候再试" else "操作过于频繁，请在一分钟后重试" else offer = x }
+                controllers.forEach { r -> SkinItem(r.name, if (Devices.current?.connected(r.id) == true) "已连接" else if (r.state.name == "COMMITTING") "已核对，等待首次连接" else CageAccess.summary(c, Principals.deviceId(r.id)), "权限") { open = Principals.Principal(Principals.deviceId(r.id), r.name, true) } }
+                SkinLine(); SkinText("显示配对码") { note = ""; said = ""; val x = try { Devices.current?.offer() } catch (_: Exception) { null }; if (x == null) note = if (PairingHost.state != "已连接") "尚未连接中转站，请稍候再试" else "操作过于频繁，请在一分钟后重试" else offer = x }
             }
         }
         if (on) app.fds.relay.KeepRow()

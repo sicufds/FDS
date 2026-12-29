@@ -46,7 +46,7 @@ object WorkingGlow {
     @Volatile private var steps = 0
     @Volatile private var showing = false
 
-    private val idle = Runnable { finish("AI 停手了，手机交还给你") }
+    private val idle = Runnable { finish("AI 已停止操作，手机已恢复由您控制") }
     private val removeAll = Runnable { remove() }
 
     fun enabled(c: Context): Boolean = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getBoolean(KEY, true)
@@ -123,7 +123,7 @@ object WorkingGlow {
     }
 
     /** 任务结束时调用。 */
-    fun done(ok: Boolean = true) = finish(if (ok) "✓ AI 做完了，手机交还给你" else "AI 停下了，手机交还给你")
+    fun done(ok: Boolean = true) = finish(if (ok) "✓ AI 已完成操作，手机已恢复由您控制" else "AI 已停止操作，手机已恢复由您控制")
 
     private fun finish(text: String) {
         if (!showing) return

@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
  */
 internal class Frames(private val web: WebView) {
     /** parent = 外面那一层的框，空 = 直接嵌在网页里。hosts = 系统说的来源和它自己的网址，两个都要过规矩。 */
-    class Frame(val id: String, val hosts: Set<String>, val url: String, val round: Int, val reply: JavaScriptReplyProxy) { @Volatile var parent: Frame? = null; val host get() = hosts.firstOrNull() ?: "没有写网址的一块" }
+    class Frame(val id: String, val hosts: Set<String>, val url: String, val round: Int, val reply: JavaScriptReplyProxy) { @Volatile var parent: Frame? = null; val host get() = hosts.firstOrNull() ?: "未标明网址的内嵌内容" }
 
     private val known = ConcurrentHashMap<String, Frame>(); private val bases = ConcurrentHashMap<String, Int>(); private val mute = ConcurrentHashMap.newKeySet<String>()
     private val asks = ConcurrentHashMap<Int, (String?) -> Unit>(); private val count = java.util.concurrent.atomic.AtomicInteger(); private val lock = Object()
@@ -49,7 +49,7 @@ internal class Frames(private val web: WebView) {
     fun call(f: Frame, what: String, vararg args: JsonElement): JsonObject { val q = count.incrementAndGet(); val l = CountDownLatch(1); var out: String? = null; asks[q] = { out = it; l.countDown() }
         val m = buildJsonObject { put("q", q); put("f", what); put("a", JsonArray(args.toList())) }.toString()
         Browser.main.post { try { f.reply.postMessage(m) } catch (_: Exception) { l.countDown() } }
-        val ok = l.await(5, TimeUnit.SECONDS); asks.remove(q); return try { Json.parseToJsonElement(if (ok) out!! else "") as JsonObject } catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "嵌在网页中的那一块（${f.host}）刚换了，用 browser.read 重新读一次") } }
+        val ok = l.await(5, TimeUnit.SECONDS); asks.remove(q); return try { Json.parseToJsonElement(if (ok) out!! else "") as JsonObject } catch (_: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "内嵌内容（${f.host}）已变更，请用 browser.read 重新读取") } }
 
     companion object { const val STEP = 10_000 }
 }

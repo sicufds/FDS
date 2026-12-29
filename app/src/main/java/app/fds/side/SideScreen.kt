@@ -59,7 +59,7 @@ object SideScreen {
     @Synchronized fun open(c: Context, subject: String, name: String): Side {
         ctx = c.applicationContext; check(ctx, subject)
         sides[subject]?.let { return it }
-        if (sides.size >= 2) throw java.io.IOException("已有两块了，先关闭一块")
+        if (sides.size >= 2) throw java.io.IOException("独立屏幕已有两块，请先关闭一块")
         val m = DisplayMetrics(); @Suppress("DEPRECATION") ctx.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(m)
         val w = minOf(m.widthPixels, m.heightPixels); val h = maxOf(m.widthPixels, m.heightPixels); m.widthPixels = w; m.heightPixels = h
         val id = BuiltInShell.openScreen(w, h, m.densityDpi)
@@ -85,12 +85,12 @@ object SideScreen {
         if (!any && gone.isEmpty() || !onScreen(tool)) return null
         check(c, subject)
         // 这一步提交时屏幕还在、中途没了：先不算说过，等它下一次再来时说
-        return (if (current() != null) gone[subject] else gone.remove(subject))?.let { "$it。这一步没有做。要接着在自己的屏幕上做，重新用 display.own 打开；直接再做一次，动的就是用户的屏幕。" }
+        return (if (current() != null) gone[subject] else gone.remove(subject))?.let { "$it。本步骤未执行。如需继续使用独立屏幕，请用 display.own 重新打开；直接重试将操作用户的屏幕。" }
     }
     internal fun onScreen(tool: String) = tool.startsWith("screen.") && tool != "screen.wait" || tool in setOf("device.open_app", "device.open_url", "device.open_link", "user.help", "plan.run", "code.phone")
     /** 要用主屏幕、或者自己来回切应用的，不能在单独的屏幕上做。 */
     internal val MAIN_ONLY = setOf("ai_app.ask", "social.open", "social.post", "social.reply", "social.inbox", "dev.ship")
-    fun unfit(tool: String): String? = if (current() != null && tool in MAIN_ONLY) "这个工具只能在用户的屏幕上用。先用 display.own 关闭你自己的屏幕。" else null
+    fun unfit(tool: String): String? = if (current() != null && tool in MAIN_ONLY) "该工具只能在用户的屏幕上使用。请先用 display.own 关闭独立屏幕。" else null
 
     // ---- 看 ----
 
@@ -130,11 +130,11 @@ object SideScreen {
     internal fun launch(c: Context, i: Intent): Boolean {
         val side = here.get() ?: return false
         val pkg = i.component?.packageName ?: i.`package` ?: try { c.packageManager.resolveActivity(i, 0)?.activityInfo?.packageName?.takeIf { it != "android" } } catch (_: Exception) { null }
-        if (pkg == c.packageName) no("FDS 自己不能放到您的屏幕上")
-        if (pkg != null && userHas(pkg)) no("用户正开着「${app.fds.CageRuntime.appName(c, pkg)}」，不能从他眼前搬走。先做别的，或者关闭自己的屏幕，和他商量")
-        val cmd = command(side.id, i) ?: no("这一步只能在用户的屏幕上打开，您自己的屏幕上无法执行")
+        if (pkg == c.packageName) no("FDS 不能在独立屏幕上打开")
+        if (pkg != null && userHas(pkg)) no("用户正在使用「${app.fds.CageRuntime.appName(c, pkg)}」，不能移至独立屏幕。请先处理其他步骤，或关闭独立屏幕并与用户沟通")
+        val cmd = command(side.id, i) ?: no("本步骤只能在用户的屏幕上打开，独立屏幕不支持")
         val (code, out) = try { app.fds.tools.shizuku.ShizukuShell.run(cmd) } catch (e: Exception) { no(e.message ?: "高级权限未能执行") }
-        if (code != 0 || "Error" in out || "Exception" in out) no("未能在您自己的屏幕上打开：" + out.takeLast(200))
+        if (code != 0 || "Error" in out || "Exception" in out) no("未能在独立屏幕上打开：" + out.takeLast(200))
         BridgeForeground.invalidate(); return true
     }
     internal fun back(): Boolean = here.get()?.let { s -> try { app.fds.tools.shizuku.ShizukuShell.run("input -d ${s.id} keyevent 4").first == 0 } catch (_: Exception) { false } } ?: false

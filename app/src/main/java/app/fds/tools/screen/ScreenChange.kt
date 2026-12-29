@@ -150,15 +150,15 @@ object ScreenChange {
             // 滑动、返回之后只有数字变了（时间、倒计时在自己跳）：其实没动
             if (noChange != null && a.pkg == before.pkg && numbersOnly(new, gone)) {
                 out.put("screen_changed", false)
-                out.put("note", noChange + "（只有时间、计数这类数字自己在变）")
+                out.put("note", noChange + "（仅时间、计数等数字自动变化）")
                 return
             }
             if (new.isNotEmpty()) out.putJsonArray("appeared") { for (t in new) add(t) }
             if (gone.isNotEmpty()) out.putJsonArray("gone") { for (t in gone) add(t) }
-            if (new.isEmpty() && gone.isEmpty()) out.put("note", "界面有变化（顺序或数量变了），没有新文字。")
+            if (new.isEmpty() && gone.isEmpty()) out.put("note", "界面有变化（顺序或数量变化），没有新文字。")
         }
         if (!changed) out.put("note", when {
-            toasts.isNotEmpty() -> "界面没变，但弹出了提示（见 toast），按提示判断成未成功。"
+            toasts.isNotEmpty() -> "界面未变化，但弹出了提示（见 toast），请据此判断为未成功。"
             noChange != null -> noChange
             else -> "做完后界面文字没有变化：可能没点中、还在加载，或这个控件本来没反应（游戏/自绘界面看不出文字变化）。别当成已成功，也别原样重复：换个元素或位置、先滚动找，或 screen.wait_for 等一下。"
         })

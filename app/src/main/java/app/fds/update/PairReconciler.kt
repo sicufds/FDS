@@ -33,7 +33,7 @@ internal class PairReconciler(private val installer: InstallerPort, private val 
         val ids = p.getProperty("pending.sessions").orEmpty().split(',').mapNotNull { it.toIntOrNull() }
         if (status == "preparing") {
             // 从未提交：清掉记录的和未记录的全部自有会话，复查无残留才清待定
-            if (!PairTransaction.cleanup(installer, ids)) return "上次没装完的会话清理不掉，任务保持暂停"
+            if (!PairTransaction.cleanup(installer, ids)) return "上次未完成的安装会话无法清理，任务保持暂停"
             clearPending(p)
             return "上次安装未提交，已清理"
         }

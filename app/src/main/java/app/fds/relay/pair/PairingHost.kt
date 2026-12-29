@@ -17,7 +17,7 @@ object PairingHost {
     const val TEST_HOST = "fds-pair.anan2007102199.workers.dev"
     @Volatile private var transport: RelayV3Transport? = null
     private var launch: Any? = null
-    @Volatile var state = "没开"
+    @Volatile var state = "未开启"
         private set(v) { field = v; app.fds.relay.RelayService.refresh() }
 
     /** 外部 AI 能不能连进来。 */
@@ -61,7 +61,7 @@ object PairingHost {
                 val resource = origin + "/mcp-v3/" + DeviceTrustKey.deviceId()
                 val core = (app as app.fds.FdsApp).core.coordinator
                 val bridge = if (ai) PairingBridge.create(app, resource, VerifiedTools.onPhone(app, core)) else null
-                val t = RelayV3Transport(origin, bridge ?: RelayV3Transport.Reject, if (phones) Devices.host(app) else null, onState = { state = it; LinkKeeper.arm(app, it == "已连上") })
+                val t = RelayV3Transport(origin, bridge ?: RelayV3Transport.Reject, if (phones) Devices.host(app) else null, onState = { state = it; LinkKeeper.arm(app, it == "已连接") })
                 synchronized(this) {
                     // 启动途中被关掉（或关了又开）：这一条作废，不留没人管的连接
                     if (launch !== mine) return@Thread
@@ -95,7 +95,7 @@ object PairingHost {
         launch = null
         transport?.stop(); transport = null
         ExternalPairing.current = ExternalPairing.Off
-        state = "没开"
+        state = "未开启"
     }
 
     /** 收回配对时顺手清掉这个连接的「以后都允许」。 */

@@ -141,7 +141,7 @@ object Later {
         }
         if (item.tries >= 5) {
             cancel(c, id); notify(c, item, "未能恢复执行：" + why.take(60))
-            try { app.log.add("【回来接着做】没接上，放弃了（" + why.take(60) + "）：" + item.note) } catch (e: Exception) { }
+            try { app.log.add("【延时继续】未能恢复执行，已放弃（" + why.take(60) + "）：" + item.note) } catch (e: Exception) { }
         } else {
             val next = Item(item.id, System.currentTimeMillis() + 3 * 60_000L, item.note, item.goal, item.tries + 1, item.far)
             put(c, id, next); arm(c, next)

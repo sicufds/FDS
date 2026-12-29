@@ -45,7 +45,7 @@ internal object GitHub {
 
     fun token(ctx: Context): String {
         val t = try { KeyVault(ctx).load(SLOT) } catch (e: Exception) { null }
-        if (t.isNullOrBlank()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "尚未 GitHub 令牌：请用户到「我的 → 右上角齿轮 → 工具与扩展 → GitHub」粘贴令牌（不要自己编）")
+        if (t.isNullOrBlank()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "未配置 GitHub 令牌：请用户到「我的 → 右上角齿轮 → 工具与扩展 → GitHub」粘贴令牌（不要自行编造）")
         return t.trim()
     }
 
@@ -83,7 +83,7 @@ internal object GitHub {
             }
         }
         val m = last?.message ?: OFFLINE
-        throw ToolException(ErrorCodes.EXECUTION_FAILED, if (tries > 1) "$m（已自动重试 ${tries - 1} 次。国内连 GitHub 时好时坏：换个网络，比如 Wi-Fi 和流量切换一下，或者过一会儿再试）" else m)
+        throw ToolException(ErrorCodes.EXECUTION_FAILED, if (tries > 1) "$m（已自动重试 ${tries - 1} 次。当前网络连接 GitHub 不稳定，请切换网络或稍后重试）" else m)
     }
 
     private const val OFFLINE = "无法连接 GitHub"
@@ -191,22 +191,22 @@ internal object GitHub {
             } catch (e: ToolException) {
                 last = e
             } catch (e: Exception) {
-                last = ToolException(ErrorCodes.EXECUTION_FAILED, "下载断了：" + (e.message ?: e.javaClass.simpleName))
+                last = ToolException(ErrorCodes.EXECUTION_FAILED, "下载中断：" + (e.message ?: e.javaClass.simpleName))
             } finally {
                 c?.disconnect()
             }
         }
         to.delete()
         throw ToolException(ErrorCodes.EXECUTION_FAILED, (last?.message ?: "下载失败") +
-            "（已自动续传重试 5 次还是不行。国内连 GitHub 时好时坏：换个网络，比如 Wi-Fi 和流量切换一下，或者过一会儿再试）")
+            "（已自动续传重试 5 次，仍未成功。当前网络连接 GitHub 不稳定，请切换网络或稍后重试）")
     }
 
     fun explain(code: Int, text: String): String {
         val msg = try { (Json.parseToJsonElement(text).jsonObject["message"] as? JsonPrimitive)?.contentOrNull ?: "" } catch (e: Exception) { "" }
         val hint = when (code) {
             401 -> "令牌无效或过期，请用户重新生成并粘贴"
-            403 -> "令牌没有这个权限（经典令牌要勾 repo 和 workflow），或者请求太频繁"
-            404 -> "找不到：仓库名不对，或令牌没有这个仓库的权限"
+            403 -> "令牌权限不足（经典令牌需勾选 repo 和 workflow），或请求过于频繁"
+            404 -> "未找到：仓库名称错误，或令牌没有该仓库的权限"
             409 -> "仓库是空的或有冲突"
             422 -> "GitHub 拒绝了这个请求"
             else -> "GitHub 返回错误"
@@ -320,7 +320,7 @@ internal object GitHub {
     fun noMatch(names: List<String>, only: List<String>): String? {
         if (names.any { n -> only.any { n.startsWith(it.trim().trimStart('/')) } }) return null
         val top = names.map { if ('/' in it) it.substringBefore('/') + "/" else it }.distinct().sorted().take(40)
-        return "什么都没拉：仓库里没有以 " + only.joinToString("、") + " 开头的文件。仓库最上层有：" + top.joinToString("、") + "。only 写从仓库最上层开始的路径"
+        return "未拉取任何文件：仓库中没有以 " + only.joinToString("、") + " 开头的文件。仓库最上层有：" + top.joinToString("、") + "。only 写从仓库最上层开始的路径"
     }
 
     /** 拉取：zip 下载、解到 repos/<名字>/，记下每个文件的指纹。 */
@@ -383,7 +383,7 @@ internal object GitHub {
         val m = loadMeta(ctx, repo) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区里没有 $repo 的副本，先 gh.pull")
         val every = localChanges(ctx, m); val ch = every.only(only); val left = every.all - ch.all.toSet()
         if (every.all.isEmpty()) return buildJsonObject { put("ok", true); put("note", "未改动，不用提交") }
-        if (ch.all.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "only 一个改动都没对上，什么都没提交。现在的改动有：" + every.all.take(20).joinToString("、") + "。only 写从仓库最上层开始的文件或文件夹")
+        if (ch.all.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "only 未匹配到任何改动，未提交。当前改动：" + every.all.take(20).joinToString("、") + "。only 写从仓库最上层开始的文件或文件夹")
         var behind = emptyList<String>()
         val head = headSha(token, repo, m.branch)
         if (head != m.base) {
@@ -673,7 +673,7 @@ class GhArtifactTool(private val context: Context) : Tool {
         }
         val list = (GitHub.obj(GitHub.json(GitHub.call(t, "GET", "/repos/$repo/actions/runs/$id/artifacts")))["artifacts"] as? JsonArray)
             ?.mapNotNull { it as? JsonObject } ?: emptyList()
-        if (list.isEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "这次运行没有产物（可能 CI 没上传，或已过期）")
+        if (list.isEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "本次运行没有产物（可能未上传，或已过期）")
         val want = a(arguments, "name")?.trim().orEmpty()
         val art = if (want.isEmpty()) list.first() else list.singleOrNull { GitHub.str(it, "name") == want }
             ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "未找到唯一同名产物，请核对名称")

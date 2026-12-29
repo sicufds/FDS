@@ -62,8 +62,8 @@ internal object SecureComponent {
     fun label(s: State): String = when (s) {
         State.NOT_REQUIRED -> ""
         State.READY -> "安全执行组件已就绪"
-        State.MISSING -> "安全执行组件未就绪：尚未安装。依赖它的功能（跑脚本、整理文件预演等）暂时不可用，普通聊天不受影响。"
-        State.INVALID -> "安全执行组件未就绪：签名、版本或协议核对没通过。依赖它的功能已停用，请重新安装修复。"
+        State.MISSING -> "安全执行组件未就绪：尚未安装。依赖该组件的功能（运行脚本、文件整理预演等）暂不可用，对话功能不受影响。"
+        State.INVALID -> "安全执行组件未就绪：签名、版本或协议校验未通过。相关功能已停用，请重新安装。"
     }
 }
 
@@ -177,7 +177,7 @@ internal object PairUpdater {
         p.remove("sum"); p.setProperty("sum", sum(p))
         val tmp = File(dir(c), "state.tmp")
         FileOutputStream(tmp).use { out -> p.store(out, null); out.fd.sync() }
-        if (!tmp.renameTo(stateFile(c))) throw IllegalStateException("写不了更新记录")
+        if (!tmp.renameTo(stateFile(c))) throw IllegalStateException("无法写入更新记录")
     }
     private fun floorOf(p: Properties, ch: PairRelease.Channel): PairRelease.Floor? {
         val k = "floor." + ch.wire + "."
@@ -300,7 +300,7 @@ internal object PairUpdater {
         }.filter { it >= MIN_SEQUENCE }.maxOrNull() ?: return null
         val tag = BASE + prefix + seq + "/"
         val m = PairRelease.verify(fetch(c, tag + "pair.manifest", 4096), fetch(c, tag + "pair.sig", 1024),
-            fetch(c, tag + "pair.cer", 8192), pin, ch) ?: throw IllegalStateException("更新清单签名核对没通过，已拒绝")
+            fetch(c, tag + "pair.cer", 8192), pin, ch) ?: throw IllegalStateException("更新清单签名校验未通过，已拒绝")
         if (m.sequence != seq) throw IllegalStateException("更新清单序号不符，已拒绝")
         return try { checkAllowed(c, m); if (need(c, m.host) || need(c, m.worker)) m else null }
         catch (e: StateCorrupt) { throw e } catch (e: IllegalStateException) { null }
@@ -322,7 +322,7 @@ internal object PairUpdater {
             if (!need(c, a)) return null
             val f = File(d, a.packageName + ".apk")
             download(c, a, f, deadline)
-            if (!PairApkIdentity.verify(c, f, a, pin)) { f.delete(); throw IllegalStateException("安装包身份核对没通过：" + a.packageName) }
+            if (!PairApkIdentity.verify(c, f, a, pin)) { f.delete(); throw IllegalStateException("安装包身份校验未通过：" + a.packageName) }
             return f
         }
         try {
@@ -403,7 +403,7 @@ internal object PairUpdater {
             quiesce(c)
             checkAllowed(c,m)
             for ((a,f) in listOf(m.host to plan.hostFile,m.worker to plan.workerFile))
-                if (f != null && !PairApkIdentity.verify(c,f,a,pin)) error("安装包身份复核没通过：" + a.packageName)
+                if (f != null && !PairApkIdentity.verify(c,f,a,pin)) error("安装包身份复核未通过：" + a.packageName)
         } catch (e: Exception) {
             if (pending(c) == null && port.ownSessions().isEmpty()) UpgradeGate.open(c)
             throw e

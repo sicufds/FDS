@@ -553,7 +553,7 @@ class RequestCoordinator(
             synchronized(all) { stopEpoch++ }
             val list = synchronized(all) { all.toList() }
             for (c in list) try { c.cancelAll() } catch (e: Throwable) { }
-            app.fds.side.SideScreen.closeAll("用户按了停止，你自己的屏幕已关了")
+            app.fds.side.SideScreen.closeAll("用户已停止任务，独立屏幕已关闭")
         }
     }
 
@@ -688,7 +688,7 @@ class RequestCoordinator(
             } finally { app.fds.update.UpgradeGate.exit() }
         } } } } catch (e: java.util.concurrent.RejectedExecutionException) {
             if (claim.compareAndSet(false, true)) app.fds.update.UpgradeGate.exit()
-            return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.EXECUTION_FAILED, "同时在跑的工具过多，请稍后重试"))
+            return finish(call, ToolResult.Failure(call.requestId, ErrorCodes.EXECUTION_FAILED, "同时运行的工具过多，请稍后重试"))
         }
         runningLane[call.requestId] = lane(); running[call.requestId] = future
         if (cancelEpoch != epoch) future.cancel(true)

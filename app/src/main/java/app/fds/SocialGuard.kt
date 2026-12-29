@@ -40,7 +40,7 @@ object SocialGuard {
 
     private val TAPS = setOf("screen.tap", "screen.tap_point", "screen.tap_keys", "screen.long_press")
 
-    const val WHY = "这是用户自己的社交账号：发送、发布、点赞、关注、转发、加好友这类按钮必须由用户自己按，FDS 已拦下。" +
+    const val WHY = "这是用户本人的社交账号：发送、发布、点赞、关注、转发、加好友等按钮必须由用户本人点击，FDS 已拦截。" +
         "不要换办法再点；告诉用户内容已写好在哪里，请他看一眼再自己按。"
 
     fun isSocial(pkg: String?): Boolean = pkg != null && pkg.isNotEmpty() && (known(pkg) || categorySocial(pkg))

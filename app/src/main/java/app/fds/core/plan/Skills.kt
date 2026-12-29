@@ -48,17 +48,17 @@ object Skills {
         val match = str(spec, "match")
         if (match.isEmpty() || match.length > 400) return "匹配规则为空或过长"
         if (Regex("[+*}]\\)[+*{]").containsMatchIn(match) || match.count { it == '{' } > 4) return "匹配规则里有嵌套重复，可能卡死"
-        val p = try { Pattern.compile(match) } catch (e: Exception) { return "匹配规则写错了" }
+        val p = try { Pattern.compile(match) } catch (e: Exception) { return "匹配规则格式错误" }
         val names = slotNames(match)
         val slots = slotsOf(spec)
-        if (names.toSet() != slots.keys) return "匹配规则中的槽位和 slots 对不上"
+        if (names.toSet() != slots.keys) return "匹配规则中的槽位与 slots 不一致"
         if (slots.values.any { it !in SLOT_TYPES }) return "槽位类型只能是 int/number/word/text"
-        if (extract(p, names, slots, original) == null) return "匹配规则匹配不了用户原话"
+        if (extract(p, names, slots, original) == null) return "匹配规则无法匹配用户原话"
         val pos = list(spec, "pos")
         val neg = list(spec, "neg")
         if (pos.isEmpty() || neg.isEmpty()) return "要给至少一个正例和一个反例"
-        if (pos.any { extract(p, names, slots, it) == null }) return "有正例匹配不上"
-        if (neg.any { p.matcher(it).find() }) return "有反例也被匹配上了（规则太宽）"
+        if (pos.any { extract(p, names, slots, it) == null }) return "存在未匹配的正例"
+        if (neg.any { p.matcher(it).find() }) return "存在被匹配的反例（规则过宽）"
         val steps = spec["steps"] as? JsonArray ?: return "没有 steps"
         if (steps.isEmpty() || steps.size > 30) return "步骤数不对"
         if (!allSafe(steps)) return "技能里只能有看和点的步骤（不能 call）"

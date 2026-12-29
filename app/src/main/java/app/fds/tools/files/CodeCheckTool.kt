@@ -91,7 +91,7 @@ object FormatCheck {
             val k = close.indexOf(c)
             if (k >= 0) {
                 if (st.isEmpty()) err.add("第 $no 行：多了一个 $c")
-                else { val (p, pl) = st.removeAt(st.size - 1); if (open.indexOf(p) != k) err.add("第 $no 行：$c 和第 $pl 行的 $p 对不上") }
+                else { val (p, pl) = st.removeAt(st.size - 1); if (open.indexOf(p) != k) err.add("第 $no 行：$c 与第 $pl 行的 $p 不匹配") }
             }
             i++
         }
@@ -110,7 +110,7 @@ object FormatCheck {
                 warn.add("第 ${i + 1} 行：可能漏了冒号 :：" + l.trim().take(40))
         }
         if (tabs && spaces) warn.add("缩进里 Tab 和空格混用，Python 很可能报错，统一用 4 个空格")
-        warn.add("这是快速检查；要确认能跑，再用 code.exec 运行一次")
+        warn.add("这是快速检查；如需确认可运行，请用 code.exec 运行")
     }
 
     private val VOID = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr", "!doctype", "p", "li", "option", "td", "tr", "th")
@@ -135,7 +135,7 @@ object FormatCheck {
             }
         }
         for (u in st.takeLast(5)) err.add("第 ${u.second} 行：<${u.first}> 没有关上")
-        if (!text0.contains("<meta charset", true) && text0.contains("<html", true)) warn.add("没写 <meta charset=\"utf-8\">，中文可能乱码")
+        if (!text0.contains("<meta charset", true) && text0.contains("<html", true)) warn.add("缺少 <meta charset=\"utf-8\">，中文可能乱码")
     }
 
     private fun lineOf(text: String, offset: Int): Int = text.take(offset.coerceIn(0, text.length)).count { it == '\n' } + 1
@@ -197,7 +197,7 @@ object FormatCheck {
             if (inBlock) { if (quotes % 2 == 1) inBlock = false; continue }
             if (line.isEmpty() || line.startsWith("#") || line.startsWith(";")) continue
             if (line.startsWith("[")) {
-                if (!Regex("""^\[[^\[\]]+]$""").matches(line)) { err.add("第 $no 行：段名格式不对（方括号没配对或多了东西）：" + line.take(40)); continue }
+                if (!Regex("""^\[[^\[\]]+]$""").matches(line)) { err.add("第 $no 行：段名格式错误（方括号未配对或有多余内容）：" + line.take(40)); continue }
                 section = line.substring(1, line.length - 1).trim()
                 if (!sections.add(section)) warn.add("第 $no 行：段 [$section] 重复出现，确认是不是故意的")
                 keys = HashSet()
@@ -210,13 +210,13 @@ object FormatCheck {
             val key = line.substring(0, eq).trim()
             if (key.isEmpty()) { err.add("第 $no 行：键名是空的"); continue }
             if (key.any { it.isWhitespace() }) warn.add("第 $no 行：键名里有空格：" + key.take(30))
-            if (!keys.add(key)) warn.add("第 $no 行：同一段里键 $key 重复了")
+            if (!keys.add(key)) warn.add("第 $no 行：同一段中键 $key 重复")
             known(key)
             if (quotes % 2 == 1) { inBlock = true; blockStart = no }
         }
         if (inBlock) err.add("从第 $blockStart 行开始的 \"\"\" 多行内容没有结束")
         if (low != null && unknown.isNotEmpty()) {
-            warn.add("规范卡里没有出现这些名字，可能写错或编造了，请逐个核对：" + unknown.take(20).joinToString("、"))
+            warn.add("规范卡中未出现以下名称，可能有误，请逐个核对：" + unknown.take(20).joinToString("、"))
         }
     }
 }
@@ -248,11 +248,11 @@ class CodeCheckTool(private val context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val f = CodeWorkspace.resolve(context, a(arguments, "path").orEmpty())
         if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, CodeWorkspace.missing(CodeWorkspace.root(context), a(arguments, "path").orEmpty()))
-        if (f.length() > 3_000_000) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件过大，没法检查")
+        if (f.length() > 3_000_000) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件过大，无法检查")
         val text = f.readText()
         val specName = a(arguments, "spec")?.trim().orEmpty()
         val spec = if (specName.isEmpty()) null else SpecCards.text(context, specName)
-            ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有叫 $specName 的规范卡，先用 spec.list 看看")
+            ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有名为 $specName 的规范卡，请先用 spec.list 查看")
         val kind = a(arguments, "kind") ?: FormatCheck.detect(f.name, text)
         if (kind in setOf("py", "js", "html", "css") && !app.fds.ExtPacks.installed(context, "check"))
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "尚未装「代码检查包」：告诉用户去「我的 → 右上角齿轮 → 工具与扩展 → 编程环境与开发模式」里装一下；现在先用 code.exec 运行检查")

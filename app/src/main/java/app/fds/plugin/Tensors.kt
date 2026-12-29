@@ -23,9 +23,9 @@ internal object Tensors {
     /** 画面缩放到模型要的大小，再排成模型要的顺序：看形状里哪一维是 1、3 或 4，就知道颜色排在前面还是后面。 */
     fun picture(f: Frame, s: Spec, o: Look): TensorIn {
         val d = s.shape; val at = d.size - 3
-        require(at in 0..1) { "输入「${s.name}」的形状是 ${d.toList()}，不是一张图。请自己准备数字" }
+        require(at in 0..1) { "输入「${s.name}」的形状为 ${d.toList()}，不是图像。请自行准备数据" }
         val first = d[at] == 3L || d[at] == 4L || (d[at] == 1L && d[at + 2] !in 3L..4L); val c = (if (first) d[at] else d[at + 2]).toInt()
-        require(c in setOf(1, 3, 4)) { "看不出「${s.name}」的颜色排在哪一维，形状是 ${d.toList()}。请自己准备数字" }
+        require(c in setOf(1, 3, 4)) { "无法判断「${s.name}」的颜色所在维度，形状为 ${d.toList()}。请自行准备数据" }
         val a = o.area; val fh = d[if (first) at + 1 else at].toInt(); val fw = d[if (first) at + 2 else at + 1].toInt()
         val w = if (fw > 0) fw else if (o.width > 0) o.width else a?.let { ((it.right - it.left) / f.scale).toInt() } ?: f.w
         val h = if (fh > 0) fh else if (o.height > 0) o.height else a?.let { ((it.bottom - it.top) / f.scale).toInt() } ?: f.h
@@ -43,7 +43,7 @@ internal object Tensors {
                 "float16" -> { val t = b.asShortBuffer(); { i, v -> t.put(half(table[i][v])) } }
                 "uint8" -> { _, v -> b.put(v.toByte()) }
                 "int8" -> { _, v -> b.put((v - 128).toByte()) }
-                else -> throw IllegalArgumentException("「${s.name}」要的是 ${s.type}，画面不能直接变成它。请自己准备数字")
+                else -> throw IllegalArgumentException("「${s.name}」需要 ${s.type}，画面无法直接转换。请自行准备数据")
             }
             if (first) for (i in 0 until c) for (p in px) put(i, part(p, i)) else for (p in px) for (i in 0 until c) put(i, part(p, i))
         }

@@ -79,7 +79,7 @@ fun failureHelp(answer: String, stuck: String?): Triple<String, String, Boolean>
     return when {
         a.startsWith("任务跑了太久") -> Triple("任务超时，已自动停止。" + where, "可点击「更换方法重试」，或将任务拆分后执行。", false)
         a.startsWith("已达到最大步数") -> Triple("已达步数上限，任务未完成。" + where, "点击「更换方法重试」，AI 将获知上次的中断位置并改用其他方式。", false)
-        a == "（AI 没有返回内容）" -> Triple("AI 未返回内容。", "模型可能不稳定，请重试，或在「模型」页更换模型。", true)
+        a == "（AI 未返回内容）" -> Triple("AI 未返回内容。", "模型可能不稳定，请重试，或在「模型」页更换模型。", true)
         else -> null
     }
 }

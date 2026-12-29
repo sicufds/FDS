@@ -19,7 +19,7 @@ internal class PluginSandbox private constructor(private val lease: JsBox.Lease)
     override fun close() = lease.close()
 
     companion object {
-        const val TOO_OLD = "手机的「Android System WebView」版本太旧，跑不了插件。请在应用商店更新它，重试。"
+        const val TOO_OLD = "「Android System WebView」版本过低，无法运行插件。请在应用商店更新后重试。"
 
         /** 打不开就抛出异常，message 可以直接给用户看。 */
         fun open(c: Context): PluginSandbox {

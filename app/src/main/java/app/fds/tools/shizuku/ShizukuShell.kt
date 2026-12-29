@@ -65,9 +65,9 @@ object ShizukuShell {
                 process.destroy()
                 return false to "等待超时：没有在 30 秒内点击“允许”"
             }
-            if (process.waitFor() == 0 && "uid=0" in out) true to "Root 可用 ✓" else false to "没有拿到 Root 权限（被拒绝，或手机没有 root）"
+            if (process.waitFor() == 0 && "uid=0" in out) true to "Root 可用 ✓" else false to "未取得 Root 权限（被拒绝，或手机未 root）"
         } catch (e: Exception) {
-            false to "本机没有 Root（找不到 su）"
+            false to "本机没有 Root（未找到 su）"
         }
     }
 

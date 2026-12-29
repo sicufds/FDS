@@ -38,12 +38,12 @@ object CloudAccount {
 
     /** 纯逻辑：服务器返回的错误用人话说。 */
     fun explain(r: Reply?): String {
-        if (r == null || r.status == 0) return "无法连接账号服务：可能是网络问题，或者服务尚未上线。请稍后重试。"
+        if (r == null || r.status == 0) return "无法连接账号服务，可能是网络问题或服务尚未上线。请稍后重试。"
         val code = r.json?.optString("error") ?: ""
         return when {
-            r.status == 429 || code == "rate_limited" -> "这个网络一小时内注册过多次了，过一会儿再试。"
-            code == "not_human" -> "人机验证没通过，重试。"
-            r.status == 401 -> "恢复码不对，或这个账号已注销了。"
+            r.status == 429 || code == "rate_limited" -> "当前网络一小时内注册次数过多，请稍后重试。"
+            code == "not_human" -> "人机验证未通过，请重试。"
+            r.status == 401 -> "恢复码错误，或该账号已注销。"
             r.status == 404 && code == "verify_not_configured" -> "账号服务的人机验证尚未配好。"
             r.status >= 500 -> "账号服务出了点问题（" + r.status + "），请稍后重试。"
             else -> "未成功（" + r.status + (if (code.isNotEmpty()) " " + code else "") + "）。"
@@ -113,7 +113,7 @@ object CloudAccount {
         val id = j?.optString("user_id") ?: ""
         if (r.status == 201 && valid(code) && id.isNotEmpty()) {
             remember(c, code, id)
-            return pretty(code) to "注册好了"
+            return pretty(code) to "注册完成"
         }
         return null to explain(r)
     }

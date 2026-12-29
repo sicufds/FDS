@@ -235,7 +235,7 @@ class TypeTextTool : Tool {
             put("verified", false)
             put("method", "paste")
             put("package", pkg)
-            put("note", "已用粘贴输入，无法确认是否成功，请再看一眼屏幕")
+            put("note", "已用粘贴方式输入，无法确认是否成功，请重新读取屏幕")
         }
     }
 

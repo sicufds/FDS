@@ -68,7 +68,7 @@ class FdsTaskTool(context: Context) : Tool {
             }
             FdsTasks.jobs[id] = FdsTasks.Job(completed, clear = NotificationDelivery.delivered.get() == seen)
         }
-        if (!ok) { FdsTasks.jobs.remove(id); throw ToolException(ErrorCodes.EXECUTION_FAILED, "未能开始（AI 正忙或没配好）") }
+        if (!ok) { FdsTasks.jobs.remove(id); throw ToolException(ErrorCodes.EXECUTION_FAILED, "未能开始（AI 正在执行其他任务，或尚未配置）") }
         return buildJsonObject { put("job", id); put("status", "running"); put("next", "用 fds.task_result {job:\"$id\"} 取结果") }
     }
 }

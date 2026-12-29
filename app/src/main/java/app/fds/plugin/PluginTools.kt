@@ -40,7 +40,7 @@ internal object PluginTools {
     private class Bad(message: String) : Exception(message)
 
     fun parse(json: String, code: String): Menu {
-        val o = try { Json.parseToJsonElement(json) as JsonObject } catch (_: Exception) { return Menu(emptyList(), "无法读取它声明了哪些工具") }
+        val o = try { Json.parseToJsonElement(json) as JsonObject } catch (_: Exception) { return Menu(emptyList(), "无法读取其声明的工具") }
         fun s(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val tools = try { (o["tools"] as? JsonArray).orEmpty().map { spec(it as JsonObject) } } catch (e: Bad) { return Menu(emptyList(), e.message.orEmpty()) }
         if (tools.size > MAX) return Menu(emptyList(), "一个插件最多 $MAX 个工具")
@@ -53,7 +53,7 @@ internal object PluginTools {
     private fun spec(o: JsonObject): Spec {
         fun s(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
         val name = s("name"); if (!NAME.matches(name)) throw Bad("工具名「${name.take(40)}」不能用：只能是小写英文字母、数字和下划线，2 到 40 个字，比如 find_package")
-        val about = s("about"); if (about.isEmpty()) throw Bad("工具 $name 没有写 about。用一句话说明它做什么、什么时候用，AI 才会用它")
+        val about = s("about"); if (about.isEmpty()) throw Bad("工具 $name 缺少 about。请用一句话说明其用途和使用时机，供 AI 判断")
         val args = o["args"] as? JsonObject ?: throw Bad("工具 $name 的 args 要写成 { 名字: \"说明\" }")
         if (args.size > MAX_ARGS) throw Bad("工具 $name 的参数过多，最多 $MAX_ARGS 个")
         val need = ArrayList<String>(); val props = LinkedHashMap<String, JsonElement>()
@@ -75,7 +75,7 @@ internal object PluginTools {
         val props = s.schema["properties"] as JsonObject; val need = (s.schema["required"] as JsonArray).map { (it as JsonPrimitive).content }
         need.firstOrNull { args[it] == null || args[it] is JsonNull }?.let { return "少了参数 $it。它要：${props.keys.joinToString("、")}" }
         for ((k, v) in args) {
-            val p = props[k] as? JsonObject ?: return "没有 $k 这个参数。它只要：${props.keys.joinToString("、").ifEmpty { "什么都不用" }}"
+            val p = props[k] as? JsonObject ?: return "没有 $k 参数。可用参数：${props.keys.joinToString("、").ifEmpty { "什么都不用" }}"
             if (v is JsonNull) continue
             val t = (p["type"] as JsonPrimitive).content; val x = v as? JsonPrimitive
             val ok = when (t) { "string" -> x?.isString == true; "number" -> x != null && !x.isString && x.doubleOrNull != null; "integer" -> x != null && !x.isString && x.longOrNull != null
@@ -97,7 +97,7 @@ internal object PluginTools {
 
     /** 只能在后台线程调用。 */
     fun of(c: Context, p: Plugins.Plugin): Menu {
-        val code = try { Plugins.code(c, p.id) } catch (_: Exception) { return Menu(emptyList(), "插件已不在了") }
+        val code = try { Plugins.code(c, p.id) } catch (_: Exception) { return Menu(emptyList(), "插件已不存在") }
         val m = ContentArchive.digest(code.toByteArray()); seen[p.id]?.takeIf { it.first == m }?.let { return it.second }
         val got = read(c, code)
         // 手机一时开不了环境不算数，下次再读
@@ -113,5 +113,5 @@ internal object PluginTools {
         return try { PluginSession.menu(e, PluginSandbox.boot(c), code) } finally { stop.cancel(false) }
     }
     fun forget(id: String) { seen.remove(id) }
-    const val BUSY = "现在开不了运行环境，过一会儿再试"
+    const val BUSY = "暂时无法启动运行环境，请稍后重试"
 }

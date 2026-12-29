@@ -23,8 +23,8 @@ internal class Npk private constructor(private val f: Src, val count: Int, val f
         /** 处理不了的原因；空 = 能读。 */
         val problem: String? get() = when {
             lock != 0 -> "内容加密了（方式 $lock），不解密"
-            zip !in ZIPS -> "没见过的压缩方式（$zip）"
-            zip == 3 && !TextureCodec.ready -> "Zstandard 压缩，这个安装包没有带解压组件"
+            zip !in ZIPS -> "不支持的压缩方式（$zip）"
+            zip == 3 && !TextureCodec.ready -> "Zstandard 压缩，当前安装包未包含解压组件"
             size > MAX_ENTRY || stored > MAX_ENTRY -> "单个资源超过 ${MAX_ENTRY / 1048576} MB"
             else -> null
         }
@@ -89,7 +89,7 @@ internal class Npk private constructor(private val f: Src, val count: Int, val f
     fun rebuild(out: File, changes: Map<Int, ByteArray>, keepSums: Boolean, stop: () -> Boolean = { false }): Done {
         for ((id, d) in changes) {
             val e = entries.getOrNull(id) ?: throw Broken("包里没有第 $id 个资源")
-            e.problem?.let { throw Unsupported("第 $id 个资源换不了：$it") }
+            e.problem?.let { throw Unsupported("第 $id 个资源无法替换：$it") }
             if (d.isEmpty() || d.size > MAX_ENTRY) throw Broken("第 $id 个资源的新内容是空的或过大")
         }
         val (zs, rs) = sums()
@@ -117,7 +117,7 @@ internal class Npk private constructor(private val f: Src, val count: Int, val f
                     fresh[id] = Entry(id, e.sign, pos, z.size.toLong(), raw.size.toLong(), zs?.of(z, raw) ?: e.storedSum, rs?.of(z, raw) ?: e.rawSum, e.zip, 0, e.name)
                 }
                 val index = if (indexLast) end else indexAt
-                if (maxOf(end, index + indexLen) > 0xFFFFFFFFL) throw Unsupported("新包会超过 4 GB，这种格式放不下")
+                if (maxOf(end, index + indexLen) > 0xFFFFFFFFL) throw Unsupported("新包将超过 4 GB，超出该格式上限")
                 val b = ByteBuffer.allocate(indexLen.toInt()).order(ByteOrder.LITTLE_ENDIAN)
                 for (old in entries) { val e = fresh[old.id] ?: old
                     if (width == 32) b.putLong(e.sign) else b.putInt(e.sign.toInt())
@@ -127,22 +127,22 @@ internal class Npk private constructor(private val f: Src, val count: Int, val f
                 w.fd.sync()
             }
             val n = verify(tmp, changes, stop)
-            if (out.exists() || !tmp.renameTo(out)) throw Broken("写不到 ${out.name}")
+            if (out.exists() || !tmp.renameTo(out)) throw Broken("无法写入 ${out.name}")
             return Done(out.length(), moved, zs, rs, n)
         } finally { tmp.delete() }
     }
 
     /** 重新打开写好的包，逐个核对：没换的一字不差，换了的解出来就是新内容。 */
     private fun verify(made: File, changes: Map<Int, ByteArray>, stop: () -> Boolean): Int = open(made).use { n ->
-        if (n.count != count || n.width != width || !n.tail.contentEquals(tail)) throw Broken("新包的目录和原包对不上")
+        if (n.count != count || n.width != width || !n.tail.contentEquals(tail)) throw Broken("新包的目录与原包不一致")
         for (e in entries) {
             if (stop()) throw InterruptedException("已停止")
             val m = n.entries[e.id]; val new = changes[e.id]
-            if (m.sign != e.sign || m.zip != e.zip || m.lock != e.lock || m.name != e.name) throw Broken("第 ${e.id} 个资源的目录信息变了")
+            if (m.sign != e.sign || m.zip != e.zip || m.lock != e.lock || m.name != e.name) throw Broken("第 ${e.id} 个资源的目录信息已变更")
             if (new != null) { if (!n.data(m).contentEquals(new)) throw Broken("第 ${e.id} 个资源写进去以后读出来不一样") }
             else {
-                if (m.stored != e.stored || m.size != e.size || m.storedSum != e.storedSum || m.rawSum != e.rawSum) throw Broken("第 ${e.id} 个资源没有要换，却变了")
-                var at = 0L; while (at < e.stored) { val k = minOf(1L shl 20, e.stored - at).toInt(); if (!read(e.offset + at, k).contentEquals(n.read(m.offset + at, k))) throw Broken("第 ${e.id} 个资源没有要换，却变了"); at += k }
+                if (m.stored != e.stored || m.size != e.size || m.storedSum != e.storedSum || m.rawSum != e.rawSum) throw Broken("第 ${e.id} 个资源不在替换范围内，但内容已变更")
+                var at = 0L; while (at < e.stored) { val k = minOf(1L shl 20, e.stored - at).toInt(); if (!read(e.offset + at, k).contentEquals(n.read(m.offset + at, k))) throw Broken("第 ${e.id} 个资源不在替换范围内，但内容已变更"); at += k }
             }
         }
         entries.size
@@ -157,11 +157,11 @@ internal class Npk private constructor(private val f: Src, val count: Int, val f
             fun starts(s: String) = head.size >= s.length && s.indices.all { head[it] == s[it].code.toByte() }
             return when {
                 starts("NXPK") -> null
-                starts("EXPK") -> "这是 EXPK 资源包：整个目录都加密了，不支持，也不解密。"
+                starts("EXPK") -> "这是 EXPK 资源包，整个目录已加密，不支持，也不解密。"
                 starts("NeoplePack_Bill") -> "这是 NeoplePack 资源包（也叫 .npk，但是另一种格式，里面是 IMG 图集），暂时不支持。"
                 starts("PK") -> "这是普通的 zip 压缩包，不是资源包。用 file.inspect 看，资源包在里面就写 inner。"
                 starts("UnityFS") -> "这是 Unity 资源包，不支持。"
-                else -> "开头不是 NXPK（是 " + head.take(4).joinToString(" ") { "%02X".format(it) } + "），无法识别这个资源包。可能是整包加密，或者不是资源包。"
+                else -> "开头不是 NXPK（是 " + head.take(4).joinToString(" ") { "%02X".format(it) } + "），无法识别该资源包。可能已整包加密，或不是资源包。"
             }
         }
 
@@ -171,15 +171,15 @@ internal class Npk private constructor(private val f: Src, val count: Int, val f
             try {
                 val total = f.length(); val h = ByteArray(minOf(24L, total).toInt()); f.readFully(h)
                 refuse(h)?.let { throw Unsupported(it) }
-                if (h.size < 24) throw Broken("文件太短，不完整")
+                if (h.size < 24) throw Broken("文件过短，不完整")
                 val b = ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN); b.position(4)
                 val count = b.int; val fields = IntArray(3) { b.int }; val at = b.int.toLong() and 0xFFFFFFFFL
                 if (count !in 0..2_000_000) throw Broken("目录里写着 ${count.toLong() and 0xFFFFFFFFL} 个文件，不合理")
-                if (at < 24 || at > total) throw Broken("目录位置（$at）在文件外面，文件可能没下载完")
+                if (at < 24 || at > total) throw Broken("目录位置（$at）超出文件范围，文件可能未下载完整")
                 val rest = ByteArray(minOf(total - at, count * 32L + 64L * 1048576).toInt()); f.seek(at); f.readFully(rest)
                 // 两种宽度都按目录实际内容核对，不靠版本字段猜
                 val width = listOf(28, 32).firstOrNull { w -> count * w <= rest.size && fits(rest, w, count, total) }
-                    ?: throw Unsupported(if (count * 28L > rest.size) "目录不完整，文件可能没下载完" else "目录内容对不上已知的两种结构，可能加密了（模式字段：" + fields.joinToString("、") + "）")
+                    ?: throw Unsupported(if (count * 28L > rest.size) "目录不完整，文件可能未下载完整" else "目录内容不符合已知的两种结构，可能已加密（模式字段：" + fields.joinToString("、") + "）")
                 val used = count * width; val tail = rest.copyOfRange(used, rest.size)
                 val names = names(tail, count)
                 val r = ByteBuffer.wrap(rest).order(ByteOrder.LITTLE_ENDIAN); fun u() = r.int.toLong() and 0xFFFFFFFFL
@@ -220,7 +220,7 @@ internal class Npk private constructor(private val f: Src, val count: Int, val f
                 if (n == size) o else o.copyOf(n) } finally { i.end() } }
             2 -> Lz4.unpack(src, size, partial)
             3 -> TextureCodec.unzstd(src, if (partial) size else size + 1)
-            else -> throw Unsupported("没见过的压缩方式（$zip）")
+            else -> throw Unsupported("不支持的压缩方式（$zip）")
         }
 
         fun pack(zip: Int, raw: ByteArray): ByteArray = when (zip) {
@@ -228,7 +228,7 @@ internal class Npk private constructor(private val f: Src, val count: Int, val f
             1 -> { val d = Deflater(9); try { d.setInput(raw); d.finish(); val o = java.io.ByteArrayOutputStream(raw.size / 2 + 64); val b = ByteArray(65536); while (!d.finished()) o.write(b, 0, d.deflate(b)); o.toByteArray() } finally { d.end() } }
             2 -> Lz4.pack(raw)
             3 -> TextureCodec.zstd(raw)
-            else -> throw Unsupported("没见过的压缩方式（$zip）")
+            else -> throw Unsupported("不支持的压缩方式（$zip）")
         }
 
         private fun crc(b: ByteArray) = CRC32().apply { update(b) }.value.toInt()

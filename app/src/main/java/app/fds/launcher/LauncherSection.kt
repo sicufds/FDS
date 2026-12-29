@@ -53,7 +53,7 @@ internal fun LauncherSection() {
                 FlowRow { TextButton(onClick = { go(LauncherService.PAIR) }) { Text("重新配对") }; Forget { said = it } }
             }
             BuiltInShell.State.READY -> {
-                Text("当前状态：✓ 正在运行"); Text("手机重启或 FDS 更新后需重新启动。\n开启下方「允许 AI 使用高级权限」后，AI 可使用独立屏幕执行任务，不占用您的屏幕：对 AI 说「在你自己的屏幕上做」。", style = small, color = dim)
+                Text("当前状态：✓ 正在运行"); Text("手机重启或 FDS 更新后需重新启动。\n开启下方「允许 AI 使用高级权限」后，AI 可使用独立屏幕执行任务，不占用您的屏幕。使用时向 AI 说明「在独立屏幕上执行」。", style = small, color = dim)
                 FlowRow { TextButton(onClick = { Thread { BuiltInShell.stop() }.start() }) { Text("停止") }; Forget { said = it } }
             }
         }

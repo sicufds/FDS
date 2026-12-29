@@ -61,7 +61,7 @@ internal object VisionBatch {
     private fun key(e: JsonElement?): String = (e as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf { KEY.matches(it) } ?: arg("key 要写 1 到 32 个字母、数字、_ 或 -")
 
     fun jobs(e: JsonElement?, bounds: Frame.Area, templates: Map<String, Template>): List<Job> {
-        val l = e as? JsonArray ?: arg("要算什么？写成清单"); if (l.isEmpty()) arg("清单是空的"); if (l.size > JOBS) limit("一批最多 $JOBS 项")
+        val l = e as? JsonArray ?: arg("请以清单形式写明计算内容"); if (l.isEmpty()) arg("清单是空的"); if (l.size > JOBS) limit("一批最多 $JOBS 项")
         val out = ArrayList<Job>(l.size); val seen = HashSet<String>(); var samples = 0L; var work = 0L; var finds = 0
         for (x in l) {
             val o = x as? JsonObject ?: arg("每一项写成 {key, op, …}"); val key = key(o["key"]); if (!seen.add(key)) arg("key「$key」写了两次"); val who = "「$key」"
@@ -80,8 +80,8 @@ internal object VisionBatch {
             out.add(when (op) {
                 "ratio" -> Ratio(key, area, w, h, rgb("low"), rgb("high"))
                 "columns" -> Columns(key, area, w, h, o.int(who, "threshold", 0..255))
-                else -> { val names = (o["templates"] as? JsonArray)?.map { key(it) } ?: arg("$who 的 templates 写成模板名字的清单"); if (names.isEmpty()) arg("$who 没有写用哪个模板"); if (names.size > PER_NCC) limit("$who 最多用 $PER_NCC 个模板")
-                    Ncc(key, area, w, h, names.map { n -> val t = templates[n] ?: arg("$who 要的模板「$n」没有登记过"); if (t.w > w || t.h > h) arg("模板「$n」比 $who 的网格大")
+                else -> { val names = (o["templates"] as? JsonArray)?.map { key(it) } ?: arg("$who 的 templates 写成模板名字的清单"); if (names.isEmpty()) arg("$who 未写明使用的模板"); if (names.size > PER_NCC) limit("$who 最多用 $PER_NCC 个模板")
+                    Ncc(key, area, w, h, names.map { n -> val t = templates[n] ?: arg("$who 使用的模板「$n」未登记"); if (t.w > w || t.h > h) arg("模板「$n」比 $who 的网格大")
                         work += (w - t.w + 1L) * (h - t.h + 1L) * t.w * t.h; if (work > WORK) limit("比对的次数过多，把网格或模板改小"); n to t }) }
             })
         }
@@ -95,7 +95,7 @@ internal object VisionBatch {
     private fun one(f: Frame, j: Job, stopped: () -> Unit): JsonObject = buildJsonObject {
         put("key", j.key); put("op", j.op)
         if (j is Find) return@buildJsonObject run { put("hits", buildJsonArray { for (h in f.find(j.rgb, j.near, j.area, j.min, j.limit)) add(buildJsonObject { put("x", h.x); put("y", h.y); put("left", h.left); put("top", h.top); put("right", h.right); put("bottom", h.bottom); put("size", h.size) }) }) }
-        val px = try { f.scaled(j.area, j.w, j.h) } catch (e: VisionError) { throw e } catch (_: IllegalArgumentException) { arg("「${j.key}」的 area 太小，这个 scale 下一个点都不到") }
+        val px = try { f.scaled(j.area, j.w, j.h) } catch (e: VisionError) { throw e } catch (_: IllegalArgumentException) { arg("「${j.key}」的 area 过小，在当前 scale 下没有采样点") }
         when (j) {
             is Ratio -> { var n = 0; for (p in px) if ((p and 255) in j.low[0]..j.high[0] && (p shr 8 and 255) in j.low[1]..j.high[1] && (p shr 16 and 255) in j.low[2]..j.high[2]) n++
                 put("count", n); put("total", px.size); put("ratio", n.toDouble() / px.size) }

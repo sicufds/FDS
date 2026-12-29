@@ -78,7 +78,7 @@ internal object Plugins {
      */
     @Synchronized fun keep(c: Context, old: Plugin?, title: String, about: String, permissions: Set<PluginPermission>, sites: Set<String>, code: String): Plugin {
         require(code.isNotBlank() && code.length <= PluginManifest.MAX_CODE) { "代码是空的或过长" }
-        val base = if (old == null) create(c, title) else requireNotNull(get(c, old.id)) { "插件已不在了" }.also { check(it.mine && it.ai) { "这个插件不是智能体写的，不能改" } }
+        val base = if (old == null) create(c, title) else requireNotNull(get(c, old.id)) { "插件已不存在" }.also { check(it.mine && it.ai) { "这个插件不是智能体写的，不能改" } }
         val p = base.copy(ai = true, manifest = base.manifest.copy(title = title.trim().take(48), summary = about.trim().take(240), permissions = permissions, sites = sites))
         PluginAllow.put(c, p.id, false); PluginAuto.put(c, p.id, null); LiveShare.put(c, p.id, false); fresh(c, p.subject)
         write(c, p, code); PluginAllow.put(c, p.id, true); return p
@@ -99,9 +99,9 @@ internal object Plugins {
 
     /** 分享：版本号加一，用本机的钥匙签名，返回安装包。 */
     @Synchronized fun share(c: Context, id: String): ByteArray {
-        val p = requireNotNull(get(c, id)) { "插件已不在了" }
+        val p = requireNotNull(get(c, id)) { "插件已不存在" }
         if (!p.mine) return File(dir(c, id), "pack.fdsmod").readBytes()
-        require(p.manifest.summary.isNotBlank()) { "先在「设置」里写一句简介，他人才知道它做什么" }
+        require(p.manifest.summary.isNotBlank()) { "请先在「设置」中填写简介，以便他人了解其用途" }
         val m = p.manifest.copy(version = p.manifest.version + 1)
         return PluginPackage.pack(m, code(c, id), ModuleHost.author(), ModuleHost::signPlugin).also { write(c, p.copy(manifest = m), null) }
     }
@@ -111,7 +111,7 @@ internal object Plugins {
         val old = get(c, o.manifest.id)
         return when {
             old == null -> if (all(c).size >= MAX) "最多 $MAX 个插件，先删除不用的" else null
-            old.mine -> "这是你在本机写的插件，已经在列表里了"
+            old.mine -> "这是您在本机编写的插件，已在列表中"
             o.manifest.version < old.manifest.version -> "手机中的是更新的版本（第 ${old.manifest.version} 版），没有换成旧的"
             else -> null
         }

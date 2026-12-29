@@ -32,7 +32,7 @@ class FsUndoTool(context: Context) : Tool {
         val got: Pair<Int, List<String>>? = try { FsProgram(ctx).undoLast() } catch (e: Exception) {
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "撤回失败：" + (e.message ?: "").take(80))
         }
-        val (n, problems) = got ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有可以撤回的整理（尚未执行过，或已撤回过了）")
+        val (n, problems) = got ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有可撤回的整理（尚未执行，或已撤回）")
         if (n == 0 && problems.isNotEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, problems.first())
         return buildJsonObject {
             put("undone", n)

@@ -129,7 +129,7 @@ internal object CageAccess {
 
     /** 只给本机设置页用：解除一条要验证本人。 */
     fun removeCommonBan(c: Context, ban: Ban, done: (String) -> Unit) =
-        SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "解除全局禁令", "解除后，各智能体按自己的级别和禁令使用：" + banName(c, ban) + "\n付款、密码、FDS 自身设置仍然不可用。",
+        SensitiveConfirm.request(SensitivePolicy.REQUIRED, c, "解除全局禁令", "解除后，各智能体按自身级别和禁令使用：" + banName(c, ban) + "\n付款、密码、FDS 自身设置仍然不可用。",
             { synchronized(this) { val old = commonBans(c); if (old != null && putCommon(c, old - ban)) "已解除" else "未保存，请重新打开本页后重试。" } }, done)
 
     /** 记录损坏时让用户重新开始。原来的内容已经读不出来，同样要验证本人。 */

@@ -115,7 +115,7 @@ class SpecReadTool(private val context: Context) : Tool {
 
     override fun execute(arguments: JsonObject): JsonObject {
         val name = sArg(arguments, "name").orEmpty()
-        val text = SpecCards.text(context, name) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这张规范卡，先用 spec.list 看看有哪些")
+        val text = SpecCards.text(context, name) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有该规范卡，请先用 spec.list 查看")
         val q = sArg(arguments, "query")?.trim().orEmpty()
         if (q.isNotEmpty()) {
             val words = q.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }

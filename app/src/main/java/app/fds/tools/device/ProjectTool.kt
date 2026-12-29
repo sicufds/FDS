@@ -68,7 +68,7 @@ class ProjectTool(private val context: Context) : Tool {
     private fun run(arguments: JsonObject): JsonObject {
         val action = arguments.str("action")
         fun need(key: String): Projects.Project =
-            Projects.find(context, key) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "找不到这个项目，先用 action=list 看看有哪些。")
+            Projects.find(context, key) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "未找到该项目，请先用 action=list 查看。")
         val msg: String = when (action) {
             "create" -> {
                 val steps = ((arguments["steps"] as? JsonArray) ?: JsonArray(emptyList()))
@@ -140,7 +140,7 @@ class ProjectTool(private val context: Context) : Tool {
                 val p = need(arguments.str("project"))
                 val dir = Projects.filesDir(context, p)
                 val f = File(dir, File(arguments.str("name")).name)
-                if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这个文件。先用 action=files 看有哪些。")
+                if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有该文件，请先用 action=files 查看。")
                 val ext = f.extension.lowercase()
                 val stepArg = (arguments["step"] as? JsonPrimitive)?.intOrNull ?: 0
                 if (ext == "pdf") {

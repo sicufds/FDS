@@ -77,9 +77,9 @@ object WorkflowRuns {
         return t.isEmpty() || t == "已停止" || FAILED.any { t.startsWith(it) } || HALTED.containsMatchIn(t) || Lines.isTrouble(t) || Lines.isStopped(t)
     }
     /** FDS 自己给出的「没做成」。改这些话的时候这里也要改。 */
-    private val FAILED = listOf("发生错误", "连接 AI 失败", "已有任务在运行", "网页 AI 未响应", "已停止。", "已停止：", "任务已停止", "任务授权不可用", "任务中止", "正在安装更新，",
-        "已取消：", "好的，先不做", "这次未完成", "执行到一半发生错误", "该方案未完成", "您未批准该", "未能拿到执行授权", "清单在批准后发生变化", "（AI 未返回内容）")
-    private val HALTED = Regex("^(已经做了.{1,20}，你选择不继续|做了 \\d+ 条后停下)")
+    private val FAILED = listOf("发生错误", "连接 AI 失败", "已有任务", "网页 AI 未响应", "已停止。", "已停止：", "任务已停止", "任务授权不可用", "任务中止", "正在安装更新，",
+        "已取消：", "任务未执行", "这次未完成", "执行过程中发生错误", "该方案未完成", "您未批准该", "未取得执行授权", "清单在批准后发生变化", "（AI 未返回内容）")
+    private val HALTED = Regex("^(已执行.{1,20}，您选择不继续|已完成 \\d+ 条，随后停止)")
 
     /** 存成文件的内容：标题、时间、每一步结果、汇总。 */
     fun reportText(r: WfRun, whenText: String): String {

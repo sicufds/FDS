@@ -119,7 +119,7 @@ class StoreSearchTool(context: Context) : Tool {
         approval = ApprovalMode.ALWAYS, timeoutMs = 8_000, readOnly = false
     )
 
-    override fun describeAction(arguments: JsonObject) = "打开应用商店，搜索「${strArg(arguments, "keyword")}」（安装要你自己点）"
+    override fun describeAction(arguments: JsonObject) = "打开应用商店，搜索「${strArg(arguments, "keyword")}」（安装需由您点击）"
 
     override fun execute(arguments: JsonObject): JsonObject {
         val kw = strArg(arguments, "keyword")

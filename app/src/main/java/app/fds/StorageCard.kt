@@ -99,7 +99,7 @@ fun StorageCard() {
                         FlowRow {
                             for ((v, label) in UndoLog.LIMIT_CHOICES) TextButton(onClick = {
                                 UndoLog.setLimitMb(context, v); ucap = v
-                                job { "上限改成 $label，已清理 " + StorageUsage.human(UndoLog.enforceNow(context)) }
+                                job { "上限已改为 $label，已清理 " + StorageUsage.human(UndoLog.enforceNow(context)) }
                             }) { Text((if (ucap == v) "● " else "") + label) }
                         }
                         V2Tasks(tick) { m -> msg = m; tick++ }
@@ -111,7 +111,7 @@ fun StorageCard() {
                         FlowRow {
                             for ((v, label) in StorageUsage.RECYCLE_CHOICES) TextButton(onClick = {
                                 StorageUsage.setRecycleCapMb(context, v); rcap = v
-                                job { "上限改成 $label，已清理 " + StorageUsage.human(StorageUsage.trimToCap(app.fds.tools.files.FsGuard.recycleDir(context), v * 1024 * 1024)) }
+                                job { "上限已改为 $label，已清理 " + StorageUsage.human(StorageUsage.trimToCap(app.fds.tools.files.FsGuard.recycleDir(context), v * 1024 * 1024)) }
                             }) { Text((if (rcap == v) "● " else "") + label) }
                         }
                     }

@@ -44,7 +44,7 @@ class HelpTool : Tool {
 
     private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
     private fun JsonObject.n(k: String) = (this[k] as? JsonPrimitive)?.intOrNull
-    override fun describeAction(arguments: JsonObject) = "请你帮忙：" + arguments.s("request").take(120)
+    override fun describeAction(arguments: JsonObject) = "请求您协助：" + arguments.s("request").take(120)
 
     override fun execute(arguments: JsonObject): JsonObject {
         val s = FdsAccessibilityService.instance ?: throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "accessibility service is not running")
@@ -68,8 +68,8 @@ class HelpTool : Tool {
     }
     private fun answer(end: HelpMark.End) = buildJsonObject {
         put("done", end == HelpMark.End.DONE)
-            when (end) { HelpMark.End.DONE -> put("note", "用户做了。画面可能已变了，先重新看屏幕再继续。"); HelpMark.End.DECLINED -> { put("declined", true); put("note", "用户不想做这一步。不要再请同样的忙，换其他办法，或在回答里说明。") }
-                HelpMark.End.LATE -> put("note", "等了一会儿，用户没有回应。可以先做别的，不要马上再请一次。") }
+            when (end) { HelpMark.End.DONE -> put("note", "用户已完成操作，画面可能已变化，请重新读取屏幕后继续。"); HelpMark.End.DECLINED -> { put("declined", true); put("note", "用户不想做这一步。不要再请同样的忙，换其他办法，或在回答里说明。") }
+                HelpMark.End.LATE -> put("note", "用户在等待时间内未回应。请先处理其他步骤，不要立即再次请求。") }
     }
 }
 
@@ -131,10 +131,10 @@ internal object HelpMark {
         return Panel(c).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(10))
             background = GradientDrawable().apply { setColor(ViewLook.panel(c)); setStroke(dp(1), ViewLook.stroke(c)); cornerRadius = dp(16).toFloat() }
-            addView(TextView(c).apply { text = name.ifBlank { "AI" } + " 请你帮个忙"; textSize = 13f; setTextColor(ViewLook.hint(c)) })
+            addView(TextView(c).apply { text = name.ifBlank { "AI" } + " 请求您协助"; textSize = 13f; setTextColor(ViewLook.hint(c)) })
             addView(TextView(c).apply { text = request; textSize = 16f; setTextColor(ViewLook.text(c)); maxLines = 5; setPadding(0, dp(4), 0, dp(4)) })
-            addView(TextView(c).apply { text = if (marked) "在圈住的地方操作，做完它会自己接着做。" else "做完点击「做好了」，它再接着做。"; textSize = 12f; setTextColor(ViewLook.hint(c)); setPadding(0, 0, 0, dp(6)) })
-            addView(LinearLayout(c).apply { for ((t, e) in listOf("不帮" to End.DECLINED, "做好了" to End.DONE)) addView(ViewLook.button(c, e == End.DONE).apply { text = t; setOnClickListener { done(e) } }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) })
+            addView(TextView(c).apply { text = if (marked) "请在圈出的位置操作，完成后任务自动继续。" else "完成后请点击「已完成」，任务将继续执行。"; textSize = 12f; setTextColor(ViewLook.hint(c)); setPadding(0, 0, 0, dp(6)) })
+            addView(LinearLayout(c).apply { for ((t, e) in listOf("拒绝" to End.DECLINED, "已完成" to End.DONE)) addView(ViewLook.button(c, e == End.DONE).apply { text = t; setOnClickListener { done(e) } }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) })
         }
     }
 }

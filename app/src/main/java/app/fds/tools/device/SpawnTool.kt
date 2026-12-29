@@ -26,7 +26,7 @@ class SpawnTool : Tool {
     var launcher: ((List<Pair<String, String>>) -> String)? = null
 
     override val descriptor = ToolDescriptor(
-        id = "agent.spawn", version = 1, name = "派出帮手",
+        id = "agent.spawn", version = 1, name = "创建帮手",
         description = "把一个大任务拆成互相独立的小任务，同时派出 2-3 个帮手并行去做，等它们都做完把结果交给你再汇总。" +
             "tasks 里每项有 role（帮手的名字，如“查价格”）和 task（要它做的具体事，写清楚、自成一体）。" +
             "帮手不能再派帮手；手机屏幕同一时间只有一个帮手能用，其余只能查资料、计算。每个帮手都额外耗 token，只在确实能分头做时才用。",
@@ -67,7 +67,7 @@ class SpawnTool : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val tasks = parse(arguments)
         if (tasks.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "tasks 不能为空")
-        val run = launcher ?: throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "当前模式不支持派帮手（只有云端模型可以）")
+        val run = launcher ?: throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "当前模式不支持创建帮手（仅云端模型支持）")
         return buildJsonObject { put("results", run(tasks.take(3))) }
     }
 }

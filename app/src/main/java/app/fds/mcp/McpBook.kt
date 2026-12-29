@@ -58,13 +58,13 @@ internal object McpBook {
     fun add(c: Context, url: String, token: String): Server {
         wrong(url)?.let { throw McpClient.Failed(it) }; if (token.any { it == '\n' || it == '\r' }) throw McpClient.Failed("令牌里不能有换行")
         if (list(c).size >= MAX) throw McpClient.Failed("最多接 $MAX 个，先删除不用的")
-        val m = McpClient(poster(url.trim(), token)); m.open(); val tools = keep(m.tools()); if (tools.isEmpty()) throw McpClient.Failed("连上了，但它没有能用的工具")
+        val m = McpClient(poster(url.trim(), token)); m.open(); val tools = keep(m.tools()); if (tools.isEmpty()) throw McpClient.Failed("已连接，但该服务没有可用工具")
         val id = java.util.UUID.randomUUID().toString().take(8); val host = URL(url.trim()).host.lowercase()
         KeyVault(c).save(buildJsonObject { put("url", url.trim()); put("token", token.trim()) }.toString(), slot(id))
         return Server(id, m.title.ifEmpty { host }, host, true, tools).also { s -> synchronized(this) { write(c, list(c) + s) }; live[id] = m }
     }
     /** 重新读一遍它有哪些工具。 */
-    fun refresh(c: Context, id: String): Server { val s = get(c, id) ?: throw McpClient.Failed("这个服务已删除了"); live.remove(id); val tools = keep(client(c, id).tools())
+    fun refresh(c: Context, id: String): Server { val s = get(c, id) ?: throw McpClient.Failed("该服务已删除"); live.remove(id); val tools = keep(client(c, id).tools())
         return s.copy(tools = tools).also { n -> synchronized(this) { write(c, list(c).map { if (it.id == id) it.copy(tools = n.tools) else it }) } } }
     fun put(c: Context, id: String, on: Boolean) = synchronized(this) { write(c, list(c).map { if (it.id == id) it.copy(on = on) else it }); if (!on) live.remove(id) }
     fun remove(c: Context, id: String) = synchronized(this) { write(c, list(c).filter { it.id != id }); KeyVault(c).clear(slot(id)); live.remove(id); Unit }
@@ -92,7 +92,7 @@ internal object McpBook {
             h.outputStream.use { it.write(json.toByteArray()) }
             val code = h.responseCode
             McpClient.Reply(code, h.contentType.orEmpty().trim().lowercase(), h.getHeaderField("Mcp-Session-Id"), (if (code < 400) h.inputStream else h.errorStream) ?: ByteArray(0).inputStream()) { h.disconnect() }
-        } catch (e: java.net.SocketTimeoutException) { h.disconnect(); throw McpClient.Failed("等了太久没有答复。那边可能已做了，先确认再决定要不要重来") }
+        } catch (e: java.net.SocketTimeoutException) { h.disconnect(); throw McpClient.Failed("响应超时。对方可能已执行，请确认后再决定是否重试") }
         catch (e: java.io.IOException) { h.disconnect(); throw McpClient.Failed("无法连接这个服务（${e.javaClass.simpleName}）。检查网络和地址") }
     }
 }

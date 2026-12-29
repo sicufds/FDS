@@ -183,8 +183,8 @@ object OwnAccounts {
         val ai = SocialAccounts.roles(p).count { it.value == SocialAccounts.AI } + apps(p).size
         return when {
             whole(p) -> "整台手机都是 AI 的 · 今天互动 " + usedToday(p) + " 次"
-            ai > 0 -> "AI 有自己的账号 · 今天互动 " + usedToday(p) + " 次"
-            else -> "哪个是你的、哪个是 AI 的"
+            ai > 0 -> "AI 已有独立账号 · 今日互动 " + usedToday(p) + " 次"
+            else -> "区分您与 AI 的账号"
         }
     }
 

@@ -150,7 +150,7 @@ class SensitiveConfirmActivity : Activity() {
         body.addView(TextView(this).apply { text = r.body; textSize = 16f; setPadding(0, pad / 2, 0, pad / 2) })
         body.addView(Button(this).apply { text = "取消"; filterTouchesWhenObscured = true; setOnClickListener { done("已取消") } })
         if (r.mode == ConfirmMode.NO_LOCK) body.addView(TextView(this).apply {
-            text = "本机没有设锁屏，拿到手机的人都能确认这一步。要更安全，可以在系统设置里设一个锁屏。"
+            text = "本机未设置锁屏，任何持有手机的人均可确认本步骤。为提高安全性，建议在系统设置中设置锁屏。"
             textSize = 13f; setPadding(0, 0, 0, pad / 2)
         })
         val label = when (r.mode) {

@@ -244,7 +244,7 @@ class TapTool : Tool {
             put("method", method)
             put("matches", matchCount)
             if (scrolledToFind > 0) put("scrolled_to_find", scrolledToFind)
-            if (popupClosed.isNotEmpty()) put("popup_closed", "先替你关闭了挡住的弹窗（点了「" + popupClosed + "」）")
+            if (popupClosed.isNotEmpty()) put("popup_closed", "已关闭遮挡的弹窗（点击「" + popupClosed + "」）")
             put("package", pkg)
             ScreenChange.report(service, before, this)
         }

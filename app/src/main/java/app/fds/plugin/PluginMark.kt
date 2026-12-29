@@ -76,12 +76,12 @@ internal object PluginMark {
         val wide = c.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE; val full = LinearLayout.LayoutParams.MATCH_PARENT; val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
         val head = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL
             addView(TextView(c).apply { text = title; textSize = 13f; maxLines = 2; setTextColor(ViewLook.hint(c)) })
-            addView(TextView(c).apply { text = "拖一下，框住要找的东西。点一下框就移除"; textSize = 15f; setTextColor(ViewLook.text(c)); setPadding(0, dp(2), 0, dp(8)) }) }
+            addView(TextView(c).apply { text = "拖动以框选目标。点击已有的框可移除"; textSize = 15f; setTextColor(ViewLook.text(c)); setPadding(0, dp(2), 0, dp(8)) }) }
         val kinds = LinearLayout(c).apply { orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL; val all = ArrayList<TextView>()
             fun paint() = all.forEachIndexed { i, v -> v.setTextColor(if (i == kind) ViewLook.onAccent(c) else ViewLook.text(c)); v.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 8 * d; if (i == kind) setColor(ViewLook.accent(c)) else setStroke(dp(1), ViewLook.stroke(c)) } }
             if (names.size > 1) names.forEachIndexed { i, n -> val v = TextView(c).apply { text = n; textSize = 14f; minHeight = dp(44); minWidth = dp(56); gravity = android.view.Gravity.CENTER; setPadding(dp(14), 0, dp(14), 0); setOnClickListener { kind = i; paint() } }; all.add(v)
                 addView(v, LinearLayout.LayoutParams(if (wide) full else wrap, wrap).apply { if (wide) bottomMargin = dp(6) else marginEnd = dp(8) }) }; paint() }
-        val foot = LinearLayout(c).apply { orientation = kinds.orientation; for (t in if (wide) listOf("框好了", "跳过这张") else listOf("跳过这张", "框好了")) addView(ViewLook.button(c, t == "框好了").apply { text = t; setOnClickListener { done(if (t == "框好了") marks.list.toList() else null) } }, if (wide) LinearLayout.LayoutParams(full, wrap) else LinearLayout.LayoutParams(0, wrap, 1f)) }
+        val foot = LinearLayout(c).apply { orientation = kinds.orientation; for (t in if (wide) listOf("完成", "跳过这张") else listOf("跳过这张", "完成")) addView(ViewLook.button(c, t == "完成").apply { text = t; setOnClickListener { done(if (t == "完成") marks.list.toList() else null) } }, if (wide) LinearLayout.LayoutParams(full, wrap) else LinearLayout.LayoutParams(0, wrap, 1f)) }
         return Panel(c).apply {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; setBackgroundColor(ViewLook.panel(c)); val side = dp(if (wide) 8 else 16); val edge = dp(8); setPadding(side, edge, side, edge)
             if (android.os.Build.VERSION.SDK_INT >= 30) setOnApplyWindowInsetsListener { v, i -> val r = i.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout()); v.setPadding(side + r.left, edge + r.top, side + r.right, edge + r.bottom); i }

@@ -267,7 +267,7 @@ class FileInspectTool(private val context: Context) : Tool {
     private fun apkInfo(f: File): JsonObject {
         val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS
         val pi = try { context.packageManager.getPackageArchiveInfo(f.path, flags) } catch (e: Exception) { null }
-            ?: return buildJsonObject { put("error", "系统无法读取这个 apk 的信息（可能是拆分包或已损坏）") }
+            ?: return buildJsonObject { put("error", "系统无法读取该 apk 的信息（可能是拆分包或已损坏）") }
         val ai = pi.applicationInfo
         if (ai != null) { ai.sourceDir = f.path; ai.publicSourceDir = f.path }
         val label = try { ai?.loadLabel(context.packageManager)?.toString() } catch (e: Exception) { null }

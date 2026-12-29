@@ -69,7 +69,7 @@ class ScriptBridge(private val reply: Messenger, private val pending: java.util.
             })
             f.get(200, TimeUnit.SECONDS)
         } catch (e: Exception) {
-            JSONObject().put("ok", false).put("message", "脚本和 FDS 的连接中断了").toString()
+            JSONObject().put("ok", false).put("message", "脚本与 FDS 的连接中断").toString()
         } finally {
             pending.remove(id)
         }
@@ -166,7 +166,7 @@ internal object PySandbox {
                 }
                 null
             } else {
-                check(inlineSource == null) { "工作区路径对不上：" + workspace + " ≠ " + root.canonicalPath }
+                check(inlineSource == null) { "工作区路径不一致：" + workspace + " ≠ " + root.canonicalPath }
                 null
             }
         } catch (e: Exception) {

@@ -149,9 +149,9 @@ class FdsAccessibilityService : AccessibilityService() {
         if (app.fds.launcher.TouchLink.wanted) { } else if (wait) HandWatch.handsOff(this) else HandWatch.arm(this)
         // 说好了和用户一起操作：和用户的手合在一条触摸流里发，不走系统的手势通道，否则两边会互相取消
         val together = try { app.fds.launcher.TouchLink.ready() } catch (_: HeldFingers.Lost) { return false }
-        if (together) { HeldFingers.letGo("插件又点了或滑了屏幕"); return blend(gesture, callback) }
+        if (together) { HeldFingers.letGo("插件再次点击或滑动了屏幕"); return blend(gesture, callback) }
         // 按住的手指和新的手势不能同时在屏幕上
-        HeldFingers.letGo("插件又点了或滑了屏幕")
+        HeldFingers.letGo("插件再次点击或滑动了屏幕")
         return dispatchChecked(gesture, callback, handler, true)
     }
 
@@ -327,7 +327,7 @@ object A11yHealth {
     const val OFF = "off"
 
     /** 给 AI（和 Claude 连接）看的说明：它就能告诉用户该怎么修，而不是说“没开”。 */
-    const val BROKEN_HINT = "FDS 的无障碍服务出故障了：手机设置里开关还开着，但服务已停了（系统显示“此服务出现故障”）。" +
+    const val BROKEN_HINT = "FDS 无障碍服务异常：手机设置中的开关仍为开启，但服务已停止（系统显示“此服务出现故障”）。" +
         "请告诉用户：到 设置 → 无障碍 → FDS，把开关关闭再打开（FDS 行动页最上面也有按钮）。修好之前不要重试读屏和点击。"
 
     /** enabled_accessibility_services（冒号分隔的组件名）里有没有 FDS。纯文字判断，方便测试。 */
@@ -393,7 +393,7 @@ object A11yHealth {
             val open = Intent(ctx, app.fds.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val tap = PendingIntent.getActivity(ctx, 41, open, PendingIntent.FLAG_IMMUTABLE)
             nm.notify(4100, Notification.Builder(ctx, CHANNEL)
-                .setContentTitle("FDS 的读屏服务停了")
+                .setContentTitle("FDS 读屏服务已停止")
                 .setContentText("AI 现在无法读取屏幕。点击此处，按提示把无障碍中的 FDS 关闭再打开")
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
                 .setContentIntent(tap)

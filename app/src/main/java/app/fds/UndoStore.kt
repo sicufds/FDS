@@ -147,7 +147,7 @@ class UndoStore private constructor(private val root: File, private val runId: S
                     "待核实 · " + task.title, mutableListOf(old), remote = task.remote, by = task.by))
             } else {
                 if (post == pending) return 0L
-                check(post == null || post == stamp(f)) { "文件在上次运行后被改过，先核对再跑" }
+                check(post == null || post == stamp(f)) { "文件在上次运行后被修改，请先核对再运行" }
                 old.post = pending
                 write(list)
                 return 0L
@@ -202,7 +202,7 @@ class UndoStore private constructor(private val root: File, private val runId: S
         val list = read()
         val task = list.single { it.id == id }
         val selected = task.changes.filter { it.path in paths }
-        check(selected.size == paths.size) { "完成记录和备份对不上" }
+        check(selected.size == paths.size) { "完成记录与备份不一致" }
         for (c in selected) {
             check(c.post == "pending:$run") { "不是这次运行的备份" }
             c.post = stamp(File(c.path))
@@ -219,7 +219,7 @@ class UndoStore private constructor(private val root: File, private val runId: S
         val t = list.firstOrNull { it.id == taskId } ?: return "没有这个任务"
         if (taskId.startsWith("phone:")) return "请在手机文件原位操作中核对权限并撤回"
         if (t.undone) return "任务已撤回"
-        if (onlyPath != null && t.changes.any { it.path == onlyPath && it.back }) return "这个文件已撤回过了"
+        if (onlyPath != null && t.changes.any { it.path == onlyPath && it.back }) return "该文件已撤回"
         // 先核对整组选中的文件，避免改名两端只恢复一半。
         val selected = t.changes.filter { !it.back && (onlyPath == null || it.path == onlyPath) }
         for (c in selected) {

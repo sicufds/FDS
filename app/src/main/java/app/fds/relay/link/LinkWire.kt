@@ -99,7 +99,7 @@ internal object LinkWire {
                     val n = ByteBuffer.wrap(all, at, 4).int
                     if (n !in 2..max) throw Bad("长度不正确")
                     if (all.size - at - 4 < n) break
-                    if (!shallow(all, at + 4, n)) throw Bad("嵌套太深")
+                    if (!shallow(all, at + 4, n)) throw Bad("嵌套过深")
                     val o = try { Json.parseToJsonElement(all.decodeToString(at + 4, at + 4 + n, throwOnInvalidSequence = true)) as? JsonObject } catch (_: Exception) { null } ?: throw Bad("不是有效的消息")
                     out.add(check(Message((o["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(), o), pairing))
                     at += 4 + n

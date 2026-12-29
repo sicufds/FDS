@@ -38,9 +38,9 @@ internal object LinkKeeper {
     /** 被闹钟叫醒：FDS 被系统关掉过就重新开始；断着就立刻连；连着就等一轮心跳，断了能当场发现。 */
     fun beat(c: Context) {
         if (!PairingHost.wanted(c)) { disarm(c); return }
-        arm(c, PairingHost.state == "已连上"); PairingHost.sync(c)
-        val end = SystemClock.elapsedRealtime() + if (PairingHost.state == "已连上") 40_000 else 30_000; val was = PairingHost.state == "已连上"
-        while (SystemClock.elapsedRealtime() < end && (was || PairingHost.state != "已连上")) Thread.sleep(500)
+        arm(c, PairingHost.state == "已连接"); PairingHost.sync(c)
+        val end = SystemClock.elapsedRealtime() + if (PairingHost.state == "已连接") 40_000 else 30_000; val was = PairingHost.state == "已连接"
+        while (SystemClock.elapsedRealtime() < end && (was || PairingHost.state != "已连接")) Thread.sleep(500)
     }
 
     // ---- 省电限制 ----

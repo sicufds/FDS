@@ -19,7 +19,7 @@ internal object WebHop {
         if (!app.fds.CageRuntime.siteAllowed(u.host))
             throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "用户禁止该智能体访问 ${u.host}，未继续。不要换其他方式访问。")
         val addrs = try { InetAddress.getAllByName(u.host) } catch (e: Exception) {
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "找不到这个网站（可能没网）")
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, "未找到该网站（可能没有网络）")
         }
         if (addrs.any { it.isLoopbackAddress || it.isSiteLocalAddress || it.isLinkLocalAddress || it.isAnyLocalAddress })
             throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "不能访问本机或局域网地址")

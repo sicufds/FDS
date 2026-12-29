@@ -76,7 +76,7 @@ class FsEditTool(private val context: Context) : Tool {
     override val descriptor = desc("fs.edit", "修改文本文件", "在文本文件里把 find 替换成 replace（find 必须在文件里恰好出现一次，否则失败，请带上足够的上下文；每一处都要改就加 all=true）。改之前会备份旧版本，可用 undo 撤回。",
         sc(buildJsonObject { put("path", st(300)); put("find", st(5000)); put("replace", st(20000)); put("all", buildJsonObject { put("type", "boolean") }) }, listOf("path", "find", "replace")), RiskLevel.MEDIUM)
 
-    override fun describeAction(arguments: JsonObject) = "修改文件：" + (ar(arguments, "path") ?: "") + "（把" + (if (ar(arguments, "all") == "true") "每一处" else "") + excerpt(ar(arguments, "find").orEmpty()) + "改成" + excerpt(ar(arguments, "replace").orEmpty()) + "）"
+    override fun describeAction(arguments: JsonObject) = "修改文件：" + (ar(arguments, "path") ?: "") + "（把" + (if (ar(arguments, "all") == "true") "每一处" else "") + excerpt(ar(arguments, "find").orEmpty()) + "改为" + excerpt(ar(arguments, "replace").orEmpty()) + "）"
 
     override fun execute(arguments: JsonObject): JsonObject {
         val f = FsGuard.resolve(context, ar(arguments, "path"))
@@ -91,7 +91,7 @@ class FsEditTool(private val context: Context) : Tool {
                 app.fds.core.kernel.fs.PhoneDirect.editText(text, find, replacement, all)
             }
         } catch (e: app.fds.core.kernel.fs.PhoneDirect.NoMatch) {
-            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, e.message ?: "原文对不上，未改动")
+            throw ToolException(ErrorCodes.INVALID_ARGUMENTS, e.message ?: "原文不一致，未改动")
         } catch (_: IllegalArgumentException) {
             throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "未改动：文件要在 1 MiB 以内、是 UTF-8 文字，而且改完内容要有变化")
         } catch (e: app.fds.core.kernel.fs.PhoneDirect.Untouched) {

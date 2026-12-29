@@ -33,15 +33,15 @@ internal class McpClient(private val post: Post) {
         try {
             if (r.status != 200) throw refused(r)
             r.session?.let { session = it }
-            val o = (if (r.type.startsWith("text/event-stream")) event(r.body, id) else one(bounded(r.body).decodeToString(), id)) ?: throw Failed("服务没有给出答复")
+            val o = (if (r.type.startsWith("text/event-stream")) event(r.body, id) else one(bounded(r.body).decodeToString(), id)) ?: throw Failed("服务未返回结果")
             (o["error"] as? JsonObject)?.let { e -> throw Failed("服务说：" + ((e["message"] as? JsonPrimitive)?.contentOrNull ?: "发生错误").take(500)) }
             return o["result"] as? JsonObject ?: throw Failed("服务的答复不符合 MCP 的写法")
         } finally { r.close() }
     }
 
     private fun refused(r: Reply): Failed = when (r.status) {
-        401, 403 -> Failed("服务不让进（${r.status}）：令牌不对、过期了，或者它要网页登录。FDS 目前只支持填令牌")
-        404 -> if (session != null) Failed("这次连接过期了", lost = true) else Failed("这个地址上没有 MCP 服务（404）。地址一般以 /mcp 结尾")
+        401, 403 -> Failed("服务拒绝访问（${r.status}）：令牌错误、已过期，或需要网页登录。FDS 目前仅支持令牌方式")
+        404 -> if (session != null) Failed("本次连接已过期", lost = true) else Failed("这个地址上没有 MCP 服务（404）。地址一般以 /mcp 结尾")
         405, 406 -> Failed("这个地址不接受现在的 MCP 连接方式（${r.status}）。以 /sse 结尾的是旧式地址，问问有没有 /mcp 的")
         429 -> Failed("用得过多，服务让等一会儿再试（429）")
         in 300..399 -> Failed("服务要转到其他地址，没有跟过去。请填它最后的地址")
@@ -76,7 +76,7 @@ internal class McpClient(private val post: Post) {
         const val MAX_BODY = 16 * 1024 * 1024
 
         private fun bounded(i: InputStream): ByteArray { val o = ByteArrayOutputStream(); val b = ByteArray(16384)
-            while (true) { val n = i.read(b); if (n < 0) return o.toByteArray(); o.write(b, 0, n); if (o.size() > MAX_BODY) throw Failed("服务给的内容过大，没有收") } }
+            while (true) { val n = i.read(b); if (n < 0) return o.toByteArray(); o.write(b, 0, n); if (o.size() > MAX_BODY) throw Failed("服务返回内容过大，未接收") } }
 
         /** 是不是对这一问的答复。编号有的服务会写成文字。 */
         private fun one(text: String, id: Int): JsonObject? {
@@ -92,7 +92,7 @@ internal class McpClient(private val post: Post) {
             fun take(line: String): JsonObject? { if (line.isEmpty()) return flush(); if (line.startsWith("data:")) { if (data.isNotEmpty()) data.append('\n'); data.append(line.substring(5).removePrefix(" ")) }; return null }
             while (true) {
                 val n = i.read(chunk); if (n < 0) { if (buf.size() > 0) take(buf.toString("UTF-8").trimEnd('\r'))?.let { return it }; return flush() }
-                total += n; if (total > MAX_BODY) throw Failed("服务给的内容过大，没有收")
+                total += n; if (total > MAX_BODY) throw Failed("服务返回内容过大，未接收")
                 for (k in 0 until n) if (chunk[k] == '\n'.code.toByte()) { val l = buf.toString("UTF-8").trimEnd('\r'); buf.reset(); take(l)?.let { return it } } else buf.write(chunk[k].toInt())
             }
         }

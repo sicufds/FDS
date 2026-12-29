@@ -15,14 +15,14 @@ class FdsCommandTest {
         private fun fail(code: String, m: String) = false to "没成功（$code）：$m"
         fun call(tool: String, a: JsonObject): Pair<Boolean, String> {
             calls.add(tool to a)
-            if (tool == deny) return false to "用户在手机上拒绝了这个操作。请停下来问用户，不要换个方法重试。"
+            if (tool == deny) return false to "用户在手机上拒绝了该操作。请停止并询问用户，不要更换方法重试。"
             fun ok(s: String) = true to s
             return when (tool) {
                 "fs.list" -> { val d = key(a); if (d.isNotEmpty() && (d !in fs || fs[d] != null)) return fail("target_not_found", "不是文件夹或不存在")
                     ok(buildJsonObject { put("items", buildJsonArray { fs.keys.filter { it.substringBeforeLast('/', "") == d && it != d }.forEach { k -> add(buildJsonObject { put("name", k.substringAfterLast('/')); put("dir", fs[k] == null); fs[k]?.let { put("bytes", it.length) } }) } }) }.toString()) }
-                "fs.move", "fs.copy" -> { val f = key(a, "from"); val t = key(a, "to"); if (f !in fs) return fail("target_not_found", "源文件不存在"); if (t in fs) return fail("target_not_allowed", if (fs[t] == null) "目标是已有的文件夹，要写明放进去之后的文件名" else "目标已存在，不会覆盖")
+                "fs.move", "fs.copy" -> { val f = key(a, "from"); val t = key(a, "to"); if (f !in fs) return fail("target_not_found", "源文件不存在"); if (t in fs) return fail("target_not_allowed", if (fs[t] == null) "目标是已有的文件夹，请写明目标文件名" else "目标已存在，不会覆盖")
                     fs[t] = fs[f]; if (tool == "fs.move") fs.remove(f); t.substringBeforeLast('/').let { if (it !in fs) fs[it] = null }; ok("""{"moved":"x"}""") }
-                "fs.mkdir" -> { if (key(a) in fs) return fail("target_not_allowed", if (fs[key(a)] == null) "文件夹已经存在" else "已有同名文件"); fs[key(a)] = null; ok("""{"created":"x"}""") }
+                "fs.mkdir" -> { if (key(a) in fs) return fail("target_not_allowed", if (fs[key(a)] == null) "文件夹已存在" else "已有同名文件"); fs[key(a)] = null; ok("""{"created":"x"}""") }
                 "fs.write" -> { fs[key(a)] = a["content"]!!.jsonPrimitive.content; ok("""{"ok":true}""") }
                 "fs.delete" -> { if (key(a) !in fs) return fail("target_not_found", "不存在"); fs.remove(key(a)); ok("""{"moved_to_recycle":"x"}""") }
                 "doc.read" -> fs[key(a)]?.let { ok(buildJsonObject { put("kind", "text"); put("total_chars", it.length); put("offset", 0); put("text", it) }.toString()) } ?: fail("target_not_found", "文件不存在")

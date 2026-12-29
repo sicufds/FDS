@@ -66,10 +66,10 @@ object Checkpoint {
         if (relayTo != null) {
             sb.append(RESUME_TAG).append("【任务接力】")
             sb.append("上一个 AI").append(if (cp.by.isNotBlank()) "（" + cp.by + "）" else "").append("未能做完这个任务")
-            sb.append(if (cp.why.isNotBlank()) "，原因：" + cp.why else "（被中断或暂停了）")
+            sb.append(if (cp.why.isNotBlank()) "，原因：" + cp.why else "（已中断或暂停）")
             sb.append("。现在由你（").append(relayTo).append("）接手，请接着做。").append('\n')
         } else {
-            sb.append(RESUME_TAG).append("上次的任务未完成（可能 FDS 被系统关闭了，或者暂停后离开了）。\\n".replace("\\n", "\n"))
+            sb.append(RESUME_TAG).append("上次的任务未完成（FDS 可能被系统关闭，或在暂停后离开）。\\n".replace("\\n", "\n"))
         }
         sb.append("原任务：").append(cp.goal).append('\n')
         sb.append("上次已做到第 ").append(cp.count).append(" 步")

@@ -45,11 +45,11 @@ object PetStudio {
 
     const val REQUIREMENTS =
         "参考图要求：\n" +
-            "• 1～4 张，同一个角色：正面必须有；侧面、背面更好（三视图最理想）。\n" +
-            "• 角色完整、清楚，背景尽量干净；不要文字和水印。\n" +
+            "• 1～4 张，同一角色：正面图必需，建议同时提供侧面和背面（三视图最佳）。\n" +
+            "• 角色完整、清晰，背景简洁；不含文字和水印。\n" +
             "• 每张图的角色长相、服装、配色要一致。\n" +
             "• 画风决定结果：动漫、插画风最稳；真人照片可能被服务商拒绝。\n" +
-            "• 只用你自己有权使用的角色图。"
+            "• 仅可使用您有权使用的角色图。"
 
     var running by mutableStateOf(false)
     var progress by mutableStateOf("")
@@ -107,7 +107,7 @@ object PetStudio {
                 var anchor: ByteArray? = null
                 for ((i, pose) in POSES.withIndex()) {
                     if (cancelled) { note = "已取消"; break }
-                    progress = "正在画 ${i + 1}/${POSES.size}：${pose.label}（每张约 20～60 秒，别关 FDS）"
+                    progress = "正在生成 ${i + 1}/${POSES.size}：${pose.label}（每张约 20～60 秒，请勿关闭 FDS）"
                     val input = refs + listOfNotNull(anchor)
                     var bmp: Bitmap? = null
                     var last: PetError? = null
@@ -115,7 +115,7 @@ object PetStudio {
                         try { bmp = draw(service, key, prompt(pose, anchor != null), input); break }
                         catch (e: PetError) { last = e }
                     }
-                    if (bmp == null) throw last ?: PetError("没有画出来")
+                    if (bmp == null) throw last ?: PetError("未生成图片")
                     val finalBmp = shrink(bmp, 720)
                     LumiImages.save(app, pose.key, finalBmp)
                     made++
@@ -125,7 +125,7 @@ object PetStudio {
                         anchor = out.toByteArray()
                     }
                 }
-                if (note.isEmpty()) note = "全部画完了"
+                if (note.isEmpty()) note = "全部生成完成"
             } catch (e: PetError) {
                 note = "停在第 ${made + 1} 张：${e.message}"
             } catch (e: Throwable) {
@@ -196,7 +196,7 @@ object PetStudio {
                 if (data.isNotEmpty()) return decode(data, true)
             }
         }
-        throw PetError("模型没有画图（可能被安全策略拦下，换张参考图试试）")
+        throw PetError("模型未返回图片（可能被安全策略拦截，请更换参考图）")
     }
 
     private fun decode(b64: String, whiteBg: Boolean): Bitmap {
@@ -233,7 +233,7 @@ object PetStudio {
         val hint = when (code) {
             401, 403 -> "Key 无效或没有这个模型的权限（OpenAI 画图需要账号通过组织验证）"
             402 -> "余额不足"
-            429 -> "请求太频繁或额度用完，请稍后重试"
+            429 -> "请求过于频繁或额度已用尽，请稍后重试"
             400 -> "请求被拒绝（参考图可能触发安全策略，或模型不支持）"
             else -> "服务商返回错误"
         }

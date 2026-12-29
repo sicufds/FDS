@@ -84,7 +84,7 @@ class FloatingBallService : Service(), AssistantHost {
                     val r = AppWatcher.tick()
                     if (r != null) {
                         val core = (application as FdsApp).core
-                        val call = core.persona.callUser.trim().let { if (it.isEmpty() || it == "您") "" else "$it，" }
+                        val call = core.persona.callUser.trim().let { if (it.isEmpty() || it == "你" || it == "您") "" else "$it，" }
                         val fixed = call + r.lines[Random.nextInt(r.lines.size)]
                         speak(r.scene, fixed, r.emotion, 12_000, true)
                     }

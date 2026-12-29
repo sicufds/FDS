@@ -72,12 +72,12 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         override fun infer(m: ModelRunner.Model, x: TensorIn) = out.models().run(m, listOf(x))
         override fun folder(path: String): java.io.File { folder = null; step("fs.dataset_open", buildJsonObject { put("path", real(path)) }); return folder.also { folder = null } ?: throw No("文件夹未打开") }
         override fun decode(raw: ByteArray) = keep(open(raw))
-        override fun open(raw: ByteArray): Frame { val b = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: throw No("有一张图坏了"); val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height); for (i in px.indices) px[i] = Frame.flip(px[i]) or (255 shl 24)
+        override fun open(raw: ByteArray): Frame { val b = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: throw No("有一张图片已损坏"); val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height); for (i in px.indices) px[i] = Frame.flip(px[i]) or (255 shl 24)
             return Frame(b.width, b.height, px).also { b.recycle() } }
         override val gym get() = out.models().gym
         override fun say(text: String) = out.say(text)
         override fun scratch() = java.io.File.createTempFile("fds-train-", ".bin", (out.context ?: throw No("这里不能训练")).cacheDir)
-        override fun shrink(raw: ByteArray, w: Int, h: Int): VisionTrain.Small { val b = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: throw No("有一张图坏了"); val k = minOf(w.toFloat() / b.width, h.toFloat() / b.height); if (k >= 1) return VisionTrain.Small(raw, b.width, b.height).also { b.recycle() }
+        override fun shrink(raw: ByteArray, w: Int, h: Int): VisionTrain.Small { val b = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: throw No("有一张图片已损坏"); val k = minOf(w.toFloat() / b.width, h.toFloat() / b.height); if (k >= 1) return VisionTrain.Small(raw, b.width, b.height).also { b.recycle() }
             val s = android.graphics.Bitmap.createScaledBitmap(b, maxOf(1, Math.round(b.width * k)), maxOf(1, Math.round(b.height * k)), true); try { return VisionTrain.Small(java.io.ByteArrayOutputStream().also { s.compress(android.graphics.Bitmap.CompressFormat.JPEG, 93, it) }.toByteArray(), s.width, s.height) } finally { if (s !== b) s.recycle(); b.recycle() } }
         override fun <T> trying(file: java.io.File, block: (ModelRunner.Model) -> T): T { val r = out.models(); val m = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { r.open(it, file.length(), "", 0) }; try { return block(m) } finally { r.drop(m) } }
         override fun battery(): Int { val b = out.context?.getSystemService(android.os.BatteryManager::class.java) ?: return 100; return if (b.isCharging) 100 else b.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 } ?: 100 }
@@ -122,7 +122,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
 
     private fun act(o: JsonObject): JsonElement {
         val id = o.int("id")
-        fun shot() = frames[id] ?: picture(id) ?: throw No("这一帧太旧，已丢掉了。要留着用，先用 cut 剪下来")
+        fun shot() = frames[id] ?: picture(id) ?: throw No("该帧已过期。如需保留，请先用 cut 截取")
         val area = area(o["area"])
         return when (val op = o.text("op")) {
             "open" -> { val s = (o["scale"] as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: 0f; if (s != 0f && s !in 1f..8f) throw No("scale 要写 1 到 8")
@@ -131,9 +131,9 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
             "close" -> { guard?.interrupt(); guard = null; live?.close(); live = null; seen = null; JsonNull }
             "color" -> shot().color(o.int("x"), o.int("y")).let { if (it < 0) JsonNull else JsonPrimitive(hex(it)) }
             "find" -> hits(shot().find(colour(o.text("color")), o.int("near", 24).coerceIn(0, 255), area, o.int("min", 16).coerceAtLeast(1), o.int("limit", 100).coerceIn(1, 2000)), false)
-            "match" -> { val f = shot(); val p = o.int("picture").let { frames[it] ?: picture(it) } ?: throw No("要找的图不见了"); val like = ((o["like"] as? JsonPrimitive)?.doubleOrNull ?: 0.9).toFloat(); if (like !in 0.5f..1f) throw No("like 要写 0.5 到 1，越大要求越像")
+            "match" -> { val f = shot(); val p = o.int("picture").let { frames[it] ?: picture(it) } ?: throw No("要查找的图片已不存在"); val like = ((o["like"] as? JsonPrimitive)?.doubleOrNull ?: 0.9).toFloat(); if (like !in 0.5f..1f) throw No("like 要写 0.5 到 1，越大要求越像")
                 hits(f.match(p.like(f) ?: throw No("这张图是在缩得更小的画面上剪的，看屏幕时用同样的 scale"), like, area, o.int("limit", 20).coerceIn(1, 200)), true) }
-            "changed" -> JsonPrimitive(shot().changed(o.int("old").let { frames[it] ?: picture(it) } ?: throw No("用来比较的那一帧太旧，已丢掉了。先用 cut 剪下来"), area))
+            "changed" -> JsonPrimitive(shot().changed(o.int("old").let { frames[it] ?: picture(it) } ?: throw No("用于比较的帧已过期，请先用 cut 截取"), area))
             "pixels" -> { val f = shot(); val w = o.int("width", area?.let { ((it.right - it.left) / f.scale).toInt() } ?: f.w); val h = o.int("height", area?.let { ((it.bottom - it.top) / f.scale).toInt() } ?: f.h)
                 if (w < 1 || h < 1 || w.toLong() * h > 4_000_000) throw No("一次最多取 400 万个像素")
                 val name = "px${++given}"; out.give(name, f.pixels(area, w, h)); buildJsonObject { put("width", w); put("height", h); put("data", name) } }
@@ -142,10 +142,10 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
                 if (n !in 1..10 || n * p.size > 10) throw No("一次最多点 10 下，几根手指一起点时合起来算"); if (ms !in 8..1500 || gap !in 20..1500 || n * (ms + gap) > 6000) throw No("每下的毫秒数写 8 到 1500，间隔写 20 到 1500，加起来不超过 6 秒")
                 step("screen.hold", buildJsonObject { put("at", p.joinToString(";") { "${it.x},${it.y}" }); put("times", n); put("ms", ms); put("gap", gap) }); JsonNull }
             "go" -> { val h = finger(o); val ms = o.int("ms", 30); if (ms !in Strokes.MIN..LONGEST) throw No("移动的毫秒数写 ${Strokes.MIN} 到 $LONGEST")
-                val to = (o["to"] as? JsonArray).orEmpty().map { points(it) }; if (to.isEmpty() || to.size > 500) throw No("要移到哪里？路线写 1 到 500 个位置")
+                val to = (o["to"] as? JsonArray).orEmpty().map { points(it) }; if (to.isEmpty() || to.size > 500) throw No("未指定移动路线，应包含 1 到 500 个位置")
                 val n = h.slots.size; if (to.any { it.size != n }) throw No("按下了 $n 根手指，移动时也要写 $n 个位置"); moving(h) { h.go(to, ms) } }
             "stay" -> { val h = finger(o); val ms = o.int("ms", 500); if (ms !in Strokes.MIN..60_000) throw No("停留的毫秒数写 ${Strokes.MIN} 到 60000"); moving(h) { h.stay(ms) } }
-            "cut" -> if (o["hand"] != null) moving(finger(o)) { finger(o).cancel() } else about(keep(shot().cut(area ?: throw No("cut 要写剪哪一块：[左, 上, 右, 下]"))))
+            "cut" -> if (o["hand"] != null) moving(finger(o)) { finger(o).cancel() } else about(keep(shot().cut(area ?: throw No("cut 需写明截取区域：[左, 上, 右, 下]"))))
             "nudge" -> { val h = finger(o); if (h.slots.size != 1) throw No("moveBy 只能用一根手指"); val ms = o.int("ms", 30); if (ms !in Strokes.MIN..2_000) throw No("moveBy 的毫秒数写 ${Strokes.MIN} 到 2000")
                 val (dx, dy) = listOf("dx", "dy").map { k -> (o[k] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it in -20_000.0..20_000.0 }?.let { Math.round(it).toInt() } ?: throw No("moveBy 写成 moveBy(横着挪多少, 竖着挪多少, 毫秒)") }
                 val (w, z) = FdsAccessibilityService.instance?.let { LiveScreen.size(it) } ?: throw No("无障碍服务未打开")
@@ -226,7 +226,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         if (toucher?.isAlive == true) return
         toucher = Thread({ try { while (!out.stopped && app.fds.launcher.TouchLink.open) {
             val ok = try { out.within { mayTouch() } } catch (e: InterruptedException) { throw e } catch (_: Exception) { false }
-            if (!ok && together && touching) letGo("前面的应用换了，或者弹出了其他窗口")
+            if (!ok && together && touching) letGo("前台应用已切换，或弹出了其他窗口")
             touching = ok; val want = ok && together; if (want != app.fds.launcher.TouchLink.wanted) app.fds.launcher.TouchLink.join(want)
             Thread.sleep(50)
         } } catch (_: InterruptedException) { }; touching = false }, "fds-touch-guard").apply { isDaemon = true; start() }
@@ -269,7 +269,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         val g = BridgeForeground.generation(); val t = System.nanoTime(); if (!again && g == decidedAt && t - decided < 100_000_000L) return null
         val v = out.verdict("screen.hold")
         if (v.verdict == CageGate.Verdict.DENY) return v.reason
-        if (v.verdict == CageGate.Verdict.ASK && !apps.containsAll(v.apps)) return "前面的应用换了"
+        if (v.verdict == CageGate.Verdict.ASK && !apps.containsAll(v.apps)) return "前台应用已切换"
         decidedAt = g; decided = t; return null
     }
     /** 一个点，或者几根手指各一个点：[[x, y], …]。 */
@@ -287,7 +287,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         val s = m.inputs.firstOrNull { it.name == o.text("name") } ?: throw No("模型没有叫「${o.text("name")}」的输入。它有：" + m.inputs.joinToString("、") { it.name })
         fun list(k: String) = (o[k] as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: throw No("$k 要写成数字的清单") }?.toFloatArray() ?: FloatArray(0)
         if (o["data"] != null) return Tensors.numbers(s, java.util.Base64.getDecoder().decode(o.text("data")), (o["shape"] as? JsonArray).orEmpty().map { (it as JsonPrimitive).doubleOrNull?.toLong() ?: 0L }.toLongArray())
-        val f = o.int("picture").let { frames[it] ?: picture(it) } ?: throw No("这一帧太旧，已丢掉了。先用 cut 剪下来，或者拿到画面就马上用")
+        val f = o.int("picture").let { frames[it] ?: picture(it) } ?: throw No("该帧已过期。请先用 cut 截取，或在取得画面后立即使用")
         val r = list("range"); if (r.size != 0 && r.size != 2) throw No("range 写成 [0, 1] 这样两个数"); val std = list("std"); if (std.any { it == 0f }) throw No("std 不能是 0")
         return Tensors.picture(f, s, Tensors.Look(area(o["area"]), o.int("width", 0), o.int("height", 0), o.text("order").equals("bgr", true), r.getOrElse(0) { 0f }, r.getOrElse(1) { 1f }, list("mean"), std))
     }
@@ -312,7 +312,7 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
         guard = Thread({ try {
             while (!out.stopped && !Thread.interrupted()) {
                 val change = BridgeForeground.generation(); val s = live ?: return@Thread; if (s.over) return@Thread
-                val w = s.width; val h = s.height; val old = seen; val l = try { out.within { judge() } } catch (e: InterruptedException) { throw e } catch (_: Exception) { Look.Wait("看不清前面是什么应用") }
+                val w = s.width; val h = s.height; val old = seen; val l = try { out.within { judge() } } catch (e: InterruptedException) { throw e } catch (_: Exception) { Look.Wait("无法识别前台应用") }
                 // 只交判断「可以看」之后才出现的画面；刚换过来时，切换动画里还有上一个应用，等它放完
                 // 还是同一个应用，中间最多只有它自己开了个新窗口，就不用等
                 val same = old != null && old.look === Look.Clear && l === Look.Clear && old.front == front && change - old.change <= 1
@@ -327,18 +327,18 @@ internal class LiveDesk(val subject: String, private val out: Hands) {
     }
 
     private fun judge(): Look {
-        if (SelfGuard.active()) return Look.Wait("前面是 FDS 的页面，切到要看的应用就会继续")
-        val s = FdsAccessibilityService.instance ?: return Look.No("无障碍服务未打开，无法识别前面是什么应用。在 FDS 的权限页打开它")
-        front = s.rootInActiveWindow?.packageName?.toString() ?: return Look.Wait("看不清前面是什么应用")
-        if (front == s.packageName) return Look.Wait("前面是 FDS 的页面，切到要看的应用就会继续")
+        if (SelfGuard.active()) return Look.Wait("当前为 FDS 页面，切换到目标应用后继续")
+        val s = FdsAccessibilityService.instance ?: return Look.No("无障碍服务未开启，无法识别前台应用。请在 FDS 权限页开启")
+        front = s.rootInActiveWindow?.packageName?.toString() ?: return Look.Wait("无法识别前台应用")
+        if (front == s.packageName) return Look.Wait("当前为 FDS 页面，切换到目标应用后继续")
         if (PairingScreenGuard.captureWindow(s) == null || ScreenPrivacy.isMoneyApp(front)) return Look.Wait("前面的页面受保护，或者正在切换")
-        if (!NotificationFrame.screenClear(s)) return Look.Wait("画面上有通知或系统界面，收起来就会继续")
+        if (!NotificationFrame.screenClear(s)) return Look.Wait("画面包含通知或系统界面，收起后继续")
         val v = out.verdict("screen.watch")
         return when (v.verdict) {
             CageGate.Verdict.DENY -> Look.No(v.reason)
             CageGate.Verdict.DIRECT -> Look.Clear
             // 桌面这类不属于某个应用的画面，没有可以同意的对象，等切到应用再说
-            CageGate.Verdict.ASK -> if (v.apps.isEmpty()) Look.Wait("尚未切到要看的应用") else if (allowed.containsAll(v.apps)) Look.Clear else Look.Ask(v.apps)
+            CageGate.Verdict.ASK -> if (v.apps.isEmpty()) Look.Wait("尚未切换到目标应用") else if (allowed.containsAll(v.apps)) Look.Clear else Look.Ask(v.apps)
         }
     }
 

@@ -29,8 +29,8 @@ internal object PageRules {
     /** 整个网站都不进。返回理由；空 = 可以。 */
     fun site(host: String): String? = when {
         AI.hold(host) -> "网页版 AI 不在这里用，要请教它就用 web.ask_ai"
-        MONEY.hold(host) || MONEY_WORD.containsMatchIn(host) -> "这是付款或银行网站，FDS 不替用户进去。请用户自己来"
-        ACCOUNT.hold(host) -> "这是账号登录和安全页面，只能由用户自己操作。请他打开内置浏览器自己登录"
+        MONEY.hold(host) || MONEY_WORD.containsMatchIn(host) -> "这是付款或银行网站，FDS 不代为访问，请由用户本人操作"
+        ACCOUNT.hold(host) -> "这是账号登录和安全页面，只能由用户本人操作。请用户打开内置浏览器自行登录"
         else -> null
     }
     /** 本机和局域网。只看写出来的地址，不查域名。 */
@@ -45,7 +45,7 @@ internal object PageRules {
     private val ADS = setOf("doubleclick.net", "googlesyndication.com", "googletagmanager.com", "google-analytics.com", "adnxs.com", "taboola.com", "outbrain.com", "criteo.com", "criteo.net", "amazon-adsystem.com", "pos.baidu.com", "cpro.baidu.com", "tanx.com", "adsrvr.org", "rubiconproject.com", "pubmatic.com")
     fun ad(hosts: Collection<String>) = hosts.any { ADS.hold(it) }
     /** 嵌在网页里的这一块看不看。 */
-    fun frame(host: String, url: String = ""): String? = if (HUMAN.hold(host) || CageTarget.within(Kind.SITE, host, "google.com") && "/recaptcha/" in url) "这是「证明你是真人」的检查，只能由用户自己做" else site(host)
+    fun frame(host: String, url: String = ""): String? = if (HUMAN.hold(host) || CageTarget.within(Kind.SITE, host, "google.com") && "/recaptcha/" in url) "这是人机验证，只能由用户本人完成" else site(host)
 
     /** 页面里的一个东西。 */
     class Item(val kind: String, val label: String, val value: String = "", val secret: Boolean = false, val search: Boolean = false, val submit: Boolean = false, val to: String = "", val off: Boolean = false, val on: Boolean? = null)
@@ -58,16 +58,16 @@ internal object PageRules {
     /** 点这个东西行不行。返回不行的理由。 */
     fun click(host: String, i: Item): String? {
         if (i.off) return "它现在不能点（灰色）"
-        if (i.secret) return "密码和验证码只能由用户自己填"
+        if (i.secret) return "密码和验证码只能由用户本人填写"
         if (i.kind == "选文件") return "这里要选手机中的文件，用 browser.upload 写上编号和文件"
         if (i.kind == "下拉") return "下拉用 browser.type 写选项的名字，不用点开"
         // 链接只是换个页面；到了那边再按那边的规矩判断
         val goes = i.kind == "链接" && i.to.isNotEmpty() && !i.to.startsWith("javascript", true)
-        if (!goes && PAY.containsMatchIn(i.label)) return "涉及付款或购买，请用户自己来"
-        if (goes && i.label.length <= 20 && PAY.containsMatchIn(i.label) && Regex("pay|checkout|order|cashier", RegexOption.IGNORE_CASE).containsMatchIn(i.to)) return "涉及付款或购买，请用户自己来"
+        if (!goes && PAY.containsMatchIn(i.label)) return "涉及付款或购买，请由用户本人操作"
+        if (goes && i.label.length <= 20 && PAY.containsMatchIn(i.label) && Regex("pay|checkout|order|cashier", RegexOption.IGNORE_CASE).containsMatchIn(i.to)) return "涉及付款或购买，请由用户本人操作"
         if (!social(host) || goes) return null
         if (i.kind == "输入框") return null
-        val l = i.label.lowercase(); if (l.isEmpty()) return "$VIEW_ONLY（这个按钮没有文字，无法识别是做什么的）"
+        val l = i.label.lowercase(); if (l.isEmpty()) return "$VIEW_ONLY（该按钮没有文字，无法识别用途）"
         if (l.length > 40) return null
         val w = l.split(Regex("[^a-z]+")).filter { it.isNotEmpty() }.toSet()
         return if (i.submit && !Regex("搜|search|查").containsMatchIn(l) || SEND_ZH.any { it in l } || SEND_EN.any { it in w }) VIEW_ONLY else null
@@ -79,14 +79,14 @@ internal object PageRules {
     /** 往这里填字行不行。 */
     fun type(host: String, i: Item): String? = when {
         i.off -> "它现在不能填（灰色）"
-        i.secret -> "密码和验证码只能由用户自己填。请他打开内置浏览器自己填，填好再接着做"
+        i.secret -> "密码和验证码只能由用户本人填写。请用户打开内置浏览器填写，完成后继续"
         social(host) && i.kind == "输入框" && !i.search -> VIEW_ONLY
         else -> null
     }
     /** 按回车行不行：在输入框里按回车常常等于发送。 */
     fun enter(host: String, i: Item?): String? = when {
         i == null || i.kind.isEmpty() -> null
-        i.secret -> "密码和验证码只能由用户自己填"
+        i.secret -> "密码和验证码只能由用户本人填写"
         i.kind != "输入框" -> click(host, i)
         social(host) && !i.search -> VIEW_ONLY
         else -> null

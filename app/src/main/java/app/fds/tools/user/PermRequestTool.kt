@@ -23,7 +23,7 @@ object PermSwitches {
     val ALL = listOf(
         Sw("files", "文件管理", listOf("fs.", "doc.", "image."), true, ""),
         Sw("web", "联网查资料", listOf("web."), false, "用户已关闭联网，停止联网操作，不要请求重开"),
-        Sw("shizuku", "Shizuku 高级权限", listOf("shizuku."), false, "要先启动 FDS 自带的服务（或装好 Shizuku 并授权），请到 「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限 里开"),
+        Sw("shizuku", "Shizuku 高级权限", listOf("shizuku."), false, "需先启动 FDS 内置服务（或安装 Shizuku 并授权），请在「我的 → 右上角齿轮 → 工具与扩展 → 高级权限」中开启"),
         Sw("root", "Root", listOf("root."), false, "要手机已 Root，请到 「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限 里开")
     )
 
@@ -114,7 +114,7 @@ class PermRequestTool(private val context: Context, private val asker: (String, 
         }
         return buildJsonObject {
             put("enabled", enabled.joinToString(","))
-            if (want.isNotEmpty()) put("user_said", if (answer.isEmpty()) "没回答" else answer)
+            if (want.isNotEmpty()) put("user_said", if (answer.isEmpty()) "未回答" else answer)
             if (manual.isNotEmpty()) put("manual", manual.joinToString("；") { it.title + "：" + it.where })
             put("note", if (want.isNotEmpty() && answer != "开启") "用户没同意，别再追问，换不需要这个功能的办法，或告诉用户缺了它无法执行哪一步"
                 else "enabled 只列已开启的功能开关，手动项未自动开启。具体操作仍需通过当前角色的权限检查")

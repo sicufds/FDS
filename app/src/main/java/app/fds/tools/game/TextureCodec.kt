@@ -14,7 +14,7 @@ internal object TextureCodec {
         try { System.getProperty("fds.ktx")?.let { System.load(it) } ?: System.loadLibrary("fds_ktx"); true } catch (_: LinkageError) { false }
     }
     val ready: Boolean get() = loaded
-    const val MISSING = "这个安装包没有带贴图编解码组件（libktx），只有正式版带。目录、信息和未压缩的贴图照常能用。"
+    const val MISSING = "当前安装包未包含贴图编解码组件（libktx），仅正式版提供。目录、信息和未压缩的贴图可正常使用。"
     private fun <T> need(block: () -> T): T { if (!loaded) throw Unsupported(MISSING); return block() }
 
     fun decode(vk: Int, w: Int, h: Int, data: ByteArray) = need { decode0(vk, w, h, data) }

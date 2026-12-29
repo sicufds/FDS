@@ -23,6 +23,6 @@ internal class PluginStore(private val file: File, private val clock: () -> Long
         val old = all[key(k)]?.let { weigh(k, it) } ?: 0; if (v is JsonNull) { all.remove(k); size -= old } else { val more = weigh(k, v); require(size - old + more <= MAX) { "存得过多，加起来最多 25 万字。大的内容用 fds file write 存成文件" }; all[k] = v; size += more - old }
         dirty = true; if (clock() - saved >= GAP) flush()
     }
-    fun flush() { if (!dirty) return; val t = File(file.path + ".new"); t.writeText(JsonObject(all).toString()); check(t.renameTo(file)) { "没有存下来，手机空间可能不够" }; dirty = false; saved = clock() }
+    fun flush() { if (!dirty) return; val t = File(file.path + ".new"); t.writeText(JsonObject(all).toString()); check(t.renameTo(file)) { "保存失败，手机空间可能不足" }; dirty = false; saved = clock() }
     companion object { const val MAX = 250_000; private const val GAP = 1_000L }
 }

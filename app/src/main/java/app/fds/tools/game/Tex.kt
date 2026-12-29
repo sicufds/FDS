@@ -98,7 +98,7 @@ internal class Tex private constructor(val container: String, val raw: ByteArray
         container == "PNG" -> null
         depth > 1 -> "三维贴图不能转成一张图"
         universal -> if (TextureCodec.ready) null else TextureCodec.MISSING
-        fmt == null -> "没见过的像素格式：$formatName"
+        fmt == null -> "不支持的像素格式：$formatName"
         !fmt.decodes -> "认得出是 ${fmt.label}，但没有解码器"
         scheme != 0 && !TextureCodec.ready || fmt.kind != Fmt.Kind.RAW && !TextureCodec.ready -> TextureCodec.MISSING
         else -> null
@@ -107,7 +107,7 @@ internal class Tex private constructor(val container: String, val raw: ByteArray
     val noEncode: String? get() = when {
         container !in setOf("KTX1", "KTX2") -> "只能照 KTX 贴图的参数编码，这是 $container"
         universal -> "$compression 是给所有显卡通用的中间格式，暂时不能重新编码"
-        fmt == null -> "没见过的像素格式：$formatName"
+        fmt == null -> "不支持的像素格式：$formatName"
         depth > 1 || layers > 1 || faces > 1 -> "三维、数组、立方体贴图暂时不能重新编码"
         order == ByteOrder.BIG_ENDIAN -> "高位在前的 KTX 只能读，不能写"
         !fmt.encodes -> "认得出是 ${fmt.label}，但没有编码器"
@@ -121,7 +121,7 @@ internal class Tex private constructor(val container: String, val raw: ByteArray
             0 -> b
             2 -> TextureCodec.unzstd(b, unpacked[l].toInt())
             3 -> Npk.unpack(1, b, unpacked[l].toInt())
-            else -> throw Unsupported("没见过的整体压缩方式（$scheme）")
+            else -> throw Unsupported("不支持的整体压缩方式（$scheme）")
         }.also { if (it.size.toLong() != unpacked[l]) throw Broken("第 $l 级的数据不完整") }
     }
 
@@ -166,7 +166,7 @@ internal class Tex private constructor(val container: String, val raw: ByteArray
 
         fun parse(b: ByteArray, headOnly: Boolean = false): Tex = when {
             starts(b, K1) -> ktx1(b, headOnly); starts(b, K2) -> ktx2(b, headOnly); starts(b, "DDS ") -> dds(b, headOnly); starts(b, Png.MAGIC) -> png(b)
-            else -> throw Unsupported("这里能看的贴图是 KTX、KTX2、DDS、PNG，这个文件" + sniff(b).first.let { if (it == "bin" || it == "?") "无法识别是什么" else "像是 $it" })
+            else -> throw Unsupported("这里能看的贴图是 KTX、KTX2、DDS、PNG，这个文件" + sniff(b).first.let { if (it == "bin" || it == "?") "类型未知" else "像是 $it" })
         }
 
         private fun size(w: Int, h: Int) { if (w !in 1..65536 || h !in 0..65536) throw Broken("宽高不合理：$w×$h") }
@@ -280,11 +280,11 @@ internal class Tex private constructor(val container: String, val raw: ByteArray
         /** 照原贴图的全部参数编码：像素格式、级数、附加信息、整体压缩都和原来一样。 */
         fun like(old: Tex, p: Pixels, quality: Int): ByteArray {
             old.noEncode?.let { throw Unsupported(it) }
-            if (p.w != old.w || p.h != old.h) throw Unsupported("尺寸不一样：原贴图是 ${old.w}×${old.h}，这张图是 ${p.w}×${p.h}。先把图改成一样大")
+            if (p.w != old.w || p.h != old.h) throw Unsupported("尺寸不一致：原贴图为 ${old.w}×${old.h}，该图片为 ${p.w}×${p.h}。请先调整为相同尺寸")
             val f = old.fmt!!; val one = old.container == "KTX1"; val list = chain(f, p, old.levels, one, quality)
             if (one) { val kv = ByteBuffer.wrap(old.raw).order(ByteOrder.LITTLE_ENDIAN).getInt(60); return ktx1(old.raw.copyOf(64 + kv), list) }
             // KTX2：开头到第一段像素之前的内容（格式描述、附加信息）照抄，只改每一级的位置和大小
-            val z = when (old.scheme) { 0 -> list; 2 -> list.map(TextureCodec::zstd); 3 -> list.map { Npk.pack(1, it) }; else -> throw Unsupported("没见过的整体压缩方式") }
+            val z = when (old.scheme) { 0 -> list; 2 -> list.map(TextureCodec::zstd); 3 -> list.map { Npk.pack(1, it) }; else -> throw Unsupported("不支持的整体压缩方式") }
             val start = old.at.min().toInt(); val o = ByteArrayOutputStream(); o.write(old.raw, 0, start); val at = LongArray(list.size)
             val align = if (old.scheme != 0) 1 else { var a = f.bytes; while (a % 4 != 0) a += f.bytes; a }
             for (l in list.indices.reversed()) { while (o.size() % align != 0) o.write(0); at[l] = o.size().toLong(); o.write(z[l]) }   // 规定小的在前面

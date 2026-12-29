@@ -91,7 +91,7 @@ class OpenAppTool(context: Context) : Tool {
             throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "the user does not allow the AI to use this app (whitelist by default). Do not try to work around it; tell the user: 这个应用不在白名单里，要让 AI 用它，请在 FDS「我的 → 右上角齿轮「设置」→ 应用黑白名单」里把它加进白名单。")
         }
         if (app.fds.side.SideScreen.current() != null) {
-            if (twin) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "分身应用不能在你自己的屏幕上打开")
+            if (twin) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "分身应用不能在独立屏幕上打开")
             val intent = appContext.packageManager.getLaunchIntentForPackage(pkg)?.takeIf { it.component?.packageName == pkg }
                 ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "这个应用没有可以打开的入口")
             app.fds.side.SideScreen.launch(appContext, intent)
@@ -138,7 +138,7 @@ class OpenAppTool(context: Context) : Tool {
                 if (app.fds.SocialGuard.isSocial(pkg)) {
                     val prefs = appContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
                     put("account", when (app.fds.SocialAccounts.effective(prefs, pkg)) {
-                        app.fds.SocialAccounts.ME -> "这里登录的是用户的账号：发送类按钮由用户自己按"
+                        app.fds.SocialAccounts.ME -> "此处登录的是用户的账号，发送类按钮须由用户本人点击"
                         else -> "前台账号未确认，按用户账号处理。"
                     })
                 }
@@ -146,7 +146,7 @@ class OpenAppTool(context: Context) : Tool {
                 if (service != null && choice == null) app.fds.tools.screen.ScreenChange.glance(service, pkg, this)
                 else put("verified", false)
                 if (service != null && choice == null) app.fds.tools.screen.PopupGuard.dismiss(service)?.let {
-                    put("popup_closed", "先替你关闭了弹窗（点了「" + it + "」），屏幕可能变了，要点东西前先 screen.read")
+                    put("popup_closed", "已关闭弹窗（点击「" + it + "」），屏幕可能已变化，点击前请先 screen.read")
                 }
             }
         }

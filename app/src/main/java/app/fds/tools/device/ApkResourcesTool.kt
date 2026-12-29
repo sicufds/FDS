@@ -53,7 +53,7 @@ internal class ApkResourcesTool(context: Context) : Tool {
             (!ScopedResourceContext.active() || ScopedResourceContext.allowsScreen(pkg))
 
     private fun deny(): Nothing = throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "当前范围不允许读取这个应用的安装资源。")
-    private fun missing(): Nothing = throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "找不到当前用户可见的原版应用或公开安装资源。")
+    private fun missing(): Nothing = throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "未找到当前用户可见的原版应用或公开安装资源。")
     private fun changed(): Nothing = throw ToolException(ErrorCodes.EXECUTION_FAILED, "安装包版本或分包已变化，请从主包第一页重新查询。")
 
     internal data class Snapshot(val revision: String, val paths: List<String>)

@@ -33,7 +33,7 @@ internal object McpRules {
     /** 不能用就返回理由。 */
     fun no(tool: String, args: JsonObject): String? {
         val w = words(tool)
-        if (w.any { it in PAY } && w.firstOrNull() !in LOOK || PAY_ZH.containsMatchIn(tool)) return "这个工具会动钱，FDS 不让 AI 做付款、转账、下单。请用户自己去做。"
+        if (w.any { it in PAY } && w.firstOrNull() !in LOOK || PAY_ZH.containsMatchIn(tool)) return "该工具涉及资金，FDS 不允许 AI 执行付款、转账、下单，请由用户本人操作。"
         fun secret(e: kotlinx.serialization.json.JsonElement): Boolean = when (e) { is JsonObject -> e.any { (k, v) -> words(k).any { it in SECRET } || "密码" in k || "验证码" in k || secret(v) }; is JsonArray -> e.any(::secret); else -> false }
         return if (secret(args)) "参数里有密码或验证码，FDS 不让 AI 交出去。" else null
     }
@@ -76,9 +76,9 @@ internal class McpTool(context: Context) : Tool {
 
     override fun execute(arguments: JsonObject): JsonObject {
         val app = c as? FdsApp ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "FDS 尚未准备好")
-        PluginTool.person(app) ?: throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "只有用户在手机上直接交代的任务，才能用外部服务。")
+        PluginTool.person(app) ?: throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "仅用户在手机上直接下达的任务可以使用外部服务。")
         val v = McpBook.get(c, s(arguments, "server")) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这个外部服务")
-        if (!v.on) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "用户关闭了「${v.title}」。要用户自己在「设置 → 插件与扩展 → 外部服务」里打开")
+        if (!v.on) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "用户已关闭「${v.title}」，需由用户在「设置 → 插件与扩展 → 外部服务」中开启")
         val t = s(arguments, "tool"); val a = args(arguments)
         McpRules.no(t, a)?.let { throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, it) }
         if (v.tools.none { it.name == t }) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "「${v.title}」没有这个工具。它有：${v.tools.take(40).joinToString("、") { it.name }}")

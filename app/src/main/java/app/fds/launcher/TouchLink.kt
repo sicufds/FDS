@@ -50,10 +50,10 @@ internal object TouchLink {
         if (!BuiltInShell.ready()) throw IllegalStateException(NEED)
         val l = CountDownLatch(1); arrived = l
         try { BuiltInShell.touch() } catch (e: java.io.IOException) { throw IllegalStateException(e.message ?: NEED) }
-        if (!l.await(8, TimeUnit.SECONDS)) throw IllegalStateException("读触摸屏的那一头没有连上，重试")
-        val v = live ?: throw IllegalStateException("没有连上，重试")
+        if (!l.await(8, TimeUnit.SECONDS)) throw IllegalStateException("触摸读取服务未连接，请重试")
+        val v = live ?: throw IllegalStateException("未连接，请重试")
         ctx.getSystemService(DisplayManager::class.java).registerDisplayListener(turns, out); screen()
-        v.told.await(5, TimeUnit.SECONDS); if (v.why.isNotEmpty() || v.over) { val w = v.why; stop(); throw IllegalStateException(w.ifEmpty { "没有连上，重试" }) }
+        v.told.await(5, TimeUnit.SECONDS); if (v.why.isNotEmpty() || v.over) { val w = v.why; stop(); throw IllegalStateException(w.ifEmpty { "未连接，请重试" }) }
     }
 
     /** 由 [BuiltInShell] 核对过身份后交过来。 */
@@ -87,7 +87,7 @@ internal object TouchLink {
         say(v) { o -> o.writeInt(TouchWire.FINGERS); o.writeInt(l.size); for ((n, p) in l) { o.writeInt(n); o.writeFloat(p.x.toFloat()); o.writeFloat(p.y.toFloat()) } }; !v.over }
     /** 要按下之前问：这一下走不走这条线。说好了一起操作、但用户的手还没离开过时，等一会儿；等不到就抛出。 */
     fun ready(): Boolean { if (!wanted) return false
-        val end = System.nanoTime() + 1_500_000_000L; while (!joined) { if (!wanted || !open) return false; if (System.nanoTime() > end) throw app.fds.tools.screen.HeldFingers.Lost("先把手离开一下屏幕，插件才能和你一起操作"); Thread.sleep(8) }; return true }
+        val end = System.nanoTime() + 1_500_000_000L; while (!joined) { if (!wanted || !open) return false; if (System.nanoTime() > end) throw app.fds.tools.screen.HeldFingers.Lost("请先将手指移离屏幕，插件才能与您同时操作"); Thread.sleep(8) }; return true }
 
     private val player by lazy { Handler(HandlerThread("fds-touch-play").apply { start() }.looper) }
     /** 把一个普通手势（点、滑、连点）照原样走一遍。done：走完了没有。 */

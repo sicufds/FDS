@@ -178,7 +178,7 @@ class PreviewTool(context: Context) : Tool {
         val ok = done.await(20, TimeUnit.SECONDS)
         main.post { holder.getAndSet(null)?.let { try { it.stopLoading(); it.destroy() } catch (_: Throwable) {} } }
         val bmp = shot.get()
-        if (!ok || bmp == null) throw ToolException(ErrorCodes.EXECUTION_FAILED, "页面没渲染出来（超时或系统浏览器内核不可用）")
+        if (!ok || bmp == null) throw ToolException(ErrorCodes.EXECUTION_FAILED, "页面未完成渲染（超时或系统浏览器内核不可用）")
         // 存到工作区 files/previews/，和 view_image 用同一套路径
         val name = "preview_" + System.currentTimeMillis() + ".png"
         val f = CodeWorkspace.resolve(app, "files/previews/" + name)
@@ -200,7 +200,7 @@ class PreviewTool(context: Context) : Tool {
             throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "path 只能是工作区中的 .html 文件")
         val roots = listOf(app.filesDir, java.io.File(app.filesDir, "code_ws"))
         val f = roots.map { java.io.File(it, clean) }.firstOrNull { it.isFile }
-            ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "找不到 " + clean)
+            ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "未找到 " + clean)
         if (f.length() > 300_000) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "文件过大")
         return f.readText()
     }

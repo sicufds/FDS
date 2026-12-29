@@ -33,7 +33,7 @@ internal class PluginLanes(private val core: FdsCore, private val approver: Appr
     val busy: Boolean get() = lanes.isNotEmpty()
 
     /** 现在能不能开始它；能就返回空。 */
-    fun why(id: String): String? = if (has(id)) "这个插件尚未停下来，稍等一下再运行。" else if (lanes.size >= MAX) FULL else null
+    fun why(id: String): String? = if (has(id)) "该插件尚未停止，请稍后运行。" else if (lanes.size >= MAX) FULL else null
 
     private fun freeName(title: String): String { val t = title.replace(Regex("\\s+"), " "); val used = lanes.values.map { it.name }.toSet(); var n = 2; var s = t; while (s in used) s = "$t ${n++}"; return s }
 

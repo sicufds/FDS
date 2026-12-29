@@ -166,7 +166,7 @@ class LiveScreenDeviceTest {
         val sheet = find(PluginMark.showing!!) { it.javaClass.simpleName == "Sheet" }!!; val at = IntArray(2); sheet.getLocationOnScreen(at); val k = minOf(sheet.width.toFloat() / w, sheet.height.toFloat() / h); val ox = at[0] + (sheet.width - w * k) / 2; val oy = at[1] + (sheet.height - h * k) / 2
         fun x(v: Int) = (ox + v * k).toInt()
         fun y(v: Int) = (oy + v * k).toInt()
-        sh("input swipe ${x(w / 4)} ${y(h / 4)} ${x(w * 3 / 4)} ${y(h / 2)} 400"); Thread.sleep(400); press("框好了")
+        sh("input swipe ${x(w / 4)} ${y(h / 4)} ${x(w * 3 / 4)} ${y(h / 2)} 400"); Thread.sleep(400); press("完成")
         until("first answer") { lines().any { it.startsWith("drawn") } }; shown(); press("跳过这张"); assertEquals("${lines()}", "插件运行完成", end()); val out = lines()
         val b = out.first { it.startsWith("drawn") }.also { assertTrue(it, it.startsWith("drawn 1 乙 ")) }.substringAfterLast(' ').split(',').map { it.toInt() }; for ((v, want) in b zip listOf(w / 4, h / 4, w * 3 / 4, h / 2)) assertTrue("$b", kotlin.math.abs(v - want) <= 8)
         assertTrue("$out", "skipped null" in out && "kept 7 空 记" in out); assertNull(PluginMark.showing); assertEquals("插件运行完成", start(p, "print((await store.get('记')).n)")()); assertEquals(listOf("7"), lines())

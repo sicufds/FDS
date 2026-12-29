@@ -41,14 +41,14 @@ internal class LinkClient(
             channel.ready = { channel.say("hello") { put("proto", 1); put("fds", version.take(40)); put("sdk", sdk); put("max_message", LinkWire.MAX); put("max_inflight", 1); put("features", buildJsonArray { add("image") }) } }
             channel.got = { m -> message(m) }
             channel.gone = { w -> end(w); try { wire.close() } catch (_: Exception) { } }
-            val w = dialer.dial("/link/" + row.extra.getValue("device"), tag(row.id) ?: throw Offline("这台设备的配对信息丢失了，请重新配对"),
+            val w = dialer.dial("/link/" + row.extra.getValue("device"), tag(row.id) ?: throw Offline("该设备的配对信息已丢失，请重新配对"),
                 { b -> val now = synchronized(early) { if (!set) { early.add(b); false } else true }; if (now) channel.receive(b) }, { why -> channel.close(why); end(why) })
             wire = w; channel.start()
             // 连上之后、准备好之前收到的，按顺序补进去
             synchronized(early) { early.forEach(channel::receive); set = true }
             try { synchronized(bell) { val until = System.nanoTime() + 15_000_000_000L; while (!ready && over == null) { val left = (until - System.nanoTime()) / 1_000_000; if (left <= 0) break; bell.wait(left) } } }
             catch (e: InterruptedException) { channel.close("已停止"); throw e }
-            if (!usable) { val why = over ?: "那台手机没有回应"; channel.close(why); throw Offline(why) }
+            if (!usable) { val why = over ?: "对方手机未响应"; channel.close(why); throw Offline(why) }
             registry.arrive(pin); return this
         }
         private fun message(m: LinkWire.Message) = synchronized(bell) {
@@ -56,7 +56,7 @@ internal class LinkClient(
                 "hello" -> if (m.long("proto") == 1L) { ready = true; images = (m.body["features"] as? JsonArray)?.contains(JsonPrimitive("image")) == true } else { over = "两台手机的 FDS 版本不能互通，请都更新到最新" }
                 "progress" -> seen[m.long("seq")!!] = m.text("state")!!
                 "tool_list" -> tools = m.text("text")
-                "revoked" -> over = "那台手机撤销了配对，请重新配对"
+                "revoked" -> over = "对方手机已撤销配对，请重新配对"
                 "result" -> answers[m.long("seq")!!] = Answer(m.text("state")!!, (if (m.flag("withheld")) "结果被扣留。" else "") + m.text("text")!!,
                     m.text("image")?.let { java.util.Base64.getMimeDecoder().decode(it) }, m.text("mime"), (m.body["holds"] as? JsonArray)?.map { (it as JsonPrimitive).content }, m.flag("partial"), m.long("seq")!!)
                 "ping" -> {}
@@ -68,7 +68,7 @@ internal class LinkClient(
     private val lines = HashMap<String, Line>()
     /** 一台设备同时只有一条连接。 */
     private fun line(id: String): Line = synchronized(lines) { lines[id]?.takeIf { it.usable } }
-        ?: synchronized(gate(id)) { synchronized(lines) { lines[id]?.takeIf { it.usable } } ?: Line(registry.all().firstOrNull { it.id == id } ?: throw Offline("这台设备已不在列表里")).open().also { l -> synchronized(lines) { lines[id] = l } } }
+        ?: synchronized(gate(id)) { synchronized(lines) { lines[id]?.takeIf { it.usable } } ?: Line(registry.all().firstOrNull { it.id == id } ?: throw Offline("该设备已不在列表中")).open().also { l -> synchronized(lines) { lines[id] = l } } }
     private val gates = HashMap<String, Any>()
     private fun gate(id: String) = synchronized(gates) { gates.getOrPut(id) { Any() } }
 
@@ -87,8 +87,8 @@ internal class LinkClient(
         // 中断记在 cut 里，免得它打断后面的等待；走之前还给调用方
         var cut = false
         try {
-            var l = try { line(id) } catch (_: InterruptedException) { cut = true; return Answer(StepLedger.State.CANCELLED.name, "已停止，没有发给那台手机。") }
-            if (Thread.interrupted()) { cut = true; return Answer(StepLedger.State.CANCELLED.name, "已停止，没有发给那台手机。") }
+            var l = try { line(id) } catch (_: InterruptedException) { cut = true; return Answer(StepLedger.State.CANCELLED.name, "已停止，未发送给对方手机。") }
+            if (Thread.interrupted()) { cut = true; return Answer(StepLedger.State.CANCELLED.name, "已停止，未发送给对方手机。") }
             val seq = counter(id).next()
             fun lost(why: String) = Answer(LOST, why, seq = seq)
             val end = System.nanoTime() + limitMs * 1_000_000; var asked = 0L; var lostAt = 0L
@@ -103,10 +103,10 @@ internal class LinkClient(
                 if (Thread.interrupted()) cut = true
                 val halt = cut || try { stopped() } catch (_: Exception) { true }
                 if (asked == 0L && (halt || t > end)) { asked = t; l.channel.say("stop") { put("seq", seq) } }
-                if (asked != 0L && t - asked > STOP_NS) return lost("已请那台手机停下，但没有等到它确认。请到那台手机上看。")
+                if (asked != 0L && t - asked > STOP_NS) return lost("已向对方手机发送停止请求，但未收到确认。请在对方手机上查看。")
                 if (l.usable) { lostAt = 0; continue }
                 if (lostAt == 0L) lostAt = t
-                if (t - lostAt > RECONNECT_NS) return lost("和那台手机断开了，不知道这一步有没有做完。请到那台手机上看，不要直接重做。")
+                if (t - lostAt > RECONNECT_NS) return lost("与对方手机的连接已断开，无法确定本步骤是否完成。请在对方手机上查看，不要直接重做。")
                 l = try { Thread.sleep(1_000); line(id) } catch (_: InterruptedException) { cut = true; continue }
                     catch (_: Offline) { if (registry.all().none { it.id == id }) return lost("配对已解除，不知道这一步有没有做完。"); continue }
                 l.channel.say(if (asked != 0L) LinkWire.message("stop") { put("seq", seq) } else LinkWire.message("status") { put("seq", seq) })
@@ -118,7 +118,7 @@ internal class LinkClient(
 
     enum class PairProgress(val label: String, val timeout: String) {
         OPEN("正在连接配对中转站", "无法连接配对中转站，请检查当前网络"),
-        WAIT("已连上中转站，等待另一台手机回应", "中转站已接通，但另一台手机没有回应，请保持对方配对页打开并换新码"),
+        WAIT("已连上中转站，等待另一台手机回应", "中转站已连接，但对方手机未响应。请保持对方的配对页打开，并更换配对码"),
         HANDSHAKE("收到对方回应，正在建立加密连接", "已收到对方回应，但加密连接超时，请两端更新后换新码"),
         VERIFY("已建立加密连接，等待核对码", "加密连接已建立，但未收到核对信息，请换新码重试")
     }
@@ -157,7 +157,7 @@ internal class LinkClient(
                 if (phase != Phase.DIALING) { opened.close(); return }
                 advance(PairProgress.WAIT)
                 ch.start(); synchronized(early) { early.forEach(ch::receive); set = true }
-            } catch (e: Offline) { end(e.message.orEmpty()) } catch (e: Exception) { end("没有连上：" + (e.message ?: e.javaClass.simpleName).take(100)) }
+            } catch (e: Offline) { end(e.message.orEmpty()) } catch (e: Exception) { end("连接失败：" + (e.message ?: e.javaClass.simpleName).take(100)) }
         }
         @Synchronized private fun step(ch: LinkChannel, m: LinkWire.Message) {
             if (phase == Phase.FAILED || phase == Phase.DONE) return

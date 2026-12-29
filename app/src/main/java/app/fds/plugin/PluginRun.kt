@@ -49,7 +49,7 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String, p
             override fun open(scale: Float): LiveScreen { refuse("screen.watch", JsonObject(emptyMap()))?.let { throw IllegalStateException(it) }
                 loop.pluginVerdict("screen.watch").let { if (it.verdict == app.fds.core.cage.CageGate.Verdict.DENY) throw IllegalStateException(it.reason) }
                 // 短边 540 左右：看得清，也算得快
-                val direct = LiveShare.on(c, plugin.id); if (direct && !LiveShare.ready()) console.line("（高级权限没有在运行，这次还是要你在系统窗口里点一下）")
+                val direct = LiveShare.on(c, plugin.id); if (direct && !LiveShare.ready()) console.line("（高级权限未运行，本次仍需在系统窗口中确认）")
                 // 手机上只有一路画面，别的插件已经在看就一起用。没开过「直接看屏幕」的，仍然要用户点头
                 val shared = LiveScreen.busy
                 if (shared && !direct && !ask("插件「${plugin.manifest.title}」也要看屏幕，和正在看的插件用同一路画面。它仍然只看得到你允许的应用。")) throw IllegalStateException("你未同意共享屏幕。")
@@ -60,7 +60,7 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String, p
             override fun give(name: String, data: ByteArray) { engine?.give(name, data) }
             override fun say(text: String) = console.line(text)
             override fun mark(f: Frame, names: List<String>, start: List<Marks.Box>): List<Marks.Box>? { refuse("screen.watch", JsonObject(emptyMap()))?.let { throw IllegalStateException(it) }
-                return PluginMark.ask(app.fds.tools.screen.FdsAccessibilityService.instance ?: throw IllegalStateException("无障碍服务未打开，不能请你标框"), "插件「${plugin.manifest.title}」请你帮忙", f, names, start, over) }
+                return PluginMark.ask(app.fds.tools.screen.FdsAccessibilityService.instance ?: throw IllegalStateException("无障碍服务未打开，不能请你标框"), "插件「${plugin.manifest.title}」请求协助", f, names, start, over) }
             /** 用户亲手选的才给，所以不再弹窗；但要写明用文件，被停用的插件也不能弹选择器。 */
             override fun pick(mime: String, many: Boolean, into: java.io.File): List<java.io.File> { refuse("fs.keep", JsonObject(emptyMap()))?.let { throw IllegalStateException(it) }
                 loop.pluginVerdict("user.ask").let { if (it.verdict == app.fds.core.cage.CageGate.Verdict.DENY) throw IllegalStateException(it.reason) }; return PluginPick.open(c, mime, many, into, over) }
@@ -76,7 +76,7 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String, p
                     val (ok, t) = mine { loop.pluginStep("user.ask", buildJsonObject { put("question", question.ifBlank { "请输入" }); if (options.size > 1) put("options", options.joinToString("|") { it.replace('|', ' ') }) }) }
                     val o = if (ok) try { Json.parseToJsonElement(t) as? JsonObject } catch (_: Exception) { null } else null
                     return if ((o?.get("answered") as? JsonPrimitive)?.contentOrNull == "true") true to (o["answer"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                        else false to (if (ok) "用户没有回答" else t)
+                        else false to (if (ok) "用户未回答" else t)
                 }
                 override fun sleep(seconds: Double) { val end = System.currentTimeMillis() + (seconds * 1000).toLong(); while (!over() && System.currentTimeMillis() < end) Thread.sleep(minOf(200L, maxOf(1L, end - System.currentTimeMillis()))) }
                 override fun print(text: String) = console.line(text)
@@ -90,9 +90,9 @@ internal class PluginRun(val plugin: Plugins.Plugin, private val code: String, p
                     return plugin.manifest.refuse(id, args)?.let { false to it } ?: mine { loop.pluginStep(id, args) } }
                 override fun store(ask: JsonArray): Pair<Boolean, String> = try { val k = (ask.getOrNull(1) as? JsonPrimitive)?.contentOrNull.orEmpty()
                     when ((ask[0] as? JsonPrimitive)?.contentOrNull) { "get" -> true to book.get(k).toString(); "set" -> { book.set(k, ask.getOrNull(2) ?: kotlinx.serialization.json.JsonNull); true to "null" }; else -> true to JsonArray(book.keys().map { JsonPrimitive(it) }).toString() }
-                } catch (e: IllegalArgumentException) { false to e.message.orEmpty() } catch (e: IllegalStateException) { false to e.message.orEmpty() } catch (_: java.io.IOException) { false to "没有存下来，手机空间可能不够" }
+                } catch (e: IllegalArgumentException) { false to e.message.orEmpty() } catch (e: IllegalStateException) { false to e.message.orEmpty() } catch (_: java.io.IOException) { false to "保存失败，手机空间可能不足" }
                 override fun panel(ask: JsonObject, tell: (String, JsonPrimitive) -> Unit): Pair<Boolean, String> = try { when ((ask["op"] as? JsonPrimitive)?.contentOrNull) {
-                    "open" -> { if (!android.provider.Settings.canDrawOverlays(c)) false to "要先在插件页点一次「浮窗」，允许 FDS 显示在其他应用上层，才能显示界面。"
+                    "open" -> { if (!android.provider.Settings.canDrawOverlays(c)) false to "需先在插件页点击一次「浮窗」，允许 FDS 显示在其他应用上层，才能显示界面。"
                         else { val v = console.panel.open(ask["items"] as? JsonArray ?: JsonArray(emptyList()), tell); PluginFloatService.raise(c, plugin.id); true to v.toString() } }
                     "set" -> { console.panel.set(ask); true to "" }
                     else -> { console.panel.close(); true to "" }

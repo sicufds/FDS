@@ -47,7 +47,7 @@ class BackTool : Tool {
         val done = service.guardedGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         return buildJsonObject {
             put("pressed", done)
-            if (done) ScreenChange.report(service, before, this, "按了返回，界面没变：可能已经在最上一层，或者这个页面拦住了返回键。")
+            if (done) ScreenChange.report(service, before, this, "已执行返回，界面未变化：可能已在最上层，或该页面拦截了返回键。")
             else put("verified", false)
         }
     }

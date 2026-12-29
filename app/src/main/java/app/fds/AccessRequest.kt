@@ -95,7 +95,7 @@ internal object AccessRequest {
                     (if (external) "。" else "。本次任务先放行上面列出的内容，任务结束后生效。") + "下一步需要你本人确认。"))
         if (picked == ApprovalCard.DENY) {
             if (ask.longTerm) refused[holder] = true
-            return Outcome(false, "用户未同意（或 60 秒没回应）。不要再申请，请逐步操作或直接问用户。")
+            return Outcome(false, "用户未同意，或 60 秒内未回应。不要再次申请，请逐步操作或直接询问用户。")
         }
         if (!live()) return Outcome(false, "任务或连接已结束，未授权。")
         fun task() = CageRuntime.allowTask(c, subject, holder, ask.taskGrants(), generation)

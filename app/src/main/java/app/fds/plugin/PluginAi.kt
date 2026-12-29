@@ -82,7 +82,7 @@ internal object PluginAi {
         val code = Plugins.code(c, p.id)
         val job = Runnable { try { val old = starts.put(p.id, s); why = if (s.task != null && (app.runner.stopping || app.runner.taskToken !== s.task)) "任务已停止，未运行。" else PluginFloat.run(c, p, code, s) { ended(app, s) }; if (why != null) { if (old == null) starts.remove(p.id, s) else starts[p.id] = old } } finally { done.countDown() } }
         ui.post(job)
-        if (!done.await(10, TimeUnit.SECONDS)) { ui.removeCallbacks(job); return "手机这会儿太忙，未能开始。" }
+        if (!done.await(10, TimeUnit.SECONDS)) { ui.removeCallbacks(job); return "手机正忙，未能开始。" }
         // 用户要看得见它在跑，也要能随手停。一下子就跑完的不用
         if (why == null) ui.postDelayed({ if (starts[p.id] === s && PluginConsole.of(p.id).running) PluginFloatService.show(c, p.id) }, 1_200)
         return why
@@ -137,13 +137,13 @@ internal class PluginTool private constructor(context: Context, private val op: 
     private fun name(a: JsonObject) = (a["plugin"] as? JsonPrimitive)?.contentOrNull.orEmpty()
     private fun tool(a: JsonObject) = (a["tool"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
     private fun shown(a: JsonObject) = name(a).let { n -> (if (n.startsWith("fds.local.")) Plugins.get(c, n)?.manifest?.title else null) ?: n.take(48) }
-    override fun describeAction(arguments: JsonObject): String = when (op) { "call" -> "用插件「${shown(arguments)}」的工具 ${tool(arguments).take(40)}"; "list" -> "看有哪些插件"; "run" -> "运行插件「${name(arguments).take(48)}」"; "stop" -> "停止插件「${name(arguments).take(48)}」"; else -> "看插件「${name(arguments).take(48)}」的结果" }
+    override fun describeAction(arguments: JsonObject): String = when (op) { "call" -> "用插件「${shown(arguments)}」的工具 ${tool(arguments).take(40)}"; "list" -> "查看插件列表"; "run" -> "运行插件「${name(arguments).take(48)}」"; "stop" -> "停止插件「${name(arguments).take(48)}」"; else -> "看插件「${name(arguments).take(48)}」的结果" }
 
     private fun no(why: String): Nothing = throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, why)
 
     override fun execute(arguments: JsonObject): JsonObject {
         val app = c as? FdsApp ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "FDS 尚未准备好")
-        val who = person(app) ?: no("只有用户在手机上直接交代的任务，才能用插件。")
+        val who = person(app) ?: no("仅用户在手机上直接下达的任务可以使用插件。")
         val all = Plugins.all(c)
         if (op == "list") return NotificationFrame.markClear(buildJsonObject {
             put("plugins", JsonArray(all.map { p -> val on = PluginAllow.on(c, p.id); buildJsonObject {

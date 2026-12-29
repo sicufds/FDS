@@ -305,7 +305,7 @@ class RelayService : Service() {
             return false to "这次连接读过通知或个人信息，${mapped.toolId} 的内容过长无法让用户看全，或不能在此时使用。不要换路重试，把已知结果告诉用户。"
         val carry = after == NotificationDelivery.After.ASK
         val fdsTool = core.registry.get(mapped.toolId)?.takeIf { !core.registry.pluginOnly(mapped.toolId) }
-            ?: return false to "没有这个工具：${mapped.toolId}（用 fds_tools 查有哪些）"
+            ?: return false to "没有该工具：${mapped.toolId}（可用 fds_tools 查询）"
         try { ScreenPrivacy.load(prefs) } catch (e: Exception) { }
         val d = fdsTool.descriptor
         val described = try { CageRuntime.calledBy(principal, lease) { fdsTool.describeAction(mapped.args) } } catch (e: Exception) { mapped.toolId }
@@ -379,7 +379,7 @@ class RelayService : Service() {
                         "。请让用户在 FDS 里打开对应的开关（如系统设置、剪贴板、通知、截图识字、Shizuku），或确认无障碍服务开着。是哪一项、什么时候断的、为什么，用 fds status 看。" else ""
                     false to ("未成功（" + res.code + "）：" + res.message + hint)
                 }
-                is ToolResult.Denied -> false to if (needAsk) "用户拒绝了。" else "权限或前台应用刚变化，这一步未执行，请重新提交。"
+                is ToolResult.Denied -> false to if (needAsk) "用户已拒绝。" else "权限或前台应用刚变化，这一步未执行，请重新提交。"
                 is ToolResult.PendingApproval -> false to "还在等确认。"
             }
         }
@@ -409,17 +409,17 @@ class RelayService : Service() {
                         val same = (try { CageRuntime.calledBy(principal, lease) { fdsTool.describeAction(mapped.args) } } catch (e: Exception) { mapped.toolId }) == described &&
                             HeldStamp.of(this, mapped.toolId, mapped.args) == seen
                         val why = if (!active()) "授权已失效" else if (!same) "等待期间内容有变化" else changed()
-                        if (why != null) { log("同意后未执行：$why"); false to "用户同意了，但未执行：$why。请核对后重新提交。" }
+                        if (why != null) { log("同意后未执行：$why"); false to "用户已同意，但未执行：$why。请核对后重新提交。" }
                         else perform(choice == ApprovalCard.ALLOW_CHECKED) { }.let { (ok, text) -> ok to RelayLogic.deliver(text) }
                     } }
-                if (item == null) { log("没人回应，未执行：$summary"); return false to HeldRequests.SILENT }
+                if (item == null) { log("用户未回应，未执行：$summary"); return false to HeldRequests.SILENT }
                 HeldApprovals.post(this, item)
-                log("没人回应，留在通知栏（#${item.id}）：$summary")
+                log("用户未回应，已保留在通知栏（#${item.id}）：$summary")
                 return false to HeldRequests.waiting(item.id)
             }
             if (c !in 0..2) return false to "无效的授权决定"
             if (c == 0) {
-                log("您拒绝了：$summary")
+                log("用户已拒绝：$summary")
                 return false to HeldRequests.REFUSED
             }
 

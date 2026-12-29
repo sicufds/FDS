@@ -16,7 +16,7 @@ internal object ShellGuard {
     /** far：服务那一端。上面那一条不走普通命令的路，所以应用这一端照样不放行，智能体写了也没用。 */
     fun refuse(command: String, far: Boolean = false): String? {
         if (OWNER.matches(command) || far && SHARE.matches(command)) return null
-        if (Regex("app\\.fds\\b").containsMatchIn(command)) return "不能对 FDS 自己执行系统命令"
+        if (Regex("app\\.fds\\b").containsMatchIn(command)) return "不能对 FDS 执行系统命令"
         val words = command.split(Regex("[^A-Za-z0-9_]+")).toSet()
         return WORDS.firstOrNull { it in words }?.let { "「$it」不在允许的范围内" }
     }

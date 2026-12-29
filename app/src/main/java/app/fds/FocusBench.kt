@@ -549,7 +549,7 @@ fun FocusBenchPage(running: Boolean, lastTask: String, answer0: String, onRun: (
     LaunchedEffect(running) {
         tick++
         // 主力做完，轮到下一位（检查员等）自动上场；用户点了停就不接着做
-        if (!running && mine && queue.isNotEmpty() && !answer0.contains("已停止") && !answer0.contains("已停止")) {
+        if (!running && mine && queue.isNotEmpty() && !answer0.contains("已停止")) {
             // 1.9.27：主力这轮没改台上的东西（只是聊天、导出、给方案），检查员就不用上场
             val changed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { FocusBench.changes(c).isNotEmpty() } catch (e: Throwable) { false } }
             if (!changed) { queue = emptyList(); return@LaunchedEffect }

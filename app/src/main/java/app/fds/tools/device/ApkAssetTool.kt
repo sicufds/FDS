@@ -46,7 +46,7 @@ internal class ApkAssetTool(context: Context) : Tool {
                 val t = File(f.parentFile, "." + f.name + ".part"); try { stream { i -> t.outputStream().use { o -> val b = ByteArray(1 shl 16); while (true) { Game.stopped(); val k = i.read(b); if (k < 0) break; o.write(b, 0, k) } } }; if (!t.renameTo(f)) throw Broken("写不进去") } finally { t.delete() }
                 buildJsonObject { put("path", to); put("bytes", f.length()) } }
             else { val d = part(3_000_000); buildJsonObject { put("name", name); with(Pack) { content(d, at.size, Game.n(a, "offset", 0)) } } }
-        if (apks.snapshot(pkg) != first) throw Broken("安装包刚刚更新了，请重新来一次")
+        if (apks.snapshot(pkg) != first) throw Broken("安装包刚更新，请重新执行")
         buildJsonObject { put("package", pkg); for ((k, v) in out) put(k, v) }
     }
 

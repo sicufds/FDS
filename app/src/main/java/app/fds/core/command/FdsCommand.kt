@@ -292,7 +292,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
                 { val r = try { at(f) { call("fs.edit", o("path" to real(f), "find" to a.text(1), "replace" to a.text(2), "all" to true.takeIf { all })) } }
                     catch (e: Stop) { throw Stop(e.message.orEmpty().replace("就用全部替换", "就在命令最后加 --all")) }
                     "已把 $f 里的「${a.text(1).take(40)}」改成「${a.text(2).take(40)}」" + if (all) "，共 ${r.str("count")} 处" else "" } }
-            "file mkdir" -> { val d = p(0); { try { call("fs.mkdir", o("path" to real(d))); "已新建文件夹 $d/" } catch (e: Stop) { if ("文件夹已经存在" in e.message.orEmpty()) "文件夹已经有了：$d/" else throw Stop(d + "：" + e.message) } } }
+            "file mkdir" -> { val d = p(0); { try { call("fs.mkdir", o("path" to real(d))); "已新建文件夹 $d/" } catch (e: Stop) { if ("文件夹已存在" in e.message.orEmpty()) "文件夹已存在：$d/" else throw Stop(d + "：" + e.message) } } }
             "file mv" -> { a.list.forEach(::check); plain(a.list.last()); { carry("fs.move", "移动", a) } }
             "file cp" -> { a.list.forEach(::check); plain(a.list.last()); { carry("fs.copy", "复制", a) } }
             "file rm" -> { a.list.forEach(::check); { val all = a.list.flatMap(::expand).distinct(); val ok = ArrayList<String>()

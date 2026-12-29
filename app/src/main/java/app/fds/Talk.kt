@@ -97,7 +97,7 @@ object Talk {
                 useLocal = true
                 fa.log.add("$label：内容含敏感词，只用本地模型处理，没有上传云端")
             } else {
-                fa.log.add("$label：内容含敏感词，没有发给云端")
+                fa.log.add("$label：内容含敏感词，未发送给云端")
                 return Asked(null, "sensitive")
             }
         }

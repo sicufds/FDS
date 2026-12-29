@@ -39,11 +39,11 @@ class LocalLlm(context: Context) {
         fun installed(c: Context): Boolean = try { c.packageManager.getPackageInfo(PKG, 0); c.packageManager.checkSignatures(c.packageName, PKG) == android.content.pm.PackageManager.SIGNATURE_MATCH } catch (e: Exception) { false }
         const val MISSING = "本地模型需要先安装「FDS 本地模型插件」（在 FDS 发布页下载）。其他功能不受影响。"
         /** 签名前面已经核对过：走到连接这一步还不行，是手机系统没让 FDS 把插件叫起来。 */
-        const val BLOCKED = "手机系统拦住了，FDS 叫不起本地模型插件。请允许它「关联启动」：\n" +
+        const val BLOCKED = "手机系统阻止了 FDS 启动本地模型插件，请允许其「关联启动」：\n" +
             "• 荣耀 / 华为：设置 → 应用和服务 → 应用启动管理 → FDS 本地模型插件，关闭「自动管理」，允许关联启动和后台活动\n" +
             "• 小米 / OPPO / vivo：设置 → 应用 → FDS 本地模型插件，允许自启动和关联启动\n" +
             "允许后回来再发一次。插件不用重新下载。"
-        const val DIED = "本地模型插件中途被系统关闭了，多半是内存不够。请关闭一些应用再试，或者换一个小一点的模型。"
+        const val DIED = "本地模型插件已被系统关闭，可能是内存不足。请关闭部分应用后重试，或更换较小的模型。"
     }
 
     @Synchronized

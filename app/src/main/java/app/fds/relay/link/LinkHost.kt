@@ -44,7 +44,7 @@ internal class LinkHost(
     fun offline() { net = null; val all = peers.values.toList(); peers.clear(); line.execute { all.forEach { it.channel.close("连接断开") } } }
     /** 每次名单变化都告诉中转站，认不出的凭据连不进来。 */
     private fun allow() { net?.let { n -> try { n.text("link_allow") { put("tags", buildJsonArray { registry.all().mapNotNull { it.extra["tag"] }.forEach { add(it) } }) } } catch (_: Exception) { } } }
-    fun slotReply(slot: String, ok: Boolean) { val o = offer ?: return; if (o.phase == Phase.WAIT && slot == LinkCode.slot(o.code)) if (ok) o.listed = true else o.end("中转站没有接受，过一分钟再试") }
+    fun slotReply(slot: String, ok: Boolean) { val o = offer ?: return; if (o.phase == Phase.WAIT && slot == LinkCode.slot(o.code)) if (ok) o.listed = true else o.end("中转站未接受请求，请在一分钟后重试") }
 
     fun frame(b: ByteArray) { val f = LinkFrame.parse(b) ?: return; line.execute { try { handle(f) } catch (_: Exception) { shut(f.sid) } } }
     private fun shut(sid: String) { peers.remove(sid)?.channel?.close(); try { net?.bytes(LinkFrame.pack(LinkFrame.CLOSE, sid)) } catch (_: Exception) { } }
@@ -135,9 +135,9 @@ internal class LinkHost(
                 when (d.book.admit(seq, StepLedger.digest(tool, args))) {
                     StepLedger.Admit.Fresh -> start(d, seq, tool, args)
                     is StepLedger.Admit.Known -> report(d, seq)
-                    StepLedger.Admit.Expired -> tell(id, outcome(seq, "EXPIRED", "这一步太旧，未执行。"))
+                    StepLedger.Admit.Expired -> tell(id, outcome(seq, "EXPIRED", "该步骤已过期，未执行。"))
                     StepLedger.Admit.Conflict -> p.channel.close("同一个步骤号换了内容")
-                    StepLedger.Admit.Refused -> tell(id, outcome(seq, "FAILED", "那台手机正忙，或步骤记录写不进去，这一步未执行。"))
+                    StepLedger.Admit.Refused -> tell(id, outcome(seq, "FAILED", "对方手机正忙，或步骤记录无法写入，本步骤未执行。"))
                 } }
             else -> p.channel.close("不该出现的消息")
         }
@@ -147,9 +147,9 @@ internal class LinkHost(
         if (d.jobs.containsKey(seq)) return tell(d.id, LinkWire.message("progress") { put("seq", seq); put("state", StepLedger.State.RUNNING.name) })
         val s = d.book.find(seq)
         tell(d.id, when {
-            s == null -> outcome(seq, "EXPIRED", if (d.book.expired(seq)) "这一步的记录已清理。" else "那台手机没有收到这一步，未执行。")
+            s == null -> outcome(seq, "EXPIRED", if (d.book.expired(seq)) "这一步的记录已清理。" else "对方手机未收到该步骤，未执行。")
             !s.state.over -> LinkWire.message("progress") { put("seq", seq); put("state", s.state.name) }
-            else -> d.kept(seq) ?: outcome(seq, s.state.name, when (s.state) { StepLedger.State.SUCCEEDED -> "已做完，但结果已过期。需要的话重新看那台手机。"
+            else -> d.kept(seq) ?: outcome(seq, s.state.name, when (s.state) { StepLedger.State.SUCCEEDED -> "已执行完成，但结果已过期。如有需要，请重新查看对方手机。"
                 StepLedger.State.UNKNOWN -> UNKNOWN; StepLedger.State.CANCELLED -> "已取消。"; else -> "未成功，原因已过期。" }, partial = s.partial)
         })
     }
@@ -269,7 +269,7 @@ internal class LinkHost(
         private const val IDLE_NS = 300_000_000_000L
         private const val KEEP_MS = 600_000L
         private const val STOP_MS = 5_000L
-        const val UNKNOWN = "不知道这一步有没有做完，请到那台手机上看，不要直接重做。"
+        const val UNKNOWN = "无法确定本步骤是否完成，请在对方手机上查看，不要直接重做。"
         fun clean(s: String?) = s.orEmpty().filter { !it.isISOControl() && it.category != CharCategory.FORMAT }.trim().take(40)
     }
 }

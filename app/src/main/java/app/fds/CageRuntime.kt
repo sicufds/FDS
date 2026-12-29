@@ -121,7 +121,7 @@ internal object CageRuntime {
         if (!subject.startsWith("ext:")) return own
         return try {
             OnBehalf.askers(c, subject).fold(own) { now, who ->
-                CageGate.both(now, alone(c, who, null, d, a, subject), "「" + (OnBehalf.name(c, who) ?: "另一个智能体") + "」刚刚请过这个 AI 帮忙，这一步可能是替它做的，按两者中更严的权限判断。")
+                CageGate.both(now, alone(c, who, null, d, a, subject), "「" + (OnBehalf.name(c, who) ?: "另一个智能体") + "」刚请求过该 AI 协助，本步骤可能由其代为执行，按两者中更严格的权限判断。")
             }
         } catch (_: Exception) { CageGate.Decision(CageGate.Verdict.DENY, "权限判断出错，为了安全先不执行。") }
     }
@@ -220,13 +220,13 @@ internal object CageRuntime {
     fun covered(c: Context, points: List<Pair<Int, Int>>): String? {
         val s = scope.get() ?: return null
         val service = FdsAccessibilityService.instance ?: return "无障碍服务未运行"
-        val panes = try { panes(service) } catch (_: Exception) { return if (s.strict) "无法读取落点上是什么窗口" else null }
+        val panes = try { panes(service) } catch (_: Exception) { return if (s.strict) "无法识别该位置的窗口" else null }
         return covered(c, s, panes, points)
     }
     /** 看过一遍的窗口布局。按住的手指一段接一段地走，同一个画面里 100 毫秒内不用每段都重新读一遍所有窗口。 */
     internal class Sight(private val c: Context, private val s: Scope?, private val panes: List<app.fds.core.cage.Pane>?, private val generation: Long, private val at: Long) {
         val fresh get() = BridgeForeground.generation() == generation && System.nanoTime() - at < 100_000_000L
-        fun covered(points: List<Pair<Int, Int>>): String? = if (s == null) null else if (panes == null) (if (s.strict) "无法读取落点上是什么窗口" else null) else covered(c, s, panes, points)
+        fun covered(points: List<Pair<Int, Int>>): String? = if (s == null) null else if (panes == null) (if (s.strict) "无法识别该位置的窗口" else null) else covered(c, s, panes, points)
     }
     /** 现在的窗口布局；空 = 前面的应用不在允许范围内。 */
     internal fun sight(service: FdsAccessibilityService): Sight? {
@@ -238,8 +238,8 @@ internal object CageRuntime {
             val pkg = TouchTarget.blocker(panes, x, y, c.packageName, s.strict, s::permits) ?: continue
             if (pkg.isEmpty() && s.loose) continue
             return when (pkg) {
-                "" -> "无法识别落点上是哪个应用的窗口"
-                c.packageName -> "落点被 FDS 的悬浮窗挡住了"
+                "" -> "无法识别该位置所属的应用窗口"
+                c.packageName -> "该位置被 FDS 悬浮窗遮挡"
                 else -> "落点上盖着「" + appName(c, pkg) + "」的窗口，不在这次允许的范围内"
             }
         }

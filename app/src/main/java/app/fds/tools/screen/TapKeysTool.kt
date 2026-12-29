@@ -73,9 +73,9 @@ class TapKeysTool : Tool {
             val root = service.rootInActiveWindow
             if (root == null || root.packageName?.toString() != pkg) { stopped = k; why = "页面换到了其他应用"; break }
             val node = find(root, k)
-            if (node == null) { stopped = k; why = "屏幕上找不到这个键"; break }
-            if (node.isPassword) { stopped = k; why = "密码框不碰"; break }
-            if (!press(service, node)) { stopped = k; why = "没按下去"; break }
+            if (node == null) { stopped = k; why = "屏幕上未找到该键"; break }
+            if (node.isPassword) { stopped = k; why = "密码框不可操作"; break }
+            if (!press(service, node)) { stopped = k; why = "按键未生效"; break }
             pressed.add(k)
             try { Thread.sleep(if (service.humanTouch()) (110L..220L).random() else 90L) } catch (e: InterruptedException) { break }
         }

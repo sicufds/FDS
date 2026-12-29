@@ -128,7 +128,7 @@ fun OnboardingScreen(
             Text("⑥ 体验任务", style = MaterialTheme.typography.titleMedium)
             Text("先进行一次对话，再执行一次手机操作。执行过程可在「记录」的实时终端中查看。",
                 style = MaterialTheme.typography.bodySmall)
-            Button(enabled = modelReady && !aiRunning, onClick = { onTry("你好，请用两三句话介绍一下您能帮我做什么。") }) { Text("体验：AI 自我介绍") }
+            Button(enabled = modelReady && !aiRunning, onClick = { onTry("你好，请用两三句话介绍一下你能帮我做什么。") }) { Text("体验：AI 自我介绍") }
             Button(enabled = canAiHelp && !aiRunning, onClick = { onTry("打开浏览器，搜索明天的天气，看完告诉我要不要带伞。只看网页，不要登录，也不要下载东西。") }) { Text("体验：查询明天是否需要带伞") }
             if (!canAiHelp) Text("操作手机需先完成 ①②③④。", style = MaterialTheme.typography.bodySmall)
             Text("⑦ 体验核心功能", style = MaterialTheme.typography.titleMedium)

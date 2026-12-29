@@ -37,7 +37,7 @@ internal object Devices {
     // ---- 落盘：写完并同步之后才算数，失败就抛出 ----
 
     private fun read(f: File): JsonObject? = if (!f.exists() && !File(f.path + ".bak").exists() && !File(f.path + ".new").exists()) null else Json.parseToJsonElement(AtomicFile(f).readFully().decodeToString()).jsonObject
-    private fun write(f: File, o: JsonObject) { val a = AtomicFile(f); val s = a.startWrite(); try { s.write(o.toString().toByteArray()); a.finishWrite(s) } catch (e: Exception) { a.failWrite(s); throw e }; check(read(f) == o) { "没有写进去" } }
+    private fun write(f: File, o: JsonObject) { val a = AtomicFile(f); val s = a.startWrite(); try { s.write(o.toString().toByteArray()); a.finishWrite(s) } catch (e: Exception) { a.failWrite(s); throw e }; check(read(f) == o) { "写入失败" } }
     private fun JsonObject.s(k: String) = getValue(k).jsonPrimitive.content
     private class Rows(private val f: File) : LinkRegistry.Store {
         override fun load() = read(f)?.getValue("rows")?.jsonArray.orEmpty().map { e -> val o = e.jsonObject
@@ -70,7 +70,7 @@ internal object Devices {
     @Synchronized fun host(c: Context): RelayV3Link? {
         val app = c.applicationContext; val reg = hosts(app) ?: return null
         val h = made ?: try { LinkKeys.create(LinkKeys.EXECUTOR); LinkHost(reg, { id -> StepLedger(Steps(File(dir(app), "steps-$id.json"))) }, object : LinkHost.Runner {
-            override fun run(link: String, name: String, tool: String, args: JsonObject, stopped: () -> Boolean) = runner?.invoke(link, name, tool, args, stopped) ?: LinkHost.Done(false, "那台手机上的 FDS 连接服务未运行，打开它的 FDS 再试。")
+            override fun run(link: String, name: String, tool: String, args: JsonObject, stopped: () -> Boolean) = runner?.invoke(link, name, tool, args, stopped) ?: LinkHost.Done(false, "对方手机的 FDS 连接服务未运行，请在对方手机上打开 FDS 后重试。")
             override fun generation(link: String) = Principals.deviceId(link).let { CageAccess.generation(it) to CageAccess.snapshot(app, it, provider = Cage.PAIRED) }
         }, { DeviceTrustKey.deviceId() }, { name(app) }, model, BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT,
             { pairing, ok -> LinkTls(false, LinkKeys.EXECUTOR, if (pairing) LinkTls.PAIRING else LinkTls.DAILY, ok) }, { LinkKeys.pin(LinkKeys.EXECUTOR)!! }, random, System::currentTimeMillis) { id -> cleared(app, id) }.also { made = it } } catch (_: Exception) { return null }
@@ -106,7 +106,7 @@ internal object Devices {
         val counters = java.util.concurrent.ConcurrentHashMap<String, StepCounter>()
         return LinkClient(targetsOf(app) ?: throw LinkClient.Offline("设备记录损坏，请到「我的设备」里重新配对"), { id -> counters.computeIfAbsent(id) { val f = counterFile(app, id)
             // 配对成功时就写下 0，之后读不到说明丢了，不能从头再数
-            StepCounter({ read(f)?.s("n")?.toLong() ?: throw LinkClient.Offline("步骤记录丢失，请重新配对这台设备") }) { n -> write(f, buildJsonObject { put("n", n) }) } } },
+            StepCounter({ read(f)?.s("n")?.toLong() ?: throw LinkClient.Offline("步骤记录丢失，请重新配对该设备") }) { n -> write(f, buildJsonObject { put("n", n) }) } } },
             { id -> KeyVault(app).load("link_$id") }, Dial, { alias, pairing, ok -> LinkTls(true, alias, if (pairing) LinkTls.PAIRING else LinkTls.DAILY, ok) }, { name(app) }, model, BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT).also { phone = it }
     }
     /** 用配对码连另一台手机。阻塞的部分在 [LinkClient.Joining.dial]。 */
@@ -144,9 +144,9 @@ internal object Devices {
                 override fun onOpen(webSocket: WebSocket, response: Response) = open.countDown()
                 override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) = got(bytes.toByteArray())
                 override fun onMessage(webSocket: WebSocket, text: String) { webSocket.close(4002, null) }
-                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null); gone(if (code == 4000) "那台手机掉线了" else "连接断开") }
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null); gone(if (code == 4000) "对方手机已断开连接" else "连接断开") }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    why = when (response?.code) { 401 -> "那台手机不认识这台，可能已撤销了配对"; 404 -> if (pair) "配对码不对，或已过期" else "中转站还不支持"; 503 -> "那台手机不在线。在它上面打开 FDS，确认「允许其他手机控制这台」开着"; 429 -> "太频繁或正忙，过一分钟再试"; else -> when (t) {
+                    why = when (response?.code) { 401 -> "对方手机未识别本机，可能已撤销配对"; 404 -> if (pair) "配对码不对，或已过期" else "中转站还不支持"; 503 -> "对方手机不在线。请在对方手机上打开 FDS，确认「允许其他手机控制本机」已开启"; 429 -> "请求过于频繁或服务繁忙，请在一分钟后重试"; else -> when (t) {
                         is java.net.UnknownHostException -> "无法解析中转站地址，请检查 DNS 或换网络"
                         is javax.net.ssl.SSLException -> "中转站加密连接失败，请检查系统时间和网络"
                         is java.net.SocketTimeoutException -> "连接中转站超时，请换网络后用新码重试"
@@ -154,7 +154,7 @@ internal object Devices {
                     } }
                     open.countDown(); gone(why!!) }
             })
-            if (!try { open.await(20, TimeUnit.SECONDS) } catch (e: InterruptedException) { ws.cancel(); throw e }) { ws.cancel(); throw LinkClient.Offline("无法连接中转站，看看网络") }
+            if (!try { open.await(20, TimeUnit.SECONDS) } catch (e: InterruptedException) { ws.cancel(); throw e }) { ws.cancel(); throw LinkClient.Offline("无法连接中转站，请检查网络") }
             why?.let { throw LinkClient.Offline(it) }
             return object : LinkClient.Wire { override fun send(b: ByteArray) { if (!ws.send(okio.ByteString.of(*b))) throw LinkTls.Closed("连接断开") }; override fun close() { ws.close(1000, null) } }
         }

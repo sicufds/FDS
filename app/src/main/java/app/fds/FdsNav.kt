@@ -41,7 +41,7 @@ object FdsNav {
         "wallet" to "密钥管理",
         "undo" to "撤回改动",
         "selfcheck" to "一键自检",
-        "caps" to "FDS 能做什么",
+        "caps" to "FDS 功能说明",
         "relay" to "外部 AI 连接",
         "team" to "AI 团队",
         "wf" to "定时任务和工作流",

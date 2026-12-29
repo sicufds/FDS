@@ -72,7 +72,7 @@ class AiAppAskTool(private val context: Context) : Tool {
         val label = appLabel(pkg)
         val task = str(arguments, "task")
         return if (task.isBlank()) "继续等待「$label」回答并读取回复"
-        else "把这段话发给「$label」并取回它的回复：" + task.replace("\n", " ").take(80)
+        else "向「$label」发送以下内容并取回回复：" + task.replace("\n", " ").take(80)
     }
 
     override fun execute(arguments: JsonObject): JsonObject {

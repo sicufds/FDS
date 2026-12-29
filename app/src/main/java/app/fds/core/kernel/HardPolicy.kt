@@ -53,12 +53,12 @@ object HardPolicy {
         if (selfUi && !readOnly && listOf("screen.", "root.", "shizuku.").any { toolId.startsWith(it) } && toolId !in LEAVE)
             return "屏幕上正显示 FDS 的权限页面或授权确认，只有用户本人能操作。需要权限请用申请工具说明用途，不要代点。"
         if (!readOnly && actsOnWorld(toolId) && MONEY.containsMatchIn(summary + " " + effectText(args)))
-            return "涉及付款、转账、密码或验证码：FDS 一律不替你做（硬禁令，任何模式、任何批准都不能放开）。这一步请你自己来。"
+            return "涉及付款、转账、密码或验证码，FDS 一律不代为执行（该限制无法解除）。请由您本人操作。"
         // 返回、回桌面不拦：让 AI 能离开受保护的应用
         if (!readOnly && toolId.startsWith("screen.") && toolId !in LEAVE && !foreground.isNullOrEmpty() && protectedApp(foreground))
             return "现在在受保护的应用里（银行、支付，或你设的黑名单），FDS 不在这里点和输入。"
         if (!auditHealthy && toolId in DANGEROUS)
-            return "操作记录暂时写不进去：删除和系统级操作先停用，免得出了事查不到。"
+            return "操作记录暂时无法写入，删除和系统级操作已停用，以确保操作可追溯。"
         return null
     }
 }

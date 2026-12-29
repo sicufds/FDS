@@ -303,7 +303,7 @@ internal object JournalScan {
         checkNotNull(bytes) { why }
         val kind = corruptKind(bytes) ?: error("记录已不是损坏状态，请重新读取")
         val hash = digest(bytes)
-        check(hash == item.snapshot && bytes.size.toString() == item.to) { "记录在预览前变了，请重新读取" }
+        check(hash == item.snapshot && bytes.size.toString() == item.to) { "记录在预览前已变更，请重新读取" }
         check(kind == "编码损坏" || !closedLegacy(dir, f, bytes.decodeToString(throwOnInvalidSequence = true))) {
             "已核实旧版撤回，无需接管"
         }
@@ -334,8 +334,8 @@ internal object JournalScan {
         val dir = t.dir; val f = File(dir, t.name)
         fun reread(): ByteArray {
             val (b, why) = readTrusted(dir, f); checkNotNull(b) { why }
-            check(digest(b) == t.sha256 && b.size.toLong() == t.length) { "记录在确认前变了，请重新查看" }
-            check(corruptKind(b) == t.kind) { "记录状态变了，请重新查看" }
+            check(digest(b) == t.sha256 && b.size.toLong() == t.length) { "记录在确认前已变更，请重新查看" }
+            check(corruptKind(b) == t.kind) { "记录状态已变更，请重新查看" }
             return b
         }
         val bytes = reread()

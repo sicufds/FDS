@@ -122,7 +122,7 @@ class FsOpenTool(private val context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val f = FsGuard.resolveRead(context, strArg(arguments, "path"))
         if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "文件不存在")
-        if (f.extension.lowercase() == "apk") throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "安装包请让用户自己点开安装")
+        if (f.extension.lowercase() == "apk") throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "安装包须由用户自行打开安装")
         val app = context.applicationContext
         val uri = try {
             FileProvider.getUriForFile(app, app.packageName + ".fileprovider", f)

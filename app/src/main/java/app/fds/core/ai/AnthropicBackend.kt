@@ -286,7 +286,7 @@ class AnthropicBackend(
                     })
                 })
             }
-            if (reply.isEmpty() && calls.isEmpty()) throw IOException("AI 没有返回内容")
+            if (reply.isEmpty() && calls.isEmpty()) throw IOException("AI 未返回内容")
             return buildJsonObject {
                 put("role", "assistant")
                 put("content", reply.toString())
@@ -306,11 +306,11 @@ class AnthropicBackend(
     }
 
     private fun explain(code: Int): String = when (code) {
-        400 -> "请求格式有误（400），可能是模型名不对"
+        400 -> "请求格式有误（400），可能是模型名称错误"
         401 -> "API Key 无效（401）"
         403 -> "没有权限使用这个模型（403）"
         404 -> "模型不存在（404）"
-        429 -> "请求太频繁（429）"
+        429 -> "请求过于频繁（429）"
         529 -> "服务繁忙，请稍后再试（529）"
         else -> "服务器返回错误（$code）"
     }

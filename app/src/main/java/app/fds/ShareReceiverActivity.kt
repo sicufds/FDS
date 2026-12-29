@@ -89,7 +89,7 @@ class ShareReceiverActivity : ComponentActivity() {
                         r.text != null -> { result = r.text.trim(); status = "" }
                         r.error == "nomodel" -> status = "尚未设置 AI。请先打开 FDS，在“模型”里设置云端 Key 或导入本地模型。"
                         r.error == "sensitive" -> { status = "这段文字里有敏感词（如密码、银行卡），默认不发给云端。"; needConsent = true }
-                        else -> status = "处理失败了，请稍后再试。"
+                        else -> status = "处理失败，请稍后重试。"
                     }
                 }
             }.start()
@@ -109,7 +109,7 @@ class ShareReceiverActivity : ComponentActivity() {
             }
             Text("发给 FDS", style = MaterialTheme.typography.headlineSmall)
             if (shared.isBlank()) {
-                Text("没有收到文字内容。")
+                Text("未收到文字内容。")
                 Button(onClick = { finish() }) { Text("关闭") }
                 return@Column
             }
@@ -126,7 +126,7 @@ class ShareReceiverActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxWidth(),
                 value = custom,
                 onValueChange = { custom = it },
-                label = { Text("或者告诉 AI 你想怎么处理") }
+                label = { Text("或输入处理要求") }
             )
             Button(enabled = !busy && custom.isNotBlank(), onClick = { run(custom.trim(), false) }) { Text("执行") }
             Text(
@@ -135,7 +135,7 @@ class ShareReceiverActivity : ComponentActivity() {
             )
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodyMedium)
             if (needConsent) {
-                Button(onClick = { run(lastInstruction, true) }) { Text("我知道了，仍然发给云端") }
+                Button(onClick = { run(lastInstruction, true) }) { Text("已知悉，仍发送给云端") }
             }
             if (result.isNotEmpty()) {
                 Text(result, style = MaterialTheme.typography.bodyLarge)

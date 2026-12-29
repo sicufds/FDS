@@ -55,7 +55,7 @@ class RemoteRunTool(private val context: Context) : Tool {
     override fun describeAction(arguments: JsonObject) = "在「" + (try { pick(s(arguments, "device")).name } catch (_: ToolException) { s(arguments, "device") }) + "」上执行：" + s(arguments, "command").take(300)
 
     /** 写错的命令在这台就挡下，不用先问用户、再送过去才知道。 */
-    override fun problem(arguments: JsonObject) = app.fds.core.command.FdsCommand({ _, _ -> false to "" }).problem(s(arguments, "command"))?.let { "没有发给另一台手机，什么都没做。$it" }
+    override fun problem(arguments: JsonObject) = app.fds.core.command.FdsCommand({ _, _ -> false to "" }).problem(s(arguments, "command"))?.let { "未发送给另一台手机，未执行任何操作。$it" }
 
     override fun execute(arguments: JsonObject): JsonObject {
         admitted(context); val row = pick(s(arguments, "device")); val command = s(arguments, "command")
@@ -77,7 +77,7 @@ class RemoteRunTool(private val context: Context) : Tool {
         val rel = name(row.name, row.id, r.seq, now, r.mime); val f = File(app.fds.Workspaces.root(context), rel)
         RemotePictures.ledger(context).add(PictureLedger.Origin(PictureLedger.digest(b), b.size.toLong(), row.id, row.name, r.seq, marks, now))
         f.parentFile!!.mkdirs(); val part = File(f.path + ".part")
-        try { check(!f.exists()) { "已有同名文件" }; part.writeBytes(b); check(part.renameTo(f)) { "没有存进去" } } finally { part.delete() }
+        try { check(!f.exists()) { "已有同名文件" }; part.writeBytes(b); check(part.renameTo(f)) { "保存失败" } } finally { part.delete() }
         return rel
     }
     companion object {

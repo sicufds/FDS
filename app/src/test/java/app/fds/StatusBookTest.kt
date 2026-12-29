@@ -29,7 +29,7 @@ class StatusBookTest {
         val shell = with("advanced", "服务未运行", false, true)
         assertTrue("手机重启过" in last(shell, Clues(rebooted = true, shell = "上次在 1 点断开")).why); assertEquals("上次在 1 点断开", last(shell, Clues(shell = "上次在 1 点断开")).why)
         assertTrue("USB" in last(shell, Clues(usb = false)).why); last(shell).let { assertFalse(it.sure); assertTrue("未找到线索" in it.why) }
-        val a11y = with("a11y", "开关开着，服务停了", false, true)
+        val a11y = with("a11y", "开关已开启，服务已停止", false, true)
         last(a11y, Clues(updated = "1.9.341")).let { assertFalse(it.sure); assertTrue("更新到 1.9.341" in it.why) }; assertTrue("系统停止了服务" in last(a11y).why)
         assertTrue("分不出来" in last(with("a11y", "没开", false)).why)
     }

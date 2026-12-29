@@ -227,13 +227,13 @@ class AgentLoop(
         term("task", "开始：" + goal.substringBefore("\n\n（这是聊天，不是任务").take(600))
         term("sys", "提示词 " + systemPrompt.length + " 字 · 工具 " + tools.size + " 个（说明 " + tools.toString().length + " 字）· 已打开工具组：" + (if (unlocked.isEmpty()) "无" else unlocked.joinToString("、")))
         try {
-            if (!v3) onEvent("每步都会发送：提示词约 " + systemPrompt.length + " 字，工具说明约 " + tools.toString().length + " 字（共 " + tools.size + " 个工具）")
+            if (!v3) onEvent("每步发送内容：提示词约 " + systemPrompt.length + " 字，工具说明约 " + tools.toString().length + " 字（共 " + tools.size + " 个工具）")
         } catch (e: Exception) {
         }
         // 配方：先照上次做成功的步骤做（不问 AI，每步照常走批准和拦截），做完或对不上时再交给 AI
         if (!recipe.isNullOrEmpty()) {
             replayed = true
-            onEvent("照配方做：共 " + recipe.size + " 步，先不问 AI")
+            onEvent("按配方执行：共 " + recipe.size + " 步，不请求 AI")
             for ((i, s) in recipe.withIndex()) {
                 waitIfPaused()
                 if (isCancelled()) return "已停止"
@@ -278,7 +278,7 @@ class AgentLoop(
             val list = app.fds.core.plan.Skills.load(skillsLoad())
             val hit = app.fds.core.plan.Skills.match(list, goalText)
             if (hit != null) {
-                onEvent("命中技能（学自：" + hit.skill.goal.take(30) + "）：不问 AI，直接按计划做")
+                onEvent("匹配到技能（来源：" + hit.skill.goal.take(30) + "）：不请求 AI，直接按计划执行")
                 val out = runPlan(buildJsonObject {
                     put("goal", hit.skill.goal); put("steps", app.fds.core.plan.Skills.relax(hit.skill.steps)); put("answer", hit.skill.answer)
                 }, hit.vars)
@@ -287,13 +287,13 @@ class AgentLoop(
                     hit.skill.ok++
                     saveSafeSkill(app.fds.core.plan.Skills.save(list))
                     // 1.9.192：技能做完也交回 AI 确认，不替它收工
-                    term("plan", "技能做完了，结果交回 AI")
+                    term("plan", "技能执行完成，结果已交回 AI")
                     messages.add(message("user", "【FDS 技能】FDS 按以前学会的技能做了一遍，结果：" + out.take(1500) + "\n做完了就直接回答用户；没做完就接着做，做过的不要重做。"))
                     skillRan = true
                 } else {
                 hit.skill.fail++
                 saveSafeSkill(app.fds.core.plan.Skills.save(list))
-                onEvent("技能这次没做成，交给 AI 接着做")
+                onEvent("技能执行未成功，由 AI 继续")
                 messages.add(message("user", "【FDS 技能】FDS 按以前学会的技能先做了一遍，没成功：" + out.take(1500) + "\n从现在的屏幕接着把任务做完，做完的步骤不要重做。"))
                 skillRan = true
                 }
@@ -305,10 +305,10 @@ class AgentLoop(
             val r = try { runV3(goal, messages) } catch (e: Throwable) {
                 contract = null
                 if (v3Committing) {
-                    onEvent("执行中出错：" + (e.message ?: e.javaClass.simpleName).take(60))
-                    return "执行到一半出错了（" + (e.message ?: e.javaClass.simpleName).take(80) + "）。为了不重复动手，没有换办法继续；已做的改动可以说「撤回刚才的整理」，或去「记录 → 撤回改动」里看。"
+                    onEvent("执行时发生错误：" + (e.message ?: e.javaClass.simpleName).take(60))
+                    return "执行过程中发生错误（" + (e.message ?: e.javaClass.simpleName).take(80) + "）。为避免重复操作，未更换方法继续。已完成的改动可输入「撤回刚才的整理」恢复，或在「记录 → 撤回改动」中查看。"
                 }
-                onEvent("新流程出错，改用老办法：" + (e.message ?: e.javaClass.simpleName).take(60))
+                onEvent("完整方案流程异常，改为逐步执行：" + (e.message ?: e.javaClass.simpleName).take(60))
                 messages.add(message("user", "【FDS】刚才的完整方案没做成：" + (e.message ?: "").take(600) +
                     "\n现在一步步做。找不到文件就先用 fs.search 按名字搜（名字可能有空格或大小写不同），搜不到再用 ask_user 问用户，不要直接放弃。"))
                 null
@@ -324,22 +324,22 @@ class AgentLoop(
             // 自动批准（完全控制、测试）时不能无限续下去烧钱：最多续 5 轮，之后必须用户重新发话
             if (extensions >= 5) return false
             extensions++
-            term("sys", why + "，问你要不要继续")
-            val ok = try { askApproval("task.continue", why + "。已经问了 AI $asked 次、用了 " + recorded.size + " 次工具。要继续吗？") } catch (e: Throwable) { false }
+            term("sys", why + "，等待用户确认是否继续")
+            val ok = try { askApproval("task.continue", why + "。已请求 AI $asked 次，调用工具 " + recorded.size + " 次。是否继续？") } catch (e: Throwable) { false }
             if (ok) { stepCap += maxSteps; deadline = System.currentTimeMillis() + maxSeconds * 1000L; waitedMs = 0 }
             return ok
         }
         var step = 0
         while (true) {
             step++
-            if (step > stepCap && !keepGoing("已经做了 $stepCap 步")) return "已经做了 $stepCap 步，你选择不继续（或没有回答）。做完的步骤都留着，说「继续」就接着做。"
+            if (step > stepCap && !keepGoing("已执行 $stepCap 步")) return "已执行 $stepCap 步，您选择不继续或未回答。已完成的步骤已保留，发送「继续」可恢复执行。"
             waitIfPaused()
             if (stopped()) return stopWords()
-            if (System.currentTimeMillis() > deadline + waitedMs && !keepGoing("已经做了 " + (maxSeconds / 60) + " 分钟")) return "已经做了很久，你选择不继续（或没有回答）。做完的步骤都留着，说「继续」就接着做。"
+            if (System.currentTimeMillis() > deadline + waitedMs && !keepGoing("已执行 " + (maxSeconds / 60) + " 分钟")) return "已执行较长时间，您选择不继续或未回答。已完成的步骤已保留，发送「继续」可恢复执行。"
             while (true) {
                 val extra = pollSupplement() ?: break
                 messages.add(message("user", "【用户补充】" + extra + "\n请根据这句补充调整接下来的做法；和原来的目标冲突时，以补充为准。"))
-                onEvent("收到你的补充：" + extra.take(40))
+                onEvent("已收到补充内容：" + extra.take(40))
                 term("user", "补充：" + extra)
             }
             compactOld(messages)
@@ -353,7 +353,7 @@ class AgentLoop(
                 try {
                     try { app.fds.TaskConsole.setWait(waitLabel()) } catch (x: Throwable) { }
                     val before = app.fds.Usage.snapshot()
-                    term("ask", "第 " + (asked + 1) + " 次问 AI：发 " + messages.size + " 条消息、" + tools.size + " 个工具" + (if (attempt > 0) "（重试第 $attempt 次）" else ""))
+                    term("ask", "第 " + (asked + 1) + " 次请求 AI：" + messages.size + " 条消息、" + tools.size + " 个工具" + (if (attempt > 0) "（重试第 $attempt 次）" else ""))
                     reply = notificationGuard.sending { backend.complete(JsonArray(messages), tools) }
                     asked++
                     try { app.fds.Usage.stepLine(asked, before, app.fds.Usage.snapshot()).let { onEvent(if (it.isNotEmpty()) it else "第 " + asked + " 次问 AI：服务方没有给用量数据（网页版、本地模型常见）") } } catch (x: Throwable) { }
@@ -363,7 +363,7 @@ class AgentLoop(
                     try { app.fds.TaskConsole.setWait(null) } catch (x: Throwable) { }
                     if (isCancelled()) return "已停止"
                     if (isPaused() || (e.message ?: "").contains("已中断")) {
-                        onEvent("已暂停：这一步先放下，继续时重新想")
+                        onEvent("已暂停：本步骤已放弃，继续时重新规划")
                         waitIfPaused()
                         if (isCancelled()) return "已停止"
                         continue
@@ -374,7 +374,7 @@ class AgentLoop(
                     if (attempt >= maxTry || !isTransient(e)) break
                     val waitSec = if (busy) minOf(30, 5 * (attempt + 1)) else (attempt + 1) * 2
                     try { app.fds.TaskConsole.setProblem((if (busy) "AI 服务商这会儿太忙（" else "连接不稳（") + explainFailure(e) + "），" + waitSec + " 秒后自动重试第 " + (attempt + 1) + " 次") } catch (x: Throwable) { }
-                    onEvent((if (busy) "服务商太忙，" else "连接不稳，") + waitSec + " 秒后自动重试（" + (attempt + 1) + "/" + maxTry + "）")
+                    onEvent((if (busy) "服务商繁忙，" else "连接不稳，") + waitSec + " 秒后自动重试（" + (attempt + 1) + "/" + maxTry + "）")
                     // 1.9.26：重试前等待时也随时能停（每 0.1 秒看一次有没有按停止）
                     val until = System.currentTimeMillis() + waitSec * 1000L
                     while (System.currentTimeMillis() < until) {
@@ -404,14 +404,14 @@ class AgentLoop(
                 if (pending != null && !verifyNudged && !content.isNullOrBlank()) {
                     // 真手机的反馈要用起来：最后一步没看到效果就别急着说“做好了”
                     verifyNudged = true
-                    onEvent("FDS 提醒 AI：最后一步还没看到效果，先核对")
+                    onEvent("FDS 提醒 AI：最后一步尚未确认效果，请先核对")
                     messages.add(message("assistant", content))
                     messages.add(message("user", "【FDS 核对】你最后一个手机操作（" + pending + "）之后屏幕没有变化，之后也没再看过屏幕，现在还不能确定做成了。" +
                         "先用 screen.read 或 screen.wait_for 看一眼真实结果：确实做成了再回答；没做成就换办法继续，或者如实说明卡在哪。"))
                     continue
                 }
-                term("done", "这一轮结束：问了 AI $asked 次，用了 " + recorded.size + " 次工具")
-                return if (content.isNullOrBlank()) "（AI 没有返回内容）" else content
+                term("done", "本轮结束：请求 AI $asked 次，调用工具 " + recorded.size + " 次")
+                return if (content.isNullOrBlank()) "（AI 未返回内容）" else content
             }
 
             messages.add(buildJsonObject {
@@ -423,7 +423,7 @@ class AgentLoop(
             for (element in calls) {
                 waitIfPaused()
                 if (isCancelled()) return "已停止"
-                if (System.currentTimeMillis() > deadline + waitedMs && !keepGoing("已经做了 " + (maxSeconds / 60) + " 分钟")) return "已经做了很久，你选择不继续（或没有回答）。做完的步骤都留着，说「继续」就接着做。"
+                if (System.currentTimeMillis() > deadline + waitedMs && !keepGoing("已执行 " + (maxSeconds / 60) + " 分钟")) return "已执行较长时间，您选择不继续或未回答。已完成的步骤已保留，发送「继续」可恢复执行。"
                 val call = element as? JsonObject ?: continue
                 val callId = (call["id"] as? JsonPrimitive)?.contentOrNull ?: UUID.randomUUID().toString()
                 val function = call["function"] as? JsonObject
@@ -434,7 +434,7 @@ class AgentLoop(
                     val why = app.fds.UndoLog.lastSkip
                     if (why.isNotEmpty()) {
                         resultText += "\n【注意】这次跑代码前没能备份（" + why + "），它改动的工作区文件撤回不了。要批量改、删用户的文件时，先告诉用户这一点。"
-                        onEvent("⚠ 这次跑代码前没能备份（" + why + "），改动撤回不了")
+                        onEvent("⚠ 运行代码前备份失败（" + why + "），改动无法撤回")
                     }
                 } catch (e: Throwable) { }
                 // 1.9.44：同一个工具报同一种错，连续第 3 次起就明确叫它换做法（日志里常见同一个错重试几十次）
@@ -467,7 +467,7 @@ class AgentLoop(
             val reply = notificationGuard.sending { backend.complete(JsonArray(messages), tools) }; asked++
             if (stopped()) return "任务已停止或角色权限已变化，请重新开始。"
             val text = (reply["content"] as? JsonPrimitive)?.contentOrNull.orEmpty(); val calls = reply["tool_calls"] as? JsonArray
-            if (calls.isNullOrEmpty()) return text.ifBlank { "（AI 没有返回内容）" } + app.fds.ChatBox.mark(made.values)
+            if (calls.isNullOrEmpty()) return text.ifBlank { "（AI 未返回内容）" } + app.fds.ChatBox.mark(made.values)
             if (chatBox == null) return "当前角色仅对话，未执行任何工具。"
             if (runs >= app.fds.ChatBox.RUNS) return text.ifBlank { "代码改了 $runs 次还没有跑成，先停在这里。" } + app.fds.ChatBox.mark(made.values)
             if (text.isNotBlank()) { if (actions.size < 40) actions.add(THOUGHT + text.trim().replace(Regex("\\s+"), " ").take(200)); try { app.fds.TaskConsole.addThought(text) } catch (x: Throwable) { } }
@@ -747,8 +747,8 @@ class AgentLoop(
         if (stopped() || rolePin?.chatOnly == true)
             return failure("not_permitted", "角色权限不可用、已撤销或仅对话；未执行工具。")
         if (toolId == null) {
-            term("err", "AI 想调用不存在的工具：$apiName " + argText.take(300))
-            onEvent("AI 想调用不存在的工具：$apiName")
+            term("err", "AI 请求了不存在的工具：$apiName " + argText.take(300))
+            onEvent("AI 请求了不存在的工具：$apiName")
             return failure("unknown_tool", "unknown tool")
         }
         if (toolId == HELP_ID) {
@@ -762,7 +762,7 @@ class AgentLoop(
         }
         if (toolId == SEARCH_ID) {
             val q = try { ((Json.parseToJsonElement(if (argText.isBlank()) "{}" else argText) as? JsonObject)?.get("query") as? JsonPrimitive)?.contentOrNull } catch (e: Exception) { null } ?: ""
-            onEvent("AI 搜工具：" + q.take(40))
+            onEvent("AI 搜索工具：" + q.take(40))
             term("call", "tools_search " + q.take(200))
             return searchTools(q)
         }
@@ -776,8 +776,8 @@ class AgentLoop(
         // 1.9.129：执行契约——正在执行一份方案时，只能做方案里声明过的事（统一工具改写后的那一下不重复计数）
         if (!inner) contract?.let { c ->
             c.check(toolId)?.let { why ->
-                term("err", "方案契约拦下：" + toolId + "：" + why)
-                onEvent("拦下了方案以外的动作：" + toolId)
+                term("err", "方案范围拦截：" + toolId + "：" + why)
+                onEvent("已拦截方案以外的操作：" + toolId)
                 return failure("target_not_allowed", why)
             }
         }
@@ -833,7 +833,7 @@ class AgentLoop(
             val p = pathKey((parsed["path"] as? JsonPrimitive)?.contentOrNull)
             // 插件的原文是作者写死的，不是凭印象写的
             if (p.isNotEmpty() && p !in seenPaths && rolePin?.roleId?.startsWith(app.fds.plugin.Plugins.ROLE) != true) {
-                term("err", toolId + "：还没读过 " + p)
+                term("err", toolId + "：尚未读取 " + p)
                 return failure("read_first", "还没读过 " + p + "：先用 file.read 看原文，再按原文一字不差地写 old")
             }
         }
@@ -855,8 +855,8 @@ class AgentLoop(
         val deliveryBefore = notificationGuard.before(toolId, parsed)
         val first = rolePin?.let { coordinator.submit(call, it) } ?: coordinator.submit(call)
         var rawResult: ToolResult = if (first is ToolResult.PendingApproval) {
-            onEvent("等待你批准：" + first.summary)
-            term("wait", "等你批准：" + first.summary)
+            onEvent("等待批准：" + first.summary)
+            term("wait", "等待批准：" + first.summary)
             val t0 = System.currentTimeMillis()
             var forTask = false
             // 该不该问由 Core 决定，这里只负责去问
@@ -876,7 +876,7 @@ class AgentLoop(
                 else askApproval(toolId, first.summary)
             (System.currentTimeMillis() - t0).let { waitedMs += it; waitedAll += it }
             // 1.9.45：「本任务不再问」时是自动同意的，日志里说清楚，不算“等你批准”
-            if (yes && System.currentTimeMillis() - t0 < 400) onEvent("已自动同意（不用你点）")
+            if (yes && System.currentTimeMillis() - t0 < 400) onEvent("已自动同意")
             if (yes && !stopped()) (if (forTask) coordinator.approveForTask(requestId) else coordinator.approve(requestId)) else coordinator.deny(requestId)
         } else {
             first
@@ -1036,16 +1036,16 @@ class AgentLoop(
         if (isUndoRequest(goalText)) {
             val host = programHost
             // C07：撤回也是一次改动，先问你（内核写的说明），同意了才做
-            val ok = host != null && try { askApproval("files.undo_last", "把最近一次按清单整理的文件恢复原样：挪走的挪回来、新建的删掉、进回收站的放回去；之后被你改过的文件会跳过。") } catch (e: Exception) { false }
-            if (host != null && !ok) return "你没有同意撤回，什么都没动。"
-            val r = if (!ok) null else try { host?.undoLast() } catch (e: Exception) { onEvent("撤回出错：" + (e.message ?: "").take(60)); null }
+            val ok = host != null && try { askApproval("files.undo_last", "将最近一次按清单整理的文件恢复原状：移回已移动的文件，删除新建的文件，还原回收站中的文件；此后由您修改过的文件将跳过。") } catch (e: Exception) { false }
+            if (host != null && !ok) return "您未同意撤回，文件未改动。"
+            val r = if (!ok) null else try { host?.undoLast() } catch (e: Exception) { onEvent("撤回失败：" + (e.message ?: "").take(60)); null }
             if (host != null) {
-                v3Stats = "v3 内核撤回 · 问 AI 0 次"
+                v3Stats = "v3 内核撤回 · 请求 AI 0 次"
                 term("sys", v3Stats)
-                if (r == null) return "没有可以撤回的文件整理（最近没有按清单改过文件，或者已经撤回过了）。如果是更早的改动，去「记录 → 撤回改动」里找。"
+                if (r == null) return "没有可撤回的文件整理（近期未按清单改动文件，或已撤回）。更早的改动请在「记录 → 撤回改动」中查找。"
                 val (n, problems) = r
-                return "已按账本撤回 " + n + " 条改动，文件回到了整理前的样子。" +
-                    (if (problems.isEmpty()) "" else "\n没撤成的 " + problems.size + " 条：" + problems.take(5).joinToString("；"))
+                return "已撤回 " + n + " 条改动，文件已恢复到整理前的状态。" +
+                    (if (problems.isEmpty()) "" else "\n撤回失败 " + problems.size + " 条：" + problems.take(5).joinToString("；"))
             }
         }
         val known = v3Known()
@@ -1061,19 +1061,19 @@ class AgentLoop(
         val now = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm EEEE", java.util.Locale.CHINA).format(java.util.Date())
         val msgs = mutableListOf<JsonElement>(message("system", sys), message("user", "（现在是 $now）\n" + goal))
         val tools = JsonArray(listOf(app.fds.core.runtime.Envelopes.tool()))
-        onEvent("新流程：问 AI 要一份完整方案（发送约 " + sys.length + " 字，目录 " + lines.size + " 个工具）")
+        onEvent("请求 AI 制定完整方案（发送约 " + sys.length + " 字，目录 " + lines.size + " 个工具）")
         term("sys", "v3 提示词 " + sys.length + " 字 · 目录 " + lines.size + " 个工具")
         var lastOut = ""
         var repairs = 0
         var triedProgram = false
-        fun stats(result: String) { v3Stats = "v3 " + result + " · 问 AI " + asked + " 次 · 修正 " + repairs + " 次 · 发送 " + sys.length + " 字 · " + ((System.currentTimeMillis() - t0) / 1000) + " 秒"; term("sys", v3Stats) }
+        fun stats(result: String) { v3Stats = "v3 " + result + " · 请求 AI " + asked + " 次 · 修正 " + repairs + " 次 · 发送 " + sys.length + " 字 · " + ((System.currentTimeMillis() - t0) / 1000) + " 秒"; term("sys", v3Stats) }
         for (round in 0..4) {
             waitIfPaused()
             if (isCancelled()) return "已停止"
             // 1.9.196：完整方案只给一次修正机会。连着失败三次再一步步做，简单任务白白多花三轮；一步步做反而更快
             if (repairs > 1) break
             asked++
-            onEvent("第 $asked 次问 AI（要完整方案）")
+            onEvent("第 $asked 次请求 AI（完整方案）")
             // 1.9.133：服务商太忙（429/5xx）、网络抖动就等一会儿再问，不再一失败就退回老办法
             var reply: JsonObject? = null
             for (attempt in 0..4) {
@@ -1081,13 +1081,13 @@ class AgentLoop(
                     if (isCancelled()) return "已停止"
                     if (isTransient(e) && attempt < 4) {
                         val wait = 5L shl attempt
-                        onEvent("服务商太忙，" + wait + " 秒后再问（" + (attempt + 1) + "/4）")
+                        onEvent("服务商繁忙，" + wait + " 秒后重试（" + (attempt + 1) + "/4）")
                         val until = System.currentTimeMillis() + wait * 1000
                         while (System.currentTimeMillis() < until) { if (isCancelled()) return "已停止"; try { Thread.sleep(100) } catch (x: InterruptedException) { return "已停止" } }
                         continue
                     }
-                    onEvent("问 AI 没成功：" + (e.message ?: "").take(60)); stats("失败（请求失败）")
-                    return "这次没做成：连不上 AI 服务（" + (e.message ?: "").take(80) + "）。什么都没改，过一会儿再试一次。"
+                    onEvent("请求 AI 失败：" + (e.message ?: "").take(60)); stats("失败（请求失败）")
+                    return "本次未完成：无法连接 AI 服务（" + (e.message ?: "").take(80) + "）。文件未改动，请稍后重试。"
                 }
             }
             if (reply == null) return "已停止"
@@ -1098,7 +1098,7 @@ class AgentLoop(
                 if (round == 0 && (reply["tool_calls"] as? JsonArray).isNullOrEmpty() && text.isNotBlank() && !text.contains("<tool_call")) {
                     stats("直接回答"); return text
                 }
-                onEvent("AI 没按格式交方案，改用老办法"); stats("降级（格式）"); return null
+                onEvent("AI 返回的方案格式不符，改为逐步执行"); stats("降级（格式）"); return null
             }
             val (env, callId) = got
             msgs.add(reply)
@@ -1124,7 +1124,7 @@ class AgentLoop(
             if (env.kind == "program") {
                 val host = programHost
                 if (host == null) { repairs++; feedback(app.fds.core.runtime.V3Prompt.repair(listOf("这里不能运行 kind=program，改用 plan"), "")); continue }
-                onEvent("预演程序：在虚拟副本上跑，不动真文件")
+                onEvent("预演程序：在虚拟副本上运行，不改动实际文件")
                 term("call", "program 预演\n" + env.code.take(3000))
                 val dr = try { host.dryRun(env.code, isCancelled) } catch (e: Exception) {
                     app.fds.core.kernel.fs.ProgramHost.DryRun(null, "", (e.message ?: e.javaClass.simpleName).take(300), emptyList())
@@ -1135,7 +1135,7 @@ class AgentLoop(
                     val probs = if (m == null) listOf("程序预演出错：" + dr.error.take(800)) else dr.problems
                     lastOut = dr.error + "\n" + dr.output
                     repairs++
-                    onEvent("预演没通过，只把错误发给 AI 修正（第 $repairs 次）")
+                    onEvent("预演未通过，已将错误发送给 AI 修正（第 $repairs 次）")
                     // D05：预演读的是真实文件，程序输出可能带着文件内容；修正时只发错误和问题，不发输出
                     feedback(app.fds.core.runtime.V3Prompt.repair(probs, ""))
                     continue
@@ -1154,17 +1154,17 @@ class AgentLoop(
                 val approvedFp = m.fingerprint   // 批准绑定的就是用户看到的这一份
                 val pin = host.pin()             // 1.9.142：展示审批前固定任务句柄和停止代数
                 val yes = try { askApproval("phone.files", card) } catch (e: Exception) { false }
-                if (!yes) { stats("没有批准"); return "你没有批准这份变更清单，什么都没改。\n\n" + card }
+                if (!yes) { stats("没有批准"); return "您未批准该变更清单，文件未改动。\n\n" + card }
                 if (stopped()) return stopWords()
                 v3Committing = true   // D03：从这里起可能已有真实改动，出错也不能再退回老办法
                 // 1.9.139：批准→统一授权库签发并消费一张只绑定这份清单的提交许可；拿不到就不执行
-                if (m.fingerprint != approvedFp) return "清单在批准后变了，没有执行。"
+                if (m.fingerprint != approvedFp) return "清单在批准后发生变化，未执行。"
                 val permit = host.authorize(m, pin)
-                if (permit == null) { stats("没拿到授权"); return "没能拿到执行授权（任务已结束、被停止或超时），什么都没改。" }
+                if (permit == null) { stats("没拿到授权"); return "未取得执行授权（任务已结束、被停止或超时），文件未改动。" }
                 val r = host.apply(m, permit, ::stopped)
                 stats(if (r.ok) "成功" else "执行中停下")
-                val head = if (r.ok) "已按你批准的清单做完 " + r.done + " 条变更（想恢复可以说「撤回刚才的整理」）。"
-                    else "做了 " + r.done + " 条后停下：" + r.why + "（已做的可以撤回）。"
+                val head = if (r.ok) "已按批准的清单完成 " + r.done + " 条变更。如需恢复，请输入「撤回刚才的整理」。"
+                    else "已完成 " + r.done + " 条，随后停止：" + r.why + "（已完成的部分可撤回）。"
                 return head + (if (dr.output.isNotBlank()) "\n\n" + dr.output.trim().take(1500) else "")
             }
             val c = app.fds.core.runtime.Contract.of(env, known, seconds = maxSeconds.coerceAtMost(900))
@@ -1186,7 +1186,7 @@ class AgentLoop(
             val delivered = if (env.kind == "script") deliveryOf(out) else planAnswerOf(out)
             if (delivered != null && acc.ok) {
                 // 1.9.192：做没做完由 AI 和用户决定，FDS 不替他们收工。计划跑完把结果交回 AI，由它决定交付还是继续。
-                onEvent("方案跑完了" + (if (acc.items.isNotEmpty()) "，FDS 检查了 " + acc.items.size + " 个文件" else "") + "，结果交回 AI")
+                onEvent("方案执行完成" + (if (acc.items.isNotEmpty()) "，FDS 检查了 " + acc.items.size + " 个文件" else "") + "，结果交回 AI")
                 stats("方案跑完，交回 AI")
                 fallback.add(message("user", "【FDS】你的方案已经跑完，执行结果如下。answer 是你执行前写的，和 results 不一致时以 results 为准。用户要的事都做完了就直接给用户最终回答；还没做完就接着用工具做；需要用户拿主意就用 ask_user 问。\n" +
                     out.take(3000) + (if (acc.items.isNotEmpty()) "\n【FDS 检查】\n" + acc.summary() else "")))
@@ -1196,7 +1196,7 @@ class AgentLoop(
             val pk = if (env.kind == "plan") planKind(out) else null
             // 权限申请没有通过：原因交给 AI，由它改正后再申请、逐步做，或如实告诉用户；事先写好的答复作废
             if (pk == "refused") {
-                onEvent("权限申请没有通过，结果交回 AI")
+                onEvent("权限申请未通过，结果已交回 AI")
                 stats("申请没有通过，交回 AI")
                 fallback.add(message("user", "【FDS】你的方案停在权限申请这一步，后面的步骤都没有执行，你事先写好的答复作废。结果：\n" + out.take(1500) +
                     "\n说明里写着「没有弹窗」的，是申请写得不对，可以改正后再申请一次；用户没有同意的，不要再申请，改为逐步操作或直接问用户。告诉用户时以这里的结果为准，不要说已经申请成功，也不要说还会弹窗。"))
@@ -1207,27 +1207,27 @@ class AgentLoop(
             val nothingRan = Regex("SyntaxError|IndentationError|TabError").containsMatchIn(out)
             if (stoppedByGuard(out) || pk == "denied" || (!nothingRan && (pk == "unknown" || risky))) {
                 stats("停下（被拦或结果不确定）")
-                return "这份方案没有做完，FDS 已停下，没有自动重做（" +
-                    (if (stoppedByGuard(out) || pk == "denied") "有动作被安全检查拦下或被你拒绝" else "有的动作做没做成不确定，重做可能做两遍") +
+                return "该方案未完成，FDS 已停止，未自动重试（" +
+                    (if (stoppedByGuard(out) || pk == "denied") "有操作被安全检查拦截或被您拒绝" else "部分操作结果无法确定，重试可能重复执行") +
                     "）。\n" + stopReason(out) + (if (acc.items.isNotEmpty()) "\n\n【FDS 检查】\n" + acc.summary() else "") +
-                    "\n要继续的话，告诉我怎么做。"
+                    "\n如需继续，请说明处理方式。"
             }
             val probs = ArrayList<String>()
             if (delivered == null) probs.add(if (env.kind == "script") "脚本运行出错，或没有在全部检查通过后打印【交付】" else "计划没有做完")
             probs.addAll(acc.problems)
             run {
                 repairs++
-                onEvent("方案没成功，只把错误发给 AI 修正（第 $repairs 次）")
+                onEvent("方案未成功，已将错误发送给 AI 修正（第 $repairs 次）")
                 feedback(app.fds.core.runtime.V3Prompt.repair(probs, out))
             }
         }
         if (triedProgram) {
             // 改文件的任务不退回老办法：老办法绕过了变更清单和批准
             stats("失败（程序修正后仍不通过）")
-            return "这次没做成：AI 写的整理程序试了 3 次都没通过预演，什么文件都没改。\n最后一次的问题：" + lastOut.take(400)
+            return "本次未完成：AI 编写的整理程序 3 次均未通过预演，文件未改动。\n最后一次的问题：" + lastOut.take(400)
         }
         stats("降级（修正后仍失败）")
-        onEvent("完整方案试了 3 次没成，改用一步一步的老办法接着做")
+        onEvent("完整方案 3 次均未成功，改为逐步执行")
         fallback.add(message("user", "【FDS】已经按完整方案试了 3 次没有成功，最后一次的结果：" + lastOut.take(1500) + "\n从现在的状态接着做，已经成功的步骤不要重做。"))
         return null
     }
@@ -1251,7 +1251,7 @@ class AgentLoop(
         val ok = (r["ok"] as? JsonPrimitive)?.contentOrNull == "true"
         val failed = (r["failed_step"] as? JsonPrimitive)?.contentOrNull
         val why = (r["why"] as? JsonPrimitive)?.contentOrNull ?: ""
-        onEvent("plan.run → " + (if (ok) "成功：计划做完了" else "失败：第 " + (failed ?: "?") + " 步" + (if (why.isNotEmpty()) "（" + why.take(60) + "）" else "")))
+        onEvent("plan.run → " + (if (ok) "成功：计划已完成" else "失败：第 " + (failed ?: "?") + " 步" + (if (why.isNotEmpty()) "（" + why.take(60) + "）" else "")))
         try { onStep("按计划操作手机（" + goal.take(40) + "） → " + (if (ok) "完成" else "没成")) } catch (e: Exception) { }
         if (actions.size < 40) actions.add("plan.run " + goal.take(40) + " → " + (if (ok) "成功" else "失败"))
         val out = buildJsonObject { put("ok", ok); put("data", r) }.toString()
@@ -1265,8 +1265,8 @@ class AgentLoop(
                     val list = app.fds.core.plan.Skills.load(skillsLoad())
                     app.fds.core.plan.Skills.add(list, spec, goalText)
                     skillsSave(app.fds.core.plan.Skills.save(list))
-                    onEvent("学会了一个技能：下次同类的事不用再问 AI")
-                } else onEvent("这次的技能没收下：" + problem)
+                    onEvent("已学习一项技能，同类任务可直接执行")
+                } else onEvent("本次技能未保存：" + problem)
             } catch (e: Throwable) { }
         }
         return out
@@ -1295,11 +1295,11 @@ class AgentLoop(
         val summary = tool?.describeAction(args) ?: "运行手机脚本"
         onEvent("AI 请求：code.phone " + purpose)
         term("call", "code.phone（" + purpose + "）\n" + code)
-        onEvent("等待你批准：" + summary)
-        term("wait", "等你批准：" + summary)
+        onEvent("等待批准：" + summary)
+        term("wait", "等待批准：" + summary)
         if (!askFresh("code.phone", summary)) {
             onEvent("code.phone → 已拒绝")
-            term("err", "code.phone → 你拒绝了")
+            term("err", "code.phone → 用户已拒绝")
             return buildJsonObject { put("ok", false); put("code", "denied_by_user") }.toString()
         }
         if (stopped() || restrictedApps() || !scriptAllowed(args))
@@ -1329,7 +1329,7 @@ class AgentLoop(
         val where = (r["where"] as? JsonPrimitive)?.contentOrNull
         val err = (r["error"] as? JsonPrimitive)?.contentOrNull
         term(if (ok) "ok" else "err", "code.phone → " + r.toString())
-        onEvent("code.phone → " + (if (ok) "成功：脚本做了 $n 步" else "失败（script_error）：" + (err ?: "未知") + (if (where != null) "，在 $where" else "")))
+        onEvent("code.phone → " + (if (ok) "成功：脚本执行了 $n 步" else "失败（script_error）：" + (err ?: "未知") + (if (where != null) "，在 $where" else "")))
         try { onStep("运行手机脚本（" + purpose.take(40) + "） → " + (if (ok) "完成" else "没成功")) } catch (e: Exception) { }
         if (actions.size < 20) actions.add("code.phone " + purpose.take(40) + " → " + (if (ok) "成功" else "失败"))
         return buildJsonObject { put("ok", ok); put("data", r) }.toString()
@@ -1350,7 +1350,7 @@ class AgentLoop(
                 override fun stopped() = isCancelled() || this@AgentLoop.stopped()
             }))
         } catch (e: app.fds.core.tool.ToolException) { ToolResult.Failure(requestId, e.code, e.message.orEmpty()) }
-        finally { onEvent("代码做了 $n 步手机操作，用了 ${(System.currentTimeMillis() - t0 - (waitedAll - waited)) / 1000} 秒") }
+        finally { onEvent("代码执行了 $n 步手机操作，用时 ${(System.currentTimeMillis() - t0 - (waitedAll - waited)) / 1000} 秒") }
     }
 
     /** 界面上“正在等谁回复”的名字。 */

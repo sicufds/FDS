@@ -420,7 +420,7 @@ r=Array.isArray(x)?new Array(x.length):{};m.set(x,r);for(const k of Object.keys(
                 try { holder[0]?.destroy() } catch (e: Throwable) { }
             }
         }
-        if (raw == null) throw JsBox.Trouble("没有结果：代码运行超过 ${timeoutMs / 1000} 秒（可能是死循环），已中止")
+        if (raw == null) throw JsBox.Trouble("没有结果：代码运行超过 ${timeoutMs / 1000} 秒，可能存在死循环，已中止")
         return try { JSONTokener(raw).nextValue() as? String } catch (_: Exception) { null } ?: throw JsBox.Trouble("代码没有返回结果")
     }
 }
@@ -452,7 +452,7 @@ class CodeRunTool(private val context: Context) : Tool {
         val outF = argStr(arguments, "save_to")?.trim().orEmpty()
         val files = (if (inF.isNotEmpty()) "\n读取文件：$inF（只读）" else "") + (if (outF.isNotEmpty()) "\n把结果保存到：$outF" else "")
         return "运行一段 JavaScript" + (if (purpose.isNotEmpty()) "（$purpose）" else "") +
-            "。它在隔离环境里运行，不能联网，自己无法访问你的文件。" + files + "\n代码：\n" + shown
+            "。代码在隔离环境中运行，不能联网，无法访问您的文件。" + files + "\n代码：\n" + shown
     }
 
     override fun execute(arguments: JsonObject): JsonObject {
@@ -465,7 +465,7 @@ class CodeRunTool(private val context: Context) : Tool {
             // 1.9.42：先在编程工作区找（files/bench/… 这类），再去手机存储找；以前只找手机存储，工作区的文件总说不存在
             val ws = try { CodeWorkspace.resolve(context, inPath.trimStart('/')) } catch (e: Exception) { null }
             val f = if (ws != null && ws.isFile) ws else app.fds.tools.files.FsGuard.resolve(context, inPath)
-            if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "input_file 不存在：$inPath（工作区和手机存储都没找到）")
+            if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "input_file 不存在：$inPath（工作区和手机存储中均未找到）")
             if (f.length() > 1_500_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件过大（超过 1.5MB），请先让代码只处理一部分，或换其他方式")
             val bytes = f.readBytes()
             if (bytes.take(512).count { it.toInt() == 0 } > 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这不是文字文件")

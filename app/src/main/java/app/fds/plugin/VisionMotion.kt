@@ -23,7 +23,7 @@ internal object VisionMotion {
         if (abs(a.scale - b.scale) > 1e-3f) VisionBatch.arg("两张图缩小的倍数不一样，看屏幕时用同样的 scale")
         val k = a.scale; fun lim(v: Int, none: Int) = area?.let { v } ?: none
         val l = maxOf(a.ox, b.ox, lim(area?.left ?: 0, Int.MIN_VALUE)); val t = maxOf(a.oy, b.oy, lim(area?.top ?: 0, Int.MIN_VALUE)); val r = minOf(a.ox + a.width, b.ox + b.width, lim(area?.right ?: 0, Int.MAX_VALUE)); val d = minOf(a.oy + a.height, b.oy + b.height, lim(area?.bottom ?: 0, Int.MAX_VALUE))
-        val w = ((r - l) / k).toInt(); val h = ((d - t) / k).toInt(); if (w < 48 || h < 48) VisionBatch.arg("要比的地方太小，长宽至少 ${(48 * k).toInt()} 个像素，而且两张图里都要有")
+        val w = ((r - l) / k).toInt(); val h = ((d - t) / k).toInt(); if (w < 48 || h < 48) VisionBatch.arg("比较区域过小，长宽至少为 ${(48 * k).toInt()} 像素，且两张图中均需包含")
         val x = grey(a, l, t, w, h); val y = grey(b, l, t, w, h); val mask = BooleanArray(w * h); for (s in skip) for (j in ((s.top - t) / k).toInt().coerceIn(0, h) until ((s.bottom - t) / k).toInt().coerceIn(0, h)) mask.fill(true, j * w + ((s.left - l) / k).toInt().coerceIn(0, w), j * w + ((s.right - l) / k).toInt().coerceIn(0, w))
         val s = max(1, (max(w, h) + LONG - 1) / LONG); val cw = w / s; val ch = h / s; val p = small(x, w, cw, ch, s); val q = small(y, w, cw, ch, s); val out = BooleanArray(cw * ch) { mask[(it / cw * s + s / 2) * w + it % cw * s + s / 2] }
         if (stopped()) throw VisionError("CANCELLED", "已停止")

@@ -101,7 +101,7 @@ fun OwnAccountsPanel() {
     if (ChatInbox.hasAccount(p) && !OwnAccounts.whole(p)) {
         var qqReply by remember { mutableStateOf(p.getBoolean(OwnAccounts.KEY_REPLY, false)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("收到 QQ 消息时由 AI 自动回复（仅在您未使用手机时；需开启「AI 出门玩」及其「允许它自己点」）", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text("收到 QQ 消息时由 AI 自动回复（仅在您未使用手机时；需开启「AI 独立活动」及「允许 AI 自行点击」）", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Switch(qqReply, { qqReply = it; p.edit().putBoolean(OwnAccounts.KEY_REPLY, it).apply() })
         }
     }

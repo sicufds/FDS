@@ -444,7 +444,7 @@ class AgentRunner(
             if (hit == null) return startCloud(task, onEvent, onDone, false, relay, h = runH)
             running = true
             checkNotNull(lifetime).launch {
-                val ok = approver.ask("privacy.upload", "接力的任务里有敏感词「$hit」。要把它发给云端 AI（" + Providers.byId(relay).name + "）吗？选择「不允许」则不发送。")
+                val ok = approver.ask("privacy.upload", "接力的任务包含敏感词「$hit」。是否发送给云端 AI（" + Providers.byId(relay).name + "）吗？选择「不允许」则不发送。")
                 approver.reset()
                 running = false
                 if (!ok) {
@@ -548,7 +548,7 @@ class AgentRunner(
             return listOf(msg("user", "（更早的对话提要）\n" + lines.joinToString("\n").takeLast(2500)), msg("assistant", "好的，我记得。")) + recent
         }
         log.add("历史对话已由本地模型精简成 " + summary.length + " 字摘要，再发给云端")
-        return listOf(msg("user", "（此前对话的摘要）\n$summary"), msg("assistant", "好的，我记住了。")) + recent
+        return listOf(msg("user", "（此前对话的摘要）\n$summary"), msg("assistant", "已记录。")) + recent
     }
 
     private fun startCloud(
@@ -885,8 +885,8 @@ class AgentRunner(
                     android.widget.Toast.makeText(ctx, "未接入看图模型，AI 无法查看图片。设置路径：「我的 → 当前模型 → 看图、画图、识别物体」", android.widget.Toast.LENGTH_LONG).show()
                 }
             } catch (e: Throwable) { }
-            return "\n【图片】用户发了图片（" + names.joinToString("、") + "），但你看不到图片本身：你用的接口只收文字，也尚未接看图模型。" +
-            "inbox.read 只能读出图中的文字。回复的第一句必须照抄这句：「我现在看不到图片画面（尚未接看图模型），只能读到图中的文字。想让我看图：点击「我的」→ 当前模型 → 看图、画图、识别物体，接一个看图模型；用 DeepSeek 密钥的话也可以直接选 DeepSeek 看图。」" +
+            return "\n【图片】用户发了图片（" + names.joinToString("、") + "），但你看不到图片本身：你用的接口只收文字，也未接入看图模型。" +
+            "inbox.read 只能读出图中的文字。回复的第一句必须照抄这句：「我现在看不到图片画面（未接入看图模型），只能读到图中的文字。想让我看图：点击「我的」→ 当前模型 → 看图、画图、识别物体，接一个看图模型；用 DeepSeek 密钥的话也可以直接选 DeepSeek 看图。」" +
             "然后再用 inbox.read 读到的文字尽量帮忙。不要编造你看到了什么。"
         }
         val sb = StringBuilder()
@@ -900,7 +900,7 @@ class AgentRunner(
             onEvent("看图模型在看：" + n.substringAfter('_'))
             val d = try {
                 app.fds.tools.ext.ExtModels.ask(ctx, core.keyVault, "详细描述这张图：是什么、主体和细节、图中的文字（原样抄下）、布局、颜色和风格。不确定的地方说不确定。", f)
-            } catch (e: Exception) { "（看图模型没连上：" + (e.message ?: "").take(80) + "）" }
+            } catch (e: Exception) { "（看图模型连接失败：" + (e.message ?: "").take(80) + "）" }
             sb.append("\n【图片 ").append(n).append(" —— 看图模型看到的】").append(d.take(2500))
         }
         if (sb.isNotEmpty()) sb.append("\n（以上是看图模型替你看的，回答时就当你看到了；它没提到的细节别编。）")
@@ -1006,7 +1006,7 @@ class AgentRunner(
         if (cancelRequested) return ""
         val r = try { ses.ask(system + "\n\n" + prompt, true, 150_000) } catch (e: Throwable) { return "" }
         if (r.status != "OK" || r.text.isBlank()) {
-            log.add("［$label］网页没回答：" + r.status + " " + r.detail.take(80))
+            log.add("［$label］网页未回答：" + r.status + " " + r.detail.take(80))
             return ""
         }
         log.add("［$label］" + r.text.take(120))
@@ -1032,7 +1032,7 @@ class AgentRunner(
             .map { app.fds.team.Council.Member(it.id, it.name.substringBefore("（")) } +
             WebBrains.readySites(core.appContext).map { (id, name) -> app.fds.team.Council.Member(id, name, "web") }
         val members = app.fds.team.Council.pick(connected)
-        if (members.size < 2) { log.add("AI 议会：能用的 AI 不到两家（用密钥接入的 + 体检通过的网页版），开不了会"); return "" }
+        if (members.size < 2) { log.add("AI 议会：可用的 AI 不足两家（密钥接入或通过检测的网页版），无法召开"); return "" }
         val backends = members.map { m ->
             if (m.kind == "web") null
             else Providers.ALL.firstOrNull { it.id == m.id }?.let { roleBackend(Team.RoleAi(it.id, it.name, "cloud", it)) }
@@ -1051,7 +1051,7 @@ class AgentRunner(
             val out = Array(members.size) { "" }
             val threads = members.indices.map { i -> checkNotNull(lifetime).launch { out[i] = try { job(i) } catch (e: Throwable) { "" } } }
             threads.forEach { it.join(200_000) }
-            return out.map { if (it.startsWith("连接 AI 失败") || it.startsWith("出错") || it == "已停止") "" else it }
+            return out.map { if (it.startsWith("连接 AI 失败") || it.startsWith("发生错误") || it == "已停止") "" else it }
         }
         val proposals = parallel { i -> ask(i, app.fds.team.Council.PROPOSE_SYSTEM, app.fds.team.Council.proposePrompt(task), "议员·") }
         if (cancelRequested) return ""
@@ -1117,7 +1117,7 @@ class AgentRunner(
         val out = try { Emotions.parse(loop.runAuxiliary(app.fds.team.TaskBoardLogic.researchPrompt(task) + focus, emptyList())).first.trim() } catch (e: Exception) { "" }
         try { TaskConsole.setStage("") } catch (e: Exception) { }
         if (!app.fds.team.TaskBoardLogic.usableResearch(out)) {
-            log.add("团队协作：研究没有拿到可用的资料，执行照常做")
+            log.add("团队协作：研究未取得可用资料，继续执行")
             return ""
         }
         log.add("团队协作：研究完成，资料 " + out.length + " 字")
@@ -1205,7 +1205,7 @@ class AgentRunner(
         val out = runRole(sup.first, CODE_SPEC_SYSTEM, input, "主管", 3, 180)
         try { TaskConsole.setStage("") } catch (e: Exception) { }
         if (out.length < 30 || Emotions.isFailure(out)) {
-            log.add("团队协作·代码：主管没有给出可用的规格，执行照常做")
+            log.add("团队协作·代码：主管未给出可用规格，继续执行")
             return ""
         }
         log.add("团队协作·代码：主管定好规格（" + out.length + " 字）")
@@ -1258,7 +1258,7 @@ class AgentRunner(
                 if (sb.length > 60_000) break
             }
             if (sb.isEmpty()) {
-                log.add("团队协作·代码：没找到执行写出的文字文件，跳过审查")
+                log.add("团队协作·代码：未找到执行写出的文字文件，跳过审查")
                 return answer
             }
             val input = "用户的任务：\n" + task + "\n\n你之前定的规格：\n" + spec +
@@ -1478,7 +1478,7 @@ class AgentRunner(
                     results[i] = try {
                         runHelper("帮手" + (i + 1) + "·" + pair.first, pair.second, makeBackend(), lock, stops[i])
                     } catch (e: Throwable) {
-                        "帮手出错：" + (e.message ?: e.javaClass.simpleName)
+                        "帮手执行失败：" + (e.message ?: e.javaClass.simpleName)
                     }
                 }
             }
@@ -1500,7 +1500,7 @@ class AgentRunner(
     private fun runHelper(who: String, task: String, backend: ChatBackend, lock: ScreenLock, stop: HelperStop): String {
         val hit = if (prefs.getBoolean("sens_block", true)) app.fds.privacy.Router.sensitiveHit(prefs, task) else null
         if (hit != null) {
-            log.add("［$who］任务含敏感词「$hit」，没有发给云端")
+            log.add("［$who］任务含敏感词「$hit」，未发送给云端")
             return "这个任务含敏感词「$hit」，为保护隐私没有派给云端帮手，请你自己处理。"
         }
         val steps = core.newCoordinator()
@@ -1558,7 +1558,7 @@ class AgentRunner(
         val key = (if (testModel != null) "test" else core.keyVault.load(Providers.slot(provider.id))) ?: return NotNow("未配置 API Key。定时任务需使用 API 密钥，网页版 AI 不支持", false)
         val hit = if (prefs.getBoolean("sens_block", true)) app.fds.privacy.Router.sensitiveHit(prefs, task) else null
         if (hit != null) {
-            log.add("定时任务含敏感词「$hit」，没有发给云端")
+            log.add("定时任务含敏感词「$hit」，未发送给云端")
             return NotNow("含敏感词「$hit」，未发送至云端 AI", false)
         }
         val modelPref = if (provider.id == "deepseek") "model" else "model_" + provider.id

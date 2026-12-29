@@ -294,7 +294,7 @@ class WaitTextTool : Tool {
         if (text.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "缺少 text")
         val secs = (arg(arguments, "seconds")?.toIntOrNull() ?: 10).coerceIn(1, 15)
         val service = FdsAccessibilityService.instance
-            ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "无障碍服务没开")
+            ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "无障碍服务未开启")
         val end = System.currentTimeMillis() + secs * 1000L
         var clear = true
         var observed = false

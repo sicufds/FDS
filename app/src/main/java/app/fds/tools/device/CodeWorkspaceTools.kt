@@ -90,7 +90,7 @@ internal object CodeWorkspace {
         while (up != null && up != root && !up.isDirectory) up = up.parentFile
         if (up != null && up != root && up.path.startsWith(root.path)) { val at = up.relativeTo(root).path.replace('\\', '/')
             return "没有 $n。$at/ 里有：" + up.listFiles().orEmpty().sortedBy { it.name }.take(30).joinToString("、") { it.name + if (it.isDirectory) "/" else "" }.ifEmpty { "（空）" } }
-        return "工作区里没有 $n，先用 file.list 看看有哪些" + if (r.isEmpty()) "" else "。拉下来的仓库：" + r.take(10).joinToString("、") { "repos/$it" }
+        return "工作区中没有 $n，请先用 file.list 查看" + if (r.isEmpty()) "" else "。拉下来的仓库：" + r.take(10).joinToString("、") { "repos/$it" }
     }
 
     /** 单个文件加载进“主程序”时，脚本里可用的小测试工具（一行，保证行号好算）。 */
@@ -236,7 +236,7 @@ class CodeReadTool(private val context: Context) : Tool {
         return buildJsonObject {
             put("path", CodeWorkspace.rel(context, f)); put("total_lines", all.size)
             put("content", numbered.take(CodeWorkspace.MAX_FILE))
-            if (cut) put("note", "过长被截断了：用 from_line/to_line 分段读")
+            if (cut) put("note", "内容过长，已截断，请用 from_line/to_line 分段读取")
         }
     }
 }
@@ -282,9 +282,9 @@ class CodeEditTool(private val context: Context) : Tool {
                 // 1.9.42：只差在行首行尾空格（缩进写错、多了空格）时，按行对齐找，唯一就直接改
                 val fuzzy = fuzzyFind(text, old)
                 if (fuzzy != null) { first = fuzzy.first; oldUsed = fuzzy.second }
-                else throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "第 ${i + 1} 处：文件里找不到这段原文；一处都没改。" + nearestHint(text, old))
+                else throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "第 ${i + 1} 处：文件中未找到该原文，未做任何改动。" + nearestHint(text, old))
             }
-            if (text.indexOf(oldUsed, first + 1) >= 0) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "第 ${i + 1} 处：这段原文出现了不止一次，多带几行上下文让它唯一；一处都没改")
+            if (text.indexOf(oldUsed, first + 1) >= 0) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "第 ${i + 1} 处：该原文出现多次，请增加上下文使其唯一；未做任何改动")
             lines.add(text.substring(0, first).count { it == '\n' } + 1)
             text = text.substring(0, first) + new + text.substring(first + oldUsed.length)
         }
@@ -374,7 +374,7 @@ internal class CodeExecTool(private val context: Context) : Tool, FdsScript.Runn
         }
         if (mainName.endsWith(".py")) {
             val f = CodeWorkspace.resolve(context, mainName)
-            if (inline == null && !f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "工作区里没有 $mainName，先用 code.write 写好，或用 code.ls 看看有哪些")
+            if (inline == null && !f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "工作区中没有 $mainName，请先用 code.write 写入，或用 code.ls 查看")
             if (FdsScript.uses(inline ?: try { f.readText() } catch (_: Exception) { "" }))
                 return FdsScript.offer(CodeWorkspace.root(context).path, CodeWorkspace.rel(context, f), inline)
             val j = PySandbox.run(context, CodeWorkspace.root(context).path, CodeWorkspace.rel(context, f), 20_000, inlineSource = inline)
@@ -389,7 +389,7 @@ internal class CodeExecTool(private val context: Context) : Tool, FdsScript.Runn
         var line = 1
         for (name in order) {
             val f = CodeWorkspace.resolve(context, name)
-            if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "工作区里没有 $name，先用 code.write 写好，或用 code.ls 看看有哪些")
+            if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "工作区中没有 $name，请先用 code.write 写入，或用 code.ls 查看")
             val remaining = 2 * 1024 * 1024 - sb.length
             if (remaining <= 0 || f.length() > remaining) throw ToolException(ErrorCodes.EXECUTION_FAILED, "JS 脚本和库合计过大")
             val text = f.inputStream().bufferedReader().use { reader ->
@@ -434,7 +434,7 @@ internal class CodeExecTool(private val context: Context) : Tool, FdsScript.Runn
                         put("source_line", srcLines.getOrElse(u - 1) { "" }.trim().take(160))
                     }
                 } else if (r.error.contains("SyntaxError")) {
-                    put("hint", "语法错误，浏览器没给出行号：检查括号、引号是否配对，不要用 import/require/async。")
+                    put("hint", "语法错误，浏览器未提供行号：请检查括号、引号是否配对，不要使用 import/require/async。")
                 }
             }
         }

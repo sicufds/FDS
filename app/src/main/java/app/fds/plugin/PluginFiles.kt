@@ -39,7 +39,7 @@ internal object Zips {
         while (true) { if (stopped()) throw IllegalStateException("已停止"); val r = from.read(b); if (r < 0) return n; n += r; if (n > most) throw IllegalStateException("过大，手机空间不足，或者超过了 2 GB"); to.write(b, 0, r) }
     }
     private fun room(dir: File) = minOf(BYTES, dir.usableSpace - SPARE)
-    private fun folder(d: File) = check(d.isDirectory || d.mkdirs()) { "文件夹建不了：${d.name}" }
+    private fun folder(d: File) = check(d.isDirectory || d.mkdirs()) { "无法新建文件夹：${d.name}" }
     /** 重名时加 (1)、(2)。 */
     fun free(dir: File, name: String): File { val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
         return generateSequence(0) { it + 1 }.map { File(dir, if (it == 0) name else name.substring(0, dot) + " ($it)" + name.substring(dot)) }.first { !it.exists() } }
@@ -47,10 +47,10 @@ internal object Zips {
     /** 先写成临时文件，全部写完才改成正式的名字，中途停下不会留半个压缩包。 */
     fun pack(items: List<Item>, to: File, stopped: () -> Boolean): Packed {
         val all = LinkedHashMap<String, Item>(); val seen = HashSet<String>()
-        fun add(n: String, i: Item) { val c = name(n) ?: throw IllegalStateException("「$n」不能当文件名"); check(seen.add(c.lowercase())) { "有两样东西都叫「$c」。用 { path, name } 给其中一个换个名字" }; all[c] = i; check(all.size <= FILES) { "最多放 $FILES 个文件" } }
+        fun add(n: String, i: Item) { val c = name(n) ?: throw IllegalStateException("「$n」不能当文件名"); check(seen.add(c.lowercase())) { "存在两个同名项「$c」。请用 { path, name } 为其中一个指定其他名称" }; all[c] = i; check(all.size <= FILES) { "最多放 $FILES 个文件" } }
         for (i in items) { val f = i.file
             if (f == null) add(i.name, i) else if (f.isDirectory) f.walkTopDown().filter { it.isFile }.forEach { add(i.name + "/" + it.relativeTo(f).path, Item("", it)) } else { check(f.isFile) { "没有这个文件：${f.name}" }; add(i.name, i) } }
-        check(all.isNotEmpty()) { "没有东西可以压缩" }; check(all.values.sumOf { it.file?.length() ?: 0L } <= BYTES) { "加起来超过 2 GB 了" }
+        check(all.isNotEmpty()) { "没有可压缩的内容" }; check(all.values.sumOf { it.file?.length() ?: 0L } <= BYTES) { "合计超过 2 GB" }
         val dir = to.absoluteFile.parentFile!!; folder(dir); val part = File.createTempFile(".fds-", ".part", dir); var left = room(dir)
         try {
             ZipOutputStream(part.outputStream().buffered(1 shl 16)).use { z -> for ((n, i) in all) { z.putNextEntry(ZipEntry(n)); left -= copy(i.file?.inputStream() ?: i.text.orEmpty().byteInputStream(), z, left, stopped).coerceAtLeast(0); z.closeEntry() } }
@@ -61,14 +61,14 @@ internal object Zips {
     /** 解到 parent 里的一个新文件夹，不碰已有的文件。出了任何问题，新文件夹整个去掉。 */
     fun unpack(zip: File, parent: File, title: String, stopped: () -> Boolean): Opened {
         // 中文 Windows 打的包，文件名常常不是 UTF-8
-        val z = try { open(zip) } catch (_: ZipException) { throw IllegalStateException("无法打开，这不是压缩包，或者已坏了") }
+        val z = try { open(zip) } catch (_: ZipException) { throw IllegalStateException("无法打开：不是压缩包，或文件已损坏") }
         z.use { val l = it.entries().toList().filter { e -> !e.isDirectory }; check(l.isNotEmpty()) { "压缩包是空的" }; check(l.size <= FILES) { "里面超过 $FILES 个文件" }
             val names = l.map { e -> name(e.name) ?: throw IllegalStateException("压缩包里有不安全的文件名：${e.name.take(60)}") }; check(names.map { n -> n.lowercase() }.toSet().size == names.size) { "压缩包里有重名的文件" }
-            folder(parent); val dir = free(parent, name(title)?.substringAfterLast('/') ?: "压缩包"); check(dir.mkdir()) { "文件夹建不了：${dir.name}" }
+            folder(parent); val dir = free(parent, name(title)?.substringAfterLast('/') ?: "压缩包"); check(dir.mkdir()) { "无法新建文件夹：${dir.name}" }
             try { var left = room(parent); val got = ArrayList<Pair<String, Long>>()
                 for ((i, e) in l.withIndex()) { val f = File(dir, names[i]); check(f.canonicalPath.startsWith(dir.canonicalPath + "/")) { "压缩包里有不安全的文件名" }; folder(f.parentFile!!)
                     val n = try { it.getInputStream(e).use { s -> java.nio.file.Files.newOutputStream(f.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE).use { o -> copy(s, o, left, stopped) } } }
-                        catch (_: ZipException) { throw IllegalStateException("解不开，压缩包坏了，或者设了密码") }
+                        catch (_: ZipException) { throw IllegalStateException("无法解压：压缩包已损坏，或设有密码") }
                     left -= n; got.add(names[i] to n) }
                 return Opened(dir, got)
             } catch (e: Throwable) { dir.deleteRecursively(); throw e } }
@@ -98,7 +98,7 @@ internal class PluginFiles(private val host: Host) {
     fun close() { picked.clear(); room?.deleteRecursively(); room = null }
 
     /** 用户选过的文件；普通路径返回空。 */
-    fun mine(path: String): File? { if (!path.startsWith(HEAD)) return null; return picked[path.removePrefix(HEAD).substringBefore('/').toIntOrNull() ?: -1] ?: throw IllegalStateException("这个文件是上次运行时选的，已不在了。再选一次，或者选完用 save 存下来") }
+    fun mine(path: String): File? { if (!path.startsWith(HEAD)) return null; return picked[path.removePrefix(HEAD).substringBefore('/').toIntOrNull() ?: -1] ?: throw IllegalStateException("该文件为上次运行时选择，已不存在。请重新选择，或选择后用 save 保存") }
 
     private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
     private fun show(f: File) = f.path.replace("/storage/emulated/0/", "/sdcard/")
@@ -115,24 +115,24 @@ internal class PluginFiles(private val host: Host) {
 
     fun act(op: String, o: JsonObject): JsonElement? = when (op) {
         "filePick" -> pick(o)
-        "filePack" -> { val to = need(o.text("to"), "第一个写压缩包存在哪，比如 \"/sdcard/Download/方案.zip\"").let { if (it.endsWith(".zip", true)) it else "$it.zip" }; val l = (o["items"] as? JsonArray).orEmpty(); check(l.size in 1..200) { "第二个写要放进去的东西，1 到 200 样" }
+        "filePack" -> { val to = need(o.text("to"), "第一个参数为压缩包的保存位置，例如 \"/sdcard/Download/方案.zip\"").let { if (it.endsWith(".zip", true)) it else "$it.zip" }; val l = (o["items"] as? JsonArray).orEmpty(); check(l.size in 1..200) { "第二个参数为要压缩的内容，1 到 200 项" }
             class Want(val name: String, val path: String, val file: File?, val text: String?)
-            val want = l.map { x -> val i = x as? JsonObject ?: throw IllegalStateException("要放进去的写成路径，或者 { name, text }"); val name = i.text("name").trim()
-                if (i["text"] != null) Want(need(name, "写 text 时也要写 name，比如 { name: \"设置.json\", text }"), "", null, i.text("text")) else { val p = need(i.text("path"), "要放进去的写成路径，或者 { name, text }").trimEnd('/'); Want(name.ifEmpty { p.substringAfterLast('/') }, p, mine(p), null) } }
+            val want = l.map { x -> val i = x as? JsonObject ?: throw IllegalStateException("压缩内容应为路径，或 { name, text }"); val name = i.text("name").trim()
+                if (i["text"] != null) Want(need(name, "写 text 时也要写 name，比如 { name: \"设置.json\", text }"), "", null, i.text("text")) else { val p = need(i.text("path"), "压缩内容应为路径，或 { name, text }").trimEnd('/'); Want(name.ifEmpty { p.substringAfterLast('/') }, p, mine(p), null) } }
             check(want.sumOf { it.text?.length ?: 0 } <= 2_000_000) { "直接写的文字加起来最多 200 万字" }
             val phone = want.filter { it.path.isNotEmpty() && it.file == null }; val more = want.size - phone.size
             val r = ask("fs.pack", phone.map { it.path }, to, if (more > 0) "另外 $more 样：" + want.filter { it !in phone }.joinToString("、") { it.name }.take(150) else "") { f, t -> val at = phone.zip(f).toMap(); Zips.pack(want.map { w -> Zips.Item(w.name, w.file ?: at[w], w.text) }, t!!) { host.stopped } }
             buildJsonObject { put("path", show(r.file)); put("size", r.file.length()); put("count", r.count) } }
-        "fileUnpack" -> { val p = need(o.text("path"), "写要解开哪个压缩包"); val own = mine(p); val title = (own?.name ?: p.trimEnd('/').substringAfterLast('/')).substringBeforeLast('.').trim().ifEmpty { "压缩包" }
-            val to = o.text("to").trim().ifEmpty { if (own != null) "/sdcard/Download" else p.substringBeforeLast('/', "").ifEmpty { throw IllegalStateException("第二个写解到哪个文件夹里") } }
+        "fileUnpack" -> { val p = need(o.text("path"), "请写明要解压的压缩包"); val own = mine(p); val title = (own?.name ?: p.trimEnd('/').substringAfterLast('/')).substringBeforeLast('.').trim().ifEmpty { "压缩包" }
+            val to = o.text("to").trim().ifEmpty { if (own != null) "/sdcard/Download" else p.substringBeforeLast('/', "").ifEmpty { throw IllegalStateException("第二个参数为解压的目标文件夹") } }
             val r = ask("fs.unpack", if (own == null) listOf(p) else emptyList(), to, if (own != null) own.name else "") { f, t -> Zips.unpack(own ?: f.single(), t!!, title) { host.stopped } }
             var n = 0; val some = r.files.takeWhile { n += it.first.length + 20; n < REPLY }
             buildJsonObject { put("path", show(r.folder)); put("count", r.files.size); put("files", buildJsonArray { for ((a, s) in some) add(buildJsonArray { add(JsonPrimitive(a)); add(JsonPrimitive(s)) }) }) } }
-        "fileKeep" -> { val f = mine(need(o.text("path"), "只有刚选的文件才用 save")) ?: throw IllegalStateException("只有刚选的文件才用 save"); val to = need(o.text("to"), "写存到哪个文件夹")
-            val r = ask("fs.keep", emptyList(), to, f.name) { _, d -> val t = d!!; check(t.isDirectory || t.mkdirs()) { "文件夹建不了" }; Zips.free(t, f.name).also { g -> try { java.nio.file.Files.copy(f.toPath(), g.toPath()) } catch (e: java.io.IOException) { g.delete(); throw IllegalStateException("没有存下来，手机空间可能不够") } } }
+        "fileKeep" -> { val f = mine(need(o.text("path"), "只有刚选的文件才用 save")) ?: throw IllegalStateException("只有刚选的文件才用 save"); val to = need(o.text("to"), "请写明保存的文件夹")
+            val r = ask("fs.keep", emptyList(), to, f.name) { _, d -> val t = d!!; check(t.isDirectory || t.mkdirs()) { "无法新建文件夹" }; Zips.free(t, f.name).also { g -> try { java.nio.file.Files.copy(f.toPath(), g.toPath()) } catch (e: java.io.IOException) { g.delete(); throw IllegalStateException("保存失败，手机空间可能不足") } } }
             JsonPrimitive(show(r)) }
-        "fileText" -> { val p = need(o.text("path"), "写要读哪个文件"); val f = mine(p); JsonPrimitive(if (f != null) words(f) else ask("fs.text_read", listOf(p), "", "") { l, _ -> words(l.single()) }) }
-        "fileShare" -> { val l = (o["paths"] as? JsonArray).orEmpty().map { (it as? JsonPrimitive)?.contentOrNull.orEmpty().trim() }; check(l.size in 1..50 && l.none { it.isEmpty() }) { "写要分享哪些文件，1 到 50 个" }; check(l.none { it.startsWith(HEAD) }) { "刚选的文件先用 save 存到手机里，再分享" }
+        "fileText" -> { val p = need(o.text("path"), "请写明要读取的文件"); val f = mine(p); JsonPrimitive(if (f != null) words(f) else ask("fs.text_read", listOf(p), "", "") { l, _ -> words(l.single()) }) }
+        "fileShare" -> { val l = (o["paths"] as? JsonArray).orEmpty().map { (it as? JsonPrimitive)?.contentOrNull.orEmpty().trim() }; check(l.size in 1..50 && l.none { it.isEmpty() }) { "请写明要分享的文件，1 到 50 个" }; check(l.none { it.startsWith(HEAD) }) { "刚选的文件先用 save 存到手机里，再分享" }
             host.step("fs.share", buildJsonObject { if (l.size == 1) put("path", host.real(l[0])) else put("paths", JsonArray(l.map { JsonPrimitive(host.real(it)) })) }); JsonNull }
         else -> null
     }

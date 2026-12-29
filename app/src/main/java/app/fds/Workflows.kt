@@ -75,7 +75,7 @@ object Workflows {
         list.removeAll { it.name == w.name }
         list.add(w)
         write(c, list)
-        return if (w0.hour in 0..23 && w.schedId == 0) "模板已存，但定时没设成（定时任务已满或时间不对）" else null
+        return if (w0.hour in 0..23 && w.schedId == 0) "模板已保存，但定时设置失败（定时任务已满或时间无效）" else null
     }
 
     fun delete(c: Context, name: String): Boolean {

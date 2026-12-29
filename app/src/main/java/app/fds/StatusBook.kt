@@ -72,15 +72,15 @@ internal object StatusBook {
     fun why(i: Item, was: Was, c: Clues): Pair<String, Boolean> {
         if (i.id.startsWith(SWITCH)) return "在 FDS 里改的（设置页或权限卡片）" to true
         val service = i.id in setOf("a11y", "notif", "advanced", "link")
-        if (!service) return if (i.ok) "在系统设置里允许了" to true else "系统中的授权没有了：用户收回的，或系统因为很久没用自动收回的，FDS 分不出来" to false
-        if (i.ok) return "重新连上了" to true
+        if (!service) return if (i.ok) "已在系统设置中允许" to true else "系统授权已收回：可能由用户收回，或因长期未使用由系统自动收回，FDS 无法区分" to false
+        if (i.ok) return "已重新连接" to true
         if (i.id == "advanced") {
             if (c.rebooted) return "手机重启过。自带的高级权限服务每次重启后都要重新启动" to true
             if (c.shell.isNotEmpty()) return c.shell to true
             if (!c.usb) return "「USB 调试」未打开，服务会被系统结束" to false
         }
-        if (i.id == "a11y" && !i.broken) return "系统设置中的无障碍开关被关闭了：用户关的，或手机系统清理时关的，FDS 分不出来" to false
-        if (i.id == "notif" && !i.broken) return "系统设置中的通知读取授权被关闭了" to true
+        if (i.id == "a11y" && !i.broken) return "系统设置中的无障碍开关已关闭：可能由用户关闭，或由手机系统清理时关闭，FDS 无法区分" to false
+        if (i.id == "notif" && !i.broken) return "系统设置中的通知读取授权已关闭" to true
         val near = listOfNotNull(if (c.rebooted) "手机重启过" else null, c.exit.ifEmpty { null }, if (c.updated.isNotEmpty()) "FDS 刚更新到 ${c.updated}" else null)
         if (near.isNotEmpty()) return near.joinToString("；") + "，之后未恢复" to false
         return when (i.id) { "a11y" -> "开关还开着，系统停止了服务" to true; "link" -> "网络断开，或手机休眠后断网" to false; else -> "未找到线索" to false }
@@ -97,14 +97,14 @@ internal object StatusBook {
             append(head)
             append(if (bad.isEmpty()) "\n\n【不正常】没有" else "\n\n【不正常】${bad.size} 项")
             for (i in bad) { append("\n- ${i.name}：${i.state}。"); val c = last(i.id); val w = b.items[i.id]
-                if (w != null && w.state != i.state) append("上次：${w.state}（${time(b.seen)} 还是）。刚刚才变，原因还在核对，过两分钟再看。")
+                if (w != null && w.state != i.state) append("上次：${w.state}（记录时间 ${time(b.seen)}）。状态刚发生变化，原因正在核对，请在两分钟后查看。")
                 else if (c != null) append("上次：${c.from}。变化时间：${time(c.at)}。${if (c.sure) "原因" else "推测"}：${c.why}。") else append("开始记录时就是这样。")
                 if (i.fix.isNotEmpty()) append("恢复：${i.fix}。") }
             append("\n\n【正常】" + now.filter { it.ok }.joinToString("、") { it.name + if (it.state == "正常" || it.state == "已允许" || it.state == "开") "" else "（${it.state}）" }.ifEmpty { "没有" })
-            append("\n\n【没开】" + off.joinToString("、") { it.name }.ifEmpty { "没有" }); if (off.isNotEmpty()) append("\n没开是用户的选择，不算故障。真的要用时说明理由，请用户自己打开。")
+            append("\n\n【未开启】" + off.joinToString("、") { it.name }.ifEmpty { "没有" }); if (off.isNotEmpty()) append("\n未开启属于用户的选择，不视为故障。确有需要时请说明理由，由用户自行开启。")
             val n = if (history) KEEP else 10; val l = b.changes.takeLast(n).reversed()
             append("\n\n【变化记录】" + if (l.isEmpty()) "暂无" else l.joinToString("") { "\n- " + line(it) }); if (b.changes.size > n) append("\n更早的还有 ${b.changes.size - n} 条，写 history 看全部")
-            append("\n\n这里只能看。所有开关只有用户能改，不要自己去点。")
+            append("\n\n此处仅供查看。所有开关只能由用户修改，不要自行点击。")
         }
     }
 
@@ -128,12 +128,12 @@ internal object StatusBook {
     fun look(c: Context): List<Item> { val p = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE); val l = ArrayList<Item>()
         fun may(id: String, name: String, ok: () -> Boolean) { val y = try { ok() } catch (_: Exception) { false }; l.add(Item(id, name, y, if (y) "已允许" else "没有允许", fix = "请用户到手机「设置 → 应用 → FDS」里允许")) }
         fun has(x: String) = c.checkSelfPermission(x) == PackageManager.PERMISSION_GRANTED
-        l.add(when (A11yHealth.state(c)) { A11yHealth.OK -> Item("a11y", "无障碍服务", true, "正常"); A11yHealth.BROKEN -> Item("a11y", "无障碍服务", false, "开关开着，服务停了", true, "请用户到手机「设置 → 无障碍 → FDS」，关闭再打开"); else -> Item("a11y", "无障碍服务", false, "没开", fix = "请用户到手机「设置 → 无障碍 → FDS」里打开") })
+        l.add(when (A11yHealth.state(c)) { A11yHealth.OK -> Item("a11y", "无障碍服务", true, "正常"); A11yHealth.BROKEN -> Item("a11y", "无障碍服务", false, "开关已开启，服务已停止", true, "请用户到手机「设置 → 无障碍 → FDS」，关闭再打开"); else -> Item("a11y", "无障碍服务", false, "未开启", fix = "请用户到手机「设置 → 无障碍 → FDS」里打开") })
         val given = try { c.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(c, FdsNotificationListener::class.java)) } catch (_: Exception) { false }
-        l.add(if (FdsNotificationListener.instance != null) Item("notif", "通知读取服务", true, "正常") else if (given) Item("notif", "通知读取服务", false, "已授权，服务没连上", true, "请用户在系统的通知使用权里把 FDS 关闭再打开") else Item("notif", "通知读取服务", false, "未授权", fix = "请用户在系统的通知使用权里允许 FDS"))
+        l.add(if (FdsNotificationListener.instance != null) Item("notif", "通知读取服务", true, "正常") else if (given) Item("notif", "通知读取服务", false, "已授权，服务未连接", true, "请用户在系统的通知使用权里把 FDS 关闭再打开") else Item("notif", "通知读取服务", false, "未授权", fix = "请用户在系统的通知使用权里允许 FDS"))
         val shell = BuiltInShell.state(); val how = "请用户到 $HOME → 高级权限，重新启动"
         l.add(if (shell == BuiltInShell.State.READY) Item("advanced", "高级权限", true, "正常") else if (app.fds.tools.shizuku.ShizukuShell.ready()) Item("advanced", "高级权限", true, "用 Shizuku 或 Root") else if (shell == BuiltInShell.State.OFF) Item("advanced", "高级权限", false, "服务未运行", !p.getBoolean("launcher_off", false), how) else Item("advanced", "高级权限", false, "未设置", fix = how))
-        if (PairingHost.wanted(c)) l.add(if (PairingHost.state == "已连上") Item("link", "外部连接", true, "正常") else Item("link", "外部连接", false, "没连上", true, "检查网络，打开 FDS 会立刻重连")) else l.add(Item("link", "外部连接", false, "没开"))
+        if (PairingHost.wanted(c)) l.add(if (PairingHost.state == "已连接") Item("link", "外部连接", true, "正常") else Item("link", "外部连接", false, "未连接", true, "检查网络，打开 FDS 会立刻重连")) else l.add(Item("link", "外部连接", false, "未开启"))
         may("overlay", "悬浮窗") { Settings.canDrawOverlays(c) }; may("files", "所有文件访问") { app.fds.tools.files.FsGuard.hasAllFilesPermission() }; may("write", "修改系统设置") { Settings.System.canWrite(c) }
         may("battery", "后台不受省电限制") { LinkKeeper.unlimited(c) }; if (Build.VERSION.SDK_INT >= 33) may("post", "发送通知") { has(Manifest.permission.POST_NOTIFICATIONS) }
         may("contacts", "通讯录") { has(Manifest.permission.READ_CONTACTS) }; may("calendar", "日历") { has(Manifest.permission.READ_CALENDAR) }
@@ -165,17 +165,17 @@ internal object StatusBook {
         val head = "FDS ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · 现在 ${time(System.currentTimeMillis())} · 这次从 ${time(began)} 开始运行" + LinkKeeper.exits(c).let { if (it.isEmpty()) "" else "\n最近几次中断：" + it.joinToString("") { x -> "\n- $x" } } +
             (who?.let { try { "\n您的权限级别：" + CageAccess.summary(c, it) } catch (_: Exception) { "" } }.orEmpty())
         app.fds.net.Downloads.init(c)
-        val got = app.fds.net.Downloads.items.takeLast(8).joinToString("") { i -> "\n- ${i.title}：" + when (i.phase) { app.fds.net.Downloads.Phase.RUN -> "正在下载"; app.fds.net.Downloads.Phase.PAUSED -> "用户暂停了"; app.fds.net.Downloads.Phase.FAILED -> "没有下完"; app.fds.net.Downloads.Phase.DONE -> "下载完成" + if (i.kind == app.fds.net.Downloads.Kind.PHONE) "，在「下载/FDS」，名字是 ${i.saved}" else "" } + (if (i.phase != app.fds.net.Downloads.Phase.DONE) " ${i.sized}" else "") + if (i.note.isEmpty()) "" else "（${i.note}）" }
+        val got = app.fds.net.Downloads.items.takeLast(8).joinToString("") { i -> "\n- ${i.title}：" + when (i.phase) { app.fds.net.Downloads.Phase.RUN -> "正在下载"; app.fds.net.Downloads.Phase.PAUSED -> "用户已暂停"; app.fds.net.Downloads.Phase.FAILED -> "没有下完"; app.fds.net.Downloads.Phase.DONE -> "下载完成" + if (i.kind == app.fds.net.Downloads.Kind.PHONE) "，在「下载/FDS」，名字是 ${i.saved}" else "" } + (if (i.phase != app.fds.net.Downloads.Phase.DONE) " ${i.sized}" else "") + if (i.note.isEmpty()) "" else "（${i.note}）" }
         return text(book, look(c), head, history) + if (got.isEmpty()) "" else "\n\n【下载】$got" }
 }
 
 /** 只读：FDS 自己的状态明细。 */
 class StatusTool(context: Context) : Tool {
     private val c = context.applicationContext
-    override val descriptor = ToolDescriptor(id = "fds.status", version = 1, name = "看 FDS 自己的状态",
+    override val descriptor = ToolDescriptor(id = "fds.status", version = 1, name = "查看 FDS 状态",
         description = "FDS 自己每一项权限和服务现在是否正常、上次是什么状态、什么时候变的、为什么变、怎么恢复。只读。工具报 capability_unavailable、突然点不了或无法读取屏幕、连接断过时，先看这个再告诉用户，不要猜。history=true 看全部变化记录。",
         inputSchema = buildJsonObject { put("type", "object"); put("properties", buildJsonObject { put("history", buildJsonObject { put("type", "boolean") }) }); put("required", buildJsonArray { }); put("additionalProperties", false) },
         risk = RiskLevel.LOW, requiredCapabilities = emptySet(), approval = ApprovalMode.NEVER, timeoutMs = 10_000, readOnly = true)
-    override fun describeAction(arguments: JsonObject) = "看 FDS 自己的状态"
+    override fun describeAction(arguments: JsonObject) = "查看 FDS 状态"
     override fun execute(arguments: JsonObject) = buildJsonObject { put("text", StatusBook.report(c, (arguments["history"] as? JsonPrimitive)?.booleanOrNull == true)) }
 }

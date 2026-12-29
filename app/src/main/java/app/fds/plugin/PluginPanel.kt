@@ -42,12 +42,12 @@ internal class PluginPanel {
         val ids = HashSet<String>(); var count = 0
         fun one(e: JsonElement, inside: Boolean): Item {
             val o = e as? JsonObject ?: throw Bad("界面写成清单，例如 [{ type: \"button\", id: \"go\", text: \"开始\" }]")
-            if (++count > MAX) throw Bad("界面最多放 $MAX 样东西")
-            val kind = Kind.values().firstOrNull { it.name.equals(o.s("type"), true) } ?: throw Bad("没有「${o.s("type").take(20)}」这种东西。可以用 text、button、switch、slider、choice、row")
+            if (++count > MAX) throw Bad("界面最多包含 $MAX 个元素")
+            val kind = Kind.values().firstOrNull { it.name.equals(o.s("type"), true) } ?: throw Bad("不支持「${o.s("type").take(20)}」类型。可用 text、button、switch、slider、choice、row")
             val id = o.s("id").take(60)
-            if (kind != Kind.TEXT && kind != Kind.ROW && id.isEmpty()) throw Bad("${o.s("type")} 要写 id，才知道点的是哪个")
+            if (kind != Kind.TEXT && kind != Kind.ROW && id.isEmpty()) throw Bad("${o.s("type")} 必须写明 id，用于识别点击对象")
             if (id.isNotEmpty() && !ids.add(id)) throw Bad("id「$id」用了两次")
-            val items = if (kind != Kind.ROW) emptyList() else { if (inside) throw Bad("row 里面不能再放 row"); (o["items"] as? JsonArray).orEmpty().map { one(it, true) }.also { l -> if (l.size !in 1..ROW) throw Bad("一行放 1 到 $ROW 样"); if (l.any { it.kind == Kind.SLIDER || it.kind == Kind.CHOICE }) throw Bad("滑块和单选要自己占一行") } }
+            val items = if (kind != Kind.ROW) emptyList() else { if (inside) throw Bad("row 里面不能再放 row"); (o["items"] as? JsonArray).orEmpty().map { one(it, true) }.also { l -> if (l.size !in 1..ROW) throw Bad("一行放 1 到 $ROW 样"); if (l.any { it.kind == Kind.SLIDER || it.kind == Kind.CHOICE }) throw Bad("滑块和单选需单独占一行") } }
             val options = (o["options"] as? JsonArray).orEmpty().map { (it as? JsonPrimitive)?.contentOrNull.orEmpty().take(20) }
             if (kind == Kind.CHOICE && (options.size !in 2..8 || options.any { it.isEmpty() } || options.toSet().size != options.size)) throw Bad("choice 的 options 写 2 到 8 个不同的选项")
             val from = o.n("min") ?: 0.0; val to = o.n("max") ?: 100.0; val step = o.n("step") ?: if (to - from <= 2) 0.01 else 1.0
@@ -79,7 +79,7 @@ internal class PluginPanel {
 
     /** 改一样东西的文字、值，或者让它点不了。改得很勤时只画最后一次。 */
     fun set(o: JsonObject) {
-        val i = all().firstOrNull { it.id == o.s("id") } ?: throw Bad("界面里没有 id 是「${o.s("id").take(60)}」的东西")
+        val i = all().firstOrNull { it.id == o.s("id") } ?: throw Bad("界面中没有 id 为「${o.s("id").take(60)}」的元素")
         o["text"]?.let { i.text = (it as? JsonPrimitive)?.contentOrNull.orEmpty().take(TEXT) }
         (o["value"] as? JsonPrimitive)?.let { v -> when (i.kind) { Kind.SWITCH -> v.booleanOrNull?.let { b -> i.value = JsonPrimitive(b) }; Kind.SLIDER -> v.doubleOrNull?.takeIf { it.isFinite() }?.let { d -> i.value = JsonPrimitive(snap(d, i.from, i.to, i.step)) }
             Kind.CHOICE -> if (v.contentOrNull in i.options) i.value = v; else -> {} } }

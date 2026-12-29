@@ -71,7 +71,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
             try { box.v = block() } catch (t: Throwable) { box.e = t }
             latch.countDown()
         }
-        if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IllegalStateException("主线程忙，网页没响应")
+        if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IllegalStateException("主线程繁忙，网页未响应")
         box.e?.let { throw it }
         @Suppress("UNCHECKED_CAST")
         return box.v as T
@@ -365,7 +365,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
     /** 1.9.179：用真实的触摸点发送按钮（网页脚本的 click 有些网站不认）。点到了返回 true。 */
     private fun nativeTapSend(): Boolean = try {
         val r = evalObj("window.__fds.sendRect(" + config.toScriptJson() + ")")
-        if (r == null || !r.bool("ok")) { note("没找到发送按钮位置：" + (r?.toString() ?: "脚本无返回")); false } else {
+        if (r == null || !r.bool("ok")) { note("未找到发送按钮位置：" + (r?.toString() ?: "脚本无返回")); false } else {
             val x = ((r["x"] as? JsonPrimitive)?.contentOrNull?.toFloatOrNull() ?: -1f)
             val y = ((r["y"] as? JsonPrimitive)?.contentOrNull?.toFloatOrNull() ?: -1f)
             val dpr = ((r["dpr"] as? JsonPrimitive)?.contentOrNull?.toFloatOrNull() ?: 1f)
@@ -379,7 +379,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
                     v.dispatchTouchEvent(down); v.dispatchTouchEvent(up)
                     down.recycle(); up.recycle()
                 }
-                note("用真实触摸点了发送按钮 @" + x + "," + y + " dpr=" + dpr)
+                note("已通过触摸点击发送按钮 @" + x + "," + y + " dpr=" + dpr)
                 true
             }
         }
@@ -412,7 +412,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
                 Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(b64)) + "," +
                 Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(f.nameWithoutExtension.take(40) + ".jpg")) + ")"
             val r = evalObj(js)
-            note("放图 " + f.name + "：" + (r?.toString()?.take(120) ?: "脚本没响应"))
+            note("放图 " + f.name + "：" + (r?.toString()?.take(120) ?: "脚本未响应"))
             if (r != null && r.bool("ok")) ok++
             sleep(2500) // 等网页把图传上去
         }
@@ -428,7 +428,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
             r = askOnce(text, newChat, maxWaitMs, !newChat)
             if (r.status == "PAGE_ERROR") {
                 show(true)
-                r = WebReply("ERROR", "", r.detail + "。刷新后还是这样，请在展开的网页里确认账号已登录、没有在别处切换账号，再重试。")
+                r = WebReply("ERROR", "", r.detail + "。刷新后仍未恢复，请在展开的网页中确认账号已登录且未在其他位置切换账号，再重试。")
             }
         }
         return r
@@ -526,7 +526,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
             // 等页面加载
             var waited = 0L
             while (!loaded && waited < 30_000) { sleep(300); waited += 300; if (rendererGone) break }
-            if (rendererGone) return WebReply("ERROR", "", "网页被系统回收了，已准备重建，请重试")
+            if (rendererGone) return WebReply("ERROR", "", "网页已被系统回收，已准备重建，请重试")
 
             // 等输入框出现；没登录或要验证就停下来让你处理
             note("等输入框")
@@ -537,23 +537,23 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
                 st = status()
                 if (st != null && st.bool("human")) { show(true); return WebReply("NEED_HUMAN", "", "网站要求人工验证，请在展开的网页里完成后再试") }
                 if (st != null && st.bool("ready") && !st.bool("loggedOut")) { ready = true; break }
-                if (st != null && st.bool("loggedOut")) { show(true); return WebReply("NEED_LOGIN", "", "尚未登录（或登录过期了），请在展开的网页里登录后再试") }
+                if (st != null && st.bool("loggedOut")) { show(true); return WebReply("NEED_LOGIN", "", "未登录或登录已过期，请在展开的网页中登录后重试") }
                 sleep(1000); waited += 1000
             }
             if (!ready) {
                 show(true)
-                return WebReply("NEED_HUMAN", "", "网页里没找到输入框（可能没登录、有弹窗，或网站改版了）。已展开网页，看一眼；改版的话用“诊断”把结果发给我。")
+                return WebReply("NEED_HUMAN", "", "网页中未找到输入框（可能未登录、存在弹窗或网站已改版）。已展开网页，请查看；如已改版，请用“诊断”将结果发送给开发者。")
             }
 
             val imgs = pendingImages
-            if (imgs.isNotEmpty()) { val n = attachImages(imgs); note("图片放进去 $n/" + imgs.size + " 张"); lastImagesSent = n }
+            if (imgs.isNotEmpty()) { val n = attachImages(imgs); note("已添加图片 $n/" + imgs.size + " 张"); lastImagesSent = n }
             note("正在写入并发送")
             if (harvestDir != null) baseImgs = pageImgs().mapNotNull { (it["s"] as? JsonPrimitive)?.contentOrNull }.toSet()
             val before = st!!.int("replies")
             val baseline = st.str("last")
             val sent = evalObj("window.__fds.send(" + config.toScriptJson() + "," + Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(text)) + ",'auto')")
             if (sent != null && sent.str("err") == "limit") return WebReply("LIMIT", "", "网站提示额度用完：" + sent.str("limit").take(120) + "（换一个对话或等额度恢复）")
-            if (sent == null || !sent.bool("ok")) return WebReply("ERROR", "", "未能写进输入框：" + (sent?.str("err") ?: "脚本没响应"))
+            if (sent == null || !sent.bool("ok")) return WebReply("ERROR", "", "未能写进输入框：" + (sent?.str("err") ?: "脚本未响应"))
 
             // 保险：有的网站第二句话（在已有对话里）会没发出去。1.5 秒后检查，没发出去就补发，最多 3 次。
             val textJson = Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(text))
@@ -595,7 +595,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
                     val why = (limit["t"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                     return WebReply("ERROR", "", "这家网页 AI 的额度用完了（网页提示：$why）。不是 FDS 或连接的问题，等额度恢复或换一家。")
                 }
-                return WebReply("ERROR", "", "消息没发出去。步骤：\n" + traceDump())
+                return WebReply("ERROR", "", "消息发送失败。步骤：\n" + traceDump())
             }
             note("已发送，等回复（发送前回复数 $before）")
             // 等回复出现并稳定
@@ -612,11 +612,11 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
                 "return JSON.stringify({known:true,t:o.join('\\n')})})(" + Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(probe)) + ")"
             while (System.currentTimeMillis() < deadline) {
                 sleep(1000)
-                if (rendererGone) return WebReply("ERROR", last, "网页被系统回收了，请重试")
+                if (rendererGone) return WebReply("ERROR", last, "网页已被系统回收，请重试")
                 val s = status() ?: continue
                 if (s.bool("human")) { show(true); return WebReply("NEED_HUMAN", last, "网站要求人工验证，请在展开的网页里完成") }
-                if (s.bool("loggedOut") && !started) { show(true); return WebReply("NEED_LOGIN", last, "登录过期了，请在展开的网页里重新登录后再试") }
-                if (WebAiSignals.looksLikeLimit(s.str("limitText"))) return WebReply("LIMIT", last, "网站提示额度用完或请求太频繁：" + s.str("limitText").take(80))
+                if (s.bool("loggedOut") && !started) { show(true); return WebReply("NEED_LOGIN", last, "登录已过期，请在展开的网页中重新登录后重试") }
+                if (WebAiSignals.looksLikeLimit(s.str("limitText"))) return WebReply("LIMIT", last, "网站提示额度已用尽或请求过于频繁：" + s.str("limitText").take(80))
                 val pageError = s.str("pageError")
                 if (pageError.isNotEmpty() && !started) return WebReply("PAGE_ERROR", "", "网页提示：$pageError")
                 // 1.9.107：网页改版后，「最后一条」可能读到的是我们刚发的问题。这不算回复，继续等 AI 的新消息
@@ -640,12 +640,12 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
                 // 网页还显示「正在生成」时，对方可能只是在长时间思考/用工具（一答分好几段）：只有不动很久才当作选择器失效而收尾
                 if (last.isNotBlank() && ((!lastGenerating && still >= config.stableSeconds * 1000L) || still >= maxOf(config.stableSeconds * 3000L, if (lastGenerating) 360_000L else 15_000L))) {
                     CookieManager.getInstance().flush()
-                    if (WebAiSignals.looksLikeLimit(last)) return WebReply("LIMIT", last.trim(), "网站提示额度用完或请求太频繁：" + last.trim().take(80))
+                    if (WebAiSignals.looksLikeLimit(last)) return WebReply("LIMIT", last.trim(), "网站提示额度已用尽或请求过于频繁：" + last.trim().take(80))
                     if (harvestDir != null) harvestImages(maxOf(30_000L, deadline - System.currentTimeMillis()))
                     // 1.9.127：网页只把长代码的前几十行放进页面，读不全。ChatGPT 先用你自己的登录取这条回复的原文。
                     val full = try { fullReply() } catch (e: Exception) { null }
                     if (fullPending && System.currentTimeMillis() < deadline - 5_000) {
-                        note("页面文字停了，但服务方说尚未写完，接着等")
+                        note("页面文字已停止更新，但服务方提示尚未完成，继续等待")
                         stableSince = System.currentTimeMillis()
                         continue
                     }
@@ -660,7 +660,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
             }
             // 只出图不出字的回复不会触发上面的“文字稳定”，到这里再收一次图
             if (harvestDir != null) { harvestImages(20_000); if (harvested.isNotEmpty()) return WebReply("OK", last.trim()) }
-            WebReply("TIMEOUT", last.trim(), (if (started) "超时，回复可能尚未写完" else "超时，网页没有出现新回复（发送可能未成功，或回复的选择器没对上，用“诊断”看看）") +
+            WebReply("TIMEOUT", last.trim(), (if (started) "超时，回复可能尚未写完" else "等待超时，网页未出现新回复（可能发送失败，或回复选择器不匹配，可用“诊断”查看）") +
                 "（回复数 $lastReplies，生成中=$lastGenerating，已读到 ${last.length} 字）")
         } catch (e: Exception) {
             WebReply("ERROR", "", e.message ?: "未知错误")

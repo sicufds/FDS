@@ -195,7 +195,7 @@ class ImageEditTool(private val context: Context) : Tool {
             bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rot.toFloat()) }, true)
         }
         docNum(arguments, "max_side")?.let { m ->
-            if (m < 16) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "max_side 太小")
+            if (m < 16) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "max_side 过小")
             val big = maxOf(bmp.width, bmp.height)
             if (big > m) {
                 val k = m.toFloat() / big

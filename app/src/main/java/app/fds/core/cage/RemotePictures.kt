@@ -37,7 +37,7 @@ internal class PictureLedger(private val file: File) {
         file.parentFile?.mkdirs(); val part = File(file.path + ".part")
         FileOutputStream(part).use { s -> s.write(buildJsonObject { put("lost", gone); put("rows", buildJsonArray { for (r in next) add(buildJsonObject {
             put("digest", r.digest); put("bytes", r.bytes); put("device", r.device); put("name", r.name); put("seq", r.seq); put("at", r.at); put("holds", buildJsonArray { r.holds.forEach { add(it.name) } }) }) }) }.toString().toByteArray()); s.fd.sync() }
-        check(part.renameTo(file)) { "没有写进去" }
+        check(part.renameTo(file)) { "写入失败" }
         rows = next; lost = gone
     }
     /** 大小对不上的不用算摘要，绝大多数文件在这里就结束了。 */

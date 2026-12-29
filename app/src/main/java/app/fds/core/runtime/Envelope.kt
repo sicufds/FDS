@@ -120,7 +120,7 @@ object Envelopes {
     }
 
     private fun lintSteps(steps: JsonArray, known: Set<String>, p: MutableList<String>, depth: Int) {
-        if (depth > 3) { p.add("步骤嵌套太深"); return }
+        if (depth > 3) { p.add("步骤嵌套过深"); return }
         for ((i, s) in steps.withIndex()) {
             val o = s as? JsonObject
             if (o == null) { p.add("第 ${i + 1} 步不是对象"); continue }

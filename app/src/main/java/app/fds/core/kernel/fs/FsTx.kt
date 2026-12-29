@@ -84,7 +84,7 @@ object FsTx {
      */
     fun validate(m: Manifest, root: File, scope: (String) -> String? = { null }): List<String> {
         val p = ArrayList<String>()
-        if (m.ops.isEmpty()) return listOf("清单是空的：程序没有要改的东西")
+        if (m.ops.isEmpty()) return listOf("清单为空，没有需要改动的内容")
         if (m.ops.size > MAX_OPS) p.add("一次最多 $MAX_OPS 条变更，这份有 " + m.ops.size + " 条")
         val exists = HashMap<String, Boolean>()   // 虚拟状态：路径 -> 是否存在
         fun real(rel: String) = File(root, rel)
@@ -104,11 +104,11 @@ object FsTx {
             for (x in paths) {
                 if (x.isEmpty()) { p.add("$n：缺少路径"); bad = true; continue }
                 forbidden(x)?.let { p.add("$n：$it"); bad = true }
-                if (!bad && !inside(root, x)) { p.add("$n：路径跑出了手机存储"); bad = true }
+                if (!bad && !inside(root, x)) { p.add("$n：路径超出手机存储范围"); bad = true }
                 if (!bad) scope(x)?.let { p.add("$n：$it"); bad = true }
             }
             if (bad) continue
-            if ((o.op == "move" || o.op == "copy") && (o.to == o.path || o.to.startsWith(o.path + "/"))) { p.add("$n：不能挪到自己里面"); continue }
+            if ((o.op == "move" || o.op == "copy") && (o.to == o.path || o.to.startsWith(o.path + "/"))) { p.add("$n：不能移动到自身内部"); continue }
             when (o.op) {
                 "mkdir" -> if (ex(o.path)) { if (!(real(o.path).isDirectory || exists[o.path] == true)) p.add("$n：同名文件已存在") } else exists[o.path] = true
                 "move", "copy" -> {
@@ -123,7 +123,7 @@ object FsTx {
                     else if (o.path.contains('/') && !ex(o.path.substringBeforeLast('/'))) p.add("$n：文件夹不存在（先 mkdir）")
                     else exists[o.path] = true
                 }
-                "trash" -> if (!ex(o.path)) p.add("$n：要放进回收站的文件不存在") else gone(o.path)
+                "trash" -> if (!ex(o.path)) p.add("$n：要移入回收站的文件不存在") else gone(o.path)
             }
         }
         return p
@@ -140,7 +140,7 @@ object FsTx {
             l.take(8).forEach { sb.append("   ").append(line(it)).append('\n') }
             if (l.size > 8) sb.append("   …还有 ").append(l.size - 8).append(" 个（完整清单在执行记录里）\n")
         }
-        show("trash", "放进回收站（30 天内可恢复）") { it.path }
+        show("trash", "移入回收站（30 天内可恢复）") { it.path }
         show("move", "移动") { it.path + " → " + it.to }
         show("copy", "复制") { it.path + " → " + it.to }
         show("write_text", "新建文件") { it.path + "（" + it.text.length + " 字）" }
@@ -199,7 +199,7 @@ object FsTx {
         if (permit.manifestHash != m.fingerprint) return refuse("清单和你批准的不是同一份，未执行")
         if (!permit.scope.keys.containsAll(writeKeys(m))) return refuse("许可范围和清单不符，未执行")
         val problems = validate(m, root, scope)
-        if (problems.isNotEmpty()) return refuse("执行前重新检查没通过，未执行：" + problems.first())
+        if (problems.isNotEmpty()) return refuse("执行前复查未通过，未执行：" + problems.first())
         if (!journal.exists() && !journalRoom(journal)) return refuse("文件操作记录已达上限或目录不可读，已保留原记录，本次未执行")
         if (!gate.start()) return Result(0, 0, "授权已失效或已被用过（任务结束、超时或被停止），未执行")
         var outcome = app.fds.core.kernel.grant.Outcome.UNKNOWN
@@ -239,10 +239,10 @@ object FsTx {
             val dst = if (o.to.isNotEmpty()) File(root, o.to) else null
             // 提交前再核对一次现实（预演之后文件可能被动过）和授权范围
             val mismatch = scope(o.path) ?: dst?.let { scope(o.to) } ?: when (o.op) {
-                "move", "copy" -> if (!src.exists()) "源文件不见了" else if (dst!!.exists()) "目标已有文件了" else null
-                "trash" -> if (!src.exists()) "文件不见了" else null
-                "write_text" -> if (src.exists()) "文件已存在了" else null
-                "mkdir" -> if (src.exists() && !src.isDirectory) "同名文件已存在了" else null
+                "move", "copy" -> if (!src.exists()) "源文件已不存在" else if (dst!!.exists()) "目标位置已有文件" else null
+                "trash" -> if (!src.exists()) "文件已不存在" else null
+                "write_text" -> if (src.exists()) "文件已存在" else null
+                "mkdir" -> if (src.exists() && !src.isDirectory) "同名文件已存在" else null
                 else -> null
             }
             if (mismatch != null) return Result(done, i, "第 ${i + 1} 条：" + mismatch + "（和预演时不一样，已停下）")
@@ -260,7 +260,7 @@ object FsTx {
             }
             try {
                 when (o.op) {
-                    "mkdir" -> if (!src.mkdirs()) throw IllegalStateException("建不了文件夹")
+                    "mkdir" -> if (!src.mkdirs()) throw IllegalStateException("无法新建文件夹")
                     "move" -> moveSafely(src, dst!!)
                     "copy" -> { src.copyRecursively(dst!!); if (stamp(dst) != stamp(src)) throw IllegalStateException("复制后核对不一致") }
                     "write_text" -> { src.writeText(o.text); if (src.readText() != o.text) throw IllegalStateException("写入后核对不一致") }
@@ -286,7 +286,7 @@ object FsTx {
         if (src.renameTo(dst)) return
         val before = stamp(src)
         try { src.copyRecursively(dst) } catch (e: Exception) { dst.deleteRecursively(); throw e }
-        if (stamp(dst) != before) { dst.deleteRecursively(); throw IllegalStateException("复制后核对不一致，源文件没动") }
+        if (stamp(dst) != before) { dst.deleteRecursively(); throw IllegalStateException("复制后校验不一致，源文件未改动") }
         if (!src.deleteRecursively()) throw IllegalStateException("已复制，但删不掉源文件")
     }
 
@@ -328,11 +328,11 @@ object FsTx {
                 val post = s(e, "post")
                 if (st == "failed_clean") continue
                 if (st != "done" || placed == null || post.isEmpty() || stamp(placed) != post) {
-                    problems.add((placed?.name ?: src.name) + "：整理后被改过或不见了，未撤回它（免得丢掉你后来的改动）")
+                    problems.add((placed?.name ?: src.name) + "：整理后已被修改或移除，未撤回，以免丢失后续改动")
                     continue
                 }
                 when (op) {
-                    "mkdir" -> if (src.isDirectory && src.list()?.isEmpty() == true && src.delete()) Unit else { problems.add(src.name + " 文件夹里还有东西，没删"); continue }
+                    "mkdir" -> if (src.isDirectory && src.list()?.isEmpty() == true && src.delete()) Unit else { problems.add(src.name + " 文件夹非空，未删除"); continue }
                     "move" -> { if (src.exists()) throw IllegalStateException("原位置已有文件"); moveSafely(dst!!, src) }
                     "copy" -> check(dst!!.deleteRecursively()) { "删除副本失败" }
                     "write_text" -> check(src.delete()) { "删除文件失败" }

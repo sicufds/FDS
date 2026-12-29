@@ -86,7 +86,7 @@ class ZipPeekTool(private val context: Context) : Tool {
         val f = app.fds.tools.files.DataFiles.candidates(path).firstNotNullOfOrNull { c ->
             try { CodeWorkspace.resolve(context, c).takeIf { it.isFile } } catch (e: Exception) { null }
         } ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "工作区里没有 $path（手机中的先用 ws.import 导入）")
-        val zip = try { ZipFile(f) } catch (e: Exception) { throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "这不是压缩包，或者坏了") }
+        val zip = try { ZipFile(f) } catch (e: Exception) { throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "不是压缩包，或文件已损坏") }
         zip.use { z ->
             val all = z.entries().toList().filter { !it.isDirectory }
             val max = n(arguments, "max", 150).coerceIn(1, 400)

@@ -263,7 +263,7 @@ internal object CageGate {
         // 没有级别的记录不该走到这里：换算在 CageAccess.enforcementRecord 里完成
         if (r.level == null) return deny("该智能体暂无信任级别。请用户在权限管理中选择。")
         val e = q.effect ?: return deny("这个工具尚未归入权限类别，不能使用。")
-        if (q.id.startsWith("remote.") && !q.local) return deny("只有手机中的智能体能让另一台手机干活。")
+        if (q.id.startsWith("remote.") && !q.local) return deny("仅手机中的智能体可以控制另一台手机。")
         if (q.id.startsWith("plugin.") && !q.local) return deny("只有手机中的智能体能运行插件。")
         if (q.id == "mcp.call" && !q.local) return deny("只有手机中的智能体能用用户接进来的外部服务。")
         if (Cls.FORBIDDEN in e.classes) return deny("任何级别都不提供这个操作。")

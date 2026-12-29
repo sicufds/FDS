@@ -31,7 +31,7 @@ class BoardsTest {
     @Test fun taskResultIsReadFromTheLog() {
         assertEquals(LogTasks.Outcome.DONE, LogTasks.outcome(task("移好了"))); assertEquals(LogTasks.Outcome.STOPPED, LogTasks.outcome(task("已停止")))
         assertEquals(LogTasks.Outcome.OPEN, LogTasks.outcome(task(null)))
-        for (r in listOf("连接 AI 失败：超时", "已达到最大步数，先停在这里", "任务跑了太久，已停", "（AI 没有返回内容）")) assertEquals(r, LogTasks.Outcome.FAILED, LogTasks.outcome(task(r)))
+        for (r in listOf("连接 AI 失败：超时", "已达到最大步数，先停在这里", "任务跑了太久，已停", "（AI 未返回内容）")) assertEquals(r, LogTasks.Outcome.FAILED, LogTasks.outcome(task(r)))
     }
 
     @Test fun iconFollowsTheMostUsedTool() {

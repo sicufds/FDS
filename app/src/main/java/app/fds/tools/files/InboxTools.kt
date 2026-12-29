@@ -110,7 +110,7 @@ class InboxListTool(private val context: Context) : Tool {
         approval = ApprovalMode.NEVER, timeoutMs = 10_000, readOnly = true
     )
 
-    override fun describeAction(arguments: JsonObject): String = "看看收集箱里有什么"
+    override fun describeAction(arguments: JsonObject): String = "查看收集箱内容"
 
     override fun execute(arguments: JsonObject): JsonObject {
         val items = Inbox.list(context)
@@ -121,7 +121,7 @@ class InboxListTool(private val context: Context) : Tool {
                     put("name", Inbox.wsPath(f)); put("kind", Inbox.kindOf(f)); put("bytes", f.length())
                 })
             })
-            if (items.isEmpty()) put("hint", "收集箱是空的：让用户在其他应用里选“分享 → 放进 FDS 收集箱”")
+            if (items.isEmpty()) put("hint", "收集箱为空：请用户在其他应用中选择“分享 → 放进 FDS 收集箱”")
         }
     }
 }
@@ -145,7 +145,7 @@ class InboxReadTool(private val context: Context) : Tool {
 
     override fun execute(arguments: JsonObject): JsonObject {
         val name = (arguments["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        val f = Inbox.find(context, name) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "收集箱里没有这一项，先用 inbox.list 看看")
+        val f = Inbox.find(context, name) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "收集箱中没有该项，请先用 inbox.list 查看")
         val kind = Inbox.kindOf(f)
         return when (kind) {
             "text" -> {
@@ -170,7 +170,7 @@ class InboxReadTool(private val context: Context) : Tool {
                     put("name", Inbox.wsPath(f)); put("kind", kind)
                     put("width", o.outWidth); put("height", o.outHeight)
                     put("text", text)
-                    if (text.isBlank()) put("hint", "没识别出文字：可能是纯图片，或者图片太模糊")
+                    if (text.isBlank()) put("hint", "未识别到文字：可能是纯图片，或图片模糊")
                 }
             }
             else -> buildJsonObject {

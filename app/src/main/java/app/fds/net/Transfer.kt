@@ -32,14 +32,14 @@ internal object Transfer {
             if (code == 416 && have > 0) {
                 // 正好下完了；不然就是这份半截文件和服务器上的对不上，重新开始
                 if (c.getHeaderField("Content-Range")?.trim() == "bytes */$have") { s.total = have; on(have); return }
-                if (!part.delete()) throw Fatal("旧的半截文件删不掉"); s.tag = ""; throw IOException("服务器上的文件换过了，从头下")
+                if (!part.delete()) throw Fatal("旧的半截文件删不掉"); s.tag = ""; throw IOException("服务器文件已变更，重新下载")
             }
-            if (code in setOf(400, 401, 403, 404, 405, 410, 451)) throw Fatal(if (code == 404 || code == 410) "网址里没有这个文件（$code）" else "网站不给下载（$code），可能要登录，或者链接过期了")
+            if (code in setOf(400, 401, 403, 404, 405, 410, 451)) throw Fatal(if (code == 404 || code == 410) "网址里没有这个文件（$code）" else "网站拒绝下载（$code），可能需要登录，或链接已过期")
             if (code != 200 && code != 206) throw IOException("网站返回 $code")
             val length = c.contentLengthLong
             val from: Long; val total: Long
             if (code == 206) {
-                val m = RANGE.matchEntire(c.getHeaderField("Content-Range").orEmpty().trim()) ?: throw IOException("网站接着下的位置没有写明")
+                val m = RANGE.matchEntire(c.getHeaderField("Content-Range").orEmpty().trim()) ?: throw IOException("网站未提供续传位置")
                 if (m.groupValues[1].toLong() != have) throw IOException("网站接着下的位置不对")
                 from = have; total = m.groupValues[3].toLongOrNull() ?: if (length >= 0) have + length else 0L
             } else { from = 0; total = length.coerceAtLeast(0) }
@@ -54,7 +54,7 @@ internal object Transfer {
                 c.inputStream.use { i -> while (true) { if (stop()) throw Stopped(); val n = i.read(b); if (n < 0) break
                     if (done + n > cap) throw Fatal("文件比预计的大，未下载")
                     out.write(b, 0, n); done += n; on(done) } } }
-            if (total > 0 && done != total) throw IOException("连接断了")
+            if (total > 0 && done != total) throw IOException("连接中断")
             s.total = done
         } finally { c.disconnect() }
     }

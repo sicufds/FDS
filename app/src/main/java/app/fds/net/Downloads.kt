@@ -116,7 +116,7 @@ object Downloads {
                 // 几个地址轮着来：这一个不行，也许别的行
                 turn++; if (p.isFile && p.length() > before) bad = 0 else bad++; if (fatal) no++ else no = 0
                 if (no >= i.urls.size || bad >= 60) { change(id) { it.copy(phase = Phase.FAILED, note = (e.message ?: "下载失败").take(200)) }; return }
-                change(id) { it.copy(note = "连接断了，正在自动重试") }; nap(id, if (fatal) 0 else minOf(30_000L, 2_000L * bad.coerceAtLeast(1)))
+                change(id) { it.copy(note = "连接中断，正在自动重试") }; nap(id, if (fatal) 0 else minOf(30_000L, 2_000L * bad.coerceAtLeast(1)))
             }
         }
         finish(i, p, s)
@@ -130,14 +130,14 @@ object Downloads {
             if (i.strict) app.fds.browse.PageRules.site(host)?.let { throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, it) }
             h.connectTimeout = 15_000; h.readTimeout = 30_000; h.setRequestProperty("User-Agent", i.agent.ifEmpty { "FDS-Android" }); head.forEach(h::setRequestProperty)
             if (i.from.isNotEmpty()) { if (CageHost.of(i.from) == host) h.setRequestProperty("Referer", i.from); android.webkit.CookieManager.getInstance().getCookie(h.url.toString())?.let { h.setRequestProperty("Cookie", it) } } }.also { h ->
-            if (i.from.isNotEmpty() && h.responseCode < 300 && h.contentType.orEmpty().startsWith("text/html", true) && !i.name.contains(".htm", true)) { h.disconnect(); throw Transfer.Fatal("网站给的是网页，不是文件。多半要先登录，或者链接过期了") } }
+            if (i.from.isNotEmpty() && h.responseCode < 300 && h.contentType.orEmpty().startsWith("text/html", true) && !i.name.contains(".htm", true)) { h.disconnect(); throw Transfer.Fatal("网站返回的是网页而非文件，可能需要登录，或链接已过期") } }
     }
 
     private fun finish(i: Item, p: File, s: Transfer.State) {
         if (i.sha.isNotEmpty()) { change(i.id) { it.copy(done = s.total, total = s.total, note = "正在校验") }
             if (sha(p) { stopped(i.id) } != i.sha) { if (stopped(i.id)) return
                 // 整个下完了却不对：这份接不上也用不了，下次从头来
-                p.delete(); change(i.id) { it.copy(phase = Phase.FAILED, done = 0, tag = "", note = "文件校验没通过，内容不对。点继续会重新下载") }; return } }
+                p.delete(); change(i.id) { it.copy(phase = Phase.FAILED, done = 0, tag = "", note = "文件校验未通过。点击「继续」将重新下载") }; return } }
         if (stopped(i.id)) return
         val saved = when (i.kind) {
             Kind.MODEL -> { val to = File(File(own.filesDir, "models").apply { mkdirs() }, i.name); synchronized(app.fds.local.LocalModels) { if (to.exists()) throw Transfer.Fatal("已有同名模型"); if (!p.renameTo(to)) throw Transfer.Fatal("保存失败") }; i.name }
@@ -168,11 +168,11 @@ object Downloads {
         val n = find(i.id) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户删除了这个下载")
         if (n.phase == Phase.FAILED) throw ToolException(ErrorCodes.EXECUTION_FAILED, "没有下完：" + n.note + if (n.done > 0) "。已下好的 ${Transfer.human(n.done)} 留着，再下一次会接着下" else "")
         return buildJsonObject { put("saved", n.phase == Phase.DONE); put("filename", n.saved.ifEmpty { n.name })
-            if (n.phase == Phase.DONE) { put("size", Transfer.human(n.done)); put("folder", "下载/FDS") } else { put("progress", n.sized); put("percent", n.percent); put("note", if (n.phase == Phase.PAUSED) "用户暂停了下载，不要替他继续" else "还在后台下载，中断了会自己接着下。过一会儿用 fds.status 看进度，不要重复下载") }
-            if (n.phase == Phase.DONE && n.name.endsWith(".apk", true)) put("note", "这是安装包，请让用户自己打开并点击「安装」，你不要替他点。") } }
+            if (n.phase == Phase.DONE) { put("size", Transfer.human(n.done)); put("folder", "下载/FDS") } else { put("progress", n.sized); put("percent", n.percent); put("note", if (n.phase == Phase.PAUSED) "用户暂停了下载，不要替他继续" else "正在后台下载，中断后自动续传。请稍后用 fds.status 查看进度，不要重复下载") }
+            if (n.phase == Phase.DONE && n.name.endsWith(".apk", true)) put("note", "这是安装包，请由用户自行打开并点击「安装」，不要代为点击。") } }
 
     /** 系统收回了后台下载的时间。 */
-    internal fun hold() { held = true; for (i in active) change(i.id) { it.copy(note = "系统今天不让再在后台下了，打开 FDS 会接着下") } }
+    internal fun hold() { held = true; for (i in active) change(i.id) { it.copy(note = "今日后台下载时长已达系统上限，打开 FDS 后继续下载") } }
 
     internal fun encode(l: List<Item>): String = JsonArray(l.map { i -> buildJsonObject { put("id", i.id); put("title", i.title); put("urls", JsonArray(i.urls.map(::JsonPrimitive))); put("kind", i.kind.name); put("name", i.name); put("sha", i.sha); put("cap", i.cap)
         put("strict", i.strict); put("agent", i.agent); put("from", i.from); put("banned", JsonArray(i.banned.map(::JsonPrimitive))); put("phase", i.phase.name); put("done", i.done); put("total", i.total); put("tag", i.tag); put("note", i.note); put("saved", i.saved); put("at", i.at) } }).toString()

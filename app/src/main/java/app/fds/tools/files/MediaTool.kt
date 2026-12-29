@@ -151,7 +151,7 @@ class MediaTool(private val context: Context) : Tool {
     private fun doImport(a: JsonObject): JsonObject {
         val key = a.str("project")
         val project = Projects.find(context, key)
-            ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "找不到项目，先用 project 工具创建或 list 看看")
+            ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "未找到项目，请先用 project 工具创建或用 list 查看")
         val sources = ArrayList<File>()
         val path = a.str("path")
         if (path.isNotEmpty()) sources.add(FsGuard.resolve(context, path))
@@ -193,7 +193,7 @@ class MediaTool(private val context: Context) : Tool {
         }
         val file: File = if (a.str("project").isNotEmpty() && a.str("name").isNotEmpty()) {
             val p = Projects.find(context, a.str("project"))
-                ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "找不到这个项目")
+                ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "未找到该项目")
             File(Projects.filesDir(context, p), a.str("name"))
         } else {
             FsGuard.resolve(context, a.str("path"))

@@ -86,7 +86,7 @@ class LinkFlowTest {
         val r = w.call(id, x = 7); assertTrue(r.text, r.ok); assertEquals("fds {\"x\":7}", r.text); assertEquals(LinkRegistry.State.ACTIVE, w.b.rows.single().state)
         val pic = random(500_000); w.act = { _, _, _ -> LinkHost.Done(true, "图", java.util.Base64.getEncoder().encodeToString(pic), "image/png", setOf("SCREEN")) }
         w.call(id).let { assertArrayEquals(pic, it.image); assertEquals(listOf("SCREEN"), it.holds) }
-        w.act = { _, _, _ -> LinkHost.Done(false, "用户拒绝了。") }; w.call(id).let { assertFalse(it.ok); assertEquals("FAILED", it.state); assertEquals("用户拒绝了。", it.text) }
+        w.act = { _, _, _ -> LinkHost.Done(false, "用户已拒绝。") }; w.call(id).let { assertFalse(it.ok); assertEquals("FAILED", it.state); assertEquals("用户已拒绝。", it.text) }
         assertEquals(3, w.runs.get()); assertEquals(3L, w.a.count[id])
     }
 

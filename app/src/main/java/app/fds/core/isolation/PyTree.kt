@@ -87,14 +87,14 @@ internal object PyTree {
     /** 返回 (改动, 内容总长)。 */
     fun parse(json: String): Pair<List<Change>, Int> {
         val o = JSONObject(json); val total = o.getLong("size"); val a = o.getJSONArray("list")
-        if (total !in 0..BUDGET) throw Refused("要写的内容超过 ${BUDGET shr 20} MB，没有写入。分成几次做")
-        if (a.length() > MAX_FILES) throw Refused("改动的文件过多，没有写入")
+        if (total !in 0..BUDGET) throw Refused("写入内容超过 ${BUDGET shr 20} MB，未写入。请分次处理")
+        if (a.length() > MAX_FILES) throw Refused("改动的文件过多，未写入")
         return (0 until a.length()).map { i ->
             val c = a.getJSONObject(i); val p = c.getString("p"); val from = c.optString("from")
-            if (!safe(p) || (from.isNotEmpty() && !safe(from))) throw Refused("文件名不能用，没有写入：" + p.take(80))
-            val kind = when (c.getString("k")) { "dir" -> Kind.DIR; "move" -> Kind.MOVE; "write" -> Kind.WRITE; "gone" -> Kind.GONE; "nodir" -> Kind.NODIR; else -> throw Refused("改动清单读不懂，没有写入") }
+            if (!safe(p) || (from.isNotEmpty() && !safe(from))) throw Refused("文件名无效，未写入：" + p.take(80))
+            val kind = when (c.getString("k")) { "dir" -> Kind.DIR; "move" -> Kind.MOVE; "write" -> Kind.WRITE; "gone" -> Kind.GONE; "nodir" -> Kind.NODIR; else -> throw Refused("改动清单无法解析，未写入") }
             val at = c.optLong("at"); val n = c.optLong("n")
-            if (at < 0 || n < 0 || at + n > total) throw Refused("改动清单对不上，没有写入")
+            if (at < 0 || n < 0 || at + n > total) throw Refused("改动清单不一致，未写入")
             Change(kind, p, from, at.toInt(), n.toInt())
         } to total.toInt()
     }
@@ -106,28 +106,28 @@ internal object PyTree {
     fun apply(tree: Tree, changes: List<Change>, data: ByteArray, before: (String) -> String?) {
         val root = tree.root
         fun at(p: String): File = File(root, p).also { f ->
-            if (!safe(p) || f.canonicalFile != f) throw Refused("路径经过链接或不在工作区里，没有写入：$p")
+            if (!safe(p) || f.canonicalFile != f) throw Refused("路径经过链接或不在工作区内，未写入：$p")
         }
         /** 运行这段时间里，别的智能体或用户可能也在改。 */
         fun untouched(p: String) {
             val f = at(p); val was = tree.files[p]
-            if (was == null) { if (f.exists() && !tree.cut) throw Refused("运行的时候 $p 被他人新建了，未覆盖。先看看它，再重新运行") else if (f.isDirectory) throw Refused("$p 是文件夹，不能写成文件") }
-            else if (!f.isFile || f.length() != was.size || f.lastModified() != was.time) throw Refused("运行的时候 $p 被他人改过，未覆盖。先看看它，再重新运行")
+            if (was == null) { if (f.exists() && !tree.cut) throw Refused("运行期间 $p 已被其他操作创建，未覆盖。请查看后重新运行") else if (f.isDirectory) throw Refused("$p 是文件夹，不能写成文件") }
+            else if (!f.isFile || f.length() != was.size || f.lastModified() != was.time) throw Refused("运行期间 $p 已被其他操作修改，未覆盖。请查看后重新运行")
         }
         val moves = changes.filter { it.kind == Kind.MOVE }; val dead = changes.filter { it.kind == Kind.GONE && it.path in tree.files }
         val writes = changes.filter { c -> c.kind == Kind.WRITE && !same(at(c.path), data, c.at, c.size) }
-        for (m in moves) if (m.from !in tree.files) throw Refused("改动清单对不上，没有写入")
+        for (m in moves) if (m.from !in tree.files) throw Refused("改动清单不一致，未写入")
         val touched = (writes.map { it.path } + moves.flatMap { listOf(it.from, it.path) } + dead.map { it.path }).distinct()
         for (p in touched) untouched(p)
         for (c in changes) if (c.kind == Kind.DIR || c.kind == Kind.NODIR) at(c.path)
         for (p in touched) before(p)?.let { throw Refused("撤回备份未完成，已阻止修改：$p。$it") }
 
-        fun made(f: File) { val d = f.parentFile!!; if (!d.isDirectory && !d.mkdirs() && !d.isDirectory) throw Refused("新建不了文件夹：" + d.relativeTo(root).path) }
+        fun made(f: File) { val d = f.parentFile!!; if (!d.isDirectory && !d.mkdirs() && !d.isDirectory) throw Refused("无法新建文件夹：" + d.relativeTo(root).path) }
         // 移动：几个文件可能互相换名字，先都挪到临时名字
-        val parked = moves.groupBy { it.from }.map { (from, to) -> val t = temp(File(root, from)); if (!File(root, from).renameTo(t)) throw Refused("移动不了：$from"); t to to }
-        for ((t, to) in parked) { for ((i, m) in to.withIndex()) { val f = File(root, m.path); made(f); if (i == to.size - 1) { if (!t.renameTo(f)) throw Refused("移动不了：" + m.from) } else t.copyTo(f, overwrite = true) } }
+        val parked = moves.groupBy { it.from }.map { (from, to) -> val t = temp(File(root, from)); if (!File(root, from).renameTo(t)) throw Refused("无法移动：$from"); t to to }
+        for ((t, to) in parked) { for ((i, m) in to.withIndex()) { val f = File(root, m.path); made(f); if (i == to.size - 1) { if (!t.renameTo(f)) throw Refused("无法移动：" + m.from) } else t.copyTo(f, overwrite = true) } }
         val moved = moves.map { it.from }.toSet() - moves.map { it.path }.toSet()
-        for (c in dead) if (c.path !in moved) File(root, c.path).let { if (it.exists() && moves.none { m -> m.path == c.path } && !it.delete()) throw Refused("删除不了：" + c.path) }
+        for (c in dead) if (c.path !in moved) File(root, c.path).let { if (it.exists() && moves.none { m -> m.path == c.path } && !it.delete()) throw Refused("无法删除：" + c.path) }
         for (c in writes) { val f = File(root, c.path); made(f); val t = temp(f)
             try { t.outputStream().use { it.write(data, c.at, c.size) }; if (!t.renameTo(f)) { f.delete(); if (!t.renameTo(f)) throw Refused("写不进去：" + c.path) } }
             catch (e: java.io.IOException) { throw Refused("写不进去：${c.path}（${(e.message ?: "存储空间可能不够").take(80)}）") } finally { t.delete() } }

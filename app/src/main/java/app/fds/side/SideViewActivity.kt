@@ -26,7 +26,7 @@ class SideViewActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        if (intent.getBooleanExtra("close", false)) { SideScreen.closeAll("用户关闭了您自己的屏幕"); finish(); return }
+        if (intent.getBooleanExtra("close", false)) { SideScreen.closeAll("用户已关闭独立屏幕"); finish(); return }
         val s = SideScreen.list().maxByOrNull { it.used } ?: run { say("该屏幕已关闭"); finish(); return }
         side = s; setContentView(page(s))
     }
@@ -47,7 +47,7 @@ class SideViewActivity : Activity() {
             val field = EditText(this@SideViewActivity).apply { hint = "代为输入：请先点击画面中的输入框"; textSize = 15f; setTextColor(k.ink); setHintTextColor(k.muted); background = round(k.card, k.outline); setPadding(dp(14), 0, dp(14), 0); minHeight = dp(48); isSingleLine = true }
             addView(LinearLayout(this@SideViewActivity).apply { setPadding(0, dp(12), 0, 0)
                 addView(field, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("填写", true) { val t = field.text.toString(); if (t.isNotEmpty()) hands.execute { val ok = SideScreen.typeByUser(s, t); runOnUiThread { if (ok) field.setText("") else say("未找到输入框，请先点击画面中的输入框") } } }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) }) })
-            addView(button("关闭该屏幕", false) { SideScreen.closeAll("用户关闭了您自己的屏幕"); finish() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            addView(button("关闭该屏幕", false) { SideScreen.closeAll("用户已关闭独立屏幕"); finish() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
     }
 

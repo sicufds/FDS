@@ -62,7 +62,7 @@ object RootGuard {
     fun packageProblem(context: Context, pkg: String): String? {
         val low = pkg.lowercase()
         if (pkg == "android" || low.startsWith("android.")) return "这是系统核心，不能动"
-        if (pkg in protectedPackages(context)) return "这是当前的桌面、输入法、无障碍服务或 FDS 自己，动了手机会不好用"
+        if (pkg in protectedPackages(context)) return "这是当前的桌面、输入法、无障碍服务或 FDS 自身，改动会影响手机正常使用"
         if (CRITICAL_PKG_TOKENS.any { low.contains(it) }) return "名字看起来是系统关键组件（${CRITICAL_PKG_TOKENS.first { low.contains(it) }}），不能动"
         return null
     }

@@ -28,13 +28,13 @@ object WebHealth {
         else sb.append("✗ 2/2 工具格式：").append(if (r2.status != "OK") r2.status + " " + r2.detail else "回复里没有读到工具调用：" + r2.text.trim().take(80))
         record(ctx, siteId, ok2)
         val diag = if (ok2) "" else try { "\n\n--- 诊断（发给我）---\n" + s.diagnose().take(1800) } catch (e: Exception) { "" }
-        return Result(ok2, sb.toString() + if (ok2) "\n检测通过。" else "\n没通过：这个网站现在不适合当大脑。" + diag)
+        return Result(ok2, sb.toString() + if (ok2) "\n检测通过。" else "\n未通过：该网站当前不适合作为执行 AI。" + diag)
     }
 
     private fun hint(st: String) = when (st) {
         "NEED_LOGIN" -> "需要先登录（点击“打开网页（登录）”）"
         "NEED_HUMAN" -> "网页要求人工验证"
-        "LIMIT" -> "额度用完或太频繁"
+        "LIMIT" -> "额度已用尽或请求过于频繁"
         else -> ""
     }
 

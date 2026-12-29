@@ -40,7 +40,7 @@ internal object VisionDetect {
         val x = inputs.singleOrNull() ?: format("detect 只支持一个输入的模型，这个有 ${inputs.size} 个。请用 m.run"); val d = x.shape
         if (x.type != "float32" && x.type != "float16" || d.size != 4 || d[0] > 1 || d[1] != 3L) format("模型要的输入是 ${x.type} ${d.toList()}，detect 只支持 [1, 3, 高, 宽] 的小数。请用 m.run")
         fun side(fixed: Long, k: String): Int { val want = int(k, 1..SIDE, 0); if (fixed < 1) return if (want > 0) want else 640; if (fixed > SIDE) format("模型的输入过大：${d.toList()}"); if (want > 0 && want.toLong() != fixed) VisionBatch.arg("$k 写了 $want，但模型固定是 $fixed。不用写"); return fixed.toInt() }
-        val names = outputs.map { it.name }; val out = if (has("output")) (o["output"] as? JsonPrimitive)?.contentOrNull?.takeIf { it in names } ?: VisionBatch.arg("模型没有这个 output。它有：" + names.joinToString("、")) else names.singleOrNull() ?: VisionBatch.arg("模型有几个输出，用 output 写明要哪个：" + names.joinToString("、"))
+        val names = outputs.map { it.name }; val out = if (has("output")) (o["output"] as? JsonPrimitive)?.contentOrNull?.takeIf { it in names } ?: VisionBatch.arg("模型没有这个 output。它有：" + names.joinToString("、")) else names.singleOrNull() ?: VisionBatch.arg("模型有多个输出，请用 output 指定：" + names.joinToString("、"))
         val r = (o["range"] as? JsonArray)?.map { num(it) }; if (has("range") && (r == null || r.size != 2 || r.any { it == null || it !in -1e4..1e4 })) VisionBatch.arg("range 写成 [0, 1] 这样两个数")
         return Options(area, x, out, side(d[3], "width"), side(d[2], "height"), word("head", listOf("class", "objectness", "xyxy")) ?: "class", word("layout", listOf("BCN", "BNC")), if (has("classes")) int("classes", 1..CLASSES, 1) else null,
             word("order", listOf("rgb", "bgr")) == "bgr", r?.get(0)?.toFloat() ?: 0f, r?.get(1)?.toFloat() ?: 1f, int("pad", 0..255, 114), word("units", listOf("pixel", "normalized")) == "normalized", part("threshold", .35), part("iou", .5), int("limit", 1..LIMIT, 64))
@@ -55,7 +55,7 @@ internal object VisionDetect {
     }
 
     fun prepare(f: Frame, o: Options, g: Fit): TensorIn {
-        val c = try { f.scaled(g.area, g.rw, g.rh) } catch (_: IllegalArgumentException) { VisionBatch.arg("area 太小，这个 scale 下一个点都不到") }
+        val c = try { f.scaled(g.area, g.rw, g.rh) } catch (_: IllegalArgumentException) { VisionBatch.arg("area 过小，在当前 scale 下没有采样点") }
         val table = FloatArray(256) { o.from + it / 255f * (o.to - o.from) }; val half = o.input.type == "float16"; val n = o.width * o.height
         return TensorIn(o.input.name, o.input.type, longArrayOf(1, 3, o.height.toLong(), o.width.toLong()), n * 3 * if (half) 2 else 4) { b ->
             // 一层一层写：先整层填成补边的颜色，再盖上画面
@@ -74,8 +74,8 @@ internal object VisionDetect {
         val extra = if (o.head == "objectness") 5 else 4; val want = if (o.head == "xyxy") 6 else o.classes?.plus(extra)?.toLong()?.toInt()
         val flat = when { o.layout != null -> o.layout == "BNC"; want != null && shape[1] == want.toLong() && shape[2] != want.toLong() -> false; want != null -> true; else -> shape[2] < shape[1] }
         val k = (if (flat) shape[2] else shape[1]).toInt(); val n = (if (flat) shape[1] else shape[2]).toInt(); val classes = if (o.head == "xyxy") o.classes ?: CLASSES else k - extra
-        if (want != null && k != want || classes !in 1..CLASSES) format("输出「${out.name}」的形状是 $shape，和写的 head、classes 对不上" + if (want != null) "，应该有一边是 $want" else "")
-        if (n > ROWS || k.toLong() * n * 4 > BYTES) throw VisionError("LIMIT", "输出过大：$shape"); if (out.data.size.toLong() != k.toLong() * n * 4) format("输出的长度和形状 $shape 对不上")
+        if (want != null && k != want || classes !in 1..CLASSES) format("输出「${out.name}」的形状为 $shape，与 head、classes 不一致" + if (want != null) "，应该有一边是 $want" else "")
+        if (n > ROWS || k.toLong() * n * 4 > BYTES) throw VisionError("LIMIT", "输出过大：$shape"); if (out.data.size.toLong() != k.toLong() * n * 4) format("输出长度与形状 $shape 不一致")
         val v = FloatArray(k * n).also { ByteBuffer.wrap(out.data).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it) }; stopped()
         val best = FloatArray(n) { Float.NEGATIVE_INFINITY }; val kind = IntArray(n); fun at(f: Int, i: Int) = if (flat) v[i * k + f] else v[f * n + i]
         if (o.head == "xyxy") for (i in 0 until n) { best[i] = at(4, i); val c = at(5, i); kind[i] = if (c >= 0 && c < classes && c == Math.rint(c.toDouble()).toFloat()) c.toInt() else -1 }
@@ -83,7 +83,7 @@ internal object VisionDetect {
             if (extra == 5) for (i in 0 until n) best[i] *= at(4, i) }
         val all = ArrayList<Item>(); val least = o.threshold.toFloat(); val kx = if (o.normalized) o.width.toDouble() else 1.0; val ky = if (o.normalized) o.height.toDouble() else 1.0
         for (i in 0 until n) {
-            val s = best[i]; if (s > 1.01f && s.isFinite()) format("分数超过了 1（$s）。多半是导出时少了最后一步，或者 head、layout 写错了")
+            val s = best[i]; if (s > 1.01f && s.isFinite()) format("分数超过 1（$s）。可能是导出时缺少最后一步，或 head、layout 有误")
             if (!(s >= least) || s > 1.01f || kind[i] < 0) continue
             var l = at(0, i) * kx; var t = at(1, i) * ky; var r = at(2, i) * kx; var b = at(3, i) * ky
             if (o.head != "xyxy") { val w = r; val h = b; r = l + w / 2; b = t + h / 2; l -= w / 2; t -= h / 2 }

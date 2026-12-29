@@ -273,7 +273,7 @@ internal fun SettingsPage(
                     { m -> TileBox(m, "外部 AI 连接", 14.dp, Alignment.Start, links.onClick) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { if (androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp >= 270 * it.fontScale }) GlyphIcon(Glyph.plug, LocalSkin.current.primary, 22); Text("外部 AI", style = Type.bodyStrong, maxLines = 1) }
                         Text(links.status, Modifier.padding(top = 4.dp), style = Type.small, color = Color(LocalSkin.current.muted), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } },
-                    { m -> NumTile("钥匙 密钥", count.toString(), m, label = "密钥管理，API 密钥", onClick = keys.onClick) },
+                    { m -> NumTile("密钥", count.toString(), m, label = "密钥管理，API 密钥", onClick = keys.onClick) },
                     { m -> NumTile(if (teamOn) team.status else "团队", null, m, Glyph.people, teamOn, "AI 团队：" + team.status, team.onClick) })
             }
             LinkGroup("文件与扩展", pick("我的工具", "我的文件", "插件与扩展"), listOf(Glyph.tools, Glyph.folder, Glyph.app))

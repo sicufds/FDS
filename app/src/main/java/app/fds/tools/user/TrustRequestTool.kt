@@ -54,7 +54,7 @@ class TrustRequestTool(private val context: Context) : Tool {
             ((arguments["reason"] as? JsonPrimitive)?.contentOrNull?.let { "：" + it.take(100) } ?: "")
 
     override fun execute(arguments: JsonObject): JsonObject {
-        val who = CageRuntime.caller() ?: throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "无法确认是哪个智能体在申请，请用户在权限管理中设置。")
+        val who = CageRuntime.caller() ?: throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE, "无法确认发起申请的智能体，请用户在权限管理中设置。")
         // 确认在主线程上进行，要看的是这个任务自己的线程
         val me = Thread.currentThread()
         val r = AccessRequest.run(context, who.subject, RemoteCaller.label(), who.holder, arguments) { !me.isInterrupted }

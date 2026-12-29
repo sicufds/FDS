@@ -27,7 +27,7 @@ internal object PluginPick {
                 while (got == null) { if (stopped()) throw IllegalStateException("已停止"); got = try { a.answer.get(200, TimeUnit.MILLISECONDS) } catch (_: TimeoutException) { null }
                     if (got == null && a.shown == null && System.nanoTime() - begun > 8_000_000_000L) throw IllegalStateException("选择文件的窗口未打开。回到 FDS 的插件页再运行一次") }
                 got
-            } catch (e: java.util.concurrent.ExecutionException) { throw IllegalStateException(e.cause?.message ?: "没有选成") }
+            } catch (e: java.util.concurrent.ExecutionException) { throw IllegalStateException(e.cause?.message ?: "选择失败") }
             finally { ask = null; a.answer.cancel(false); a.shown?.let { s -> s.runOnUiThread { s.finish() } } }
         }
         check(uris.size <= MOST) { "一次最多选 $MOST 个" }
@@ -37,8 +37,8 @@ internal object PluginPick {
     private fun copy(c: Context, u: Uri, d: File, stopped: () -> Boolean): File {
         val name = try { c.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } } catch (_: Exception) { null }
         val f = File(d, clean(name.orEmpty())); val most = minOf(ModelRunner.MAX_FILE, d.usableSpace - 100L * 1024 * 1024); var n = 0L; val b = ByteArray(1 shl 16)
-        try { (c.contentResolver.openInputStream(u) ?: throw IllegalStateException("读不到这个文件")).use { s -> f.outputStream().use { o -> while (true) { if (stopped()) throw IllegalStateException("已停止"); val r = s.read(b); if (r < 0) break; n += r; check(n <= most) { "文件超过 1 GB，或者手机空间不足" }; o.write(b, 0, r) } } } }
-        catch (e: IllegalStateException) { f.delete(); throw e } catch (_: Exception) { f.delete(); throw IllegalStateException("读不到「${f.name}」，换个地方选") }
+        try { (c.contentResolver.openInputStream(u) ?: throw IllegalStateException("无法读取该文件")).use { s -> f.outputStream().use { o -> while (true) { if (stopped()) throw IllegalStateException("已停止"); val r = s.read(b); if (r < 0) break; n += r; check(n <= most) { "文件超过 1 GB，或者手机空间不足" }; o.write(b, 0, r) } } } }
+        catch (e: IllegalStateException) { f.delete(); throw e } catch (_: Exception) { f.delete(); throw IllegalStateException("无法读取「${f.name}」，请从其他位置选择") }
         return f
     }
     internal fun clean(raw: String): String { val s = raw.map { if (it.isISOControl() || it in "/\\:*?\"<>|") '_' else it }.joinToString("").trim().trimStart('.'); val e = s.substringAfterLast('.', "").takeIf { it.length in 1..12 }

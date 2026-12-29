@@ -33,7 +33,7 @@ class PluginSession(private val engine: Engine, private val boot: String, privat
         /** 直接用一个工具。list：只查有哪些。 */
         fun tool(ask: JsonArray, list: Boolean): Pair<Boolean, String> = false to "这里不能用工具"
         /** 插件自己存的东西：[做什么, 名字, 值]。 */
-        fun store(ask: JsonArray): Pair<Boolean, String> = false to "这里不能存东西"
+        fun store(ask: JsonArray): Pair<Boolean, String> = false to "此处不支持存储"
         /** 浮窗里的界面。用户动了哪一样，就用 tell 告诉它；可以来自别的线程。 */
         fun panel(ask: JsonObject, tell: (String, JsonPrimitive) -> Unit): Pair<Boolean, String> = false to "这里不能显示界面"
     }
@@ -188,17 +188,17 @@ object PluginErrors {
     }
 
     private val KNOWN = listOf(
-        Regex("(\\S+) is not defined") to { m: MatchResult -> "没有叫 ${m.groupValues[1]} 的东西。检查有没有拼错，文字要加引号" },
+        Regex("(\\S+) is not defined") to { m: MatchResult -> "未定义 ${m.groupValues[1]}。请检查拼写，文字需加引号" },
         Regex("(\\S+) is not a function") to { m: MatchResult -> "${m.groupValues[1]} 不能当命令用。检查名字有没有拼错，前面是不是少了 await" },
-        Regex("Cannot read propert(?:y|ies) of (null|undefined)(?: \\(reading '([^']*)'\\))?") to { m: MatchResult -> "前面的结果是空的，取不到「${m.groupValues[2]}」" },
+        Regex("Cannot read propert(?:y|ies) of (null|undefined)(?: \\(reading '([^']*)'\\))?") to { m: MatchResult -> "前面的结果为空，无法读取「${m.groupValues[2]}」" },
         Regex("Assignment to constant variable") to { _: MatchResult -> "用 const 定下的名字不能再改，要改的用 let" },
-        Regex("Identifier '([^']+)' has already been declared") to { m: MatchResult -> "${m.groupValues[1]} 已用过这个名字了，第二次不要再写 let 或 const" },
+        Regex("Identifier '([^']+)' has already been declared") to { m: MatchResult -> "${m.groupValues[1]} 已声明，再次使用时不要写 let 或 const" },
         Regex("missing \\) after argument list") to { _: MatchResult -> "少了右括号 )，或者文字没有加引号" },
-        Regex("Unexpected end of input") to { _: MatchResult -> "代码没写完，后面少了 } 或 )" },
+        Regex("Unexpected end of input") to { _: MatchResult -> "代码不完整，末尾缺少 } 或 )" },
         Regex("await is only valid") to { _: MatchResult -> "await 写在了普通函数里。在 function 前面加上 async" },
-        Regex("Unexpected (?:identifier|string|number|token)(.*)") to { m: MatchResult -> "这里的写法不对" + m.groupValues[1].trim().trim('\'').let { if (it.isEmpty() || it.length > 40) "" else "，看看「$it」附近" } + "。常见原因是少了引号、逗号或括号" },
+        Regex("Unexpected (?:identifier|string|number|token)(.*)") to { m: MatchResult -> "这里的写法不对" + m.groupValues[1].trim().trim('\'').let { if (it.isEmpty() || it.length > 40) "" else "，请检查「$it」附近" } + "。常见原因是少了引号、逗号或括号" },
         Regex("Invalid or unexpected token") to { _: MatchResult -> "有不认识的符号，或者引号没有成对" },
-        Regex("(?i)heap|memory") to { _: MatchResult -> "用的内存过多，已停下。检查有没有停不下来的循环" }
+        Regex("(?i)heap|memory") to { _: MatchResult -> "内存占用过多，已停止。请检查是否存在无法结束的循环" }
     )
 
     /** 认得的给中文说明，原文留在后面，方便上网搜或拿去问 AI。 */

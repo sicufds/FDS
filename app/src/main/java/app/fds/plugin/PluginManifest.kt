@@ -20,7 +20,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 enum class PluginPermission(val key: String, val label: String, val note: String) {
     FILES("files", "手机文件", "读取、新建、修改和删除手机存储中的文件"),
-    APPS("apps", "打开应用", "查看装了哪些应用，并打开它们"),
+    APPS("apps", "打开应用", "查看已安装的应用，并打开应用"),
     SCREEN("screen", "屏幕", "看屏幕上的内容（包括连续看），代你点击和输入"),
     MODEL("model", "本地模型", "用你手机中的模型文件识别画面，全在手机上算。需要另外下载「模型运行模块」"),
     TOOLS("tools", "更多能力", "FDS 的其他工具：系统命令、通知、剪贴板、日程、上网搜索、问 AI 等。可能把内容发到任何网站");
@@ -41,7 +41,7 @@ data class PluginManifest(val id: String, val title: String, val summary: String
         fun need(p: PluginPermission) = if (p in permissions) null else "这个插件没有申请「${p.label}」权限。写插件的人要在「设置」里勾上，再运行。"
         return when {
             tool in OTHERS -> "这项能力会用其他智能体的身份做事，插件不能用。"
-            tool in ASKING -> "插件不能自己申请权限。级别由用户在插件页的「信任级别」里调。"
+            tool in ASKING -> "插件不能自行申请权限。级别由用户在插件页的「信任级别」中调整。"
             tool == "display.own" -> "插件用的是用户的屏幕，不能另开一块。"
             tool == "user.ask" -> null
             tool.startsWith("screen.") || tool == "user.help" -> need(PluginPermission.SCREEN)
@@ -57,7 +57,7 @@ data class PluginManifest(val id: String, val title: String, val summary: String
                     else -> "这个插件没有申请访问 $host。写插件的人要在「设置」的「联网的网站」里加上它，再运行。"
                 }
             }
-            tool !in app.fds.core.cage.ToolEffects.ids -> "FDS 没有叫 $tool 的工具。用 await fds.tools(\"词\") 查有哪些。"
+            tool !in app.fds.core.cage.ToolEffects.ids -> "FDS 没有名为 $tool 的工具。可用 await fds.tools(\"词\") 查询。"
             else -> need(PluginPermission.TOOLS)
         }
     }
@@ -140,12 +140,12 @@ internal object PluginPackage {
         fun s(k: String) = o.getValue(k).jsonPrimitive.also { require(it.isString) { "说明写得不对" } }.content
         require(o.getValue("schemaVersion").jsonPrimitive.int == 3 && s("kind") == "plugin") { "不是插件" }
         require(s("runtime") == "js-1") { "这个插件需要更新版本的 FDS" }
-        require(s("sha256") == ContentArchive.digest(got.getValue("main.js"))) { "代码和说明对不上，文件可能被改过" }
+        require(s("sha256") == ContentArchive.digest(got.getValue("main.js"))) { "代码与说明不一致，文件可能被修改过" }
         val m = PluginManifest(s("id"), s("title"), s("summary"), o.getValue("versionCode").jsonPrimitive.int,
             o.getValue("permissions").jsonArray.map { PluginPermission.of(it.jsonPrimitive.content) ?: throw IllegalArgumentException("申请了不认识的权限，可能需要更新 FDS") }.toSet(),
             o.getValue("sites").jsonArray.map { it.jsonPrimitive.content }.toSet())
         check(m, code)
-        require(ModuleKeyPolicy.isPhoneId(m.id, key)) { "插件编号和作者的密钥对不上" }
+        require(ModuleKeyPolicy.isPhoneId(m.id, key)) { "插件编号与作者密钥不一致" }
         return Opened(m, code, key)
     }
 }

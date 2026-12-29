@@ -132,19 +132,19 @@ class WebFetchTool(private val context: Context) : Tool {
 
         /** 网站回了错误码：说清是哪一种，AI 才知道该换地址还是该停。 */
         fun status(code: Int, host: String): String = "$host 返回 $code：" + when (code) {
-            404, 410 -> "没有这个页面。" + if (github(host)) "地址写错了，或者是私有仓库（网页看不到，用 gh.pull 拉）" else "检查地址"
+            404, 410 -> "没有这个页面。" + if (github(host)) "地址错误，或为私有仓库（网页不可见，请用 gh.pull 拉取）" else "检查地址"
             401, 403 -> "网站不让这样访问，可能要登录"
-            429 -> "访问太频繁，过几分钟再试"
-            in 500..599 -> "网站自己出了问题，过一会儿再试"
-            else -> "没有拿到内容"
+            429 -> "访问过于频繁，请在几分钟后重试"
+            in 500..599 -> "网站暂时不可用，请稍后重试"
+            else -> "未获取到内容"
         }
 
         /** 没连上：分清是手机没网、连接超时，还是加密连接失败。 */
         fun failure(e: Exception, host: String): String = when (e) {
-            is java.net.UnknownHostException -> "找不到 $host：手机可能没有网络，或地址写错了"
+            is java.net.UnknownHostException -> "未找到 $host：手机可能没有网络，或地址错误"
             is java.net.SocketTimeoutException -> "连接 $host 超时，可以重试"
-            is javax.net.ssl.SSLException -> "和 $host 的加密连接没建立起来，可能是当前网络拦了它"
-            else -> "没连上 $host：网络断开或网站拒绝，可以重试"
+            is javax.net.ssl.SSLException -> "与 $host 的加密连接建立失败，可能被当前网络拦截"
+            else -> "无法连接 $host：网络断开或网站拒绝，可以重试"
         } + if (github(host)) "。仓库中的文件也可以用 gh.pull 拉到工作区再读" else ""
 
         /** 最近读过的网页（网址 → 标题和全文），接着往下读时用。 */

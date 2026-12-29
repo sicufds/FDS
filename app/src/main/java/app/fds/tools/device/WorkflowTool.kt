@@ -61,7 +61,7 @@ class WorkflowTool(private val context: Context) : Tool {
                 if (l.isEmpty()) "尚未模板。" else l.joinToString("\n") { "《${it.name}》${it.steps.size} 步" + if (it.hour >= 0) "，每天 %02d:%02d".format(it.hour, it.minute) else "" }
             }
             "get" -> {
-                val w = Workflows.find(context, arguments.str("name")) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "找不到这个模板，先用 list 看看。")
+                val w = Workflows.find(context, arguments.str("name")) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "未找到该模板，请先用 list 查看。")
                 WorkflowRuns.begin(context, w)
                 Workflows.toPrompt(w)
             }

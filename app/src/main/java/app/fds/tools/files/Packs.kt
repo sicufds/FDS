@@ -36,7 +36,7 @@ internal object ZipSlice {
     class At(val offset: Long, val size: Long, val stored: Boolean)
     fun find(file: File, name: String): At? = Src(file).use { s ->
         val total = s.length(); val tail = minOf(total, 65_557L).toInt(); val end = s.part(total - tail, tail)
-        val e = (end.size - 22 downTo 0).firstOrNull { le(end).getInt(it) == 0x06054b50 } ?: throw Broken("压缩包的目录找不到，文件可能没下载完")
+        val e = (end.size - 22 downTo 0).firstOrNull { le(end).getInt(it) == 0x06054b50 } ?: throw Broken("未找到压缩包目录，文件可能未下载完整")
         val b = le(end); val n = b.getShort(e + 10).toInt() and 0xFFFF; val size = u(b.getInt(e + 12)); val at = u(b.getInt(e + 16))
         if (at == 0xFFFFFFFFL || n == 0xFFFF || size > 256L * 1048576 || at + size > total) throw Unsupported("压缩包过大（ZIP64），直接无法读取里面的资源包")
         val d = le(s.part(at, size.toInt())); var p = 0; val want = name.toByteArray()

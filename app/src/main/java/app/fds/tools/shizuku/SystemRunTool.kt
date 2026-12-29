@@ -57,7 +57,7 @@ class SystemRunTool(private val context: Context, private val changes: Boolean) 
     private fun problem(op: SystemCommand.Op): String? {
         val pkg = op.app
         if (pkg != null) {
-            if (pkg.startsWith("app.fds")) return "不能对 FDS 自己执行系统命令"
+            if (pkg.startsWith("app.fds")) return "不能对 FDS 执行系统命令"
             if (ScreenPrivacy.isProtected(pkg)) return "这是支付、银行这类受保护的应用"
             if (!op.reads) RootGuard.packageProblem(context, pkg)?.let { return it }
         }

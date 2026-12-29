@@ -603,7 +603,7 @@ fun UndoPanel() {
         Text("备份上限（单次）：本机剩余 " + (UndoLog.freeBytes(context) / (1024L * 1024 * 1024)) + " GB。自动模式按剩余空间确定，总量 100–500 MB，超出后最早的改动将无法撤回。", style = MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for ((v, label) in UndoLog.LIMIT_CHOICES) TextButton(onClick = {
-                if (lim != v) confirm.ask("备份上限改为「$label」？", if (v == 0L) "关闭后不再保存撤回备份。手机文件覆盖时仍会尝试把旧版放进回收站。" else "超过该大小时不保留撤回备份，覆盖手机文件时将尝试使用回收站。") {
+                if (lim != v) confirm.ask("备份上限改为「$label」？", if (v == 0L) "关闭后不再保存撤回备份。覆盖手机文件时仍会尝试将旧版本移入回收站。" else "超过该大小时不保留撤回备份，覆盖手机文件时将尝试使用回收站。") {
                     UndoLog.setLimitMb(context, v); lim = v; done(context, "备份上限已改为：" + label)
                 }
             }) {

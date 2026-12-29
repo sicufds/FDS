@@ -20,7 +20,7 @@ internal object JsBox {
     /** message 可以直接给用户看。 */
     open class Trouble(message: String) : Exception(message)
     /** 旧版 WebView 一次传不了这么多。 */
-    class TooBig : Trouble("代码或数据过大，本机的「Android System WebView」一次传不了。更新它，或者分成几次处理。")
+    class TooBig : Trouble("代码或数据过大，超出本机「Android System WebView」单次传输上限。请更新该组件，或分次处理。")
 
     private const val HEAP = 128L * 1024 * 1024
     private const val OLD_LIMIT = 400_000
@@ -47,7 +47,7 @@ internal object JsBox {
 
     /** 只能在后台线程调用。 */
     fun open(c: Context, heap: Long = HEAP): Lease {
-        if (!supported) throw Trouble("手机的「Android System WebView」版本太旧，没有隔离环境。请在应用商店更新它，重试。")
+        if (!supported) throw Trouble("「Android System WebView」版本过低，不支持隔离环境。请在应用商店更新后重试。")
         val l = synchronized(lock) {
             (link ?: Link(try { JavaScriptSandbox.createConnectedInstanceAsync(c.applicationContext).get(20, TimeUnit.SECONDS) }
                 catch (e: InterruptedException) { Thread.currentThread().interrupt(); throw Trouble("已停止") }
@@ -71,14 +71,14 @@ internal object JsBox {
         try {
             if (script.length > OLD_LIMIT && !lease.box.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_EVALUATE_WITHOUT_TRANSACTION_LIMIT)) throw TooBig()
             return lease.isolate.evaluateJavaScriptAsync(script).get(timeoutMs, TimeUnit.MILLISECONDS)
-        } catch (_: TimeoutException) { throw Trouble("代码运行超过 ${timeoutMs / 1000} 秒（可能是死循环），已中止") }
+        } catch (_: TimeoutException) { throw Trouble("代码运行超过 ${timeoutMs / 1000} 秒，可能存在死循环，已中止") }
         catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw Trouble("已停止") }
         catch (e: ExecutionException) {
             when (val why = e.cause) {
                 is MemoryLimitExceededException -> { lease.dead(); throw Trouble("代码用的内存过多（上限 128 MB），已中止") }
-                is SandboxDeadException -> { lease.dead(); throw Trouble("隔离环境意外结束，可能是内存不够") }
+                is SandboxDeadException -> { lease.dead(); throw Trouble("隔离环境意外结束，可能是内存不足") }
                 is EvaluationResultSizeLimitExceededException -> throw TooBig()
-                else -> throw Trouble((why?.message ?: "代码没有跑起来").take(500))
+                else -> throw Trouble((why?.message ?: "代码未能启动").take(500))
             }
         } catch (e: IllegalStateException) { lease.dead(); throw Trouble("隔离环境已关闭，请重试") }
         finally { lease.close() }

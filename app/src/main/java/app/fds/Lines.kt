@@ -50,7 +50,7 @@ object Lines {
             pick(if (net) FAIL_NET else FAIL_GENERIC) + "\n（原因：" + reason + "）"
         }
         a.startsWith("任务跑了太久") -> pick(TIMEOUT)
-        a.startsWith("尚未 API Key") -> pick(NO_KEY)
+        a.startsWith("未配置 API Key") -> pick(NO_KEY)
         else -> PersonaGuard.fix(a)
     }
 

@@ -152,7 +152,7 @@ object Backup {
     fun import(context: Context, core: FdsCore, data: ByteArray, code: String): Result {
         val head = MAGIC.length
         if (data.size < head || String(data, 0, head) != MAGIC) return Result(false, "这不是 FDS 的备份文件")
-        if (data.size < head + 28 + 16) return Result(false, "文件不完整，换一份备份试试")
+        if (data.size < head + 28 + 16) return Result(false, "文件不完整，请更换备份文件")
         val salt = data.copyOfRange(head, head + 16)
         val iv = data.copyOfRange(head + 16, head + 28)
         val plain = try {
@@ -160,7 +160,7 @@ object Backup {
             cipher.init(Cipher.DECRYPT_MODE, key(code, salt), GCMParameterSpec(128, iv))
             cipher.doFinal(data, head + 28, data.size - head - 28)
         } catch (e: Exception) {
-            return Result(false, "恢复码不对，或文件已损坏。先检查恢复码的字母和横杠（不分大小写）；码没错的话，换一份备份试试。")
+            return Result(false, "恢复码错误或文件已损坏。请先核对恢复码的字母和连字符（不区分大小写）；确认无误后，请更换备份文件。")
         }
         var n = 0
         val base = context.filesDir.canonicalFile
@@ -201,7 +201,7 @@ object Backup {
             }
         }
         } catch (e: Exception) {
-            return Result(false, "备份内容损坏，已停止恢复（已恢复的部分可能不完整）。换一份备份试试。")
+            return Result(false, "备份内容损坏，已停止恢复（已恢复的部分可能不完整）。请更换备份文件。")
         }
         return Result(true, "恢复完成（$n 项" + (if (keys > 0) "，API Key $keys 个" else "") + "）。请完全关闭 FDS 再重新打开。权限类开关（无障碍、悬浮窗、文件管理、高级权限等）需要在新手机上重新授予。")
     }

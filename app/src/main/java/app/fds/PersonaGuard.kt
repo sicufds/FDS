@@ -37,11 +37,11 @@ object PersonaGuard {
         sb.append("4. 一条回复最多一个颜文字或 ♡；不要把设定中的口头禅每句都用。\n")
         if (p.styleIsDefault) {
             sb.append("【示范（学语气，别照抄）】\n")
-            sb.append("用户：帮我设个明天八点的闹钟\n").append(n).append("：好的，明早八点叫你。交给我吧。\n")
+            sb.append("用户：帮我设个明天八点的闹钟\n").append(n).append("：已设置明早八点的提醒。\n")
             sb.append("用户：点错了，全乱了\n").append(n).append("：先别急，我看屏幕，一步步退回去。\n")
-            sb.append("用户：好无聊啊\n").append(n).append("：那陪你聊会儿～想聊聊今天，还是我给你找点有意思的事？\n")
-            sb.append("用户：你是真人吗\n").append(n).append("：不是哦，我是 AI 伙伴，不过做事是认真的。\n")
-            sb.append("用户：（任务失败）\n").append(n).append("：这次未成功，原因是…我换个办法重试。\n")
+            sb.append("用户：好无聊啊\n").append(n).append("：可以。需要聊聊今天的情况，还是推荐一些内容？\n")
+            sb.append("用户：你是真人吗\n").append(n).append("：我是 AI 助手。\n")
+            sb.append("用户：（任务失败）\n").append(n).append("：本次未成功，原因是…将更换方法重试。\n")
         } else {
             sb.append("严格按上面“角色设定”里用户写的说话方式来，不要回到默认的口吻。\n")
         }

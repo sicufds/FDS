@@ -101,7 +101,7 @@ object RelayLogic {
             "open_app" -> {
                 val name = (args["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
                 if (name.isEmpty()) return Result(null, "要给 name（应用名）")
-                val pkg = findPackage(name) ?: return Result(null, "手机上找不到叫“$name”的应用")
+                val pkg = findPackage(name) ?: return Result(null, "手机上未找到名为“$name”的应用")
                 Result(Mapped("device.open_app", buildJsonObject { put("package", pkg) }), null)
             }
             // 中转站清单里的看图入口；1.9.283 起由手机端实现
@@ -184,7 +184,7 @@ object RelayLogic {
                     val whole = t.substringBeforeLast('\n', "")
                     if (whole.length > t.length / 2) whole else if (t.isNotEmpty() && t.last().isHighSurrogate()) t.dropLast(1) else t })
                 v is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(v.take((v.size * part).toInt()))
-                else -> JsonPrimitive("（过长，没有给出）")
+                else -> JsonPrimitive("（过长，未提供）")
             }
             first.putIfAbsent(k, v)
         }
@@ -196,10 +196,10 @@ object RelayLogic {
                 val whole = v.content.startsWith(now.content + "\n")
                 if (line != null && whole) "$k 过长，只给到第 $line 行，接着读用 from_line=${line + 1}"
                 else "$k 过长，只给了前 ${now.content.length} 字，共 ${v.content.length} 字"
-            } else "$k 过长，没有给出" }
+            } else "$k 过长，未提供" }
         out["cut"] = JsonPrimitive(notes.joinToString("；"))
         val r = JsonObject(out).toString()
-        return if (r.length <= max) r else buildJsonObject { put("cut", "结果过长（${s.length} 字），没法给出，请缩小范围再查") }.toString()
+        return if (r.length <= max) r else buildJsonObject { put("cut", "结果过长（${s.length} 字），无法返回，请缩小查询范围") }.toString()
     }
 
     /** 给 AI 的结果不要太长。 */

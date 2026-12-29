@@ -108,7 +108,7 @@ class TaskStepsTool(context: Context) : Tool {
             "doing", "done", "fail" -> {
                 val n = (arguments["n"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
                     ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "要给 n（第几步）")
-                if (n < 1 || n > steps.size) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "没有第 $n 步，先 show 看看清单")
+                if (n < 1 || n > steps.size) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "没有第 $n 步，请先用 show 查看清单")
                 val note = (arguments["note"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
                 if (op == "done" && note.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "标完成要在 note 里写你在屏幕上看到的证据")
                 steps = StepList.mark(steps, n, op, note, System.currentTimeMillis())

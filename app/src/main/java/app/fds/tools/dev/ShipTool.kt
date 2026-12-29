@@ -85,7 +85,7 @@ class DevShipTool(private val context: Context) : Tool {
     )
 
     override fun describeAction(arguments: JsonObject): String =
-        if (arg(arguments, "action") == "status" || arg(arguments, "action") == "install") "看 " + (arg(arguments, "repo") ?: "项目") + " 的构建，好了就装到手机"
+        if (arg(arguments, "action") == "status" || arg(arguments, "action") == "install") "看 " + (arg(arguments, "repo") ?: "项目") + " 的构建，完成后安装到手机"
         else "发版 " + (arg(arguments, "repo") ?: "") + "：" + (arg(arguments, "message") ?: "") +
             (if (arg(arguments, "bump") == "false") "" else "（版本号加一）") + "，推送后等构建" + (if (arg(arguments, "install") == "false") "" else "，成功就弹安装")
 
@@ -96,7 +96,7 @@ class DevShipTool(private val context: Context) : Tool {
             val bgArgs = JsonObject(arguments + ("_bg" to kotlinx.serialization.json.JsonPrimitive(true)))
             Thread {
                 try { execute(bgArgs) } catch (e: Throwable) {
-                    try { term("安装没成：" + (e.message ?: "")) } catch (_: Throwable) { }
+                    try { term("安装失败：" + (e.message ?: "")) } catch (_: Throwable) { }
                 }
             }.start()
             return buildJsonObject {
@@ -141,7 +141,7 @@ class DevShipTool(private val context: Context) : Tool {
             val done = run != null && GitHub.str(run, "status") == "completed"
             if (done || System.currentTimeMillis() >= end) break
             looks++
-            if (looks % 4 == 0) term("构建还在跑（已等约 " + looks * 15 + " 秒）")
+            if (looks % 4 == 0) term("正在构建（已等待约 " + looks * 15 + " 秒）")
             try { Thread.sleep(15_000) } catch (e: InterruptedException) { break }
         }
         if (run == null) return buildJsonObject {
@@ -150,7 +150,7 @@ class DevShipTool(private val context: Context) : Tool {
         }
         val id = GitHub.str(run, "id")
         if (GitHub.str(run, "status") != "completed") {
-            term("构建尚未跑完，先把控制权交回给 AI")
+            term("构建尚未完成，先将控制权交还给 AI")
             return buildJsonObject {
                 put("state", "running"); put("run_id", id); put("commit", commit); put("version", version)
                 put("next", "构建还在跑：用 dev.ship action=status 再等一会儿（或者 task.later 过几分钟回来看）。")
@@ -159,7 +159,7 @@ class DevShipTool(private val context: Context) : Tool {
         if (GitHub.str(run, "conclusion") != "success") {
             val round = Ship.rounds(context, repo) + 1
             Ship.setRounds(context, repo, round)
-            term("构建没过（第 $round 轮），把报错交给 AI")
+            term("构建失败（第 $round 轮），已将错误信息交给 AI")
             val jobs = (GitHub.obj(GitHub.json(GitHub.call(t, "GET", "/repos/$repo/actions/runs/$id/jobs")))["jobs"] as? JsonArray) ?: JsonArray(emptyList())
             val failed = jobs.mapNotNull { it as? JsonObject }.filter { GitHub.str(it, "conclusion") == "failure" }
             return buildJsonObject {
@@ -183,7 +183,7 @@ class DevShipTool(private val context: Context) : Tool {
         term("构建通过 ✓")
         if (!install) return buildJsonObject {
             put("state", "success"); put("run_id", id); put("commit", commit); put("version", version)
-            put("next", "构建通过了。网页项目用 device.open_url 打开看看。")
+            put("next", "构建成功。网页项目请用 device.open_url 打开查看。")
         }
         // 下载 APK：先看这次构建的产物，再看 Releases 里的 latest
         val apk: File? = try {
@@ -211,7 +211,7 @@ class DevShipTool(private val context: Context) : Tool {
             if (front.contains("installer", true) || front.contains("packageinstaller", true)) { seen = true; break }
         }
         val shown = asked
-        if (asked && !seen) term("安装界面没看到弹到前台（FDS 在后台时系统可能会拦），已发通知「点击此处安装」")
+        if (asked && !seen) term("安装界面未在前台显示（FDS 位于后台时可能被系统拦截），已发送通知「点击此处安装」")
         return buildJsonObject {
             put("state", "success"); put("run_id", id); put("commit", commit); put("version", version)
             put("apk", apk.name); put("install_dialog", seen)

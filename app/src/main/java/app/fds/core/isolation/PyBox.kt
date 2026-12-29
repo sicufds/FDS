@@ -66,10 +66,10 @@ internal object PyBox {
                 try { return f.get(minOf(left, 200), TimeUnit.MILLISECONDS) } catch (_: TimeoutException) { } catch (e: ExecutionException) {
                     when (val why = e.cause) {
                         is MemoryLimitExceededException -> { lease.dead(); throw JsBox.Trouble("代码用的内存过多，已中止") }
-                        is SandboxDeadException -> { lease.dead(); throw JsBox.Trouble("隔离环境意外结束，可能是内存不够") }
-                        is IsolateTerminatedException -> throw JsBox.Trouble("隔离环境意外结束，可能是内存不够")
+                        is SandboxDeadException -> { lease.dead(); throw JsBox.Trouble("隔离环境意外结束，可能是内存不足") }
+                        is IsolateTerminatedException -> throw JsBox.Trouble("隔离环境意外结束，可能是内存不足")
                         is EvaluationResultSizeLimitExceededException -> throw JsBox.TooBig()
-                        else -> throw JsBox.Trouble((why?.message ?: "Python 没有跑起来").take(500))
+                        else -> throw JsBox.Trouble((why?.message ?: "Python 未能启动").take(500))
                     }
                 }
             }
@@ -77,7 +77,7 @@ internal object PyBox {
         /** 取回脚本那边准备好的一长串内容。 */
         fun pull(total: Int): ByteArray {
             val out = ByteArray(total); var at = 0
-            while (at < total) { val n = minOf(PIECE, total - at); val b = java.util.Base64.getDecoder().decode(eval("__box.pull($at,$n)")); if (b.size != n) throw JsBox.Trouble("取回结果时对不上"); b.copyInto(out, at); at += n }
+            while (at < total) { val n = minOf(PIECE, total - at); val b = java.util.Base64.getDecoder().decode(eval("__box.pull($at,$n)")); if (b.size != n) throw JsBox.Trouble("返回结果不一致"); b.copyInto(out, at); at += n }
             return out
         }
         override fun close() = lease.close()
@@ -152,11 +152,11 @@ internal object PyBox {
                 }
                 val base = tree.root.path + "/"; val mine = need.filter { it.startsWith(base) }.map { it.substring(base.length) }.filter { it in tree.files }; val f = need.filter { it in fonts }
                 if (mine.isEmpty() && f.isEmpty()) return bad("要读的文件不在工作区里：" + need.first().take(120))
-                giveFonts.addAll(f); asked.addAll(mine); give = PyTree.more(tree, give, asked, wide = n > 1) ?: return bad("要读的文件加起来超过 ${PyTree.BUDGET shr 20} MB，一次放不下。分几次处理：" + mine.first())
+                giveFonts.addAll(f); asked.addAll(mine); give = PyTree.more(tree, give, asked, wide = n > 1) ?: return bad("读取的文件合计超过 ${PyTree.BUDGET shr 20} MB，超出单次上限，请分次处理：" + mine.first())
             }
-            return bad("要读的文件过多，来回补了 $TRIES 次还不够。分几次处理，或者把文件名直接写在代码里")
+            return bad("读取的文件过多，补充 $TRIES 次后仍不完整。请分次处理，或在代码中直接写明文件名")
         } catch (_: Cancelled) { return bad("已停止，文件未改动") }
-        catch (_: TimeoutException) { return bad("代码运行超过 ${timeoutMs / 1000} 秒（可能是死循环），已中止，文件未改动") }
+        catch (_: TimeoutException) { return bad("代码运行超过 ${timeoutMs / 1000} 秒，可能存在死循环，已中止，文件未改动") }
         catch (_: InterruptedException) { Thread.currentThread().interrupt(); return bad("已停止，文件未改动") }
         catch (e: PyTree.Refused) { return bad(e.message.orEmpty()) }
         catch (e: JsBox.Trouble) { return bad(e.message + "，文件未改动") }

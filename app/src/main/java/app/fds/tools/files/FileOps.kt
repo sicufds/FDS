@@ -38,14 +38,14 @@ object FileOps {
 
     fun mkdir(parent: File, name: String): File {
         val f = File(parent, checkName(name))
-        if (f.exists()) throw IllegalStateException("已有同名的了")
+        if (f.exists()) throw IllegalStateException("已有同名文件")
         if (!f.mkdirs()) throw IllegalStateException("创建失败")
         return f
     }
 
     fun newText(parent: File, name: String): File {
         val f = File(parent, checkName(name))
-        if (f.exists()) throw IllegalStateException("已有同名的了")
+        if (f.exists()) throw IllegalStateException("已有同名文件")
         f.writeText("")
         return f
     }
@@ -53,18 +53,18 @@ object FileOps {
     fun rename(src: File, newName: String): File {
         guardTop(src)
         val dst = File(src.parentFile, checkName(newName))
-        if (dst.exists()) throw IllegalStateException("已有同名的了")
+        if (dst.exists()) throw IllegalStateException("已有同名文件")
         if (!src.renameTo(dst)) throw IllegalStateException("重命名失败")
         return dst
     }
 
     /** 复制或移动 src 到文件夹 dir 里，重名自动加序号。 */
     fun paste(src: File, dir: File, move: Boolean): File {
-        if (!src.exists()) throw IllegalStateException("原文件不见了")
+        if (!src.exists()) throw IllegalStateException("原文件已不存在")
         if (!dir.isDirectory) throw IllegalStateException("目标不是文件夹")
         val sp = src.canonicalPath
         val dp = dir.canonicalPath
-        if (src.isDirectory && (dp == sp || dp.startsWith("$sp/"))) throw IllegalStateException("不能把文件夹放进它自己里面")
+        if (src.isDirectory && (dp == sp || dp.startsWith("$sp/"))) throw IllegalStateException("不能将文件夹移入其自身")
         if (move) guardTop(src)
         val dst = uniqueIn(dir, src.name)
         if (move) {

@@ -55,12 +55,12 @@ class TrustGate {
         val why = ArrayList<String>()
         var key = toolId
         val moneyText = if (toolId == "web.call") s("url") else summary
-        if (!readOnly && actsOnWorld(toolId) && MONEY.containsMatchIn(moneyText)) { score = maxOf(score, 95); why.add("涉及钱或密码") }
+        if (!readOnly && actsOnWorld(toolId) && MONEY.containsMatchIn(moneyText)) { score = maxOf(score, 95); why.add("涉及资金或密码") }
         if (toolId in DANGEROUS) { score = maxOf(score, 70); why.add("删除或系统级操作，不好恢复") }
         if (toolId == "web.call") {
             val h = host(s("url"))
             key = "web.call:" + h + (if (s("upload").isNotEmpty()) ":upload" else "")
-            if (s("upload").isNotEmpty()) { score = maxOf(score, 60); why.add("把文件传到 $h") }
+            if (s("upload").isNotEmpty()) { score = maxOf(score, 60); why.add("将文件传输到 $h") }
         }
         if (toolId in SENDS_OUT) { score = maxOf(score, 45); why.add("把内容发到手机外面") }
         // 读过外部内容之后往外发/删东西：可能是被里面藏的指令带着走

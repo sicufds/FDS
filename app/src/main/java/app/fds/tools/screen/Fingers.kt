@@ -117,7 +117,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
         val done = CountDownLatch(1); var ok = false; val t0 = System.nanoTime(); var t1 = t0; var t2 = t0; var t3 = 0L
         val sent = try { CageRuntime.within(scope) {
             val seen = look(); t1 = System.nanoTime()
-            if (seen == null) "前面的应用换了" else if (!shield()) "「屏蔽触摸」没有放行"
+            if (seen == null) "前台应用已切换" else if (!shield()) "「屏蔽触摸」没有放行"
             else { leg = Leg(piece.paths[0], t1, piece.ms); if (!s.dispatchHeld(build(next), object : AccessibilityService.GestureResultCallback() {
                 override fun onCompleted(g: GestureDescription?) { t3 = System.nanoTime(); ok = true; done.countDown() }
                 override fun onCancelled(g: GestureDescription?) { done.countDown() }
@@ -147,7 +147,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
         val t = System.nanoTime(); while (System.nanoTime() - t < 3_000_000L && others().any { it.route != null && it.want == null && it.strokes.isNotEmpty() }) java.util.concurrent.locks.LockSupport.parkNanos(200_000L)
         val sent = try { CageRuntime.within(scope) {
             val seen = look(); val all = held.filter { !it.joined && (it.strokes.isNotEmpty() || it.want?.over == false) }.toMutableList(); val old = all.any { it.strokes.isNotEmpty() }
-            if (seen == null) return@within all to "前面的应用换了"
+            if (seen == null) return@within all to "前台应用已切换"
             // 新的手指落在别的窗口上：只有它按不下去，已经按着的不受影响
             all.removeAll { h -> h.strokes.isEmpty() && seen.covered(h.at.map { it.x to it.y })?.also { h.want?.end(it) } != null }
             if (want?.over != false) return@within null
@@ -180,14 +180,14 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
     private fun blend(piece: Strokes.Piece): String? {
         val t0 = System.nanoTime(); var t1 = t0
         val stop = try { CageRuntime.within(scope) { val seen = look(); t1 = System.nanoTime()
-            if (app.fds.core.kernel.SelfGuard.active()) "FDS 的弹窗或权限页打开了" else if (seen == null) "前面的应用换了" else seen.covered(piece.paths.map { it[0].x to it[0].y }) } } catch (_: Exception) { "看不清前面是什么应用" }
+            if (app.fds.core.kernel.SelfGuard.active()) "FDS 弹窗或权限页已打开" else if (seen == null) "前台应用已切换" else seen.covered(piece.paths.map { it[0].x to it[0].y }) } } catch (_: Exception) { "无法识别前台应用" }
         if (stop != null) return stop
         val ticket = app.fds.update.confirmationGate.beginInput() ?: return "现在不能操作屏幕"
         try {
             leg = Leg(piece.paths[0], t1, piece.ms); val end = t1 + piece.ms * 1_000_000L
             while (true) {
                 val now = System.nanoTime(); val k = if (now >= end) 1.0 else (now - t1).toDouble() / (end - t1); val p = piece.paths.map { Strokes.along(it, k) }
-                if (!app.fds.launcher.TouchLink.fingers(p.withIndex().associate { slots[it.index] to it.value }, this)) { down = false; return "「一起操作」停了" }
+                if (!app.fds.launcher.TouchLink.fingers(p.withIndex().associate { slots[it.index] to it.value }, this)) { down = false; return "「一起操作」已停止" }
                 at = p; down = true; if (k >= 1.0 || cutting || asked != null) break
                 java.util.concurrent.locks.LockSupport.parkNanos(minOf(8_000_000L, end - now))
             }
@@ -197,11 +197,11 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
     /** 原地不动：手指本来就按着，不用再发。系统会把没有动静的一段算成失败。检查一样要做。 */
     private fun rest(ms: Int): String? {
         val end = System.nanoTime() + ms * 1_000_000L
-        try { CageRuntime.within(scope) { if (!shield()) "「屏蔽触摸」没有放行" else blocked() } } catch (_: Exception) { "看不清前面是什么应用" }?.let { return it }
+        try { CageRuntime.within(scope) { if (!shield()) "「屏蔽触摸」没有放行" else blocked() } } catch (_: Exception) { "无法识别前台应用" }?.let { return it }
         while (asked == null && !cutting) { val left = (end - System.nanoTime()) / 1_000_000; if (left <= 0) break; try { Thread.sleep(minOf(left, 20)) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return "已停止" } }
         last = System.nanoTime(); return asked
     }
-    private fun blocked(): String? { if (app.fds.core.kernel.SelfGuard.active()) return "FDS 的弹窗或权限页打开了"; return (look() ?: return "前面的应用换了").covered(at.map { it.x to it.y }) }
+    private fun blocked(): String? { if (app.fds.core.kernel.SelfGuard.active()) return "FDS 弹窗或权限页已打开"; return (look() ?: return "前台应用已切换").covered(at.map { it.x to it.y }) }
     private fun build(l: List<GestureDescription.StrokeDescription>) = GestureDescription.Builder().apply { l.forEach(::addStroke) }.build()
 
     fun where() = at
@@ -272,7 +272,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
                 val t = (System.nanoTime() - w.from) / 1e6
                 if (t >= r.ms && at[0] == r.end) { last = System.nanoTime(); synchronized(bell) { if (route === w) route = null; bell.notifyAll() }; return@synchronized }
                 val ms = step(r.ms - t); val to = t + ms
-                val why = asked ?: try { check(false) } catch (_: Exception) { "看不清前面是什么应用" } ?: send(Strokes.Piece(ms, listOf(r.leg(at[0], been, to)))); been = to
+                val why = asked ?: try { check(false) } catch (_: Exception) { "无法识别前台应用" } ?: send(Strokes.Piece(ms, listOf(r.leg(at[0], been, to)))); been = to
                 if (why != null) lift(why)
             }
         }
@@ -319,7 +319,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
             // 正在走路线时看得勤一些，走的那条线程就不用自己停下来看
             val g = BridgeForeground.generation(); if (g == seen && t - checked < if (route != null) 45_000_000L else 300_000_000L) continue
             seen = g; checked = t
-            val why = try { check(true) ?: CageRuntime.within(scope) { sight = CageRuntime.sight(s); blocked() } } catch (_: Exception) { "看不清前面是什么应用" }
+            val why = try { check(true) ?: CageRuntime.within(scope) { sight = CageRuntime.sight(s); blocked() } } catch (_: Exception) { "无法识别前台应用" }
             if (why != null) release(why)
         }
     }
@@ -330,7 +330,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
         const val MAX = 10
         private const val STEP = 24; private const val MIN_STEP = 10
         private const val IDLE = 3_000_000_000L
-        const val CANCELLED = "系统取消了这次手势，多半是你碰了屏幕"
+        const val CANCELLED = "系统取消了本次手势，可能是您触摸了屏幕"
         private val held = java.util.concurrent.CopyOnWriteArrayList<HeldFingers>()
         /** 还按着的，没有就是空。 */
         val now: HeldFingers? get() = held.lastOrNull()

@@ -82,7 +82,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
         FsTx.forbidden(r)?.let { throw IllegalArgumentException(it) }
         scope(r)?.let { throw IllegalArgumentException(it) }
         val base = root()
-        if (!FsTx.inside(base, r)) throw IllegalArgumentException("路径跑出了手机存储")
+        if (!FsTx.inside(base, r)) throw IllegalArgumentException("路径超出手机存储范围")
         val resolved = File(base, r).canonicalFile
         val actual = resolved.relativeTo(base).invariantSeparatorsPath
         FsTx.forbidden(actual)?.let { throw IllegalArgumentException(it) }
@@ -217,7 +217,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
         val out = j.optString("output", "")
         val err = listOf("error", "where", "source_line").map { j.optString(it, "") }.filter { it.isNotEmpty() }.joinToString(" · ")
         val m = manifest?.let { FsTx.parse(it) }
-        if (!j.optBoolean("ok") || m == null) return ProgramHost.DryRun(null, out, err.ifEmpty { "程序没有跑完，没有交出变更清单" }, emptyList())
+        if (!j.optBoolean("ok") || m == null) return ProgramHost.DryRun(null, out, err.ifEmpty { "程序未运行完成，未提交变更清单" }, emptyList())
         val problems = if (m.ops.isEmpty()) emptyList() else FsTx.validate(m, root(), ::scope)
         return ProgramHost.DryRun(m, out, "", problems)
     }

@@ -21,7 +21,7 @@ import org.json.JSONObject
 /** 连着「模型运行模块」。模型在那边的进程里算，数字用共享内存来回，不经过文字。都会阻塞，只能在后台线程用。 */
 internal class ModelRunner(private val c: Context) {
     class Model(val id: Int, val inputs: List<Spec>, val outputs: List<Spec>)
-    private class Gone : IllegalStateException("模型运行时意外停止，可能是内存不够，或者模型文件有问题")
+    private class Gone : IllegalStateException("模型运行意外停止，可能是内存不足或模型文件异常")
     class Out(val name: String, val type: String, val shape: LongArray, val data: ByteArray)
 
     @Volatile private var door: IBinder? = null
@@ -110,8 +110,8 @@ internal class ModelRunner(private val c: Context) {
         private val gymUser = java.util.concurrent.atomic.AtomicReference<ModelRunner?>()
         /** 界面靠这几个字认出「要先下载模块」，给出下载的入口。 */
         const val NAME = "模型运行模块"
-        const val MISSING = "要先下载「$NAME」，插件才能在手机上运行模型"
-        const val OLD = "要把「$NAME」更新到 1.1.0，才能在手机上训练。在插件页点它就能更新"
+        const val MISSING = "需先下载「$NAME」，插件才能在本机运行模型"
+        const val OLD = "需将「$NAME」更新到 1.1.0 才能在本机训练，请在插件页更新"
         const val MAX_FILE = 1024L * 1024 * 1024
     }
 }

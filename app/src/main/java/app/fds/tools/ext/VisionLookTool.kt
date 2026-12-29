@@ -44,7 +44,7 @@ object ExtModels {
         Preset("qwen", "通义千问·看图", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-vl-max", "国内直连，便宜。密钥在阿里云百炼控制台申请"),
         Preset("doubao", "豆包·看图", "https://ark.cn-beijing.volces.com/api/v3", "doubao-1.5-vision-pro-32k", "火山方舟控制台申请；模型名按控制台中的填"),
         Preset("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", "海外"),
-        Preset("custom", "其他（自己填）", "", "", "任何 OpenAI 兼容格式、支持图片的模型")
+        Preset("custom", "其他（自行填写）", "", "", "任何 OpenAI 兼容格式、支持图片的模型")
     )
 
     fun chatUrl(base: String): String {
@@ -131,7 +131,7 @@ object ExtModels {
         val useDs = urlOverride == null && !configured(ctx, vault)
         val url = urlOverride ?: if (useDs) DS_URL else p.getString(K_URL, "").orEmpty()
         val model = modelOverride ?: if (useDs) DS_VISION_MODEL else p.getString(K_MODEL, "").orEmpty()
-        val key = keyOverride ?: (if (useDs) deepseekKey(vault) else vault.load(SLOT_VISION)) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "尚未接看图模型")
+        val key = keyOverride ?: (if (useDs) deepseekKey(vault) else vault.load(SLOT_VISION)) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "未接入看图模型")
         val c = URL(chatUrl(url)).openConnection() as HttpURLConnection
         c.requestMethod = "POST"
         c.connectTimeout = 20_000
@@ -142,7 +142,7 @@ object ExtModels {
         c.outputStream.use { it.write(body(model, question, jpegBase64(f)).toByteArray()) }
         val code = c.responseCode
         val raw = (if (code in 200..299) c.inputStream else (c.errorStream ?: c.inputStream)).bufferedReader().use { it.readText() }
-        if (code == 401 || code == 403) return "看图模型拒绝了（密钥不对或没开通）：" + answer(raw)
+        if (code == 401 || code == 403) return "看图模型拒绝请求（密钥错误或未开通）：" + answer(raw)
         return answer(raw)
     }
 }
@@ -175,7 +175,7 @@ class VisionLookTool(private val context: Context, private val vault: KeyVault) 
     }
 
     override fun execute(arguments: JsonObject): JsonObject {
-        if (!ExtModels.usable(context, vault)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户尚未接看图模型（「我的」→ 当前模型 → 看图、画图、识别物体），也没填 DeepSeek 密钥")
+        if (!ExtModels.usable(context, vault)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户未接入看图模型（「我的」→ 当前模型 → 看图、画图、识别物体），也没填 DeepSeek 密钥")
         val path = arg(arguments, "path")
         val q = arg(arguments, "question").ifEmpty { "详细描述这张图" }
         val f = if (path.startsWith("files/")) app.fds.tools.device.CodeWorkspace.resolve(context, path)

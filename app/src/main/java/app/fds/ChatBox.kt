@@ -60,7 +60,7 @@ object ChatBox {
         try {
             check(box.mkdirs()); File(box, main).writeText(code)
             val r = try { PyBox.run(c, box, main, LIMIT_MS, stopped) { null } } catch (_: PyBox.Unsupported) {
-                return Out(false, "未运行：本机的系统组件「Android System WebView」太旧，更新以后才能跑代码。告诉用户这一点") }
+                return Out(false, "未运行：本机系统组件「Android System WebView」版本过低，更新后才能运行代码。请告知用户") }
             val (files, left) = if (r.optBoolean("ok")) keep(box, main, home(c)) else emptyList<String>() to emptyList()
             return Out(r.optBoolean("ok"), words(r, files, left), files)
         } catch (e: Exception) { return Out(false, "未运行成：" + (e.message ?: e.javaClass.simpleName).take(200)) }

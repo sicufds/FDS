@@ -66,7 +66,7 @@ private fun fbSize(n: Long): String = when {
 
 class WsImportTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
-        id = "ws.import", version = 1, name = "文件放进工作区",
+        id = "ws.import", version = 1, name = "将文件导入工作区",
         description = "把手机存储中的一个文件复制进编程工作区的 files 文件夹，供 Python 处理（Excel、PDF、图片、CSV、压缩包等都行）。" +
             "path 相对存储根目录，如 Download/报表.xlsx（不知道路径先用 fs.search 找）。返回 ws_path，如 files/报表.xlsx，Python 里直接 open 或交给 openpyxl / pypdf / PIL。" +
             "原文件不会被改动。每次都会先问用户，并显示文件名和大小。最大 300MB。",
@@ -83,7 +83,7 @@ class WsImportTool(private val context: Context) : Tool {
     override fun describeAction(arguments: JsonObject): String {
         val p = fbArg(arguments, "path") ?: ""
         val size = try { FsGuard.resolveRead(context, p).takeIf { it.isFile }?.let { "（" + fbSize(it.length()) + "）" } ?: "" } catch (e: Exception) { "" }
-        return "把手机中的文件 $p$size 复制进编程工作区，让脚本处理。原文件不会被改动。"
+        return "将手机中的文件 $p$size 复制到编程工作区供脚本处理。原文件不会改动。"
     }
 
     override fun execute(arguments: JsonObject): JsonObject {
@@ -134,7 +134,7 @@ class WsExportTool(private val context: Context) : Tool {
     override fun describeAction(arguments: JsonObject): String {
         val to = fbArg(arguments, "to") ?: ""
         val ns = names(arguments)
-        val lines = ns.joinToString("\n") { n -> "· " + n.substringAfterLast('/') + (findSrc(n)?.let { "（" + fbSize(it.length()) + "）" } ?: "（找不到）") }
+        val lines = ns.joinToString("\n") { n -> "· " + n.substringAfterLast('/') + (findSrc(n)?.let { "（" + fbSize(it.length()) + "）" } ?: "（未找到）") }
         return "把 " + ns.size + " 个做好的文件保存到手机的 " + to + "（同名旧文件先备份）：\n" + lines
     }
 
@@ -168,7 +168,7 @@ class WsExportTool(private val context: Context) : Tool {
 
     private fun exportOne(name: String, to: String, toIsDir: Boolean, batch: app.fds.UndoLog.PhoneBatch): JsonObject {
         val src = findSrc(name) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND,
-            "工作区里找不到（试过 " + DataFiles.candidates(name).joinToString("、") + "）。用 code.ls 看 data_files 中的准确路径")
+            "工作区中未找到（已尝试 " + DataFiles.candidates(name).joinToString("、") + "）。用 code.ls 看 data_files 中的准确路径")
         if (src.length() > DataFiles.MAX_FILE) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件超过 300MB")
         val rel = DataFiles.destName(to, src.name, toIsDir)
         val dest = FsGuard.resolve(context, rel)
@@ -177,7 +177,7 @@ class WsExportTool(private val context: Context) : Tool {
         var p = dest.parentFile
         while (p != null && !p.exists()) p = p.parentFile
         if (p != null && p.isFile) throw ToolException(ErrorCodes.EXECUTION_FAILED,
-            "路径中的「" + p.name + "」是个文件不是文件夹，建不了。换个文件夹名，或请用户允许后先删除这个文件")
+            "路径中的「" + p.name + "」是文件而非文件夹，无法新建。请更换文件夹名称，或经用户允许后先删除该文件")
         dest.parentFile?.mkdirs()
         val note = batch.write(dest) { src.copyTo(dest, overwrite = true) }
         return buildJsonObject {
