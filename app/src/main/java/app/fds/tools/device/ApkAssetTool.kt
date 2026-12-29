@@ -23,8 +23,8 @@ internal class ApkAssetTool(context: Context) : Tool {
     private val c = context.applicationContext; private val apks = ApkResourcesTool(c)
     override val descriptor = with(Game) { tool("device.apk_asset", "读安装包中的资源", "读已安装应用安装包中的一个公开资源（assets/…、res/raw/…），多大都行。先用 device.apk_resources 查有哪些。" +
         "是 .npk 资源包时：默认列出里面的资源，format 按格式、query 按文件名筛，offset/limit 翻页，entry 写文件名，或 id:编号，看那一个的内容。其他文件直接给内容，offset 接着读。" +
-        "save=true 取到工作区：资源包用 ids、format 或 query 说明取哪些，一次最多 500 个，png=true 时贴图另放一张 PNG；其他文件整个取出。out 是工作区文件夹。加密的内容不解密。",
-        RiskLevel.MEDIUM, false, listOf("package", "path")) { str("package", 255); str("path", 512); str("entry"); str("format", 20); str("query", 100); int("offset"); int("limit"); ids("ids"); bool("save"); bool("png"); str("out") } }
+        "save=true 取到工作区：资源包用 ids、format 或 query 说明取哪些，一次最多 500 个，png=true 时贴图另放一张 PNG；其他文件整个取出。action=search 在资源包全部文件中查找 query（scope=text 查内容，name 查文件名），action=snapshot 记录文件清单供 archive.diff 比较。out 是工作区文件夹。加密的内容不解密。",
+        RiskLevel.MEDIUM, false, listOf("package", "path")) { str("package", 255); str("path", 512); str("entry"); str("format", 20); str("query", 100); int("offset"); int("limit"); ids("ids"); bool("save"); bool("png"); str("out"); str("action", 10); str("scope", 10); int("cursor") } }
         .copy(requiredCapabilities = setOf(Capability.LAUNCH_APPS), approval = ApprovalMode.ALWAYS)
 
     override fun describeAction(arguments: JsonObject): String { val a = arguments
@@ -33,6 +33,7 @@ internal class ApkAssetTool(context: Context) : Tool {
     override fun problem(arguments: JsonObject): String? = when {
         !isValidPackageName(Game.s(arguments, "package")) -> "package 要写包名，如 com.example.game"
         !open(Game.s(arguments, "path")) -> "path 写安装包中的位置，以 assets/ 或 res/raw/ 开头"
+        Game.s(arguments, "action") !in setOf("", "search", "snapshot") -> "action 只能是 search 或 snapshot"
         else -> null }
 
     override fun execute(arguments: JsonObject): JsonObject = Game.answer {
@@ -41,7 +42,8 @@ internal class ApkAssetTool(context: Context) : Tool {
         val at = ZipSlice.find(apk, path) ?: throw Broken("安装包里没有 $path"); val save = Game.yes(a, "save"); val name = path.substringAfterLast('/')
         fun <T> stream(f: (java.io.InputStream) -> T): T = ZipFile(apk).use { z -> z.getInputStream(z.getEntry(path)).use(f) }
         fun part(n: Int) = stream { i -> val b = ByteArray(minOf(n.toLong(), at.size).toInt()); var k = 0; while (k < b.size) { val r = i.read(b, k, b.size - k); if (r < 0) break; k += r }; b.copyOf(k) }
-        val out = if (Npk.refuse(part(24)) == null) Pack.open(c, apk, path).use { p -> if (save) Pack.extract(c, p, a, name.substringBeforeLast('.')) else Pack.inspect(p, a) }
+        val out = if (Npk.refuse(part(24)) == null) Pack.open(c, apk, path).use { p -> if (Game.s(a, "action") == "search") app.fds.tools.game.PackScan.search(app.fds.tools.game.PackScan.rows(p), p.count, a) else if (Game.s(a, "action") == "snapshot") app.fds.tools.game.PackScan.snapshot(c, "安装包:$pkg/$path", p) else if (save) Pack.extract(c, p, a, name.substringBeforeLast('.')) else Pack.inspect(p, a) }
+            else if (Game.s(a, "action").isNotEmpty()) throw app.fds.tools.game.Unsupported("该文件不是可识别的资源包，不能查找或记录清单")
             else if (save) { val to = Game.s(a, "out").trimEnd('/').ifEmpty { "files/unpacked/" + Game.folder(pkg) } + "/" + Game.folder(name); val f = Game.fresh(Game.workspace(c, to, "out"), to); Game.room(c, at.size)
                 val t = File(f.parentFile, "." + f.name + ".part"); try { stream { i -> t.outputStream().use { o -> val b = ByteArray(1 shl 16); while (true) { Game.stopped(); val k = i.read(b); if (k < 0) break; o.write(b, 0, k) } } }; if (!t.renameTo(f)) throw Broken("写不进去") } finally { t.delete() }
                 buildJsonObject { put("path", to); put("bytes", f.length()) } }

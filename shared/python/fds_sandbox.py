@@ -267,8 +267,9 @@ def live(ws, main, host):
     return run(ws, main, bridge=Bridge, isolated=True, fetch=fetch)
 
 
-def run(ws, main, bridge=None, undo=None, compute=False, isolated=False, fetch=None):
-    """isolated：在系统的隔离进程里（PyBox），那里只有这个工作区的一份拷贝。下面的检查只剩把话说清楚的作用。"""
+def run(ws, main, bridge=None, undo=None, compute=False, isolated=False, fetch=None, out=None, finish=None):
+    """isolated：在系统的隔离进程里（PyBox），那里只有这个工作区的一份拷贝。下面的检查只剩把话说清楚的作用。
+    out：打印的内容交给它，结果里不再带 output；finish：脚本正常跑完后做的收尾，出错算脚本出错。"""
     if bridge is not None:
         _install_fds(bridge)
     ws = os.path.realpath(ws)
@@ -418,6 +419,8 @@ def run(ws, main, bridge=None, undo=None, compute=False, isolated=False, fetch=N
             target = args[0] if args and args[0] is not None else "."
             if isinstance(target, int) or not readable(os.path.realpath(os.fsdecode(target))):
                 deny("访问目录", target)
+        elif isolated and (event in ("os.putenv", "os.unsetenv") or event.startswith("ctypes.")):
+            pass  # 只碰得到隔离环境自己的内存，边界是隔离进程；NumPy 载入时会用到
         elif event in _NET or event.startswith("socket.") or event in ("os.putenv", "os.unsetenv", "os.startfile"):
 
             deny("联网", event)
@@ -437,7 +440,7 @@ def run(ws, main, bridge=None, undo=None, compute=False, isolated=False, fetch=N
         def writelines(self, lines):
             for line in lines:
                 self.write(line)
-    buf = _ComputeOutput() if compute else Output()
+    buf = out if out is not None else _ComputeOutput() if compute else Output()
     old = (sys.stdout, sys.stderr, sys.stdin, os.getcwd())
     sys.stdout = sys.stderr = buf
     sys.stdin = io.StringIO("")
@@ -450,7 +453,14 @@ def run(ws, main, bridge=None, undo=None, compute=False, isolated=False, fetch=N
     sys.addaudithook(hook)
     result = {"ok": True}
     try:
-        runpy.run_path(os.path.join(ws, main), run_name="__main__")
+        try:
+            runpy.run_path(os.path.join(ws, main), run_name="__main__")
+        except SystemExit as e:
+            if finish is not None and e.code in (None, 0):
+                finish()
+            raise
+        if finish is not None:
+            finish()
     except SystemExit as e:
         if compute:
             if e.code is not None and not (type(e.code) is int and e.code == 0):
@@ -484,6 +494,12 @@ def run(ws, main, bridge=None, undo=None, compute=False, isolated=False, fetch=N
             os.chdir(old[3])
         except BaseException:
             pass
+    if out is not None:
+        try:
+            out.flush()
+        except Exception:
+            pass
+        return json.dumps(result, ensure_ascii=False)
     out = buf.getvalue()
     if compute:
         result["output"] = out[:4000]

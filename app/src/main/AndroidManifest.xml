@@ -132,6 +132,14 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <service
+            android:name=".core.pytask.PyTaskService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs an on-device data analysis script that the user or their assistant started, with progress and a stop button in the notification" />
+        </service>
+        <service
             android:name=".FloatingBallService"
             android:exported="false"
             android:foregroundServiceType="specialUse|microphone">

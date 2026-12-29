@@ -104,6 +104,22 @@
     f.callPromising(root, main, host).then(r => push({ done: r }), e => push({ done: JSON.stringify({ ok: false, error: String(e && e.message || e).slice(0, 400), output: '' }) }));
     return 1;
   }
+  // ---- 后台任务：没有工作区，只有登记过的输入和输出，见 fds_task.py ----
+  const held = new Map();
+  function task(root, main, start) {
+    const f = py.runPython('import fds_task\nfds_task.live');
+    const host = {
+      ask: t => ask({ ask: t }), sleep: s => ask({ sleep: Number(s) || 0 }),
+      read: (handle, at, n) => ask({ read: [handle, at, n] }),
+      write: (name, u, at) => { const id = asked + 1; held.set(id, u.slice()); return ask({ write: [name, at, u.length] }) }
+    };
+    f.callPromising(root, main, host, start).then(r => push({ done: r }), e => push({ done: JSON.stringify({ ok: false, error: String(e && e.message || e).slice(0, 400), output: '' }) }));
+    return 1;
+  }
+  /** 宿主把读到的一段交进来。 */
+  async function feed(id, name) { return answer(id, await take(name)) }
+  /** 宿主取走一段要写的内容。 */
+  function grab(id) { const u = held.get(id); held.delete(id); return base64(u) }
   const next = () => queue.length ? Promise.resolve(JSON.stringify(queue.splice(0))) : new Promise(r => { wake = r });
   const answer = (id, t) => { const w = waits.get(id); waits.delete(id); if (w) w(t); return 1 };
   /** 宿主补上一个文件的内容，然后让 Python 接着走。 */
@@ -181,5 +197,5 @@ def pack():
     return buf.getvalue()
 pack`;
 
-  Object.defineProperty(g, '__box', { value: Object.freeze({ start, mount, run, live, next, answer, fill, settle, arrive, canWait, changes, pull, freeze, compile, log: () => JSON.stringify(log) }) });
+  Object.defineProperty(g, '__box', { value: Object.freeze({ start, mount, run, live, next, answer, fill, task, feed, grab, settle, arrive, canWait, changes, pull, freeze, compile, log: () => JSON.stringify(log) }) });
 })();

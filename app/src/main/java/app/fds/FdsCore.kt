@@ -181,6 +181,9 @@ class FdsCore(context: Context) {
         register(app.fds.tools.game.ArchiveInspectTool(context))
         register(app.fds.tools.game.ArchiveExtractTool(context))
         register(app.fds.tools.game.ArchiveRebuildTool(context))
+        register(app.fds.tools.game.ArchiveSearchTool(context))
+        register(app.fds.tools.game.ArchiveSnapshotTool(context))
+        register(app.fds.tools.game.ArchiveDiffTool(context))
         register(app.fds.tools.game.TextureInfoTool(context))
         register(app.fds.tools.game.TextureConvertTool(context))
         register(app.fds.tools.device.CodeRemoveTool(context))
@@ -197,6 +200,7 @@ class FdsCore(context: Context) {
         register(app.fds.tools.dev.GhArtifactTool(context))
         register(app.fds.tools.dev.DevShipTool(context))
         register(app.fds.tools.device.CodeExecTool(context))
+        app.fds.core.pytask.PyTaskTools.all(context).forEach { register(it) }
         // D2.0: never publish experimental compute on the standalone or signed production profile.
         if (app.fds.core.isolation.ComputePythonTool.enabled(context))
             register(app.fds.core.isolation.ComputePythonTool(context))

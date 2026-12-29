@@ -44,10 +44,11 @@ internal object PyBox {
     @Volatile private var able: Boolean? = null
     val maybe: Boolean get() = JsBox.supported && able != false
 
-    private class Kit(val id: String, val libs: List<String>, val info: JSONObject)
+    /** demand：代码用到才带的库，import 的名字 → 文件。 */
+    private class Kit(val id: String, val libs: List<String>, val demand: Map<String, String>, val info: JSONObject)
     @Volatile private var kit: Kit? = null
     private fun asset(c: Context, name: String) = c.assets.open("py/$name").use { it.readBytes() }
-    private fun kit(c: Context): Kit = kit ?: JSONObject(String(asset(c, "box.json"))).let { o -> Kit(o.getString("id"), o.getJSONArray("libs").let { a -> (0 until a.length()).map(a::getString) }, o.getJSONObject("info")) }.also { kit = it }
+    private fun kit(c: Context): Kit = kit ?: JSONObject(String(asset(c, "box.json"))).let { o -> Kit(o.getString("id"), o.getJSONArray("libs").let { a -> (0 until a.length()).map(a::getString) }, o.getJSONObject("demand").let { d -> d.keys().asSequence().associateWith { d.getString(it) } }, o.getJSONObject("info")) }.also { kit = it }
 
     private fun store(c: Context) = File(c.filesDir, "pybox")
     private fun saved(c: Context, k: Kit, name: String) = File(store(c), "$name-${k.id}")
@@ -85,7 +86,7 @@ internal object PyBox {
 
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
-    private fun start(c: Context, k: Kit, end: Long, cancelled: () -> Boolean, make: Boolean = false, extra: ByteArray? = null): Session {
+    private fun start(c: Context, k: Kit, end: Long, cancelled: () -> Boolean, make: Boolean = false, extra: ByteArray? = null, demand: Set<String> = emptySet()): Session {
         val lease = JsBox.open(c, HEAP)
         if (NEEDED.any { !lease.box.isFeatureSupported(it) }) { able = false; lease.close(); throw Unsupported() }
         able = true
@@ -98,6 +99,7 @@ internal object PyBox {
             if (!make) {
                 try { saved(c, k, "memory").takeIf { it.isFile }?.let { f -> s.give("snapshot", InflaterInputStream(f.inputStream().buffered(1 shl 16)).use { it.readBytes() }); snapshot = true } } catch (e: java.io.IOException) { saved(c, k, "memory").delete() }
                 saved(c, k, "compiled").takeIf { it.isFile }?.let { s.give("compiled.zip", it.readBytes()); libs.add("compiled.zip") }
+                for (n in demand) { s.give(n, asset(c, n)); libs.add(n) }
                 if (extra != null) { s.give("extra.zip", extra); libs.add("extra.zip") }
             }
             if (!snapshot) s.give("quick.py", asset(c, "quick.py")); if (make) s.give("warm.py", asset(c, "warm.py"))
@@ -111,7 +113,7 @@ internal object PyBox {
             s.close(); if (e !is JsBox.Trouble || !saved(c, k, "memory").isFile || make) throw e
             // 存的内存用不了：删掉重做，这次从头启动
             Log.w("FdsPython", "snapshot dropped: " + e.message); saved(c, k, "memory").delete(); saved(c, k, "compiled").delete()
-            return start(c, k, end, cancelled, false, extra)
+            return start(c, k, end, cancelled, false, extra, demand)
         }
     }
 
@@ -125,10 +127,10 @@ internal object PyBox {
         val asked = linkedSetOf(main)   // 代码真的要用的，每次重跑都带着
         val tree = PyTree.scan(root); val source = File(tree.root, main).takeIf { it.length() < 2_000_000 }?.readText().orEmpty()
         val fonts = if ("font" in source.lowercase()) File("/system/fonts").listFiles().orEmpty().filter { it.isFile && it.canRead() }.associateBy { it.path } else emptyMap()
-        var give = PyTree.choose(tree, main, source); val giveFonts = LinkedHashSet<String>(fonts.keys.filter { it in source }); var extra = extras(app, source)
+        var give = PyTree.choose(tree, main, source); val giveFonts = LinkedHashSet<String>(fonts.keys.filter { it in source }); var extra = extras(app, source); val demand = wanted(k, source)
         fun bad(why: String) = JSONObject().put("ok", false).put("output", "").put("error", why).put("where", "").put("source_line", "")
         try {
-            for (n in 1..TRIES) start(app, k, end, cancelled, extra = extra).use { s ->
+            for (n in 1..TRIES) start(app, k, end, cancelled, extra = extra, demand = demand).use { s ->
                 val blob = ByteArray((give.sumOf { tree.files.getValue(it).size } + giveFonts.sumOf { fonts.getValue(it).length() } + 1).toInt()); var used = 0; val files = JSONArray()
                 fun put(f: File, size: Long): Int = f.inputStream().use { i -> val n = size.toInt(); var got = 0; while (got < n) { val x = i.read(blob, used + got, n - got); if (x < 0) break; got += x }; if (got == n && i.read() < 0) used.also { used += n } else -1 }
                 for (e in tree.files.values) {
@@ -143,6 +145,8 @@ internal object PyBox {
                 val r = JSONObject(s.eval("__box.run(${JSONObject.quote(main)})", timeoutMs)); val need = r.getJSONArray("need").let { a -> (0 until a.length()).map(a::getString) }
                 if (need.isEmpty()) {
                     val out = JSONObject(r.getString("result"))
+                    // 别的模块里用到的：带上它再跑
+                    if (out.optString("error").startsWith("ModuleNotFoundError")) k.demand[out.optString("error").substringAfter('\'', "").substringBefore('\'').substringBefore('.')]?.let { if (demand.add(it)) return@use }
                     // 第一次用到「Python 加料包」里的库：带上它再跑
                     if (extra == null && out.optString("error").startsWith("ModuleNotFoundError")) { extras(app, "import " + out.optString("error").substringAfter('\'', "").substringBefore('\'').substringBefore('.'))?.let { extra = it; return@use } }
                     val (changes, size) = PyTree.parse(s.eval("__box.changes()"))
@@ -181,7 +185,7 @@ internal object PyBox {
         val fonts = if ("font" in source.lowercase()) File("/system/fonts").listFiles().orEmpty().filter { it.isFile && it.canRead() }.associateBy { it.path } else emptyMap()
         var calls = 0
         fun bad(why: String) = JSONObject().put("ok", false).put("output", "").put("error", why + if (calls > 0) "。已做过的手机操作不会撤回" else "").put("where", "").put("source_line", "")
-        val s = try { start(app, k, end, cancelled, extra = extras(app, source)) } catch (e: JsBox.Trouble) { return bad("Python 未能启动：" + e.message) } catch (_: Cancelled) { return bad("已停止，文件未改动") }
+        val s = try { start(app, k, end, cancelled, extra = extras(app, source), demand = wanted(k, source)) } catch (e: JsBox.Trouble) { return bad("Python 未能启动：" + e.message) } catch (_: Cancelled) { return bad("已停止，文件未改动") }
         try { return s.use {
             if (s.eval("String(__box.canWait())") != "true") { waits = false; throw Unsupported() }
             waits = true
@@ -222,10 +226,71 @@ internal object PyBox {
         catch (_: OutOfMemoryError) { return bad("手机内存不够。分几次处理") }
     }
 
+    /** 后台任务要宿主做的事。每一次都由实现方核对任务、来源、位置和额度；隔离环境里说的话一概不信。 */
+    interface TaskHost {
+        fun ask(json: String): String
+        /** 一段内容；空 = 到头了。不允许时抛 [No]。 */
+        fun read(handle: Int, at: Long, n: Int): ByteArray
+        fun write(name: String, at: Long, data: ByteArray)
+        class No(val code: String, override val message: String) : Exception(message)
+    }
+    enum class End { DONE, CANCELLED, TIMEOUT, DIED }
+    class Ended(val how: End, val out: JSONObject, val message: String = "")
+    private const val TASK_ROOT = "/task"
+    private const val TASK_PIECE = 4 * 1024 * 1024
+
+    /**
+     * 后台任务：没有工作区，只有登记过的输入和输出（见 fds_task.py）。started：Python 已启动，马上开始跑代码。
+     * 结束时隔离环境一定已经关掉：超时、停止也一样。
+     */
+    fun task(c: Context, code: String, start: JSONObject, timeoutMs: Long, cancelled: () -> Boolean, host: TaskHost, started: () -> Unit): Ended {
+        if (!maybe || waits == false) throw Unsupported()
+        val app = c.applicationContext; val k = kit(app); val end = now() + timeoutMs + COLD_MS + GRACE_MS; val none = JSONObject()
+        try {
+            return start(app, k, end, cancelled, extra = extras(app, code), demand = wanted(k, code)).use { s ->
+                if (s.eval("String(__box.canWait())") != "true") { waits = false; throw Unsupported() }
+                waits = true
+                val main = code.toByteArray(); val file = JSONArray().put("main.py").put(main.size).put(System.currentTimeMillis()).put(0)
+                s.give("manifest", JSONObject().put("root", TASK_ROOT).put("dirs", JSONArray()).put("files", JSONArray().put(file)).put("extra", JSONArray()).toString().toByteArray()); s.give("blob", main)
+                s.eval("__box.mount().then(String)"); started(); val stop = now() + timeoutMs
+                fun left() = (stop - now()).also { if (it <= 0) throw TimeoutException() }
+                fun no(e: TaskHost.No) = JSONObject().put("code", e.code).put("message", e.message).toString()
+                s.eval("String(__box.task('$TASK_ROOT','main.py',${JSONObject.quote(start.toString())}))", left()); var given = 0
+                while (true) {
+                    val batch = JSONArray(s.eval("__box.next()", left()))
+                    for (i in 0 until batch.length()) {
+                        val m = batch.getJSONObject(i); val id = m.optInt("id"); fun answer(t: String) { s.eval("String(__box.answer($id,${JSONObject.quote(t)}))") }
+                        when {
+                            m.has("done") -> { ready(app, k); return@use Ended(End.DONE, JSONObject(m.getString("done"))) }
+                            m.has("sleep") -> { val until = now() + (m.getDouble("sleep").coerceIn(0.0, 600.0) * 1000).toLong()
+                                while (now() < until) { if (cancelled()) throw Cancelled(); left(); Thread.sleep(minOf(100, maxOf(1, until - now()))) }; answer("") }
+                            m.has("read") -> { val r = m.getJSONArray("read"); val n = r.getInt(2)
+                                val b = try { if (n !in 1..TASK_PIECE) throw TaskHost.No("invalid", "单次读取长度无效"); host.read(r.getInt(0), r.getLong(1), n).also { if (it.size != n) throw TaskHost.No("source_changed", "文件内容不完整，可能已被修改") } } catch (e: TaskHost.No) { answer(no(e)); null }
+                                if (b != null) { val name = "r${++given}"; s.give(name, b); s.eval("__box.feed($id,'$name').then(String)") } }
+                            m.has("write") -> { val w = m.getJSONArray("write"); val n = w.getInt(2); if (n !in 1..PIECE) throw JsBox.Trouble("写入长度无效")
+                                val b = java.util.Base64.getDecoder().decode(s.eval("__box.grab($id)")); if (b.size != n) throw JsBox.Trouble("写入内容不一致")
+                                answer(try { host.write(w.getString(0), w.getLong(1), b); "" } catch (e: TaskHost.No) { no(e) }) }
+                            else -> answer(try { host.ask(m.getString("ask")) } catch (e: TaskHost.No) { no(e) })
+                        }
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE") Ended(End.DIED, none)
+            }
+        } catch (_: Cancelled) { return Ended(End.CANCELLED, none) }
+        catch (_: InterruptedException) { return Ended(End.CANCELLED, none) }
+        catch (_: TimeoutException) { return Ended(End.TIMEOUT, none) }
+        catch (e: JsBox.Trouble) { return Ended(End.DIED, none, e.message.orEmpty()) }
+        catch (e: org.json.JSONException) { return Ended(End.DIED, none, "隔离环境返回的内容无效") }
+        catch (_: OutOfMemoryError) { return Ended(End.DIED, none, "手机内存不足") }
+    }
+
+    private fun uses(source: String, name: String) = Regex("(?m)^\\s*(import|from)\\s[^#\\n]*\\b" + Regex.escape(name) + "\\b").containsMatchIn(source)
+    private fun wanted(k: Kit, source: String): MutableSet<String> = k.demand.filterKeys { uses(source, it) }.values.toMutableSet()
+
     /** 用户装过「Python 加料包」，而且代码用到了里面的库，才带进去。 */
     private fun extras(c: Context, source: String): ByteArray? {
         val dir = File(c.filesDir, "pylib"); val tops = dir.listFiles().orEmpty().map { it.name.removeSuffix(".py") }
-        if (tops.none { it.length > 1 && !it.contains('.') && Regex("(?m)^\\s*(import|from)\\s[^#\\n]*\\b" + Regex.escape(it) + "\\b").containsMatchIn(source) }) return null
+        if (tops.none { it.length > 1 && !it.contains('.') && uses(source, it) }) return null
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { z -> z.setLevel(1); dir.walkTopDown().filter { it.isFile && it.extension != "pyc" && it.extension != "so" }.forEach { f -> z.putNextEntry(ZipEntry(f.relativeTo(dir).path)); f.inputStream().use { it.copyTo(z) }; z.closeEntry() } }
         return out.toByteArray()

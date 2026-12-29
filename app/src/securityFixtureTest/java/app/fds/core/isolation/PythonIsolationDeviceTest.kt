@@ -34,7 +34,7 @@ class PythonIsolationDeviceTest {
     }
     private fun fails(code: String): String = try { run(code); fail("应该失败"); "" } catch (e: ToolException) { Log.i("FdsPython", "refused: " + e.message.orEmpty().take(160).replace('\n', ' ')); e.message.orEmpty() }
 
-    /** 一边跑一边调用手机工具：顺序、文件往来、出错都对。WebView 够新时在隔离进程里，旧的走原来的路，结果要一样。 */
+    /** 一边跑一边调用手机工具：顺序、文件往来、出错都对。只在隔离进程里运行；WebView 太旧时说明原因，什么都不做。 */
     @Test fun aScriptWaitsForThePhoneAndSharesFiles() {
         val seen = ArrayList<String>(); File(dir, "旧.txt").writeText("旧内容")
         val code = """
@@ -62,6 +62,7 @@ class PythonIsolationDeviceTest {
             if (tool == "screen.tap") "{\"ok\":false,\"message\":\"没找到\"}" else org.json.JSONObject().put("ok", true).put("data", data).toString()
         }, { false }, inlineSource = code)
         Log.i("FdsLive", "NOTICE phone script: isolated=${PyBox.interactive} ${SystemClock.elapsedRealtime() - t} ms ${r.toString().take(170)}")
+        if (PyBox.interactive == false) { assertTrue("$r", "版本过低" in r.getString("error")); assertTrue(seen.isEmpty()); assertFalse(File(dir, "结果.txt").exists()); return }
         assertTrue("$r", r.getBoolean("ok")); assertEquals("旧内容 你好\n好了\n从手机来\n没找到\n100", r.getString("output").trim())
         assertEquals(listOf("screen.read", "ws.export", "ws.import", "screen.tap"), seen.take(4)); assertEquals("好了", File(dir, "结果.txt").readText())
     }
@@ -79,7 +80,7 @@ class PythonIsolationDeviceTest {
         }) }
         Log.i("FdsLive", "NOTICE import fds: isolated=${PyBox.interactive} ${r.toString().take(120)}")
         if (r.isSuccess) { assertEquals("甲", File(dir, "跑过.txt").readText()); assertEquals(listOf("fds file ls '/sdcard/x' --json", "fds screen back"), heard) }
-        else { assertTrue("$r", r.exceptionOrNull()!!.message!!.contains("WebView 太旧")); assertTrue(heard.isEmpty()); assertFalse(File(dir, "跑过.txt").exists()) }
+        else { assertTrue("$r", r.exceptionOrNull()!!.message!!.contains("版本过低")); assertTrue(heard.isEmpty()); assertFalse(File(dir, "跑过.txt").exists()) }
     }
 
     @Test fun ordinaryWorkIsDoneAndComesBack() {

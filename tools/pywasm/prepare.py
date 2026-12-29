@@ -16,6 +16,16 @@ LIBS = [
     (PYPI + "py3/p/pypdf/pypdf-7.4.2-py3-none-any.whl", "50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7"),
 ]
 
+# 代码用到了才带进隔离环境的库，不拖慢别的任务。键是 import 时写的名字。
+FULL = f"https://cdn.jsdelivr.net/pyodide/v{VERSION}/full/"; WASM = "-cp314-cp314-pyemscripten_2026_0_wasm32.whl"
+ON_DEMAND = {
+    "numpy": (FULL + "numpy-2.4.6" + WASM, "a292c1f5d7d8a2208cd5e94fc467604c131cabcd2fc14fed6eefde121e7fabdf"),
+    "lz4": (FULL + "lz4-4.4.5" + WASM, "6790b0dd11370881e6ef5335b3e27ed5e128bb0ed151599d71bc1949acc8064d"),
+    "msgpack": (FULL + "msgpack-1.1.2" + WASM, "6f33ca4ae9f5f2bff8759a8b21a7544f7a5a595ad3e848e179eb9f86458dbc22"),
+    "google": (FULL + "protobuf-7.34.1" + WASM, "3611ac20c08a353638c642da2a0cac78a595829ca2c6c5438b57fae9e91ed61c"),
+    "construct": (PYPI + "py3/c/construct/construct-2.10.70-py3-none-any.whl", "c80be81ef595a1a821ec69dc16099550ed22197615f4320b57cc9ce2a672cb30"),
+}
+
 
 def once(text, old, new):
     if text.count(old) != 1:
@@ -76,16 +86,16 @@ def main():
     for name in ("box.js", "warm.py", "quick.py"):
         shutil.copyfile(here / name, out / name)
     # 库的测试和说明用不上，不带
-    libs = []
-    for url, sha in LIBS:
+    def lib(url, sha):
         with zipfile.ZipFile(io.BytesIO(fetch(cache, url, sha))) as z:
-            items = [(n, z.read(n)) for n in z.namelist() if not n.endswith("/") and not re.search(r"(^|/)tests?/|\.pyi$", n)]
-        libs.append(url.rsplit("/", 1)[1].split("-")[0].lower() + ".zip"); (out / libs[-1]).write_bytes(fixed_zip(items))
+            items = [(n, z.read(n)) for n in z.namelist() if not n.endswith("/") and not re.search(r"(^|/)tests?/|\.(pyi|pxd|h|c)$", n)]
+        name = url.rsplit("/", 1)[1].split("-")[0].lower() + ".zip"; (out / name).write_bytes(fixed_zip(items)); return name
+    libs = [lib(*x) for x in LIBS]; demand = {top: lib(*x) for top, x in ON_DEMAND.items()}
     ours = [repo / "shared/python/fds_sandbox.py", *sorted((repo / "app/src/main/python").glob("fds_*.py"))]
     libs.append("fds.zip"); (out / "fds.zip").write_bytes(fixed_zip([(p.name, p.read_bytes()) for p in ours]))
     # 内存快照跟着这个编号走：任何一个文件变了就重新做
     mark = hashlib.sha256(b"".join(p.name.encode() + p.read_bytes() for p in sorted(out.iterdir()))).hexdigest()[:16]
-    (out / "box.json").write_text(json.dumps({"id": mark, "libs": libs, "info": json.loads(lock)["info"]}, ensure_ascii=False))
+    (out / "box.json").write_text(json.dumps({"id": mark, "libs": libs, "demand": demand, "info": json.loads(lock)["info"]}, ensure_ascii=False))
     print("已准备 Python", json.loads(lock)["info"]["python"], mark, {p.name: p.stat().st_size for p in sorted(out.iterdir())})
 
 

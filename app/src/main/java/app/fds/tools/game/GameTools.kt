@@ -23,7 +23,7 @@ import java.io.File
 
 /** 游戏资源工具共用的部分：路径、参数、报错。权限按 [app.fds.core.cage.ToolEffects] 归类，和别的文件工具走同一套判断。 */
 internal object Game {
-    val IDS = setOf("archive.inspect", "archive.extract", "archive.rebuild", "texture.info", "texture.convert")
+    val IDS = setOf("archive.inspect", "archive.extract", "archive.rebuild", "texture.info", "texture.convert") + PackScan.IDS
     /** 是不是工作区里的路径。权限判断和真正打开文件必须用同一条规则。 */
     fun inWorkspace(path: String) = (path.startsWith("files/") || path.startsWith("repos/")) && path.split('/', '\\').none { it == ".." }
 

@@ -134,7 +134,7 @@ internal object CageRuntime {
     private fun alone(c: Context, subject: String, holder: Any?, d: ToolDescriptor, raw: JsonObject, seat: String = subject): CageGate.Decision = try {
         val a = placed(seat, d.id, raw)
         // 还没有打开网页：这一步只会得到「先打开」，没有可问的
-        val e = if (d.id.startsWith("browser.") && d.id != "browser.open" && app.fds.browse.Browser.urlOf(seat).isEmpty()) ToolEffects.of("browser.close") { "" } else ToolEffects.of(d.id) { (a[it] as? JsonPrimitive)?.contentOrNull.orEmpty() }
+        val e = if (d.id.startsWith("browser.") && d.id != "browser.open" && app.fds.browse.Browser.urlOf(seat).isEmpty()) ToolEffects.of("browser.close") { "" } else ToolEffects.of(d.id) { ToolEffects.arg(d.id, a, it) }
         val generation = CageAccess.generation(subject)
         val snap = CageAccess.snapshot(c, subject)
         // 插件是别人写的代码，虽然跑在手机里，也按外部智能体那一套更严的规则判断

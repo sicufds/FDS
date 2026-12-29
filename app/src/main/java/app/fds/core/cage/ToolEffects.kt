@@ -39,6 +39,11 @@ internal object ToolEffects {
     /** 不能当作隔离代码直接放行：Python 和 FDS 用同一个系统身份，code.run 还能指定手机里的文件。 */
     val UNISOLATED = setOf("code.run", "code.exec")
 
+    /** 不是工具参数：由 Core 按任务实际登记的输入算出来，见 [arg]。 */
+    private const val PHONE_INPUTS = "\u0000phone_inputs"
+    /** 取一个参数给 [of] 用。 */
+    fun arg(id: String, a: JsonObject, k: String): String = if (k == PHONE_INPUTS) (if (app.fds.core.pytask.PyTasks.phoneSources(id, a).isEmpty()) "none" else "some") else (a[k] as? JsonPrimitive)?.let { if (it is kotlinx.serialization.json.JsonNull) "" else it.content }.orEmpty()
+
     /** 统一入口：执行前已改写成具体工具；以原名到达 Core 时按未知处理。 */
     val ROUTED = setOf("file.read", "file.write", "file.edit", "file.list", "file.op", "memory")
 
@@ -59,6 +64,10 @@ internal object ToolEffects {
         put("perm.request workspace.request trust.request", Cls.REQUEST)
         // D1 自己的工作区和 FDS 内部数据
         put("code.read code.grep code.ls code.symbol code.check code.exec ws.zip", Cls.D1, holds = setOf(Holds.FILE))
+        // Python 后台任务：只能读写登记过的输入输出，没有网络和手机操作；登记了工作区以外的文件时才算手机文件
+        put("python.task_start python.task_resume", Cls.D2, Cls.D1, holds = setOf(Holds.FILE))
+        put("python.task_status python.task_logs python.task_list python.result", Cls.D1, holds = setOf(Holds.FILE))
+        put("python.info python.task_stop python.task_delete", Cls.D1)
         put("code.write code.edit code.rm spec.save spec.delete webtool.create", Cls.D1)
         put("memory.save memory.forget", Cls.D1)
         put("memory.recall", Cls.D1, holds = setOf(Holds.PERSONAL))
@@ -182,8 +191,10 @@ internal object ToolEffects {
                 if (arg("path").let { it.startsWith("files/") && ".." !in it } && arg("out").let { it.isEmpty() || (it.startsWith("files/") && ".." !in it) })
                     e.copy(main = if (id.startsWith("image.")) Cls.D1 else e.main, classes = e.classes - Cls.D2) else e
             // 来源和去处都在工作区时不涉及手机文件；replace、like 只能写工作区路径，由工具自己拦
+            "archive.diff" -> if (arg("path").isEmpty() && arg("out").isEmpty()) e.copy(main = Cls.D1, classes = setOf(Cls.D1)) else e
             in app.fds.tools.game.Game.IDS -> if (app.fds.tools.game.Game.inWorkspace(arg("path")) && arg("out").let { it.isEmpty() || app.fds.tools.game.Game.inWorkspace(it) })
                 e.copy(main = Cls.D1, classes = setOf(Cls.D1)) else e
+            "python.task_start", "python.task_resume" -> if (arg(PHONE_INPUTS) == "none") e.copy(main = Cls.D1, classes = setOf(Cls.D1)) else e
             "display.own" -> if (arg("action") == "open") e else ToolEffect(Cls.A, setOf(Cls.A))
             // 打开通知栏之后读屏就能看到通知
             "screen.nav" -> if (arg("action").trim().lowercase() == "notifications")

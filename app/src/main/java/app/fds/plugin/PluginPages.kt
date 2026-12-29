@@ -58,6 +58,7 @@ import app.fds.PrincipalPage
 import app.fds.Principals
 import app.fds.ProtectSelf
 import app.fds.Round
+import app.fds.core.pytask.PyWorkbench
 import app.fds.SkinButton
 import app.fds.SkinCard
 import app.fds.SkinLine
@@ -112,7 +113,8 @@ internal fun PluginsPage(onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         SkinCard { SkinLink("插件文档", "从零开始的编写教程", first = true) { guide = true } }
         SkinSection("其他") { SkinCard {
-            SkinLink("资料扩展", "供 AI 参考的资料、范例和提示词", first = true) { side = "packs" }
+            SkinLink("Python 工作台", "在本机分析文件、处理数据", first = true) { side = "python" }
+            SkinLink("资料扩展", "供 AI 参考的资料、范例和提示词") { side = "packs" }
             SkinLink("外部服务", "连接 MCP 服务，供 AI 直接使用其工具", remember(side) { McpBook.list(c).size.let { if (it == 0) "未连接" else "$it 个" } }) { side = "mcp" }
             SkinLink("本地推理", "不联网，在本机运行 GGUF 模型", remember(side) { if (OptionalPackage.LLM.ready(c)) "已安装" else "未安装" }) { side = "local" }
             // 很少有人用到：有插件需要，或者已经装了，才出现
@@ -123,6 +125,7 @@ internal fun PluginsPage(onBack: () -> Unit) {
     if (guide) PluginGuide { guide = false }
     when (side) {
         "packs" -> PacksPage { side = "" }
+        "python" -> PyWorkbench { side = "" }
         "local" -> SkinPage("本地推理", { side = "" }) {
             Text("不联网，在本机运行 GGUF 模型。该组件需单独下载，可按需安装。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
             SkinCard { LocalPluginCard() }

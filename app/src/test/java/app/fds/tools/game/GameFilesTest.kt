@@ -165,7 +165,8 @@ class GameFilesTest {
     // ---- 权限 ----
     @Test fun phoneFilesAreCountedAsPhoneFiles() {
         fun of(id: String, vararg a: Pair<String, String>) = ToolEffects.of(id) { k -> a.toMap()[k].orEmpty() }!!.classes
-        for (id in Game.IDS) { assertEquals(id, setOf(Cls.D1), of(id, "path" to "files/a.npk", "out" to "files/b")); assertEquals(id, setOf(Cls.D1), of(id, "path" to "repos/r/a.npk"))
+        assertEquals(setOf(Cls.D1), of("archive.diff", "before" to "snap1"))
+        for (id in Game.IDS - "archive.diff") { assertEquals(id, setOf(Cls.D1), of(id, "path" to "files/a.npk", "out" to "files/b")); assertEquals(id, setOf(Cls.D1), of(id, "path" to "repos/r/a.npk"))
             for (p in listOf("Download/a.npk", "/sdcard/files/a", " files/a", "files/../../a", "files\\..\\a/b", "")) assertTrue("$id $p", Cls.D2 in of(id, "path" to p)); assertTrue(id, Cls.D2 in of(id, "path" to "files/a.npk", "out" to "Download/b.npk")) }
     }
 }

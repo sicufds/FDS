@@ -396,7 +396,7 @@ class RelayService : Service() {
                 summary + (if (decision.note.isEmpty()) "" else "\n" + decision.note) + more + if (decision.grants.isEmpty()) "\n这类操作每次都需确认。" else "",
                 if (decision.grants.isEmpty()) "" else "本次连接不再询问",
                 if (decision.grants.isEmpty()) "" else "勾选后放行：" + CageGate.describe(decision.grants, mapped.toolId) { CageRuntime.appName(this, it) })
-            val keep = !carry && HeldRequests.allowed(ToolEffects.of(mapped.toolId) { (mapped.args[it] as? JsonPrimitive)?.contentOrNull.orEmpty() })
+            val keep = !carry && HeldRequests.allowed(ToolEffects.of(mapped.toolId) { ToolEffects.arg(mapped.toolId, mapped.args, it) })
             val seen = if (keep) HeldStamp.of(this, mapped.toolId, mapped.args) else null
             val askedAt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
             val c = app.approver.askRelay(card())

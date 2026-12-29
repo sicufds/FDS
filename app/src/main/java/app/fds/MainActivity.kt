@@ -725,6 +725,7 @@ fun HomeScreen(
                     }
                     CrashNotice()
                     app.fds.plugin.RunningPlugins()
+                    app.fds.core.pytask.RunningPyTasks()
                     A11yFixCard(refreshTick)
                     if (!aiRunning) {
                         ActGreeting(activityLog, refreshTick)

@@ -37,7 +37,7 @@ internal class AppDataPath(val area: String, val pkg: String, val inside: String
 
         /** 资源包工具的 path 写成 安装包:包名/assets/… 时，换成读安装包的工具：和 file.read 用同一套授权，不另开一条路。 */
         private fun installed(tool: String, a: JsonObject, path: String): Pair<String, JsonObject>? {
-            if (tool !in setOf("archive.inspect", "archive.extract", "archive.rebuild", "texture.info", "texture.convert", "file.inspect")) return null
+            if (tool !in setOf("archive.inspect", "archive.extract", "archive.search", "archive.snapshot", "archive.rebuild", "texture.info", "texture.convert", "file.inspect")) return null
             val (pkg, inside) = app.fds.core.command.FdsCommand.installed(path) ?: return null
             if (tool == "archive.rebuild" || tool.startsWith("texture.")) bad("$tool 不能直接使用安装包中的文件。请先用 archive.extract 取到工作区")
             if (inside.isEmpty()) bad("请写明安装包中的位置，如 安装包:$pkg/assets/a.npk。可用 device.apk_resources 查询")
@@ -46,6 +46,7 @@ internal class AppDataPath(val area: String, val pkg: String, val inside: String
                 put("package", pkg); put("path", inside)
                 for ((k, v) in a) if (k !in setOf("path", "inner", "bytes")) put(k, v)
                 if (tool == "archive.extract") put("save", true)
+                if (tool == "archive.search" || tool == "archive.snapshot") put("action", tool.substringAfter('.'))
             }
         }
 

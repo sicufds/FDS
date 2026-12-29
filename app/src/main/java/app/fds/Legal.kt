@@ -34,6 +34,7 @@ object Legal {
         "• ONNX Runtime（Microsoft，只在「模型运行模块」里）— MIT License\n" +
         "• Python（CPython）— PSF License；Pyodide — Mozilla Public License 2.0（源码 github.com/pyodide/pyodide）\n" +
         "• Pillow — MIT-CMU License；openpyxl、et_xmlfile — MIT License；pypdf — BSD 3-Clause License\n" +
+        "• NumPy、lz4、Protocol Buffers — BSD 3-Clause License；msgpack — Apache License 2.0；construct — MIT License\n" +
         "• Google ML Kit 文字识别（中文）— 受 ML Kit 服务条款约束\n\n" +
         "各云端 AI 服务的名称和商标归其各自所有者所有；FDS 与这些服务商没有隶属或合作关系。"
 }
