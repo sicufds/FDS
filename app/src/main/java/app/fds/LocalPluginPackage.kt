@@ -5,9 +5,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import java.io.File
 import java.io.InputStream
-import java.net.URL
 import java.security.MessageDigest
-import javax.net.ssl.HttpsURLConnection
 
 /**
  * 主程序之外、用到才下载的官方安装包。身份由签名确认：和 FDS 是同一把钥匙签的，才算官方。
@@ -36,7 +34,12 @@ internal class OptionalPackage(val id: String, val title: String, val version: S
         require(old == null || old.longVersionCode <= p.longVersionCode) { "已安装更高版本，禁止降级" }
     }
 
-    fun prepare(context: Context, uri: Uri?, progress: (Long) -> Unit): File {
+    /** 后台下载这一版的编号。换了版本就是另一件下载。 */
+    val download get() = "module-$id-$version"
+    fun start(c: Context) { app.fds.net.Downloads.start(c, app.fds.net.Downloads.Item(download, "$title $version", listOf(url), app.fds.net.Downloads.Kind.KEEP, url.substringAfterLast('/'), hash.orEmpty(), LocalPluginPackage.SIZE_LIMIT)) }
+
+    /** 把用户选的安装包复制进来并核对。 */
+    fun prepare(context: Context, uri: Uri, progress: (Long) -> Unit): File {
         val file = File.createTempFile("fds-module-", ".apk", context.cacheDir)
         try {
             fun copy(input: InputStream) {
@@ -55,19 +58,8 @@ internal class OptionalPackage(val id: String, val title: String, val version: S
                     }
                 }
             }
-            if (uri != null) {
-                require(uri.scheme == "content") { "请使用系统文件选择器" }
-                copy(requireNotNull(context.contentResolver.openInputStream(uri)))
-            } else {
-                val conn = URL(url).openConnection() as HttpsURLConnection
-                try {
-                    conn.connectTimeout = 15000
-                    conn.readTimeout = 30000
-                    conn.instanceFollowRedirects = true
-                    check(conn.responseCode == 200) { "下载失败，可导入已下载的官方 APK" }
-                    copy(conn.inputStream)
-                } finally { conn.disconnect() }
-            }
+            require(uri.scheme == "content") { "请使用系统文件选择器" }
+            copy(requireNotNull(context.contentResolver.openInputStream(uri)))
             verify(context, file)
             return file
         } catch (e: Throwable) {

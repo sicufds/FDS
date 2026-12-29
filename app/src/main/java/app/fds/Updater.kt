@@ -126,20 +126,22 @@ object Updater {
     fun startDownload(c: Context, info: Info) {
         if (BuildConfig.FDS_WORKER_PRODUCTION) return
         prefs(c).edit().putString("update_dl_ver", info.version).putString("update_dl_url", info.url)
-            .putBoolean("update_dl_failed", false).apply()
+            .putBoolean("update_dl_failed", false).putBoolean("update_dl_paused", false).apply()
         // 正在下另一个版本时，先让它停下；停下后由服务自己接着下新的
         if (UpdateService.running && UpdateService.version != info.version) UpdateService.interrupt()
         UpdateService.start(c)
     }
 
-    /** 当前这次更新下载的进度；没有下载过（或已经装上了）返回 null。state：1 下载中，2 已下载好，3 失败。 */
+    /** 当前这次更新下载的进度；没有下载过（或已经装上了）返回 null。state：1 下载中，2 已下载好，3 失败，4 用户暂停了。 */
     fun progress(c: Context): Progress? {
         if (BuildConfig.FDS_WORKER_PRODUCTION) { clearDownload(c); return null }   // 清掉旧的待安装状态
         val ver = prefs(c).getString("update_dl_ver", null) ?: return null
         if (runCatching { UpdateStorage.validateVersion(ver) }.isFailure || !isNewer(ver, localVersion(c))) { clearDownload(c); return null }
         val f = apkFile(c, ver)
         if (f.exists()) return Progress(ver, 2, f.length(), f.length())
-        if (prefs(c).getBoolean("update_dl_failed", false)) return Progress(ver, 3, 0, 0, UpdateService.message)
+        val part = File(f.path + ".part").length()
+        if (prefs(c).getBoolean("update_dl_paused", false)) return Progress(ver, 4, part, prefs(c).getLong("update_dl_total", 0))
+        if (prefs(c).getBoolean("update_dl_failed", false)) return Progress(ver, 3, part, prefs(c).getLong("update_dl_total", 0), UpdateService.message)
         // 进程被系统杀掉过：下载服务没在跑，就从断点接着下
         if (!UpdateService.running) UpdateService.start(c)
         // 刚换了版本、旧的还没停下时，不把旧的进度算到新版本头上
@@ -150,10 +152,14 @@ object Updater {
     fun clearDownload(c: Context) {
         val ver = prefs(c).getString("update_dl_ver", null)
         if (ver != null) runCatching { File(apkFile(c, ver).path + ".part").delete() }
-        prefs(c).edit().remove("update_dl_ver").remove("update_dl_url").remove("update_dl_failed").apply()
+        prefs(c).edit().remove("update_dl_ver").remove("update_dl_url").remove("update_dl_failed").remove("update_dl_paused").remove("update_dl_total").apply()
     }
 
-    /** 取消：正在下的会自己停下，下好的安装包一并删掉。 */
+    /** 停下，已经下好的留着，[startDownload] 或 [proceed] 会接着下。 */
+    fun pause(c: Context) { prefs(c).edit().putBoolean("update_dl_paused", true).commit(); UpdateService.interrupt() }
+    fun proceed(c: Context) { prefs(c).edit().putBoolean("update_dl_paused", false).putBoolean("update_dl_failed", false).commit(); UpdateService.start(c) }
+
+    /** 用户确认删除后才调用：正在下的会自己停下，下好的部分一并删掉。 */
     fun discard(c: Context) {
         val ver = prefs(c).getString("update_dl_ver", null)
         if (ver != null) runCatching { apkFile(c, ver).delete() }

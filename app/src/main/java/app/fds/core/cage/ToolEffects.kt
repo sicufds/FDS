@@ -113,6 +113,9 @@ internal object ToolEffects {
         // C1 非 shell 命令
         put("device.apk_resources", Cls.C1, holds = setOf(Holds.FILE))
         // 取出来的只能放进工作区，由工具自己拦
+        // 别的应用在 Android/data 里的文件夹：既算这个应用，也算这个文件夹，两样都要用户同意过
+        put("appdata.read", Cls.D2, Cls.C1, Cls.D1, holds = setOf(Holds.FILE))
+        put("appdata.write appdata.delete", Cls.D2, Cls.C1, Cls.D1)
         put("device.apk_asset", Cls.C1, Cls.D1, holds = setOf(Holds.FILE))
         put("alarm.set timer.set flashlight.set media.control settings.set_volume settings.set_brightness settings.set_dnd " +
             "display.font_scale display.rotate display.screen_timeout app.find device.list_apps device.open_app phone.dial", Cls.C1)

@@ -798,7 +798,7 @@ class AgentLoop(
         }
         // 1.9.53：统一工具（file.* / memory）改写成原来的工具再执行
         if (toolId in Unified.IDS) {
-            val routed = try { Unified.route(toolId, parsed) } catch (e: app.fds.core.tool.ToolException) {
+            val routed = try { Unified.route(toolId, parsed).let { r -> app.fds.tools.files.AppDataPath.reroute(r?.first ?: toolId, r?.second ?: parsed) ?: r } } catch (e: app.fds.core.tool.ToolException) {
                 term("err", toolId + "：" + e.message)
                 return failure(e.code, e.message)
             }

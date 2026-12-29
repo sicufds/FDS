@@ -5,11 +5,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import android.webkit.CookieManager
 import app.fds.core.tool.ErrorCodes
 import app.fds.core.tool.ToolException
-import app.fds.tools.device.WebHop
-import java.net.URL
 
 /** 网页和手机之间的文件：网页给的存进「下载/FDS」，网页要的从手机里拿。 */
 internal object PageFiles {
@@ -44,19 +41,6 @@ internal object PageFiles {
             val name = r.query(at, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: o.name
             dest = null; return name to total } finally { dest?.let { try { r.delete(it, null, null) } catch (_: Exception) { } } } }
 
-    /** 带着用户在内置浏览器里的登录去下载。每跳一站都重新查内网和禁令，Cookie 只给它自己的网站。返回存下来的名字和大小。 */
-    fun save(c: Context, o: Offer, agent: String, from: String, stop: (String) -> String? = { null }): Pair<String, Long> {
-        fun no(why: String): Nothing = throw ToolException(ErrorCodes.EXECUTION_FAILED, why)
-        val con = try { WebHop.open(URL(o.url)) { h -> stop(CageHost.normal(h.url.host))?.let { throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, it) }
-            h.connectTimeout = 15_000; h.readTimeout = 30_000; h.setRequestProperty("User-Agent", agent); if (CageHost.of(from) == CageHost.normal(h.url.host)) h.setRequestProperty("Referer", from)
-            CookieManager.getInstance().getCookie(h.url.toString())?.let { h.setRequestProperty("Cookie", it) } } }
-            catch (e: ToolException) { throw e } catch (e: Exception) { no("连不上：" + (e.message ?: e.javaClass.simpleName).take(120)) }
-        try {
-            if (con.responseCode !in 200..299) no("网站返回 ${con.responseCode}，没有给文件")
-            if (con.contentType.orEmpty().startsWith("text/html", true) && !o.mime.startsWith("text/html", true) && !o.name.contains(".htm", true)) no("网站给的是网页，不是文件。多半要先登录，或者链接过期了，重新点一次下载")
-            return write(c, o) { out -> var total = 0L; con.inputStream.use { i -> val b = ByteArray(64 * 1024); while (true) { if (Thread.currentThread().isInterrupted) no("已停止"); val n = i.read(b); if (n < 0) break; out.write(b, 0, n); total += n } }
-                val want = con.contentLengthLong; if (want > 0 && con.contentEncoding == null && total != want) no("只收到 ${human(total)}，应该有 ${human(want)}，没有保存"); total }
-        } catch (e: ToolException) { throw e } catch (e: Exception) { no("下载断了：" + (e.message ?: e.javaClass.simpleName).take(120)) }
-        finally { con.disconnect() }
-    }
+    /** 交给后台下载的一件。登录状态到时候现取，不写进记录。 */
+    fun job(o: Offer, agent: String, from: String, banned: Set<String>, strict: Boolean) = app.fds.net.Downloads.Item("page-" + app.fds.net.Downloads.key(o.url + "\n" + o.name), o.name, listOf(o.url), app.fds.net.Downloads.Kind.PHONE, o.name, agent = agent.ifEmpty { "Mozilla/5.0" }, from = from, banned = banned, strict = strict)
 }

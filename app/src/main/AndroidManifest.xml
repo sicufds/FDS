@@ -132,6 +132,10 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <service
+            android:name=".net.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
             android:name=".FloatingBallService"
             android:exported="false"
             android:foregroundServiceType="specialUse|microphone">

@@ -49,6 +49,9 @@ class UpdateService : Service() {
 
     /** 用户取消了，或改成下载别的版本。 */
     private fun dropped(p: android.content.SharedPreferences, ver: String) = p.getString("update_dl_ver", null) != ver
+    /** 用户按了暂停：停下，但下好的部分留着。 */
+    private fun paused(p: android.content.SharedPreferences) = p.getBoolean("update_dl_paused", false)
+    private fun halt(p: android.content.SharedPreferences, ver: String) = dropped(p, ver) || overtime || paused(p)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -83,7 +86,7 @@ class UpdateService : Service() {
             return START_NOT_STICKY
         }
         if (running) return START_NOT_STICKY
-        if (ver == null || url == null) {
+        if (ver == null || url == null || paused(p)) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -110,8 +113,9 @@ class UpdateService : Service() {
             // 收尾和 onStartCommand 同在主线程，新的下载不会被这里误停
             android.os.Handler(mainLooper).post {
                 running = false
-                val half = overtime && !ok && !gone
-                if (gone || half) {
+                val rest = paused(p) && !ok && !gone
+                val half = overtime && !ok && !gone && !rest
+                if (gone || half || rest) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     nm.cancel(NOTE_ID)
                 } else {
@@ -126,7 +130,7 @@ class UpdateService : Service() {
                 }
                 if (half) nm.notify(NOTE_ID, builder("FDS 更新下到一半", "点这里回到 FDS，会从断的地方接着下").setAutoCancel(true).build())
                 stopSelf()
-                if (gone && p.getString("update_dl_ver", null) != null) try { start(applicationContext) } catch (_: Exception) { }
+                if (gone && p.getString("update_dl_ver", null) != null && !paused(p)) try { start(applicationContext) } catch (_: Exception) { }
             }
         }.start()
         return START_NOT_STICKY
@@ -151,7 +155,7 @@ class UpdateService : Service() {
         val part = File(apk.path + ".part")
         val urls = Updater.candidates(this, url)
         for (attempt in 0 until 30) {
-            if (dropped(p, ver) || overtime) return false
+            if (halt(p, ver)) return false
             // 每个地址先试 2 次，不行换下一个（直连 → 镜像），已下载的部分接着用
             val cur = urls[(attempt / 2) % urls.size]
             try {
@@ -178,12 +182,13 @@ class UpdateService : Service() {
                     total = if (append) UpdateStorage.rangeTotal(have, len, conn.getHeaderField("Content-Range"))
                         else len.coerceAtLeast(0)
                     done = base
+                    if (total > 0) p.edit().putLong("update_dl_total", total).apply()
                     var lastNote = 0L
                     conn.inputStream.use { ins ->
                         FileOutputStream(part, append).use { out ->
                             UpdateStorage.copy(ins, out, base) { bytes ->
                                 done = bytes
-                                if (dropped(p, ver) || overtime) throw Cancelled()
+                                if (halt(p, ver)) throw Cancelled()
                                 val now = System.currentTimeMillis()
                                 if (now - lastNote > 800) {
                                     lastNote = now
@@ -211,7 +216,7 @@ class UpdateService : Service() {
                 part.delete()
                 throw e
             } catch (e: Exception) {
-                if (dropped(p, ver) || overtime) return false
+                if (halt(p, ver)) return false
                 message = e.message ?: e.javaClass.simpleName
                 try { Thread.sleep(3000) } catch (ie: InterruptedException) { return false }
             }

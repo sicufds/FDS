@@ -14,7 +14,7 @@ class ToolEffectsTest {
     private fun of(id: String, vararg a: Pair<String, String>) = ToolEffects.of(id) { k -> a.toMap()[k].orEmpty() }
 
     @Test fun everyToolIsClassifiedAndUnknownIsNull() {
-        val listed = Remember.ONCE + Remember.TOOL + Remember.SITE
+        val listed = Remember.ONCE + Remember.TOOL + Remember.SITE + Remember.APP
         assertEquals(emptySet<String>(), listed - ToolEffects.ids)
         assertEquals(emptySet<String>(), ToolEffects.ids - listed)
         val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }

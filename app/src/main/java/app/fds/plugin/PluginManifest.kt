@@ -46,7 +46,7 @@ data class PluginManifest(val id: String, val title: String, val summary: String
             tool == "user.ask" -> null
             tool.startsWith("screen.") || tool == "user.help" -> need(PluginPermission.SCREEN)
             tool == "model.open" -> need(PluginPermission.MODEL)
-            tool == "device.apk_resources" || tool == "device.apk_asset" -> need(PluginPermission.APPS) ?: need(PluginPermission.FILES)
+            tool == "device.apk_resources" || tool == "device.apk_asset" || tool in app.fds.tools.files.AppDataPath.IDS -> need(PluginPermission.APPS) ?: need(PluginPermission.FILES)
             tool == "device.open_app" || tool == "device.list_apps" -> need(PluginPermission.APPS)
             tool.startsWith("fs.") && tool != "fs.share" || tool in FILE_TOOLS || tool in app.fds.tools.game.Game.IDS -> need(PluginPermission.FILES)
             tool == "web.fetch" && PluginPermission.TOOLS !in permissions -> {

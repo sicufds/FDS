@@ -151,7 +151,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
     // ---- 执行 ----
 
     private fun call(tool: String, args: JsonObject, by: Port = port): JsonObject {
-        val (ok, text) = by.call(tool, args)
+        val (id, a) = try { app.fds.tools.files.AppDataPath.reroute(tool, args) } catch (e: app.fds.core.tool.ToolException) { throw Stop(asCommands(e.message)) } ?: (tool to args)
+        val (ok, text) = by.call(id, a)
         if (!ok) throw Stop(asCommands(text))
         val r = try { Json.parseToJsonElement(text) as? JsonObject } catch (_: Exception) { null } ?: buildJsonObject { put("text", text) }
         if (r.str("withheld") == "true") throw Stop(asCommands(r.str("note")).ifEmpty { "这一步的结果没有交给你。" })

@@ -2,7 +2,7 @@ package app.fds.core.policy
 
 /** Applied to resolved tool IDs. Neither model summaries nor remembered UI choices grant access. */
 object ToolConsent {
-    private val families = setOf("web", "vision", "image", "video", "ai_app", "gh",
+    private val families = setOf("appdata", "web", "vision", "image", "video", "ai_app", "gh",
         "root", "shizuku", "contacts", "calendar", "notifications", "clipboard", "social")
     private val actions = setOf(
         "device.apk_resources", "device.apk_asset",

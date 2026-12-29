@@ -1,5 +1,6 @@
 package app.fds.relay
 
+import app.fds.tools.files.AppDataPath
 import app.fds.tools.screen.Pictures
 import app.fds.CageAccess
 import app.fds.CageRuntime
@@ -295,6 +296,8 @@ class RelayService : Service() {
                 return false to ("参数不对：" + e.message)
             }
         }
+        try { AppDataPath.reroute(m1.toolId, m1.args)?.let { m1 = RelayLogic.Mapped(it.first, it.second) } }
+            catch (e: RelayToolException) { return false to ("参数不对：" + e.message) }
         val mapped = RelayLogic.fitTimeout(m1)
         val after = if (lease.notificationSensitive) NotificationDelivery.after(mapped.toolId, mapped.args, NotificationDelivery.keyboardOpen())
             else NotificationDelivery.After.DIRECT

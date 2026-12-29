@@ -146,7 +146,7 @@ class WebDownloadTool(context: Context) : Tool {
 
     override val descriptor = ToolDescriptor(
         id = "web.download", version = 1, name = "下载文件",
-        description = "把 https 链接的文件下载到手机「下载/FDS」文件夹。每次都会先征得用户同意，不限大小，下载完告诉你有多大。" +
+        description = "把 https 链接的文件下载到手机「下载/FDS」文件夹。每次都会先征得用户同意，不限大小。在后台下，中断了会接着下；40 秒内没下完会先告诉你进度，之后用 fds.status 看，不要重复下载。" +
             "下载 APK 后你不能代替用户安装，让用户自己点开安装。",
         inputSchema = buildJsonObject {
             put("type", "object")
@@ -170,47 +170,9 @@ class WebDownloadTool(context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val u = strArg(arguments, "url")
         if (!u.startsWith("https://")) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "只支持 https 链接")
-        var name = strArg(arguments, "filename").ifEmpty { Uri.parse(u).lastPathSegment ?: "download.bin" }
-        name = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifEmpty { "download.bin" }
-        val c = try {
-            WebHop.open(URL(u)) { it.connectTimeout = 15000; it.readTimeout = 30000 }
-        } catch (e: ToolException) {
-            throw e
-        } catch (e: Exception) {
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "连接失败：${e.message}")
-        }
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/FDS")
-        }
-        val resolver = ctx.contentResolver
-        val dest = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "无法创建下载文件")
-        var total = 0L
-        try {
-            if (c.responseCode !in 200..299) throw ToolException(ErrorCodes.EXECUTION_FAILED, "服务器返回 ${c.responseCode}")
-            c.inputStream.use { inp ->
-                resolver.openOutputStream(dest)!!.use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        if (Thread.currentThread().isInterrupted) throw ToolException(ErrorCodes.EXECUTION_FAILED, "已取消")
-                        val n = inp.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n); total += n
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            try { resolver.delete(dest, null, null) } catch (_: Exception) {}
-            if (e is ToolException) throw e
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "下载失败：${e.message}")
-        } finally {
-            c.disconnect()
-        }
-        return buildJsonObject {
-            put("saved", true); put("filename", name); put("size", fmtSize(total))
-            put("folder", "下载/FDS")
-            if (name.endsWith(".apk", true)) put("note", "这是安装包，请让用户自己打开并点「安装」，你不要替他点。")
-        }
+        val name = app.fds.browse.PageFiles.clean(strArg(arguments, "filename").ifEmpty { Uri.parse(u).lastPathSegment ?: "download.bin" })
+        // 先连一次：地址不对、网站不让去时当场说清楚
+        WebHop.check(URL(u))
+        return app.fds.net.Downloads.fetch(ctx, app.fds.net.Downloads.Item("web-" + app.fds.net.Downloads.key(u + "\n" + name), name, listOf(u), app.fds.net.Downloads.Kind.PHONE, name, banned = app.fds.CageRuntime.sitesNow()))
     }
 }

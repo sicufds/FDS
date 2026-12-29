@@ -176,6 +176,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 回到 FDS：没下完的接着下（更新安装包也一样）
+        Thread { try { app.fds.net.Downloads.resume(this); Updater.progress(this) } catch (e: Throwable) { } }.start()
         StallWatch.start(fdsApp)
         overlayGranted = Settings.canDrawOverlays(this)
         a11yOn = FdsAccessibilityService.instance != null

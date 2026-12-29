@@ -103,7 +103,7 @@ class BrowserActivity : Activity() {
         val many = d?.clipData?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty(); val l = many.ifEmpty { listOfNotNull(d?.data) }
         f(if (code == RESULT_OK && l.isNotEmpty()) l.toTypedArray() else null) }
     private fun offered(o: PageFiles.Offer) { val p = page ?: return; if (o === PageFiles.NONE) return say("这个文件拿不出来，存不下来"); val agent = p.web.settings.userAgentString; val from = p.place; val c = applicationContext
-        asked("下载「${o.name}」${o.sized()}，存到手机的「下载/FDS」？") { yes -> if (yes) { say("开始下载"); Thread { val t = try { p.save(o, agent, from).let { "已存到「下载/FDS/${it.first}」（${PageFiles.human(it.second)}）" } } catch (e: Exception) { e.message ?: "没有下载成" }
+        asked("下载「${o.name}」${o.sized()}，存到手机的「下载/FDS」？") { yes -> if (yes && !o.made) { app.fds.net.Downloads.start(c, PageFiles.job(o, agent, from, emptySet(), false)); say("正在后台下载，进度在通知栏里看") } else if (yes) { say("开始下载"); Thread { val t = try { p.save(o).let { "已存到「下载/FDS/${it.first}」（${PageFiles.human(it.second)}）" } } catch (e: Exception) { e.message ?: "没有下载成" }
             Browser.main.post { android.widget.Toast.makeText(c, t, android.widget.Toast.LENGTH_LONG).show() } }.start() } } }
     /** 手点到了下拉或日期：给一个能点的，选好再写回网页。 */
     private fun pick(x: Float, y: Float) { val p = page ?: return; work.execute { val (at, r) = try { p.deep("pick", JsonPrimitive(x), JsonPrimitive(y)) } catch (_: Exception) { return@execute }; if (r.yes("none")) return@execute

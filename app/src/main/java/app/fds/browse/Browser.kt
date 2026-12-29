@@ -220,9 +220,9 @@ object Browser {
         /** 网页刚做好一个文件要给人，系统却没有说：在这里接住。wait = 等名字和大小记下来再走。在后台线程调用。 */
         internal fun made(wait: Boolean) { if (!js("__fdsp.want()").yes("want")) return; main.post { grab("", "", 0) }
             val end = SystemClock.uptimeMillis() + 3_000; while (wait && file == null && said.isEmpty() && SystemClock.uptimeMillis() < end) Thread.sleep(30) }
-        /** 存下网页给的文件，返回名字和大小。在后台线程调用。 */
-        internal fun save(o: PageFiles.Offer, agent: String, from: String = place, stop: (String) -> String? = { null }): Pair<String, Long> = if (!o.made) PageFiles.save(c, o, agent, from, stop)
-            else PageFiles.keep(c, o) { k, size -> val end = SystemClock.uptimeMillis() + 20_000; var v: String? = null
+        /** 存下网页自己拼出来的文件，返回名字和大小；有网址的走后台下载，见 [PageFiles.job]。在后台线程调用。 */
+        internal fun save(o: PageFiles.Offer): Pair<String, Long> =
+            PageFiles.keep(c, o) { k, size -> val end = SystemClock.uptimeMillis() + 20_000; var v: String? = null
                 while (v == null) { val r = js("__fdsp.piece($k,$size)"); if (r.yes("gone") || SystemClock.uptimeMillis() > end) throw ToolException(ErrorCodes.EXECUTION_FAILED, "网页已经换了，这个文件没有了。回到那一页重新点一次下载"); if (r.yes("wait")) Thread.sleep(15) else v = r.str("v") }
                 android.util.Base64.decode(v, android.util.Base64.DEFAULT) }
 

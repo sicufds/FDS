@@ -27,7 +27,7 @@ await fds.tool("archive.rebuild", { path: pack, replace: [{ id: 12, file: "files
 - `inner`：资源包在 zip、apk 里时写它的路径。没压缩存放的直接在原处读；压缩过的先解到临时文件，最多 512 MB。
 - 已安装应用自带的资源包用 `device.apk_asset`：`{package, path: "assets/res.npk", entry | query | format | ids, save, out}`。只读 `assets/`、`res/raw/`，取出只能进工作区。命令写法 `fds file cat 安装包:包名/assets/res.npk --entry 12`。
 - 普通压缩包（zip、7z、tar、gz、bz2、xz）也能用 `file.inspect` 看、`archive.extract` 取到工作区：最多 2000 个文件、共 500 MB，路径想跑出目标文件夹的不解。
-- 做不到：RAR、加密压缩包、整包加密的资源包。`Android/data` 里别的应用的文件仍然不能读。
+- 做不到：RAR、加密压缩包、整包加密的资源包。`Android/data` 里的文件用 `appdata.*`（1.9.344），见 FDS-CAGE.md 13.29。
 
 ## 权限
 

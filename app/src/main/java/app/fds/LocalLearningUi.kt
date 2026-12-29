@@ -14,38 +14,21 @@ import kotlinx.coroutines.*
 @Composable
 internal fun StarterDownload(files: List<java.io.File>, importing: Boolean, done: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
-    var job by remember { mutableStateOf<Job?>(null) }
-    var mb by remember { mutableStateOf(0L) }
-    var error by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { app.fds.net.Downloads.init(context) }
+    val all = app.fds.net.Downloads.items
+    // 在别的页面时下完的，回来也要刷新列表
+    val ready = StarterModel.Choice.values().count { m -> all.any { it.id == StarterModel.id(m) && it.phase == app.fds.net.Downloads.Phase.DONE } }
+    val before = remember { mutableIntStateOf(ready) }
+    LaunchedEffect(ready) { if (ready > before.intValue) done(); before.intValue = ready }
     val choices = StarterModel.Choice.values().filter { choice -> files.none { it.name == choice.file } }
-    if (choices.isEmpty() && job == null) return
-    if (job == null) {
-        Text("直接下载 · Qwen2.5", style = MaterialTheme.typography.titleSmall)
-        for (model in choices) OutlinedButton(enabled = !importing, modifier = Modifier.fillMaxWidth(), onClick = {
-            error = ""
-            mb = 0L
-            job = scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        StarterModel.download(context, model) { size ->
-                            ensureActive()
-                            mb = size / 1_000_000L
-                        }
-                    }
-                    done()
-                } catch (_: CancellationException) { error = "已取消下载" }
-                catch (e: IllegalStateException) { error = e.message ?: "下载失败" }
-                catch (_: Exception) { error = "无法下载，请检查网络和可用空间，或导入 GGUF 文件。" }
-                finally { job = null }
-            }
-        }) { Text(model.label) }
-        Text("来自 Hugging Face · 建议使用 Wi-Fi，下载时请留在此页。", style = MaterialTheme.typography.bodySmall)
-    } else {
-        LinearProgressIndicator(Modifier.fillMaxWidth())
-        TextButton(onClick = { job?.cancel() }) { Text("已下载 $mb MB · 取消") }
+    if (choices.isEmpty()) return
+    Text("直接下载 · Qwen2.5", style = MaterialTheme.typography.titleSmall)
+    for (model in choices) {
+        val now = all.firstOrNull { it.id == StarterModel.id(model) && it.phase != app.fds.net.Downloads.Phase.DONE }
+        if (now != null) app.fds.net.DownloadRow(now)
+        else OutlinedButton(enabled = !importing, modifier = Modifier.fillMaxWidth(), onClick = { StarterModel.start(context, model) }) { Text(model.label) }
     }
-    if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall)
+    Text("来自 Hugging Face · 建议使用 Wi-Fi。在后台下载，可以离开这一页；中断后会接着下。", style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

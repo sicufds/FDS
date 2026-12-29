@@ -66,11 +66,11 @@ internal object BrowserCheck {
             wait("page reads the file: ${p.js("JSON.stringify({t:document.title})")}") { p.js("JSON.stringify({t:document.title})").str("t") == "测试 文件.txt=你好 abc" }; assertNull(p.give)
             val online = try { java.net.InetAddress.getByName("codeload.github.com"); true } catch (_: Exception) { false }; note("browser: online $online"); assertTrue("no network", online)
             p.tap(100f, 150f); wait("offers a file: ${p.said}", 30_000) { p.file != null }; val o = p.file!!; note("browser: offered ${o.name} ${o.sized()} from ${o.host}"); assertTrue(o.name, o.name.endsWith(".zip")); assertTrue(p.said, "browser.download" in p.said)
-            val (name, size) = PageFiles.save(c, o, "Mozilla/5.0", p.place); note("browser: saved $name $size"); assertTrue(size > 1000)
+            val saved = app.fds.net.Downloads.fetch(c, PageFiles.job(o, "Mozilla/5.0", p.place, emptySet(), true)); assertEquals("$saved", "true", saved["saved"].toString()); val name = saved.str("filename"); val size = app.fds.net.Downloads.items.last { it.saved == name }.done; note("browser: saved $name $size"); assertTrue(size > 1000)
             val got = c.contentResolver.query(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf("_id", "_size"), "_display_name=?", arrayOf(name), null)!!.use { assertTrue(it.moveToFirst()); it.getLong(0) to it.getLong(1) }; assertEquals(size, got.second)
             val at = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, got.first); assertEquals("PK", c.contentResolver.openInputStream(at)!!.use { s -> ByteArray(2).also { s.read(it) }.decodeToString() }); c.contentResolver.delete(at, null, null)
-            assertTrue("本机或局域网" in runCatching { PageFiles.save(c, PageFiles.Offer("http://127.0.0.1/a.zip", "a.zip", "", 0), "x", p.place) }.exceptionOrNull()!!.message!!)
-            assertTrue("自己的网站不许去时停下" , "不行" in runCatching { PageFiles.save(c, o, "x", p.place) { "不行" } }.exceptionOrNull()!!.message!!)
+            assertTrue("本机或局域网" in runCatching { app.fds.net.Downloads.fetch(c, PageFiles.job(PageFiles.Offer("http://127.0.0.1/a.zip", "a.zip", "", 0), "x", p.place, emptySet(), false)) }.exceptionOrNull()!!.message!!)
+            assertTrue("自己的网站不许去时停下", "禁止" in runCatching { app.fds.net.Downloads.fetch(c, PageFiles.job(PageFiles.Offer(o.url, "b.zip", "", 0), "x", p.place, setOf(o.host), false)) }.exceptionOrNull()!!.message!!)
         } finally { Browser.close(me) }
     }
 
@@ -98,13 +98,13 @@ internal object BrowserCheck {
             if (try { java.net.InetAddress.getByName("example.com"); true } catch (_: Exception) { false }) assertTrue(t, "〔嵌着的 example.com〕" in t && "example.com 到这里" in t) else note("browser: offline, real box not checked") }
             // 网页自己拼出来的文件
             note("browser: export -> " + use("click", "n" to number(t, "导出")).str("notice")); try { wait("offers", 15_000) { if (p.file == null) use("read"); p.file != null } } catch (_: AssertionError) { throw AssertionError("no file: ${p.said} ${p.js("JSON.stringify({ev:ev.slice(-30),y:scrollY,at:document.getElementById('e').getBoundingClientRect().top})")}") }; val o = p.file!!; note("browser: made ${o.name} ${o.sized()} ${o.host}"); assertEquals("销量 表.csv", o.name); assertEquals(2_000_000L, o.size); assertTrue(o.made)
-            val s = System.nanoTime(); val (name, size) = p.save(o, ""); note("browser: made file saved as $name $size in ${(System.nanoTime() - s) / 1_000_000} ms"); assertEquals(2_000_000L, size)
+            val s = System.nanoTime(); val (name, size) = p.save(o); note("browser: made file saved as $name $size in ${(System.nanoTime() - s) / 1_000_000} ms"); assertEquals(2_000_000L, size)
             val id = c.contentResolver.query(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf("_id"), "_display_name=?", arrayOf(name), null)!!.use { assertTrue(it.moveToFirst()); it.getLong(0) }; val u = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, id)
             val got = c.contentResolver.openInputStream(u)!!.use { it.readBytes() }; c.contentResolver.delete(u, null, null); assertEquals(2_000_000, got.size); assertTrue("content", got.indices.all { (got[it].toInt() and 255) == it % 251 })
             // 真的 https 网页上，系统自己会不会说有下载：只记下来，两种都行
             if (p.frames.on) { onMain { p.web.loadUrl("https://example.com/") }; p.settle(15_000, 1_500); p.file = null; p.said = ""
                 p.js("(function(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['你好']));a.download='a.txt';a.click();return '{}'})()"); val told = runCatching { wait("", 4_000) { p.file != null } }.isSuccess; p.made(true); note("browser: ${p.host} told by the system $told, file ${p.file?.name} ${p.file?.size}"); assertEquals(6L, p.file?.size) }
-            page(p, "换了", onMain); assertTrue("重新点" in runCatching { p.save(o, "") }.exceptionOrNull()!!.message!!)
+            page(p, "换了", onMain); assertTrue("重新点" in runCatching { p.save(o) }.exceptionOrNull()!!.message!!)
         } finally { Browser.close(me) }
     }
 

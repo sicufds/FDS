@@ -263,6 +263,7 @@ class LauncherDeviceTest {
         live.javaClass.declaredFields.first { it.type == java.net.Socket::class.java }.apply { isAccessible = true }.let { (it.get(live) as java.net.Socket).close() }
         until("it comes back by itself") { BuiltInShell.ping() }; assertEquals(pid, sh("pidof fds_launcher"))
 
+        app.fds.files.AppDataCheck.run(ctx, ::sh) { note(it) }
         ownScreen(); twoHands(); framedScreen()
 
         // 关掉无线调试以后还在不在：各家不一样，只记下来

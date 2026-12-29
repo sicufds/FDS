@@ -130,10 +130,12 @@ fun UpdateCard() {
         }
     }
 
-    @Composable fun Links(cancelText: String) = Row {
+    val confirm = rememberConfirm()
+    @Composable fun Links(cancelText: String, got: Long = 0) = Row {
         TextButton(enabled = !busy, onClick = { check(true) }) { Text("重新检查") }
-        TextButton(onClick = { cancel() }) { Text(cancelText) }
+        TextButton(onClick = { if (got <= 0) cancel() else confirm.ask("$cancelText？", "已经下好的 " + StorageUsage.human(got) + " 会一起删掉，要更新时得重新下载。") { cancel() } }) { Text(cancelText) }
     }
+    fun later(go: Boolean) { scope.launch { withContext(Dispatchers.IO) { if (go) Updater.proceed(context) else Updater.pause(context); dl = Updater.progress(context) } } }
 
     // 没有新版本、也没在下载：只占一行，点一下就检查
     if (!BuildConfig.FDS_WORKER_PRODUCTION && dl == null && info == null && waitingPerm == null) {
@@ -165,7 +167,8 @@ fun UpdateCard() {
                     if (d.message.isNotBlank()) Text("网络不太稳，正在自动重试（" + d.message + "）", style = MaterialTheme.typography.bodySmall)
                     Switch()
                     if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall)
-                    Links("取消下载")
+                    TextButton(onClick = { later(false) }) { Text("暂停下载") }
+                    Links("删除下载", maxOf(1L, d.done))
                 }
                 2 -> {
                     Text(d.version + " 已下载好，随时可以安装。", style = MaterialTheme.typography.bodyMedium)
@@ -177,13 +180,20 @@ fun UpdateCard() {
                         Updater.confirmUpdate(context, d.version) { note = it }
                     }) { Text("仍安装 " + d.version) }
                     if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall)
-                    Links("删除安装包")
+                    Links("删除安装包", d.done)
+                }
+                4 -> {
+                    Text(d.version + " 已暂停，下好了 " + StorageUsage.human(d.done) + (if (d.total > 0) "（" + d.percent + "%）" else ""), style = MaterialTheme.typography.bodyMedium)
+                    Button(modifier = Modifier.fillMaxWidth(), onClick = { later(true) }) { Text("继续下载") }
+                    Switch()
+                    Links("删除下载", d.done)
                 }
                 else -> {
                     Text("下载没成功" + (if (d.message.isNotBlank()) "：" + d.message else "，可能是网络断了。"), style = MaterialTheme.typography.bodyMedium)
-                    if (i != null) Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { start(i) }) { Text("重新下载 " + i.version) }
+                    Button(modifier = Modifier.fillMaxWidth(), onClick = { later(true) }) { Text(if (d.done > 0) "继续下载 " + d.version + "（已有 " + StorageUsage.human(d.done) + "）" else "重新下载 " + d.version) }
+                    Switch()
                     if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall)
-                    Links("取消")
+                    Links("删除下载", d.done)
                 }
             }
         } else {

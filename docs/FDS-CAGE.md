@@ -694,3 +694,24 @@ FDS 不再为每种格式、每个网站各做一个接口。工具有三个来�
 - 解压防路径逃逸，有个数和大小上限。加密内容只标出，不解密。
 
 测试：`PacksTest`、`GameFilesTest`、`UnifiedTest`、`FdsCommandTest`。
+
+### 13.29 应用自己的文件夹（创始人 2026-12-29 决定，1.9.344）
+
+- 创始人决定：`Android/data` 开放读写，由用户授权，不做硬限制。工具 `appdata.read`、`appdata.write`、`appdata.delete`，覆盖 `Android/data`、`obb`、`media`。
+- 归 D2 加 C1 加 D1。对象同时是这个应用和 `Android/data/包名`，所以同意一个应用不等于同意别的应用，用户的应用禁令也照样有效。只能勾「本次任务」，没有「以后都允许」；删除每次都问。
+- 经高级权限执行。命令由 FDS 拼好，智能体只给包名和路径；执行前核对真实位置仍在这个应用的文件夹里。
+- 覆盖和删除前先备份到工作区 `files/appdata_backup/`。放不下备份就不改；删除可以由用户同意不备份。
+- 仍然不碰：FDS 自己，和银行、支付类应用（沿用原有铁律）。
+- 平常的文件工具和 `fds file` 命令遇到这些路径，会自动换成上面的工具（`AppDataPath.reroute`）。
+
+测试：`AppDataPathTest`，模拟器 `AppDataCheck`。
+
+### 13.30 后台下载（创始人 2026-12-29 要求，1.9.344）
+
+- `net/Downloads` 统一负责本地模型、插件安装包、`web.download`、`browser.download`。记录存在本机，FDS 重新起来后从断的地方接着下。
+- 暂停和出错都不删已经下好的部分，用户确认删除才删。服务器上的文件换过时（标记对不上）从头下，不拼接。
+- 每一跳仍查内网地址和派下载的智能体的网站禁令；禁令随下载一起存，恢复时照样有效。浏览器的登录状态现取，不写进记录。
+- `web.download` 最多等 40 秒，没下完就返回进度，之后用 `fds.status` 看。
+- 安卓 15 起系统限制每天后台下载的时间，到了会停下并通知用户，打开 FDS 后接着下。
+
+测试：`TransferTest`，模拟器 `DownloadDeviceTest`、`BrowserCheck`。

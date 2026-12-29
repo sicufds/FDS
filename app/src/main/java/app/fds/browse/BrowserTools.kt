@@ -81,7 +81,9 @@ class BrowserTool private constructor(private val context: Context, private val 
     }
     private fun download(p: Browser.Page): JsonObject {
         if (p.file == null) p.made(true); val o = p.file ?: no("网页现在没有要给的文件。先点它的下载按钮，看到「网页要下载」再用这个"); val agent = Browser.onMain { p.web.settings.userAgentString }
-        val (name, size) = p.save(o, agent) { h -> p.stop(h) }; p.file = null
+        // 有网址的交给后台下载：中断了能接着下。网页自己拼出来的只能当场拿
+        if (!o.made) { p.stop(o.host)?.let(::refuse); p.file = null; return app.fds.net.Downloads.fetch(context, PageFiles.job(o, agent, p.place, app.fds.CageRuntime.sitesNow(), true)) }
+        val (name, size) = p.save(o); p.file = null
         return buildJsonObject { put("saved", true); put("filename", name); put("size", PageFiles.human(size)); put("path", "/sdcard/Download/FDS/$name"); if (name.endsWith(".apk", true)) put("note", "这是安装包，请用户自己打开安装，不要替他点") }
     }
     private fun after(p: Browser.Page, f: Frames.Frame? = null): JsonObject { p.settle(8_000, 400, f); return look(p, 0, changes = true) }

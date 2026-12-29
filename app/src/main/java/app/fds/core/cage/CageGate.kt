@@ -113,6 +113,11 @@ internal object CageTarget {
             val op = try { app.fds.core.command.SystemCommand.parse(s("command")) } catch (_: app.fds.core.command.SystemCommand.No) { null }
             if (op == null) unknown.add(Kind.APP) else op.app?.let { add(Kind.APP, normal(Kind.APP, it)) }
         }
+        else if (id in app.fds.tools.files.AppDataPath.IDS) {
+            // 按应用算：同意读一个应用的文件夹，不等于能读别的应用的
+            val pkg = s("package"); add(Kind.APP, normal(Kind.APP, pkg)); add(Kind.FOLDER, if (pkg.isEmpty()) null else "Android/" + s("area").ifEmpty { "data" }.lowercase() + "/" + pkg)
+            return Targets(known, unknown)
+        }
         else if (id == "device.apk_resources" || id == "device.apk_asset") {
             // 目录和文本始终归于请求的包。此工具不会启动应用，也没有链接解析目标。
             add(Kind.APP, normal(Kind.APP, s("package")))
@@ -387,8 +392,8 @@ internal object CageGate {
         if (items.isEmpty()) return if ((c == Cls.C1 || c == Cls.C2 || c == Cls.F) && q.id !in CageTarget.STEPPED || q.id in FREE) listOf(Grant(c, null, q.id)) else null
         val rest = if (k == Kind.APP) items.filterNot(q.infrastructure) else items.toList()
         if (rest.isEmpty()) return listOf(Grant(c, null, "桌面与系统界面"))
-        if (k == Kind.FOLDER && rest.any { it.isEmpty() || !it.contains('/') && it.contains('.') }) return null
-        return rest.map { Grant(c, k, if (k == Kind.FOLDER) parent(it) else it) }
+        if (k == Kind.FOLDER && q.id !in app.fds.tools.files.AppDataPath.IDS && rest.any { it.isEmpty() || !it.contains('/') && it.contains('.') }) return null
+        return rest.map { Grant(c, k, if (k == Kind.FOLDER && q.id !in app.fds.tools.files.AppDataPath.IDS) parent(it) else it) }
     }
 
     private fun parent(path: String) = if (path.substringAfterLast('/').contains('.')) path.substringBeforeLast('/', path) else path

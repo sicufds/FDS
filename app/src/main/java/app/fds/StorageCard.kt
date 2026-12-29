@@ -65,6 +65,7 @@ fun StorageCard() {
     var showBin by remember { mutableStateOf(false) }
     if (showBin) RecyclePage { showBin = false; job { "" } }
     Text("存储与数据", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    app.fds.net.DownloadList()
     val list = rows
     if (list == null) { Text("正在计算…", style = MaterialTheme.typography.bodySmall); return }
     val total = list.sumOf { it.bytes }

@@ -27,6 +27,6 @@ class RememberTest {
             Regex("ToolDescriptor\\(\\s*(?:id = )?\"([a-z_]+(?:\\.[a-z_0-9]+)*)\"").findAll(it.readText()).map { m -> m.groupValues[1] }
         }.toSet()
         assertTrue("found ${ids.size}", ids.size > 80)
-        assertEquals(emptySet<String>(), ids - Remember.ONCE - Remember.TOOL - Remember.SITE)
+        assertEquals(emptySet<String>(), ids - Remember.ONCE - Remember.TOOL - Remember.SITE - Remember.APP)
     }
 }
