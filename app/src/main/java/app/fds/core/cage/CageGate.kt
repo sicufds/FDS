@@ -113,7 +113,7 @@ internal object CageTarget {
             val op = try { app.fds.core.command.SystemCommand.parse(s("command")) } catch (_: app.fds.core.command.SystemCommand.No) { null }
             if (op == null) unknown.add(Kind.APP) else op.app?.let { add(Kind.APP, normal(Kind.APP, it)) }
         }
-        else if (id == "device.apk_resources") {
+        else if (id == "device.apk_resources" || id == "device.apk_asset") {
             // 目录和文本始终归于请求的包。此工具不会启动应用，也没有链接解析目标。
             add(Kind.APP, normal(Kind.APP, s("package")))
         }

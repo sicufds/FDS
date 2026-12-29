@@ -103,6 +103,7 @@ class FdsCore(context: Context) {
         register(EchoTool())
         register(ListAppsTool(context))
         register(app.fds.tools.device.ApkResourcesTool(context))
+        register(app.fds.tools.device.ApkAssetTool(context))
         register(AskUserTool { question, options -> asker.ask(question, options) })
         register(app.fds.tools.user.HelpTool())
         register(app.fds.tools.user.PermRequestTool(context) { question, options -> asker.ask(question, options) })

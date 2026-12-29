@@ -28,6 +28,8 @@ object Legal {
         "• AndroidX / Jetpack Compose — Apache License 2.0\n" +
         "• Kotlin、kotlinx.coroutines、kotlinx.serialization — Apache License 2.0\n" +
         "• Shizuku API（RikkaApps）— Apache License 2.0\n" +
+        "• Apache Commons Compress — Apache License 2.0\n" +
+        "• XZ for Java（tukaani）— 0BSD\n" +
         "• llama.cpp — MIT License；Android 封装 llamacpp-kotlin（ljcamargo）\n" +
         "• ONNX Runtime（Microsoft，只在「模型运行模块」里）— MIT License\n" +
         "• Python（CPython）— PSF License；手机上的两种版本：Chaquopy — MIT License，Pyodide — Mozilla Public License 2.0（源码 github.com/pyodide/pyodide）\n" +

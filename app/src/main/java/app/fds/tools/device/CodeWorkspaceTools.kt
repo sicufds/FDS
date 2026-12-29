@@ -227,6 +227,7 @@ class CodeReadTool(private val context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val f = CodeWorkspace.resolve(context, wsArg(arguments, "path").orEmpty())
         if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, CodeWorkspace.missing(CodeWorkspace.root(context), wsArg(arguments, "path").orEmpty()))
+        if (app.fds.tools.files.Src(f).use { it.part(0, 4096) }.any { it.toInt() == 0 }) return app.fds.tools.files.FileInspectTool(context).look(f, buildJsonObject { })
         val all = f.readText().lines()
         val from = (wsArg(arguments, "from_line")?.toIntOrNull() ?: 1).coerceIn(1, maxOf(1, all.size))
         val to = (wsArg(arguments, "to_line")?.toIntOrNull() ?: all.size).coerceIn(from, maxOf(from, all.size))

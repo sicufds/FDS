@@ -194,7 +194,7 @@ class RequestCoordinator(
             ?.takeIf { it.isString }?.content.orEmpty().trim()
 
         fun deniesPackageTarget(): Boolean =
-            call.toolId in setOf("device.open_app", "device.open_link", "device.apk_resources") &&
+            call.toolId in setOf("device.open_app", "device.open_link", "device.apk_resources", "device.apk_asset") &&
                 app.fds.Principals.explicitlyDeniesApp(role.policy, requestedPackage())
 
         private fun hasAppExclusions() = app.fds.Principals.hasAppExclusions(role.policy)
@@ -226,7 +226,7 @@ class RequestCoordinator(
         fun deniesUnverifiedAppRoute(): Boolean = hasAppExclusions() &&
             ((call.toolId == "screen.tap" && tapWindow == null) ||
                 (call.toolId == "screen.type_text" && inputTarget == null) ||
-                (call.toolId in setOf("device.open_link", "device.apk_resources") && requestedPackage().isBlank()) ||
+                (call.toolId in setOf("device.open_link", "device.apk_resources", "device.apk_asset") && requestedPackage().isBlank()) ||
                 (call.toolId == "device.open_app" && (requestedPackage().isBlank() || call.arguments.keys != setOf("package"))) ||
                 app.fds.Principals.opaqueAppRoute(call.toolId))
 
@@ -242,7 +242,7 @@ class RequestCoordinator(
                     val service = app.fds.tools.screen.FdsAccessibilityService.instance
                     service != null && target.window.pkg == pkg && target.current(service)
                 } == true
-                "device.open_app", "device.open_link", "device.apk_resources" -> pkg == requestedPackage()
+                "device.open_app", "device.open_link", "device.apk_resources", "device.apk_asset" -> pkg == requestedPackage()
                 else -> true
             } }
         }

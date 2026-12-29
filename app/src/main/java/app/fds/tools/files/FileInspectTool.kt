@@ -32,15 +32,18 @@ import kotlinx.serialization.json.put
 class FileInspectTool(private val context: Context) : Tool {
     override val descriptor = ToolDescriptor(
         id = "file.inspect", version = 1, name = "查看文件内容",
-        description = "把手机存储里任意一个文件解析成文字摘要给你看：zip/apk/jar 等压缩包列出里面的文件（apk 还给包名、版本、权限、支持的 CPU）；" +
+        description = "把任意一个文件解析成文字给你看，按内容认格式，不看扩展名：zip/apk/jar、7z、tar、gz、bz2、xz 列出里面的文件（query 按名字筛，offset 翻页；apk 还给包名、版本、权限、支持的 CPU）；" +
+            ".npk 游戏资源包、KTX/DDS 贴图、音频视频（时长、尺寸、标题）、SQLite 数据库（有哪些表，entry 写表名看内容）；" +
             "gguf 本地模型给架构、层数、上下文长度、量化方式；文字和代码给开头；图片给尺寸；其它文件给文件头和可读字符串。" +
-            "path 相对存储根目录（不知道路径先 fs.search）。想看压缩包里某个文字文件的内容，再传 entry（压缩包内路径，如 assets/config.json）。" +
+            "path 相对存储根目录（不知道路径先 fs.search）。想看压缩包里某个文字文件的内容，再传 entry（压缩包内路径，如 assets/config.json），offset 接着读。" +
+            "什么格式都认不出时，bytes 写「开始,长度」按字节看，如 0,256，一次最多 4096。" +
             "Excel/PDF 要读内容或改动，用 ws.import 放进工作区再用 Python 处理。只读，每次先问用户。",
         inputSchema = buildJsonObject {
             put("type", "object")
             put("properties", buildJsonObject {
                 put("path", buildJsonObject { put("type", "string"); put("maxLength", 300) })
                 put("entry", buildJsonObject { put("type", "string"); put("maxLength", 300) })
+                put("query", buildJsonObject { put("type", "string"); put("maxLength", 100) }); put("offset", buildJsonObject { put("type", "integer") }); put("bytes", buildJsonObject { put("type", "string"); put("maxLength", 40) })
             })
             put("required", buildJsonArray { add("path") })
             put("additionalProperties", false)
@@ -61,20 +64,31 @@ class FileInspectTool(private val context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val p = arg(arguments, "path").orEmpty().trim()
         // 1.8.19：工作区里的文件（files/…，包括收集箱 files/inbox/…）也能直接看
-        val inWs = if (p.startsWith("files/")) try { app.fds.tools.device.CodeWorkspace.resolve(context, p).takeIf { it.isFile } } catch (e: Exception) { null } else null
+        val inWs = if (p.startsWith("files/") || p.startsWith("repos/")) try { app.fds.tools.device.CodeWorkspace.resolve(context, p).takeIf { it.isFile } } catch (e: Exception) { null } else null
         val f = inWs ?: FsGuard.resolveRead(context, p)
         if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "文件不存在，或者这是个文件夹（文件夹用 fs.list；工作区里的文件写 files/…）")
+        return look(f, arguments)
+    }
+
+    /** f 已经由调用的工具核对过能不能读。 */
+    internal fun look(f: File, arguments: JsonObject): JsonObject {
         val entry = arg(arguments, "entry")?.trim().orEmpty()
         val head = readHead(f, 4096)
         val ext = f.extension.lowercase()
         return try {
+            val from = arg(arguments, "offset")?.toIntOrNull()?.coerceAtLeast(0) ?: 0; val query = arg(arguments, "query")?.trim().orEmpty(); val pack = Packs.kind(head)
+            arg(arguments, "bytes")?.takeIf { it.isNotBlank() }?.let { return dump(f, it) }
             when {
+                app.fds.tools.game.Npk.refuse(head) == null -> app.fds.tools.game.Game.answer { app.fds.tools.game.Npk.open(f).use { app.fds.tools.game.Pack.inspect(it, buildJsonObject { put("entry", entry); put("query", query); put("offset", from) }) } }
+                pack != null && (pack != "zip" || query.isNotEmpty() || from > 0 || entry.isNotEmpty()) -> app.fds.tools.game.Game.answer { if (entry.isNotEmpty()) packEntry(f, pack, entry, from) else packList(f, pack, query, from) }
+                Packs.name(head) == "SQLite 数据库" -> database(f, entry, from)
+                app.fds.tools.game.Tex.sniff(head).first in setOf("ktx", "dds") -> app.fds.tools.game.Game.answer { val t = app.fds.tools.game.Tex.parse(app.fds.tools.game.Game.small(f)); buildJsonObject { base(f, "texture"); with(app.fds.tools.game.Game) { texture(t) } } }
                 head.size >= 4 && String(head, 0, 4, Charsets.ISO_8859_1) == "GGUF" -> inspectGguf(f)
                 head.size >= 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() && (head[2].toInt() == 3 || head[2].toInt() == 5) ->
-                    if (entry.isNotEmpty()) readZipEntry(f, entry) else inspectZip(f, ext)
+                    inspectZip(f, ext)
                 ext in IMAGE_EXT -> inspectImage(f)
                 isText(head) -> inspectText(f)
-                else -> inspectBinary(f, head)
+                else -> media(f) ?: inspectBinary(f, head)
             }
         } catch (e: ToolException) {
             throw e
@@ -90,6 +104,48 @@ class FileInspectTool(private val context: Context) : Tool {
         while (got < n) { val r = ins.read(buf, got, n - got); if (r < 0) break; got += r }
         buf.copyOf(got)
     }
+
+    private fun dump(f: File, range: String): JsonObject {
+        val (at, n) = Regex("\\s*(\\d{1,15})\\s*[,，]\\s*(\\d{1,6})\\s*").matchEntire(range)?.destructured?.let { (a, b) -> a.toLong() to b.toInt() } ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "bytes 写成「开始,长度」，如 0,256")
+        if (n !in 1..4096) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "一次最多看 4096 个字节"); val b = Src(f).use { it.part(at, n) }
+        return buildJsonObject { base(f, Packs.name(readHead(f, 512)).ifEmpty { "binary" }); put("from", at); put("count", b.size); put("text", Packs.hex(b, at).ifEmpty { "已经到文件末尾" }) }
+    }
+
+    private fun packList(f: File, kind: String, query: String, from: Int): JsonObject {
+        val all = Packs.list(f, kind).let { l -> if (query.isEmpty()) l else l.filter { it.name.contains(query, true) } }; val page = all.drop(from).take(200)
+        return buildJsonObject { base(f, kind); put("entries", all.size); put("files", buildJsonArray { for (i in page) add(i.name + if (i.size >= 0) "  [" + FileOps.sizeText(i.size) + "]" else "") })
+            if (from + page.size < all.size) put("next_offset", from + page.size); put("hint", "看里面某个文件的内容加 entry；取到工作区用 archive.extract") }
+    }
+    private fun packEntry(f: File, kind: String, entry: String, from: Int): JsonObject {
+        val (i, d) = Packs.read(f, kind, entry, 3_000_000) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "压缩包里没有这个文件：" + entry.take(80) + "。用 query 查准确的名字")
+        return buildJsonObject { put("kind", kind + "_entry"); put("entry", i.name); with(app.fds.tools.game.Pack) { content(d, if (i.size >= 0) i.size else d.size.toLong(), from) } }
+    }
+
+    /** 复制一份再打开：不在原来的位置留下任何附带文件。 */
+    private fun database(f: File, table: String, from: Int): JsonObject {
+        if (f.length() > 200L * 1048576) throw ToolException(ErrorCodes.EXECUTION_FAILED, "数据库超过 200 MB，读不了")
+        val t = File.createTempFile("look", ".db", context.cacheDir)
+        try { f.copyTo(t, true); android.database.sqlite.SQLiteDatabase.openDatabase(t.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY or android.database.sqlite.SQLiteDatabase.NO_LOCALIZED_COLLATORS) { }.use { db ->
+            fun q(n: String) = "\"" + n.replace("\"", "\"\"") + "\""
+            val names = db.rawQuery("SELECT name, type FROM sqlite_master WHERE type IN ('table','view') ORDER BY name", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) } }
+            if (table.isEmpty()) return buildJsonObject { base(f, "sqlite"); put("tables", buildJsonArray { for ((n, k) in names.take(200)) { if (Thread.interrupted()) throw InterruptedException("已停止")
+                val cols = try { db.rawQuery("PRAGMA table_info(" + q(n) + ")", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(1) + " " + c.getString(2)) } } } catch (_: Exception) { emptyList() }
+                val rows = try { android.database.DatabaseUtils.longForQuery(db, "SELECT count(*) FROM " + q(n), null) } catch (_: Exception) { -1L }
+                add(n + (if (k == "view") "（视图）" else "") + "：" + (if (rows >= 0) "$rows 行；" else "") + cols.joinToString("、")) } }); put("hint", "entry 写表名看内容") }
+            val n = names.firstOrNull { it.first.equals(table, true) }?.first ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这张表：$table。有：" + names.take(40).joinToString("、") { it.first })
+            db.rawQuery("SELECT * FROM " + q(n) + " LIMIT 51 OFFSET " + from, null).use { c -> val out = StringBuilder(c.columnNames.joinToString("\t")); var k = 0
+                while (k < 50 && out.length < 20_000 && c.moveToNext()) { out.append('\n').append((0 until c.columnCount).joinToString("\t") { i -> if (c.getType(i) == android.database.Cursor.FIELD_TYPE_BLOB) "（${c.getBlob(i)?.size ?: 0} 字节）" else c.getString(i)?.replace('\n', ' ')?.replace('\t', ' ')?.take(300) ?: "" }); k++ }
+                return buildJsonObject { put("kind", "sqlite_table"); put("table", n); put("offset", from); put("text", out.toString()); if (c.moveToNext()) put("next_offset", from + k) } }
+        } } catch (e: android.database.sqlite.SQLiteException) { throw ToolException(ErrorCodes.EXECUTION_FAILED, "数据库打不开（可能加密或损坏）") } finally { t.delete(); File(t.path + "-journal").delete() }
+    }
+
+    /** 音频、视频：系统认得就给时长、尺寸、标题。不是就返回空。 */
+    private fun media(f: File): JsonObject? = try { android.media.MediaMetadataRetriever().let { m -> try { m.setDataSource(f.path)
+        fun k(n: Int) = m.extractMetadata(n)?.takeIf { it.isNotBlank() }
+        val ms = k(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        if (ms == null) null else buildJsonObject { val video = k(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != null; base(f, if (video) "video" else "audio"); put("mime", k(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty()); put("seconds", ms / 1000.0)
+            if (video) { put("width", k(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).orEmpty()); put("height", k(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).orEmpty()); put("rotation", k(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) ?: "0"); put("has_audio", k(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) != null) }
+            k(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE)?.let { put("bitrate", it) }; for ((n, t) in listOf(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE to "title", android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST to "artist", android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM to "album", android.media.MediaMetadataRetriever.METADATA_KEY_DATE to "date")) k(n)?.let { put(t, it) } } } finally { m.release() } } } catch (_: Exception) { null }
 
     private fun isText(head: ByteArray): Boolean = head.isNotEmpty() && head.none { it.toInt() == 0 }
 
@@ -141,7 +197,7 @@ class FileInspectTool(private val context: Context) : Tool {
             else -> ""
         }
         return buildJsonObject {
-            base(f, if (hint.startsWith("这是 PDF")) "pdf" else "binary")
+            base(f, if (hint.startsWith("这是 PDF")) "pdf" else "binary"); put("format", Packs.name(head).ifEmpty { "认不出" }); put("bytes_hint", "按字节看：bytes 写「开始,长度」，如 0,256")
             put("magic_hex", magic)
             put("strings", buildJsonArray { for (s in strings) add(s) })
             if (hint.isNotEmpty()) put("hint", hint)
@@ -226,35 +282,6 @@ class FileInspectTool(private val context: Context) : Tool {
             put("services", pi.services?.size ?: 0)
             put("receivers", pi.receivers?.size ?: 0)
         }
-    }
-
-    private fun readZipEntry(f: File, entry: String): JsonObject {
-        ZipFile(f).use { zip ->
-            val e = zip.getEntry(entry) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "压缩包里没有这个文件：" + entry.take(80))
-            if (e.isDirectory) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "这是压缩包里的文件夹")
-            val bytes = zip.getInputStream(e).use { readUpTo(it, 12_000) }
-            val text = isText(bytes)
-            return buildJsonObject {
-                put("kind", "zip_entry")
-                put("entry", entry)
-                put("bytes", e.size)
-                if (text) {
-                    put("head", DocText.decode(bytes).take(6000))
-                    put("truncated", e.size > bytes.size)
-                } else {
-                    put("binary", true)
-                    put("magic_hex", bytes.take(16).joinToString(" ") { String.format("%02x", it) })
-                    put("hint", "这是二进制文件，没法直接当文字看")
-                }
-            }
-        }
-    }
-
-    private fun readUpTo(ins: InputStream, max: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        val buf = ByteArray(4096)
-        while (out.size() < max) { val n = ins.read(buf); if (n < 0) break; out.write(buf, 0, n) }
-        return out.toByteArray().let { if (it.size > max) it.copyOf(max) else it }
     }
 
     // ---------- gguf ----------

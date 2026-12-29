@@ -53,6 +53,7 @@
 | files.undo_last | 撤回上次改文件 | 否 | 否 | 是 |  |
 | ws.import/export/zip | 工作区导入导出 | 是(导入) | 是(导出) | 是 |  |
 | doc.read | 读文档 | 是 | 否 | 否 |  |
+| device.apk_asset | 看、取已安装应用安装包里的资源文件（assets、res/raw） | 是(应用自带文件) | 否 | 是(工作区) | 受应用名单限制 |
 | web.search/fetch | 联网查 | 否 | 间接(查询词) | 否 |  |
 | web.download | 下载文件 | 否 | 否 | 是(写文件) |  |
 | web.call | 调用任意 HTTP | 否 | 是 | 间接 | 高风险外传 |

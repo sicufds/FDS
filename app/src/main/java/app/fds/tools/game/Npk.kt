@@ -1,5 +1,6 @@
 package app.fds.tools.game
 
+import app.fds.tools.files.Src
 import java.io.Closeable
 import java.io.File
 import java.io.RandomAccessFile
@@ -16,7 +17,7 @@ import java.util.zip.Inflater
  * 依次是：名字指纹、位置、存储大小、原始大小、存储校验、原始校验、压缩方式、加密方式。
  * 加密的内容只认出来、原样保留，不解密。
  */
-internal class Npk private constructor(val file: File, private val f: RandomAccessFile, val count: Int, val fields: IntArray, val indexAt: Long, val width: Int,
+internal class Npk private constructor(private val f: Src, val count: Int, val fields: IntArray, val indexAt: Long, val width: Int,
                                        val entries: List<Entry>, private val tail: ByteArray) : Closeable {
     class Entry(val id: Int, val sign: Long, val offset: Long, val stored: Long, val size: Long, val storedSum: Int, val rawSum: Int, val zip: Int, val lock: Int, val name: String?) {
         /** 处理不了的原因；空 = 能读。 */
@@ -31,7 +32,10 @@ internal class Npk private constructor(val file: File, private val f: RandomAcce
         val key get() = name ?: java.lang.Long.toHexString(sign).padStart(8, '0')
     }
 
-    override fun close() = f.close()
+    val length get() = f.length()
+    /** 从压缩包里解出来的临时文件，关掉时删。 */
+    var temp: File? = null
+    override fun close() { f.close(); temp?.delete() }
 
     @Synchronized private fun read(at: Long, n: Int): ByteArray = ByteArray(n).also { f.seek(at); f.readFully(it) }
 
@@ -155,14 +159,15 @@ internal class Npk private constructor(val file: File, private val f: RandomAcce
                 starts("NXPK") -> null
                 starts("EXPK") -> "这是 EXPK 资源包：整个目录都加密了，不支持，也不解密。"
                 starts("NeoplePack_Bill") -> "这是 NeoplePack 资源包（也叫 .npk，但是另一种格式，里面是 IMG 图集），暂时不支持。"
-                starts("PK") -> "这是普通的 zip 压缩包，用 ws.zip 看和解压。"
+                starts("PK") -> "这是普通的 zip 压缩包，不是资源包。用 file.inspect 看，资源包在里面就写 inner。"
                 starts("UnityFS") -> "这是 Unity 资源包，不支持。"
                 else -> "开头不是 NXPK（是 " + head.take(4).joinToString(" ") { "%02X".format(it) } + "），认不出这个资源包。可能是整包加密，或者不是资源包。"
             }
         }
 
-        fun open(file: File): Npk {
-            val f = RandomAccessFile(file, "r")
+        /** base、size：资源包在文件里的哪一段，不写就是整个文件。 */
+        fun open(file: File, base: Long = 0, size: Long = -1): Npk {
+            val f = Src(file, base, size)
             try {
                 val total = f.length(); val h = ByteArray(minOf(24L, total).toInt()); f.readFully(h)
                 refuse(h)?.let { throw Unsupported(it) }
@@ -184,7 +189,7 @@ internal class Npk private constructor(val file: File, private val f: RandomAcce
                 }
                 // 目录在前、数据在后的包：目录后面那一段是资源，不是附加信息
                 val last = list.none { it.stored > 0 && it.offset >= at }
-                return Npk(file, f, count, fields, at, width, list, if (last) tail else ByteArray(0))
+                return Npk(f, count, fields, at, width, list, if (last) tail else ByteArray(0))
             } catch (e: Throwable) { f.close(); throw e }
         }
 

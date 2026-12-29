@@ -56,10 +56,10 @@ internal class ApkResourcesTool(context: Context) : Tool {
     private fun missing(): Nothing = throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "找不到当前用户可见的原版应用或公开安装资源。")
     private fun changed(): Nothing = throw ToolException(ErrorCodes.EXECUTION_FAILED, "安装包版本或分包已变化，请从主包第一页重新查询。")
 
-    private data class Snapshot(val revision: String, val paths: List<String>)
+    internal data class Snapshot(val revision: String, val paths: List<String>)
 
     @Suppress("DEPRECATION")
-    private fun snapshot(pkg: String): Snapshot {
+    internal fun snapshot(pkg: String): Snapshot {
         if (!allowed(pkg)) deny()
         if (AppLaunch.inventory(ctx, includeClones = false, pkg = pkg, allowed = ::allowed)
                 .none { it.pkg == pkg && !it.twin }) missing()

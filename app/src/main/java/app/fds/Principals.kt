@@ -167,7 +167,7 @@ object Principals {
     // Only these app-facing adapters have a worker-local source/target check.
     internal val appScopedTools = setOf("screen.read", "screen.elements", "screen.scroll", "screen.back",
         "notifications.read", "screen.tap", "screen.type_text", "device.open_app", "device.open_link",
-        "device.list_apps", "device.apk_resources", "app.find")
+        "device.list_apps", "device.apk_resources", "device.apk_asset", "app.find")
 
     // Known opaque routes are not a grant. New members of device-facing families
     // must be reviewed before restricted roles can run them.

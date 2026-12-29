@@ -179,6 +179,14 @@ class FdsCommandTest {
         assertEquals(mapOf(b to "x.txt"), app.fds.tools.files.sameContent(dir.listFiles()!!.toList())); assertTrue(app.fds.tools.files.sameContent(listOf(a, b, d), cap = 5).isEmpty())
     }
 
+    @Test fun anyFileCanBeRead() {
+        val seen = ArrayList<Pair<String, JsonObject>>(); val c = FdsCommand({ t, a -> seen.add(t to a); true to """{"text":"内容"}""" }); fun last(k: String) = seen.last().second[k]?.jsonPrimitive?.content
+        for (x in listOf("a.npk", "a.7z", "a.tgz", "a.db")) { assertEquals(x, "内容", c.run("fds file cat /sdcard/$x").second); assertEquals(x, "file.inspect", seen.last().first) }
+        c.run("fds file cat /sdcard/a.npk --entry 12"); assertEquals("12", last("entry")); c.run("fds file cat /sdcard/怪文件 --bytes 0,64"); assertEquals("file.inspect" to "0,64", seen.last().first to last("bytes"))
+        c.run("fds file cat 安装包:com.a.b/assets/res.npk --entry ui/a.ktx"); assertEquals("device.apk_asset", seen.last().first); assertEquals(listOf("com.a.b", "assets/res.npk", "ui/a.ktx"), listOf("package", "path", "entry").map { last(it) })
+        c.run("fds file cat 安装包:com.a.b --find npk"); assertEquals("device.apk_resources" to "npk", seen.last().first to last("query"))
+    }
+
     @Test fun readingPicksTheRightToolForTheFormat() {
         val seen = ArrayList<Pair<String, JsonObject>>()
         val c = FdsCommand({ t, a -> seen.add(t to a); true to if (t == "doc.read") (if (a["query"] == null) """{"kind":"pdf","total_chars":3,"info":"第 7 到 9 页，共 20 页；接着读用 sheet=10","offset":0,"text":"正文"}""" else """{"snippets":["@3: 金额 12"]}""") else """{"path":"x"}""" })

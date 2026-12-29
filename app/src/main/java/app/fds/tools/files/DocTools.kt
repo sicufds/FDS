@@ -31,6 +31,7 @@ private fun docNum(a: JsonObject, k: String): Int? = (a[k] as? JsonPrimitive)?.i
  * 省 token 的用法：长文件先用 query 搜关键词只拿相关片段，或者用 offset 分段读，别一次读完。
  */
 class DocReadTool(private val context: Context) : Tool {
+    private val OFFICE = setOf("docx", "pptx", "xlsx", "pdf", "doc", "xls", "ppt")
     override val descriptor = ToolDescriptor(
         id = "doc.read", version = 1, name = "读文档",
         description = "读文档文字：docx、xlsx（一行一行，格子用制表符隔开）、pptx（按页）、txt/md/csv/json/html 等。" +
@@ -67,8 +68,10 @@ class DocReadTool(private val context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val f = FsGuard.resolveRead(context, docArg(arguments, "path"))
         if (!f.isFile) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "文件不存在")
-        if (f.length() > 60_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件太大（超过 60MB），不读")
         val ext = f.extension.lowercase()
+        // 不是文档也不是文字：按内容认格式，给出能看的部分，不直接说读不了
+        if (ext !in OFFICE) { val head = Src(f).use { it.part(0, 4096) }; if (f.length() > 60_000_000 || head.any { it.toInt() == 0 } || Packs.kind(head) != null) return FileInspectTool(context).look(f, buildJsonObject { docArg(arguments, "query")?.let { put("query", it) }; docNum(arguments, "offset")?.let { put("offset", it) } }) }
+        if (f.length() > 60_000_000) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件太大（超过 60MB），不读")
         var kind = ext
         var extra: String? = null
         val text: String = when (ext) {
@@ -102,7 +105,6 @@ class DocReadTool(private val context: Context) : Tool {
             else -> {
                 kind = "text"
                 val bytes = f.inputStream().use { it.readNBytes0(3_000_000) }
-                if (bytes.take(512).count { it.toInt() == 0 } > 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这不是文字文件")
                 DocText.decode(bytes)
             }
         }

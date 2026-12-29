@@ -89,8 +89,8 @@ android {
         // 最低版本暂定 Android 10（API 29），Phase 0 兼容性测试后再最终确定
         minSdk = 30
         targetSdk = 35
-        versionCode = 607
-        versionName = "1.9.342"
+        versionCode = 608
+        versionName = "1.9.343"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Phones are 64-bit ARM; leaving out the other CPU types keeps the text-recognition library from bloating the APK.
         ndk {
@@ -187,6 +187,9 @@ dependencies {
     // Runs a GGUF model the user imports, on the phone (chat only).
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // 读 7z、tar、bz2、xz（Apache-2.0；xz 是公有领域）。用不到的部分打包时会删掉
+    implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("org.tukaani:xz:1.10")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
 

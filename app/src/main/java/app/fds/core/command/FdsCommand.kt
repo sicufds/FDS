@@ -274,8 +274,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
                 val l = r.arr("results").mapNotNull { it as? JsonObject }
                 if (json) table(l) { o("name" to it.str("path").substringAfterLast('/'), "path" to "$ROOT/" + it.str("path").trimStart('/'), "dir" to (it.str("dir") == "true"), "bytes" to it.str("bytes").toLongOrNull()) }
                 else if (l.isEmpty()) "$d/ 里没有名字含「${a.text(1).trim('*')}」的文件。" else "找到 ${r.str("count")} 个：" + l.joinToString("") { "\n$ROOT/" + it.str("path").trimStart('/') + if (it.str("dir") == "true") "/" else "  " + size(it.str("bytes").toLongOrNull() ?: 0) } + r.str("note").let { if (it.isEmpty()) "" else "\n$it" } } } }
-            "file cat" -> { val f = p(0); val from = int("offset"); val page = int("page"); { at(f) { when (f.substringAfterLast('/').substringAfterLast('.', "").lowercase()) {
-                    in PACKED -> call("file.inspect", o("path" to real(f)))
+            "file cat" -> { val app = installed(a.text(0)); val f = if (app == null) p(0) else a.text(0); val from = int("offset"); val page = int("page"); { at(f) { if (app != null) { if (app.second.isEmpty()) call("device.apk_resources", o("package" to app.first, "query" to a.opts["find"], "offset" to from)) else call("device.apk_asset", o("package" to app.first, "path" to app.second, "entry" to a.opts["entry"], "query" to a.opts["find"], "offset" to from)) } else if (a.opts["entry"] != null || a.opts["bytes"] != null) call("file.inspect", o("path" to real(f), "entry" to a.opts["entry"], "bytes" to a.opts["bytes"], "query" to a.opts["find"], "offset" to from)) else when (f.substringAfterLast('/').substringAfterLast('.', "").lowercase()) {
+                    in PACKED -> call("file.inspect", o("path" to real(f), "query" to a.opts["find"], "offset" to from))
                     in IMAGES -> if (local) call("doc.read", o("path" to real(f))) else call("image.view", o("path" to real(f)))
                     else -> call("doc.read", o("path" to real(f), "offset" to from, "query" to a.opts["find"], "sheet" to page, "limit" to if (a.opts["find"] == null) 8000 else null)) } }.let { r ->
                 if (r["snippets"] != null) return@let r.arr("snippets").joinToString("\n") { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }.ifEmpty { "$f 里没有「${a.opts["find"]}」。" }
@@ -383,7 +383,7 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
         private val MISSING = listOf("不存在", "找不到", "not_found")
         private val NOUNS = mapOf("files" to "file", "fs" to "file", "apps" to "app", "screens" to "screen", "ui" to "screen", "文件" to "file", "应用" to "app", "屏幕" to "screen", "system" to "sys", "shell" to "sys", "adb" to "sys", "系统" to "sys", "网页" to "web", "浏览器" to "browser", "http" to "web", "url" to "web", "撤回" to "undo", "error" to "status", "errors" to "status", "diag" to "status", "health" to "status", "状态" to "status")
         /** 要用 file.inspect 读的格式。 */
-        private val PACKED = setOf("zip", "apk", "jar", "aar", "rwmod", "gguf", "7z")
+        private val PACKED = setOf("zip", "apk", "jar", "aar", "rwmod", "gguf", "7z", "npk", "ktx", "ktx2", "dds", "tar", "tgz", "gz", "bz2", "xz", "rar", "zst", "fdsmod", "ipa", "xapk", "apks", "db", "sqlite", "mp3", "mp4", "m4a", "wav", "flac", "ogg", "mkv", "webm", "mov")
         /** 系统设置里能一步打开的页面，中文名也认。 */
         private val PAGES = linkedMapOf("wifi" to "wifi", "蓝牙" to "bluetooth", "显示" to "display", "声音" to "sound", "电池" to "battery", "应用" to "apps", "存储" to "storage", "定位" to "location",
             "飞行模式" to "airplane", "日期" to "date", "无障碍" to "accessibility", "开发者选项" to "developer", "关于手机" to "about", "设置" to "main", "wlan" to "wifi")
@@ -397,8 +397,8 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
         val VERBS = listOf(
             Verb("file", "ls", "[文件夹]", "列出文件夹里的内容，不写就是 /sdcard；内容完全相同的文件会标出来。", 0, 1, "fds file ls /sdcard/Download", setOf("list", "dir", "ll"), harmless = "lahA1", reads = true, flags = JSON),
             Verb("file", "find", "<文件夹> <名字>", "在文件夹和下级文件夹里按名字找。", 2, 2, "fds file find /sdcard 发票", setOf("search"), reads = true, flags = JSON),
-            Verb("file", "cat", "<文件>", "读文件，文字、Word、Excel、PDF、PPT、图片都能读。", 1, 1, "fds file cat /sdcard/Download/a.txt", setOf("read", "view", "show", "less", "head"),
-                mapOf("offset" to "从第几个字开始读", "find" to "只看含这个词的部分", "page" to "PDF 从第几页开始，Excel 看第几张表"), reads = true, flags = JSON),
+            Verb("file", "cat", "<文件>", "读文件，什么格式都行：文字、Word、Excel、PDF、PPT、图片；压缩包（zip、7z、tar、gz、xz）、.npk 资源包、数据库列出里面有什么；音频视频、贴图给参数。已安装应用自带的资源写 安装包:包名/assets/…，只写 安装包:包名 就列出有什么。", 1, 1, "fds file cat /sdcard/Download/a.txt", setOf("read", "view", "show", "less", "head"),
+                mapOf("offset" to "从第几个字开始读，列表从第几项开始", "find" to "只看含这个词的部分，压缩包按文件名找", "page" to "PDF 从第几页开始，Excel 看第几张表", "entry" to "压缩包、资源包里的哪一个，或数据库的哪张表", "bytes" to "按字节看，写 开始,长度，如 0,256"), reads = true, flags = JSON),
             Verb("file", "hash", "<文件…>", "算 SHA-256，看几个文件内容是不是完全相同。同一个文件夹里重复的，ls 会直接标出来。", 1, 100, "fds file hash /sdcard/Download/*.apk", setOf("sha256", "sha256sum", "md5", "md5sum", "cmp", "diff"), reads = true),
             Verb("file", "write", "<文件> <内容>", "写文件，同名会覆盖（旧内容自动备份，可撤回）。多行内容用 <<'EOF'。", 2, 2, "fds file write /sdcard/Download/a.txt <<'EOF'\n第一行\n第二行\nEOF", setOf("save", "create"), body = true),
             Verb("file", "replace", "<文件> <原文> <新文>", "把文件里的文字换掉。原文要一字不差；出现不止一次时，加 --all 全部换掉，或多写几个字只对上一处。", 3, 3, "fds file replace /sdcard/Download/a.txt \"周三下午\" \"周四下午\"", setOf("edit", "sub"), flags = mapOf("all" to "每一处都换")),
@@ -491,6 +491,10 @@ class FdsCommand(private val port: Port, private val budgetMs: Long = BUDGET_MS,
         }
 
         /** 统一成 /sdcard/…。认得常见写法；不在手机存储里的、带 .. 的直接说明，不去猜。 */
+        /** 安装包:包名/assets/x → 包名、里面的路径；不是这种写法就是空。 */
+        fun installed(raw: String): Pair<String, String>? = listOf("安装包:", "安装包：", "apk:").firstOrNull { raw.trimStart().startsWith(it) }
+            ?.let { raw.trimStart().removePrefix(it).trim('/') }?.let { it.substringBefore('/') to it.substringAfter('/', "") }
+
         fun path(raw: String): String {
             var s = raw.trim().replace('\\', '/')
             for (pre in listOf("手机:", "手机：", "phone:", "file://")) if (s.startsWith(pre)) { s = s.removePrefix(pre); break }

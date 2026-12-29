@@ -18,7 +18,7 @@ object ToolGroups {
         Group("game", "游戏资源包和贴图（NPK、KTX）", emptySet(), listOf("archive.", "texture."),
             listOf("npk", "nxpk", "ktx", "dds", "贴图", "纹理", "资源包", "astc", "etc2", "mipmap", "游戏资源", "解包", "拆包", "封包", "模组")),
         // 操作屏幕是技能包：说到“打开/点/某个应用”才带上，平时不占 AI 的注意力
-        Group("screen", "操作手机屏幕和别的应用", setOf("device.open_app", "plan.run", "fds.open", "device.list_apps", "device.apk_resources", "device.open_url", "device.open_link", "device.open_settings", "device.open_app_info", "code.phone", "playbook"), listOf("screen.", "notifications.", "clipboard."),
+        Group("screen", "操作手机屏幕和别的应用", setOf("device.open_app", "plan.run", "fds.open", "device.list_apps", "device.apk_resources", "device.apk_asset", "device.open_url", "device.open_link", "device.open_settings", "device.open_app_info", "code.phone", "playbook"), listOf("screen.", "notifications.", "clipboard."),
             listOf("打开", "点", "屏幕", "应用", "app", "apk", "安装包", "拆包", "微信", "淘宝", "支付宝", "浏览器", "计算器", "通知", "剪贴板", "复制", "粘贴", "帮我在", "登录", "搜索框", "界面", "滑", "输入")),
         Group("browser", "内置电脑版浏览器（打开网页、点、填，用用户登录过的账号）", emptySet(), listOf("browser."),
             listOf("网页", "网站", "网址", "浏览器", "电脑版", "后台", "登录", "http", "x.com", "推特", "twitter", "b站", "哔哩", "bilibili", "微博", "知乎", "github", "邮箱", "表单")),

@@ -45,10 +45,30 @@ class GameFilesTest {
         assertNull(Npk.open(pack(some)).use { it.entries[0].name })
     }
 
+    /** 安装包里没压缩的资源包：不解出来，直接在里面读；换个位置结果也一样。 */
+    @Test fun readsAPackInsideAnApk() {
+        val pack = pack(some, names = true); val raw = pack.readBytes(); val apk = tmp()
+        java.util.zip.ZipOutputStream(apk.outputStream()).use { z -> z.setComment("说明"); fun put(n: String, b: ByteArray, stored: Boolean) { val e = java.util.zip.ZipEntry(n); if (stored) { e.method = java.util.zip.ZipEntry.STORED; e.size = b.size.toLong(); e.crc = crc(b).toLong() and 0xFFFFFFFFL }; z.putNextEntry(e); z.write(b); z.closeEntry() }
+            put("classes.dex", noise(3000), false); put("assets/res.npk", raw, true); put("assets/small.npk", raw, false); put("assets/res.npk.txt", text, true) }
+        val at = app.fds.tools.files.ZipSlice.find(apk, "assets/res.npk")!!; assertTrue(at.stored); assertEquals(raw.size.toLong(), at.size); assertFalse(app.fds.tools.files.ZipSlice.find(apk, "assets/small.npk")!!.stored); assertNull(app.fds.tools.files.ZipSlice.find(apk, "assets/none"))
+        Npk.open(apk, at.offset, at.size).use { p -> assertEquals(raw.size.toLong(), p.length); for (i in 0..3) assertArrayEquals(some[i].data, p.data(p.entries[i]))
+            fun s(k: String, a: Map<String, String>) = Pack.inspect(p, kotlinx.serialization.json.JsonObject(a.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }))[k].toString()
+            assertEquals("5", s("matched", emptyMap())); assertEquals("1", s("matched", mapOf("query" to "icon_3"))); assertEquals("5", s("matched", mapOf("format" to "ktx")))
+            // 看一个的内容：编号、文件名都行；文字给原文并能接着读，别的给字节
+            for (one in listOf("1", "ui/icon_1.ktx", "icon_1.ktx", "UI\\icon_1.ktx")) assertTrue(one, "resource resource" in s("text", mapOf("entry" to one))); assertEquals("4500", s("total_chars", mapOf("entry" to "1"))); assertTrue("00000000" in s("hex", mapOf("entry" to "2")))
+            assertThrows(Broken::class.java) { s("text", mapOf("entry" to "没有")) }; assertThrows(Unsupported::class.java) { s("text", mapOf("entry" to "4")) } }
+        assertThrows(Broken::class.java) { Npk.open(apk, at.offset, apk.length()) }; assertThrows(Broken::class.java) { app.fds.tools.files.ZipSlice.find(tmp().also { it.writeBytes(noise(500)) }, "a") }
+    }
+
+    @Test fun assetsOfAnAppAreJudgedByTheApp() {
+        assertEquals(setOf(Cls.C1, Cls.D1), ToolEffects.of("device.apk_asset") { "" }!!.classes); assertNull(app.fds.relay.Remember.key("device.apk_asset"))
+        for (ok in listOf("assets/a.npk", "res/raw/x", "assets/a/b c.ktx")) assertTrue(ok, app.fds.tools.device.ApkAssetTool.open(ok)); for (no in listOf("classes.dex", "assets/../classes.dex", "assets/", "/assets/a", "assets//a", "AndroidManifest.xml", "res/layout/a.xml", "")) assertFalse(no, app.fds.tools.device.ApkAssetTool.open(no))
+    }
+
     @Test fun saysWhatItIsWhenItCannotRead() {
         fun why(b: ByteArray): String = try { Npk.open(tmp().also { it.writeBytes(b) }).close(); "" } catch (e: Unsupported) { e.message!! } catch (e: Broken) { e.message!! }
         assertTrue("EXPK" in why("EXPK".toByteArray() + ByteArray(60))); assertTrue("NeoplePack" in why("NeoplePack_Bill\u0000".toByteArray() + ByteArray(60)))
-        assertTrue("ws.zip" in why("PK\u0003\u0004".toByteArray() + ByteArray(60))); assertTrue("认不出" in why(noise(64))); assertTrue("太短" in why("NXPK".toByteArray()))
+        assertTrue("file.inspect" in why("PK\u0003\u0004".toByteArray() + ByteArray(60))); assertTrue("认不出" in why(noise(64))); assertTrue("太短" in why("NXPK".toByteArray()))
         val good = pack(some).readBytes(); assertTrue("没下载完" in why(good.copyOf(good.size / 2)))
         // 目录被加密：数字全部对不上
         val at = ByteBuffer.wrap(good).order(ByteOrder.LITTLE_ENDIAN).getInt(20); assertTrue("可能加密" in why(good.copyOf().also { for (i in at until it.size) it[i] = (it[i].toInt() xor 0x5A).toByte() }))

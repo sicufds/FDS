@@ -79,62 +79,23 @@ internal object Game {
 }
 
 class ArchiveInspectTool(private val context: Context) : Tool {
-    override val descriptor = with(Game) { tool("archive.inspect", "看游戏资源包", "看 NXPK / .npk 游戏资源包里有什么：每个资源的编号、格式、尺寸、压缩方式、原始大小、能不能读。只读。" +
-        "path 写工作区路径 files/…，或手机路径 Download/…。format 只看一种格式（如 ktx），query 按文件名找，offset/limit 翻页（一次最多 200 条）。加密的内容只标出来，不解密。",
-        RiskLevel.LOW, true, listOf("path")) { str("path"); str("format", 20); str("query", 100); int("offset"); int("limit") } }
+    override val descriptor = with(Game) { tool("archive.inspect", "看游戏资源包", "看 NXPK / .npk 游戏资源包里有什么：每个资源的编号、文件名、格式、尺寸、压缩方式、原始大小、能不能读。只读。" +
+        "path 写工作区路径 files/…，或手机路径 Download/…；资源包在 zip、apk 文件里时，inner 写它在里面的位置。format 只看一种格式（如 ktx），query 按文件名找，offset/limit 翻页（一次最多 200 条）。" +
+        "entry 写编号或文件名，直接看那一个的内容。已安装的游戏用 device.apk_asset。加密的内容只标出来，不解密。",
+        RiskLevel.LOW, true, listOf("path")) { str("path"); str("inner"); str("entry"); str("format", 20); str("query", 100); int("offset"); int("limit") } }
     override fun describeAction(arguments: JsonObject) = "看资源包 " + Game.s(arguments, "path")
-    override fun execute(arguments: JsonObject): JsonObject = Game.answer {
-        val a = arguments; val only = Game.s(a, "format").lowercase().trimStart('.'); val q = Game.s(a, "query").lowercase(); val from = Game.n(a, "offset", 0).coerceAtLeast(0); val max = Game.n(a, "limit", 50).coerceIn(1, 200)
-        Npk.open(Game.source(context, Game.s(a, "path"))).use { p ->
-            val kinds = HashMap<String, Int>(); val zips = HashMap<String, Int>(); val bad = HashMap<String, Int>(); val rows = ArrayList<JsonObject>(); var hit = 0; var raw = 0L
-            fun HashMap<String, Int>.more(k: String) = merge(k, 1, Int::plus)
-            for (e in p.entries) {
-                if (e.id % 256 == 0) Game.stopped()
-                val (kind, note) = if (e.problem != null) "?" to "" else Tex.sniff(p.head(e)); raw += e.size
-                kinds.more(if (e.size == 0L) "空" else kind); zips.more(e.zipName); e.problem?.let { bad.more(it) }
-                if (only.isNotEmpty() && kind != only || q.isNotEmpty() && !e.key.lowercase().contains(q)) continue
-                if (hit++ in from until from + max) rows.add(buildJsonObject {
-                    put("id", e.id); put("name", e.key); put("format", kind); if (note.isNotEmpty()) put("detail", note); put("compression", e.zipName); put("stored", e.stored); put("size", e.size)
-                    put("supported", e.problem == null); e.problem?.let { put("reason", it) } })
-            }
-            fun top(m: Map<String, Int>) = buildJsonObject { m.entries.sortedByDescending { it.value }.take(30).forEach { put(it.key, it.value) } }
-            buildJsonObject {
-                put("supported", true); put("type", "NXPK"); put("count", p.count); put("file_bytes", p.file.length()); put("raw_bytes", raw); put("has_names", p.entries.firstOrNull()?.name != null); put("mode_fields", p.fields.joinToString(","))
-                put("formats", top(kinds)); put("compressions", top(zips)); if (bad.isNotEmpty()) put("unsupported", top(bad))
-                val (z, r) = p.sums(); put("checksum", "存储：${z?.label ?: "认不出"}；原始：${r?.label ?: "认不出"}")
-                put("matched", hit); put("entries", JsonArray(rows)); if (hit > from + rows.size) put("next_offset", from + rows.size)
-            }
-        }
-    }
+    override fun execute(arguments: JsonObject): JsonObject = Game.answer { Pack.open(context, Game.source(context, Game.s(arguments, "path")), Game.s(arguments, "inner")).use { Pack.inspect(it, arguments) } }
 }
 
 class ArchiveExtractTool(private val context: Context) : Tool {
-    override val descriptor = with(Game) { tool("archive.extract", "导出游戏资源", "把 NXPK / .npk 资源包里的资源原样导出到工作区（KTX、PNG、DDS 等二进制内容一个字节不变）。用 ids 指定编号（来自 archive.inspect），或用 format 导出一种格式，一次最多 500 个，多的用 offset 接着导。" +
-        "png=true 时，能解码的贴图旁边再放一张 PNG。out 是工作区文件夹，不写就放 files/unpacked/包名/。导不出来的会逐个写明原因。",
-        RiskLevel.LOW, false, listOf("path")) { str("path"); ids("ids"); str("format", 20); int("offset"); bool("png"); str("out") } }
-    override fun describeAction(arguments: JsonObject) = "把 " + Game.s(arguments, "path") + " 里的" + (Game.s(arguments, "format").ifEmpty { null }?.let { " $it " } ?: "") + "资源导出到工作区，不改原包"
+    override val descriptor = with(Game) { tool("archive.extract", "导出包里的文件", "把 NXPK / .npk 资源包，或 zip、7z、tar、gz、bz2、xz 压缩包里的文件原样取到工作区，内容一个字节不变。" +
+        "资源包用 ids 指定编号（来自 archive.inspect）、format 取一种格式、query 按文件名取，一次最多 500 个，多的用 offset 接着来；资源包在 zip、apk 文件里时，inner 写它在里面的位置。普通压缩包用 query（全部取出写 *）或 format。" +
+        "png=true 时，能解码的贴图旁边再放一张 PNG。out 是工作区文件夹，不写就放 files/unpacked/ 或 files/unz/ 下。取不出来的会逐个写明原因。",
+        RiskLevel.LOW, false, listOf("path")) { str("path"); str("inner"); ids("ids"); str("format", 20); str("query", 100); int("offset"); bool("png"); str("out") } }
+    override fun describeAction(arguments: JsonObject) = "把 " + Game.s(arguments, "path") + " 里的" + (Game.s(arguments, "format").ifEmpty { null }?.let { " $it " } ?: "") + "文件取到工作区，不改原包"
     override fun execute(arguments: JsonObject): JsonObject = Game.answer {
-        val a = arguments; val ids = Game.ids(a); val only = Game.s(a, "format").lowercase().trimStart('.'); if (ids.isEmpty() && only.isEmpty()) Game.bad("写 ids（要导出的编号）或 format（如 ktx）")
-        val src = Game.source(context, Game.s(a, "path")); val to = Game.s(a, "out").trimEnd('/').ifEmpty { "files/unpacked/" + Game.folder(src.nameWithoutExtension) }; val dir = Game.workspace(context, to, "out")
-        if (dir.isFile) Game.bad("out 要写文件夹")
-        Npk.open(src).use { p ->
-            val all = if (ids.isNotEmpty()) ids.distinct().map { p.entries.getOrNull(it) ?: Game.bad("包里没有第 $it 个资源（共 ${p.count} 个，从 0 开始）") }
-                else p.entries.filter { if (it.id % 256 == 0) Game.stopped(); it.problem == null && Tex.sniff(p.head(it)).first == only }
-            val from = Game.n(a, "offset", 0).coerceAtLeast(0); val pick = all.drop(from).take(500); Game.room(context, pick.sumOf { it.size }); dir.mkdirs()
-            val done = ArrayList<JsonObject>(); val failed = ArrayList<JsonObject>(); val png = Game.yes(a, "png")
-            for (e in pick) { Game.stopped()
-                try {
-                    val d = p.data(e); val kind = Tex.sniff(d).first.let { if (it == "?") "bin" else it }
-                    // 包里的文件名只取最后一段，前面加编号：不会写到别的文件夹，也不会重名
-                    val base = "%06d_".format(java.util.Locale.US, e.id) + Game.folder(e.key.substringAfterLast('/')); val name = if (base.endsWith(".$kind", true)) base else "$base.$kind"
-                    val f = File(dir, name); Game.save(f, d); var shown = ""
-                    if (png && kind in setOf("ktx", "dds")) shown = try { val g = File(dir, name.substringBeforeLast('.') + ".png"); Game.save(g, Png.write(Tex.parse(d).pixels())); CodeWorkspace.rel(context, g) } catch (x: Unsupported) { "转不了：" + x.message } catch (x: Broken) { "转不了：" + x.message }
-                    done.add(buildJsonObject { put("id", e.id); put("path", CodeWorkspace.rel(context, f)); put("bytes", d.size); if (shown.isNotEmpty()) put("png", shown) })
-                } catch (x: Unsupported) { failed.add(buildJsonObject { put("id", e.id); put("reason", x.message) }) } catch (x: Broken) { failed.add(buildJsonObject { put("id", e.id); put("reason", x.message) }) }
-            }
-            buildJsonObject { put("dir", to); put("extracted", done.size); put("files", JsonArray(done.take(100))); if (done.size > 100) put("note", "只列了前 100 个，其余也在 dir 里，文件名开头就是编号")
-                if (failed.isNotEmpty()) put("failed", JsonArray(failed.take(100))); if (all.size > from + pick.size) put("next_offset", from + pick.size) }
-        }
+        val src = Game.source(context, Game.s(arguments, "path")); val inner = Game.s(arguments, "inner"); val kind = if (inner.isEmpty()) app.fds.tools.files.Packs.kind(app.fds.tools.files.Src(src).use { it.part(0, 512) }) else null
+        if (kind != null) Pack.unpack(context, src, kind, arguments) else Pack.open(context, src, inner).use { Pack.extract(context, it, arguments, inner.substringAfterLast('/').ifEmpty { src.name }.substringBeforeLast('.')) }
     }
 }
 

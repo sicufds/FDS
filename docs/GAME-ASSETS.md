@@ -21,6 +21,14 @@ await fds.tool("texture.convert", { path: "files/skin/new.png", like: "files/ski
 await fds.tool("archive.rebuild", { path: pack, replace: [{ id: 12, file: "files/skin/new.ktx" }], out: "files/skin/res_new.npk" })
 ```
 
+## 看单个资源、包在别的文件里（1.9.343）
+
+- `archive.inspect` 加 `entry`（编号或文件名）：直接看一个资源的内容。文字分页给原文，贴图给参数，别的给开头的字节。
+- `inner`：资源包在 zip、apk 里时写它的路径。没压缩存放的直接在原处读；压缩过的先解到临时文件，最多 512 MB。
+- 已安装应用自带的资源包用 `device.apk_asset`：`{package, path: "assets/res.npk", entry | query | format | ids, save, out}`。只读 `assets/`、`res/raw/`，取出只能进工作区。命令写法 `fds file cat 安装包:包名/assets/res.npk --entry 12`。
+- 普通压缩包（zip、7z、tar、gz、bz2、xz）也能用 `file.inspect` 看、`archive.extract` 取到工作区：最多 2000 个文件、共 500 MB，路径想跑出目标文件夹的不解。
+- 做不到：RAR、加密压缩包、整包加密的资源包。`Android/data` 里别的应用的文件仍然不能读。
+
 ## 权限
 
 - `path` 可以是工作区（`files/…`、`repos/…`）或手机文件；`out` 只有 `archive.rebuild` 能写到手机，而且不能已经存在；`like`、`replace` 里的文件只能在工作区。
