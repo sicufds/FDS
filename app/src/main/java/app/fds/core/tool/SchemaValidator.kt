@@ -12,7 +12,7 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * A deliberately small JSON-schema subset. Supported keywords:
- * "properties" (type: string | integer | number | boolean | array of string or object, maxLength, minLength, maxItems),
+ * "properties" (type: string | integer | number | boolean | array of string, integer or object, maxLength, minLength, maxItems),
  * "required", and "additionalProperties" (default: false).
  * Anything it does not understand is rejected (fail closed).
  * Error messages name fields but never echo argument values.
@@ -88,6 +88,14 @@ object SchemaValidator {
                             }
                             checkValue("$name[$i].$k", ps, v, errors)
                         }
+                    }
+                    return
+                }
+                if (itemType == "integer" && itemSpec != null) {
+                    for ((i, item) in arr.withIndex()) {
+                        val before = errors.size
+                        checkValue("$name[$i]", itemSpec, item, errors)
+                        if (errors.size != before) return
                     }
                     return
                 }
