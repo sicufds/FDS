@@ -31,9 +31,14 @@ internal object DataFiles {
     fun candidates(name: String): List<String> {
         val n = name.trim().replace('\\', '/').trimStart('/')
         if (n.isEmpty()) return emptyList()
-        val base = n.substringAfterLast('/')
-        return listOf(n, "files/$n", "files/out/$n", "files/$base", "files/out/$base").distinct()
+        // 写了文件夹就只认这个位置：以前会退回去按文件名找，可能拿到另一个文件夹里的同名旧稿
+        return listOf(n, "files/$n", "files/out/$n").distinct()
     }
+
+    /** 几个来源会写到同一个位置的，按目标分组列出来。手机存储不分大小写，A.pdf 和 a.pdf 是同一个。 */
+    fun clashes(targets: List<Pair<String, String>>): Map<String, List<String>> =
+        targets.groupBy({ it.second.lowercase() }, { it }).values.filter { l -> l.map { it.first }.distinct().size > 1 }
+            .associate { l -> l.first().second to l.map { it.first }.distinct() }
 
     /** to 写成文件夹（以 / 结尾）时，补上原文件名。 */
     /** 1.8.20：to 写成文件夹时补上原文件名：以 / 结尾、是已有文件夹、或最后一段没有扩展名而源文件有，都当文件夹。 */
@@ -127,14 +132,32 @@ class WsExportTool(private val context: Context) : Tool {
         return (list + listOfNotNull(one.takeIf { it.isNotEmpty() })).distinct().take(20)
     }
 
-    private fun findSrc(name: String): java.io.File? = DataFiles.candidates(name).firstNotNullOfOrNull { c ->
-        try { CodeWorkspace.resolve(context, c).takeIf { it.isFile } } catch (e: Exception) { null }
+    private fun findSrc(name: String): java.io.File? {
+        val hits = DataFiles.candidates(name).mapNotNull { c ->
+            try { CodeWorkspace.resolve(context, c).takeIf { it.isFile } } catch (e: Exception) { null }
+        }.distinctBy { it.path }
+        // 只写了文件名，而几个地方都有：不替用户猜是哪一份
+        if (hits.size > 1 && !name.trim().trimStart('/').contains('/')) throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
+            "有多个同名文件：" + hits.joinToString("、") { CodeWorkspace.rel(context, it) } + "。请写明完整路径")
+        return hits.firstOrNull()
+    }
+
+    private fun shownSrc(name: String): String = try {
+        findSrc(name)?.let { CodeWorkspace.rel(context, it) + "（" + fbSize(it.length()) + "）" } ?: "$name（未找到）"
+    } catch (e: ToolException) { "$name（有多个同名文件，不会保存）" }
+
+    /** 没找到时，告诉 AI 同名文件在哪里，由它写明路径再来。 */
+    private fun missing(name: String): String {
+        val base = name.trim().replace('\\', '/').substringAfterLast('/')
+        val same = try { DataFiles.dir(context).walkTopDown().filter { it.isFile && it.name == base }.take(5).map { CodeWorkspace.rel(context, it) }.toList() } catch (e: Exception) { emptyList() }
+        return "工作区中未找到（已尝试 " + DataFiles.candidates(name).joinToString("、") + "）。" +
+            (if (same.isEmpty()) "" else "其他位置有同名文件：" + same.joinToString("、") + "，如需要请写明该路径。") + "用 code.ls 看 data_files 中的准确路径"
     }
 
     override fun describeAction(arguments: JsonObject): String {
         val to = fbArg(arguments, "to") ?: ""
         val ns = names(arguments)
-        val lines = ns.joinToString("\n") { n -> "· " + n.substringAfterLast('/') + (findSrc(n)?.let { "（" + fbSize(it.length()) + "）" } ?: "（未找到）") }
+        val lines = ns.joinToString("\n") { n -> "· " + shownSrc(n) }
         return "把 " + ns.size + " 个做好的文件保存到手机的 " + to + "（同名旧文件先备份）：\n" + lines
     }
 
@@ -145,9 +168,15 @@ class WsExportTool(private val context: Context) : Tool {
         if (to0.isBlank()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "to 要写手机上的文件夹，如 Download/我的模组/")
         val to = if (ns.size > 1 && !to0.endsWith("/")) "$to0/" else to0
         val toIsDir = try { FsGuard.resolve(context, to).isDirectory } catch (e: Exception) { false }
+        // 写之前先看目标有没有撞在一起：以前后一个会盖掉前一个，还报两个都成功
+        val plan = ns.mapNotNull { n -> (try { findSrc(n) } catch (e: ToolException) { null })?.let { n to it } }.distinctBy { it.second.path }
+        val clash = DataFiles.clashes(plan.map { (_, f) -> CodeWorkspace.rel(context, f) to DataFiles.destName(to, f.name, toIsDir) })
+        if (clash.isNotEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "未保存任何文件：" +
+            clash.entries.joinToString("；") { it.value.joinToString("、") + " 都会存为 " + it.key } + "。请分次保存，在 to 中写明不同的文件夹或文件名")
+        val again = ns.filter { n -> plan.none { it.first == n } && (try { findSrc(n) } catch (e: ToolException) { null }) != null }.toSet()
         val results = ArrayList<JsonObject>()
         val batch = app.fds.UndoLog.PhoneBatch(context, "ws.export")
-        for (name in ns) {
+        for (name in ns - again) {
             results.add(try {
                 exportOne(name, to, toIsDir, batch)
             } catch (e: ToolException) {
@@ -168,7 +197,7 @@ class WsExportTool(private val context: Context) : Tool {
 
     private fun exportOne(name: String, to: String, toIsDir: Boolean, batch: app.fds.UndoLog.PhoneBatch): JsonObject {
         val src = findSrc(name) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND,
-            "工作区中未找到（已尝试 " + DataFiles.candidates(name).joinToString("、") + "）。用 code.ls 看 data_files 中的准确路径")
+            missing(name))
         if (src.length() > DataFiles.MAX_FILE) throw ToolException(ErrorCodes.EXECUTION_FAILED, "文件超过 300MB")
         val rel = DataFiles.destName(to, src.name, toIsDir)
         val dest = FsGuard.resolve(context, rel)

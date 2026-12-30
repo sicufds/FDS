@@ -140,12 +140,13 @@ object PhoneDirect {
     }
 
     /** 只能提交已展示的同一 Plan，拒绝或过期后重新预览。 */
-    fun requestCommit(ctx: Context, plan: Plan, onResult: (String) -> Unit) {
+    fun requestCommit(ctx: Context, plan: Plan, onResult: (saved: Boolean, message: String) -> Unit) {
         check(plan.used.compareAndSet(false, true)) { "请重新预览" }
         val title = if (plan.tx.restore) "撤回手机文件覆盖" else "覆盖手机原文件"
         val body = description(plan)
         val app = ctx.applicationContext
-        SensitiveConfirm.request(SensitivePolicy.OPTIONAL, ctx, title, body, { commit(app, plan) }, onResult)
+        val saved = java.util.concurrent.atomic.AtomicBoolean(false)
+        SensitiveConfirm.request(SensitivePolicy.OPTIONAL, ctx, title, body, { commit(app, plan).also { saved.set(true) } }) { onResult(saved.get(), it) }
     }
 
     /** 「撤回改动」用：换回改之前的内容。文件在那之后又变过就不动。 */

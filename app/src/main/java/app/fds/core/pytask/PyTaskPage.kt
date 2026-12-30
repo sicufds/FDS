@@ -116,18 +116,21 @@ private fun EditPage(d: PyDraft, onBack: () -> Unit, onStart: (String) -> Unit) 
             val dir = File(Workspaces.rootFor(c, Workspaces.MAIN), "files/python/输入").apply { mkdirs() }; var f = File(dir, name); var n = 2; while (f.exists()) f = File(dir, (n++).toString() + "_" + name); val part = File(dir, "." + f.name + ".part")
             try { c.contentResolver.openInputStream(uri)!!.use { i -> part.outputStream().use { i.copyTo(it, 1 shl 16) } }; check(part.renameTo(f)) } finally { part.delete() }
             var k = inputs.size + 1; while (inputs.any { it.first == "input$k" }) k++; withContext(Dispatchers.Main) { inputs.add("input$k" to "files/python/输入/" + f.name) }; "" } catch (e: Exception) { "文件未导入：" + (e.message ?: "无法读取").take(100) } }; busy = false } } }
-    SkinPage("新建任务", onBack, bottom = { SkinButton(if (busy) "请稍候" else "运行", Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank()) { busy = true; msg = ""
+    SkinPage("新建任务", onBack, bottom = { SkinButton(if (busy) "请稍候" else "运行", Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank() && code.length <= PyTasks.CODE_MAX) { busy = true; msg = ""
         scope.launch { val r = withContext(Dispatchers.IO) { try { Workspaces.withAgent(Workspaces.MAIN) { PyTasks.start(c, PyTasks.Spec(ME, title, "", code, inputs.toList(), outputs.split('\n', '，', ',').map { it.trim() }.filter { it.isNotEmpty() }, minutes * 60_000L, PyTasks.QUOTA_MAX)).first.id to "" } } catch (e: Exception) { null to (e.message ?: "任务未能提交") } }
             busy = false; if (r.first != null) onStart(r.first!!) else msg = r.second } } }) {
         if (msg.isNotEmpty()) Text(msg, Modifier.padding(top = 4.dp, bottom = 12.dp), style = Type.body)
         OutlinedTextField(title, { title = it.replace("\n", "").take(60) }, Modifier.fillMaxWidth(), label = { Text("名称（可不填）") }, singleLine = true)
         SkinSection("代码") {
-            BasicTextField(code, { if (it.length <= PyTasks.CODE_MAX) code = it }, Modifier.fillMaxWidth().clip(Round.small).background(Color(s.card)).border(1.dp, Color(s.line), Round.small).padding(14.dp).heightIn(min = 240.dp).horizontalScroll(rememberScrollState()),
+            // 超长也照样放进来、不让运行：以前悄悄不收，运行的还是旧代码
+            if (code.length > PyTasks.CODE_MAX) Text("代码共 ${code.length} 字，超过 ${PyTasks.CODE_MAX} 字的上限，无法运行。请删减后再运行。", Modifier.padding(bottom = 8.dp), style = Type.body, color = Color(s.blocked))
+            else if (code.length > PyTasks.CODE_MAX * 9 / 10) Text("${code.length} / ${PyTasks.CODE_MAX} 字", Modifier.padding(bottom = 8.dp), style = Type.body, color = Color(s.muted))
+            BasicTextField(code, { code = it }, Modifier.fillMaxWidth().clip(Round.small).background(Color(s.card)).border(1.dp, Color(s.line), Round.small).padding(14.dp).heightIn(min = 240.dp).horizontalScroll(rememberScrollState()),
                 textStyle = MONO.copy(color = Color(s.ink)), cursorBrush = SolidColor(Color(s.primary)), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
         }
         SkinSection("可读取的文件", "代码中使用 fds.open_input('名称') 读取，仅能读取此处列出的文件。") { SkinCard {
             inputs.toList().forEachIndexed { n, (a, p) -> SkinItem(a, p.substringAfterLast('/'), "移除", n == 0) { inputs.remove(a to p) } }
-            SkinLink("添加文件", "文件将复制到工作区", first = inputs.isEmpty()) { if (!busy && inputs.size < PyTasks.INPUTS_MAX) pick.launch(arrayOf("*/*")) }
+            SkinLink("添加文件", if (inputs.size >= PyTasks.INPUTS_MAX) "已达 ${PyTasks.INPUTS_MAX} 个上限，请先移除一个" else "文件将复制到工作区", first = inputs.isEmpty()) { if (!busy && inputs.size < PyTasks.INPUTS_MAX) pick.launch(arrayOf("*/*")) }
         } }
         SkinSection("要生成的文件") { OutlinedTextField(outputs, { outputs = it.take(2000) }, Modifier.fillMaxWidth(), label = { Text("文件名，每行一个（不生成文件则留空）") }) }
         SkinSection("最长运行时间") { app.fds.SkinChips(listOf(2 to "2 分钟", 10 to "10 分钟", 30 to "30 分钟"), minutes) { minutes = it } }

@@ -42,6 +42,8 @@ class PlanRunner(
      */
     class Fail(val step: String, val expected: String, val why: String, val kind: String = "not_found", val far: Boolean = false) : Exception(why)
 
+    private val WAIT_KEYS = setOf("do", "text", "appears", "gone", "timeout", "optional", "retry", "id", "note", "why")
+
     val vars = LinkedHashMap<String, String>(initVars)
     private var count = 0
     private val notes = ArrayList<String>()
@@ -146,9 +148,14 @@ class PlanRunner(
                 if (!screenText().contains(until)) throw Fail(id, "滚动后看到「$until」", "滚了 $max 次尚未看到")
             }
             "wait" -> {
+                // 提示里写的是 wait{text}：和 appears 一个意思。认不出的条件要报错，不能当成「画面不动就行」
+                val appears = str(s, "appears").ifEmpty { str(s, "text") }; val gone = str(s, "gone")
+                val odd = s.keys - WAIT_KEYS
+                if (appears.isEmpty() && gone.isEmpty() && (odd.isNotEmpty() || listOf("appears", "text", "gone").any { it in s }))
+                    throw Fail(id, "wait 写 text（等它出现）或 gone（等它消失），以及 timeout", "等待条件无法识别：" + (odd.ifEmpty { listOf("内容为空") }).joinToString("、"), "wrong")
                 val args = buildJsonObject {
-                    str(s, "appears").takeIf { it.isNotEmpty() }?.let { put("appears", fill(it)) }
-                    str(s, "gone").takeIf { it.isNotEmpty() }?.let { put("gone", fill(it)) }
+                    if (appears.isNotEmpty()) put("appears", fill(appears))
+                    if (gone.isNotEmpty()) put("gone", fill(gone))
                     put("timeout", ((s["timeout"] as? JsonPrimitive)?.intOrNull ?: 10).coerceIn(3, 60))
                 }
                 val out = need("screen.wait_for", args, id, "等屏幕变化")

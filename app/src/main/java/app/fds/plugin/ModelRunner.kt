@@ -49,7 +49,7 @@ internal class ModelRunner(private val c: Context) {
     private val busy = java.util.concurrent.atomic.AtomicInteger(); @Volatile private var training = false
 
     private fun <T> call(code: Int, write: (Parcel) -> Unit, read: (Parcel) -> T): T {
-        val b = bind(); val data = Parcel.obtain(); val back = Parcel.obtain(); busy.incrementAndGet()
+        running.add(this); val b = bind(); val data = Parcel.obtain(); val back = Parcel.obtain(); busy.incrementAndGet()
         try {
             write(data)
             try { b.transact(code, data, back, 0) } catch (_: RemoteException) { door = null; throw Gone() }
@@ -94,9 +94,17 @@ internal class ModelRunner(private val c: Context) {
         override fun take() = call(ModelWire.TAKE, { }) { r -> training = false; gymUser.compareAndSet(this@ModelRunner, null); val n = r.readInt(); SharedMemory.CREATOR.createFromParcel(r).use { m -> val from = m.mapReadOnly(); try { ByteArray(n).also { from.get(it) } } finally { SharedMemory.unmap(from) } } }
     }
 
-    /** 从别的线程叫停正在算的那一次。算不停的，断开之后那边的进程会整个结束。 */
+    private val using get() = busy.get() > 0 || training
+
+    /**
+     * 从别的线程叫停正在算的那一次。算不停的，断开之后那边的进程会整个结束。
+     * 模块的 STOP 不分是谁的，算的练的一起停。别的插件也在用时不能发：自己在练的改为提前收尾，自己在算的那一次由它算完，结果不要。
+     */
     fun stop() {
-        if (busy.get() > 0 || training) door?.let { b -> val d = Parcel.obtain(); val r = Parcel.obtain(); try { b.transact(ModelWire.STOP, d, r, 0) } catch (_: Exception) { } finally { d.recycle(); r.recycle() } }
+        val shared = running.any { it !== this && it.using }
+        val code = if (!using) null else if (!shared) ModelWire.STOP else if (training) ModelWire.FINISH else null
+        if (code != null) door?.let { b -> val d = Parcel.obtain(); val r = Parcel.obtain(); try { b.transact(code, d, r, 0) } catch (_: Exception) { } finally { d.recycle(); r.recycle() } }
+        running.remove(this)
         training = false; gymUser.compareAndSet(this, null)
         link?.let { try { c.unbindService(it) } catch (_: Exception) { } }; link = null; door = null
     }
@@ -107,6 +115,8 @@ internal class ModelRunner(private val c: Context) {
 
     companion object {
         /** 模块一次只练一个。 */
+        /** 正连着模块的插件。 */
+        private val running = java.util.concurrent.ConcurrentHashMap.newKeySet<ModelRunner>()
         private val gymUser = java.util.concurrent.atomic.AtomicReference<ModelRunner?>()
         /** 界面靠这几个字认出「要先下载模块」，给出下载的入口。 */
         const val NAME = "模型运行模块"

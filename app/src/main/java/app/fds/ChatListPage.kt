@@ -560,7 +560,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
                 dismissButton = { TextButton(onClick = { sheet = "" }) { Text("取消") } })
         }
         "delete" -> AlertDialog(onDismissRequest = { sheet = "" }, title = { Text("删除「" + name + "」？") },
-            text = { Text("聊天记录和人设将一并删除。") },
+            text = { Text("聊天记录和人设将一并删除。" + remember { Groups.dropNote(Groups.all(c), id) { Characters.nameOf(c, it) } }) },
             confirmButton = { TextButton(onClick = {
                 sheet = ""
                 if (Characters.delete(c, prefs, id)) { AgentAvatars.clear(c, id); onDone() } else msg = "当前使用的智能体无法删除，请先切换至其他智能体"

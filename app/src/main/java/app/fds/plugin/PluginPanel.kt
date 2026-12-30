@@ -93,11 +93,15 @@ internal class PluginPanel {
     /** 按钮的按下和松开。手滑出去、按钮没了、浮窗收起来，也都算松开：按下之后一定有一次松开。 */
     @Suppress("ClickableViewAccessibility")
     private fun feel(v: View, i: Item) {
+        var finger = 0; val slop = android.view.ViewConfiguration.get(v.context).scaledTouchSlop
         var on = false; fun up() { if (on) { on = false; tell?.invoke(i.id, JsonPrimitive("up")) } }
         v.setOnTouchListener { _, e -> when (e.actionMasked) {
             // 按住时手会轻微移动，别让外面的滚动和拖动把它抢走
-            android.view.MotionEvent.ACTION_DOWN -> if (i.press && !i.off) { on = true; v.parent?.requestDisallowInterceptTouchEvent(true); tell?.invoke(i.id, JsonPrimitive("down")) }
+            android.view.MotionEvent.ACTION_DOWN -> if (i.press && !i.off) { on = true; finger = e.getPointerId(0); v.parent?.requestDisallowInterceptTouchEvent(true); tell?.invoke(i.id, JsonPrimitive("down")) }
             android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> up()
+            // 按下的那根手指滑出按钮就算松开，不等它抬起；滑回来也不重新按下
+            android.view.MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(e.actionIndex) == finger) up()
+            android.view.MotionEvent.ACTION_MOVE -> if (on) { val k = e.findPointerIndex(finger); if (k < 0 || outside(e.getX(k), e.getY(k), v.width, v.height, slop)) up() }
         }; false }
         v.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener { override fun onViewAttachedToWindow(x: View) {}; override fun onViewDetachedFromWindow(x: View) = up() })
     }
@@ -138,3 +142,6 @@ internal class PluginPanel {
             list.forEachIndexed { n, i -> addView(draw(i), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (n > 0) topMargin = dp(8) }) } }
     }
 }
+
+/** 手指离开按钮的范围了没有。留一点余地，边上轻微晃动不算。 */
+internal fun outside(x: Float, y: Float, w: Int, h: Int, slop: Int) = x < -slop || y < -slop || x > w + slop || y > h + slop

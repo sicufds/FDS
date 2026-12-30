@@ -111,15 +111,20 @@ if(!still&&(x<0||y<0||x>=w.innerWidth||y>=w.innerHeight)){w.scrollBy({left:x<0||
 const o={};const hit=e.getRootNode().elementFromPoint(x,y);if(hit&&hit!==e)o.under=label(hit).slice(0,40)||up(hit).toLowerCase();return JSON.stringify(point(o,x,y,w))};
 P.type=(i,text,more)=>{const e=P.els[i-1];if(!e||!e.isConnected)return JSON.stringify({gone:true});const o=what(e);
 if(o.secret)return JSON.stringify({secret:true});
-if(o.kind==='下拉'){const c=[...e.options].find(x=>one(x.text)===one(text))||[...e.options].find(x=>one(x.text).includes(one(text)));if(!c)return JSON.stringify({none:true});e.value=c.value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:true,now:one(c.text)})}
+if(o.kind==='下拉'){const c=[...e.options].find(x=>one(x.text)===one(text))||[...e.options].find(x=>one(x.text).includes(one(text)));if(!c)return JSON.stringify({none:true});
+if(e.multiple)for(const x of e.options)x.selected=x===c;else e.selectedIndex=c.index;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));
+const got=[...e.selectedOptions];return JSON.stringify({ok:got.length===1&&(got[0]===c||!c.isConnected&&one(got[0].text)===one(c.text)),now:got.map(x=>one(x.text)).join('、')})}
 if(o.kind!=='输入框')return JSON.stringify({wrong:o.kind});
 const d=e.ownerDocument;e.focus();
 if('value'in e){try{e.setSelectionRange(more?e.value.length:0,e.value.length)}catch(x){if(!more)e.select()}}
 else{const s=d.getSelection(),r=d.createRange();r.selectNodeContents(e);if(more)r.collapse(false);s.removeAllRanges();s.addRange(r)}
-const want='value'in e?(more?e.value+text:text):null;
+const want='value'in e?(more?e.value+text:text):null,had='value'in e?null:one(e.innerText).length;
 let ok=false;try{ok=text===''?d.execCommand('delete'):d.execCommand('insertText',false,text)}catch(x){}
 if(want!==null&&e.value!==want&&!(e.value&&ok)){const p=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value');p&&p.set?p.set.call(e,want):e.value=want;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}
-const now='value'in e?e.value:e.innerText;return JSON.stringify({ok:text===''?!one(now):one(now).includes(one(text)),now:one(now).slice(0,120)})};
+const now='value'in e?e.value:e.innerText;return JSON.stringify(want!==null?{ok:same(now,want),now:one(now).slice(0,120),...room(e)}:{ok:text===''?!one(now):one(now).includes(one(text))&&(!more||!one(text)||one(now).length>had),now:one(now).slice(0,120)})};
+// 网页里留下的是不是想要的内容。网页自己加的空格、括号、中间的横杠、千分位（电话、卡号、金额的排版）和换行写法不同不算差别；小数点和负号算
+const same=(now,want)=>now===want||(s=>s(now)===s(want))(x=>x.toLowerCase().replace(/[\s()/]|(?<=\w)-(?=\w)|(?<=\d),(?=\d{3}(?!\d))/g,''))&&/[^\s()/]/.test(want);
+const room=e=>e.maxLength>0?{max:e.maxLength}:{};
 // 光标在哪：一层层往里找；停在别的网站的框上就说是哪个框
 const aim=()=>{let e=document.activeElement;for(let i=0;e&&i<20;i++){if(e.shadowRoot&&e.shadowRoot.activeElement){e=e.shadowRoot.activeElement;continue}
 if(up(e)==='IFRAME'){let d=null;try{d=e.contentDocument}catch(x){}if(!d)return{frame:box(e)};e=d.activeElement;continue}break}return{e}};
@@ -131,10 +136,11 @@ P.box=()=>{const{e,frame}=aim();if(frame)return JSON.stringify({frame});if(!e||u
 if(secret(e))return JSON.stringify({id:mark(e),secret:true});return JSON.stringify(e.value.length>5000?{rich:true}:{id:mark(e),text:e.value})};
 // 用户在下面的框里打的字。id 对得上（字是从这个框拿下去改的）或者是密码：整个换掉；不然插到光标那里
 P.fill=(t,id)=>{const{e,frame}=aim();if(frame)return JSON.stringify({frame});if(!e||!('value'in e||e.isContentEditable))return JSON.stringify({none:true});const d=e.ownerDocument;
-if(!plain1(e)||!(secret(e)||id&&mark(e)===id))return JSON.stringify({ok:d.execCommand('insertText',false,t)});
+const short=want=>JSON.stringify(same(e.value,want)?{ok:true}:{ok:false,cut:true,...room(e),...(secret(e)?{}:{now:one(e.value).slice(0,120)})});
+if(!plain1(e)||!(secret(e)||id&&mark(e)===id)){const at=plain1(e)&&e.selectionStart!==null?e.value.slice(0,e.selectionStart)+t+e.value.slice(e.selectionEnd):null;const ok=d.execCommand('insertText',false,t);return ok&&at!==null?short(at):JSON.stringify({ok})}
 if(e.value!==t){try{e.select()}catch(x){}if(t)d.execCommand('insertText',false,t);else d.execCommand('delete');
 if(e.value!==t&&(!e.value||!t)){const p=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value');p&&p.set?p.set.call(e,t):e.value=t;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}}
-return JSON.stringify({ok:true})};
+return short(t)};
 P.scroll=d=>{const c=document.scrollingElement||document.documentElement;const f=e=>e&&e.scrollHeight>e.clientHeight+40&&/(auto|scroll)/.test(getComputedStyle(e).overflowY);
 let t=c.scrollHeight>innerHeight+40?c:null;if(!t){let e=document.elementFromPoint(innerWidth/2,innerHeight/2);while(e&&!f(e))e=e.parentElement;t=e||c}
 const a=t.scrollTop;t.scrollBy({top:d*(t===c?innerHeight:t.clientHeight)*0.85,behavior:'instant'});return JSON.stringify({moved:Math.abs(t.scrollTop-a)>2,end:t.scrollTop+(t===c?innerHeight:t.clientHeight)>=t.scrollHeight-4})};
@@ -162,13 +168,15 @@ P.piece=(k,size)=>{if(!made||!made.b)return JSON.stringify({gone:true});if(!part
 return JSON.stringify(part.bad?{gone:true}:part.v===null?{wait:true}:{v:part.v})};
 P.hook=(d=document)=>{if(!hooked.has(d)){hooked.add(d);if(d.defaultView)keepFiles(d.defaultView);for(const k of['mousedown','click'])d.addEventListener(k,e=>{if(own(e.composedPath?e.composedPath()[0]:e.target))e.preventDefault()},true)}
 for(const f of d.querySelectorAll('iframe')){let c=null;try{c=f.contentDocument}catch(x){}if(c)P.hook(c)}};
+// 选择框一次最多列出这么多项。没列出来的保持原样，不能因为用户没看到就清掉
+const LIST=500;
 P.pick=(x,y)=>{const v=window.visualViewport,s=(v?v.scale:1)*devicePixelRatio;let cx=x/s+(v?v.offsetLeft:0),cy=y/s+(v?v.offsetTop:0),e=document.elementFromPoint(cx,cy);
 for(let i=0;e&&i<20;i++){if(e.shadowRoot){const q=e.shadowRoot.elementFromPoint(cx,cy);if(!q||q===e)break;e=q}else if(up(e)==='IFRAME'){let d=null;try{d=e.contentDocument}catch(x){}const r=e.getBoundingClientRect();cx-=r.left+e.clientLeft;cy-=r.top+e.clientTop;if(!d)return JSON.stringify({frame:box(e),x:cx*devicePixelRatio,y:cy*devicePixelRatio});e=d.elementFromPoint(cx,cy)}else break}
 e=own(e);if(!e||e.disabled||e.readOnly)return JSON.stringify({none:true});P.sel=e;
-if(up(e)==='SELECT')return JSON.stringify({label:label(e).slice(0,60),many:e.multiple,list:[...e.options].slice(0,500).map(o=>({t:one(o.text).slice(0,120)||'（空）',on:o.selected,off:o.disabled||!!(o.parentElement&&o.parentElement.disabled)}))});
+if(up(e)==='SELECT')return JSON.stringify({label:label(e).slice(0,60),many:e.multiple,all:e.options.length,list:[...e.options].slice(0,LIST).map(o=>({t:one(o.text).slice(0,120)||'（空）',on:o.selected,off:o.disabled||!!(o.parentElement&&o.parentElement.disabled)}))});
 return JSON.stringify({label:label(e).slice(0,60),when:e.type,now:e.value})};
 P.put=v=>{const e=P.sel;P.sel=null;if(!e||!e.isConnected)return JSON.stringify({gone:true});
-if(up(e)==='SELECT')[...e.options].forEach((o,i)=>{o.selected=v.includes(i)});
+if(up(e)==='SELECT')[...e.options].forEach((o,i)=>{if(i<LIST||!e.multiple&&v.length)o.selected=v.includes(i)});
 else Object.getOwnPropertyDescriptor(e.ownerDocument.defaultView.HTMLInputElement.prototype,'value').set.call(e,v);
 e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:true,now:one(e.value)})};
 Object.defineProperty(window,'__fdsp',{value:P,configurable:true});P.hook();

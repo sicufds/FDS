@@ -197,7 +197,7 @@ class PluginFloatService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "插件浮窗", NotificationManager.IMPORTANCE_LOW))
         val off = PendingIntent.getService(this, 2, Intent(this, PluginFloatService::class.java).setAction(CLOSE), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("插件浮窗已打开").setContentText("点击圆钮展开，拖至屏幕底部关闭").setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "关闭浮窗", off).build()).build()
+            .addAction(Notification.Action.Builder(null, "停止全部插件并关闭", off).build()).build()
         if (android.os.Build.VERSION.SDK_INT >= 34) startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(NOTE, n)
     }
 
@@ -336,7 +336,7 @@ internal object PluginFloat {
             background = GradientDrawable().apply { setColor(s.card); cornerRadius = 16 * d; setStroke(dp(1), s.outline) } }
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
         head.addView(text(if (st.list != null) "选择插件" else st.title ?: "暂无插件", 17f, s.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, lp(0, weight = 1f))
-        head.addView(act("收起", a::fold)); head.addView(act("关闭", a::close)); box.addView(head, lp())
+        head.addView(act("收起", a::fold)); val on = st.others.size + if (st.running) 1 else 0; head.addView(act(if (on > 1) "全部停止并关闭" else if (on == 1) "停止并关闭" else "关闭", a::close)); box.addView(head, lp())
         val body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         if (st.list != null) {
             for ((id, name) in st.list) body.addView(text(name, 15f, s.ink).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = dp(48); setOnClickListener { a.pick(id) } }, lp())

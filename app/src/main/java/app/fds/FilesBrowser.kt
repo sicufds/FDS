@@ -5,7 +5,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -90,6 +92,9 @@ fun FilesBrowser() {
     var menu by remember { mutableStateOf<File?>(null) }
     val picked = remember { mutableStateListOf<File>() }
     var askBatch by remember { mutableStateOf(false) }
+    val shown = 300
+    // 换了筛选或排序，之前选的可能已经不在眼前：清掉，免得一起删
+    LaunchedEffect(q, sort) { picked.clear() }
     val items = remember(dir, sort, q, tick) { FileBrowse.list(dir, root, sort, q) }
     // 空间概况：只报数，不设上限
     val usage = remember(tick) {
@@ -121,13 +126,13 @@ fun FilesBrowser() {
     if (picked.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 8.dp)) {
         Text("已选择 " + picked.size + " 项", modifier = Modifier.weight(1f))
-        TextButton(onClick = { picked.clear(); picked.addAll(items.map { it.file }) }) { Text("全选") }
+        TextButton(onClick = { picked.clear(); picked.addAll(items.take(shown).map { it.file }) }) { Text(if (items.size > shown) "全选已显示项" else "全选") }
         TextButton(onClick = { askBatch = true }) { Text("删除", color = MaterialTheme.colorScheme.error) }
         TextButton(onClick = { picked.clear() }) { Text("取消") }
     }
     if (items.isEmpty()) Text(if (q.isBlank()) "暂无文件。" else "未找到匹配的文件。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
     val df = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
-    for (e in items.take(300)) {
+    for (e in items.take(shown)) {
         val sel = e.file in picked
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else androidx.compose.ui.graphics.Color.Transparent)
@@ -152,7 +157,7 @@ fun FilesBrowser() {
             if (picked.isNotEmpty()) Checkbox(sel, { on -> if (on) picked.add(e.file) else picked.remove(e.file) })
         }
     }
-    if (items.size > 300) Text("仅显示前 300 项，其余请搜索。", style = MaterialTheme.typography.bodySmall)
+    if (items.size > shown) Text("仅显示前 $shown 项，其余请搜索。", style = MaterialTheme.typography.bodySmall)
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     Text("点击文件查看操作，长按可多选。已删除的文件可在「设置 → 文件与备份 → 回收站」中恢复。", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 6.dp))
@@ -174,7 +179,10 @@ fun FilesBrowser() {
             dismissButton = { if (confirm) TextButton(onClick = { confirm = false }) { Text("取消") } })
     }
     if (askBatch) AlertDialog(onDismissRequest = { askBatch = false }, title = { Text("删除选中的 " + picked.size + " 项？") },
-        text = { Text("文件将移至 FDS 回收站，不会立即清除。文件夹及其内容将一并移动。") },
+        text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            Text("文件将移至 FDS 回收站，不会立即清除。文件夹及其内容将一并移动。")
+            Text(picked.joinToString("\n") { it.path.removePrefix(root.path).trim('/') + if (it.isDirectory) "/" else "" }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+        } },
         confirmButton = { TextButton(onClick = {
             val res = picked.toList().map { recycleOwnFile(c, it) }
             val bad = res.count { it.startsWith("删除失败") }

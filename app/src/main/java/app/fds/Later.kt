@@ -41,8 +41,9 @@ object Later {
     private const val KEY_DAY = "later_day"
     private const val KEY_COUNT = "later_count"
 
-    class Item(val id: Int, val at: Long, val note: String, val goal: String, val tries: Int = 0,
-        /** 定下它的那个任务来自手机外面。旧数据没写的按来自外面算。 */ val far: Boolean = true)
+    data class Item(val id: Int, val at: Long, val note: String, val goal: String, val tries: Int = 0,
+        /** 定下它的那个任务来自手机外面。旧数据没写的按来自外面算。 */ val far: Boolean = true,
+        /** 约下它的智能体，到点仍由它接着做。旧数据没有，用当时的。 */ val role: String = "")
 
     // ---------- 纯逻辑，方便测试 ----------
 
@@ -70,7 +71,7 @@ object Later {
             "\n先看看现在的情况（比如 screen.read、读文件），再接着把事做完；做完简单告诉用户结果。"
 
     fun encode(items: List<Item>): String = buildJsonArray {
-        for (i in items) add(buildJsonObject { put("id", i.id); put("at", i.at); put("note", i.note); put("goal", i.goal); put("tries", i.tries); put("far", i.far) })
+        for (i in items) add(buildJsonObject { put("id", i.id); put("at", i.at); put("note", i.note); put("goal", i.goal); put("tries", i.tries); put("far", i.far); put("role", i.role) })
     }.toString()
 
     fun parse(s: String?): List<Item> = try {
@@ -78,7 +79,7 @@ object Later {
             val o = e as? JsonObject ?: return@mapNotNull null
             fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull ?: ""
             Item((o["id"] as? JsonPrimitive)?.intOrNull ?: 0, (o["at"] as? JsonPrimitive)?.longOrNull ?: 0L, str("note"), str("goal"),
-                (o["tries"] as? JsonPrimitive)?.intOrNull ?: 0, str("far") != "false")
+                (o["tries"] as? JsonPrimitive)?.intOrNull ?: 0, str("far") != "false", str("role"))
         }
     } catch (e: Exception) { emptyList() }
 
@@ -97,26 +98,28 @@ object Later {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    private fun arm(c: Context, item: Item) {
-        val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        try { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.at, pending(c, item.id)) } catch (e: Exception) { }
-    }
+    /** 系统收下了闹钟返回 true。 */
+    private fun arm(c: Context, item: Item): Boolean = try {
+        (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.at, pending(c, item.id)); true
+    } catch (e: Exception) { false }
 
     /** 开机、更新、FDS 重新打开后重新定好闹钟：被强行停止时，系统会把闹钟一起删掉。已经过点的一分钟后补上。 */
     fun rearm(c: Context) {
         val soon = System.currentTimeMillis() + 60_000L
-        for (i in list(c)) arm(c, if (i.at >= soon) i else Item(i.id, soon, i.note, i.goal, i.tries, i.far))
+        // 补上的也不在夜里回来
+        for (i in list(c)) { val n = if (i.at >= soon) i else i.copy(at = awake(soon)); if (n != i) put(c, i.id, n); arm(c, n) }
     }
 
     @Synchronized
-    fun schedule(c: Context, minutes: Int, note: String, goal: String, far: Boolean): Item {
+    fun schedule(c: Context, minutes: Int, note: String, goal: String, far: Boolean, role: String = ""): Item {
         val items = list(c)
         refuse(items.size, usedToday(c), minutes)?.let { throw ToolException(ErrorCodes.INVALID_ARGUMENTS, it) }
         val id = ((items.maxOfOrNull { it.id } ?: 0) + 1) % 10_000
-        val item = Item(id, awake(System.currentTimeMillis() + minutes * 60_000L), note.take(300), goal.take(1500), far = far)
+        val item = Item(id, awake(System.currentTimeMillis() + minutes * 60_000L), note.take(300), goal.take(1500), far = far, role = role)
+        // 闹钟没登记上就不算约好：以前照样回「已安排」，到点却没人叫
+        if (!arm(c, item)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "系统未能登记闹钟，本次未约定。请稍后重试，或告诉用户到时再来叫你")
         saveList(c, items + item)
         prefs(c).edit().putString(KEY_DAY, today()).putInt(KEY_COUNT, usedToday(c) + 1).apply()
-        arm(c, item)
         return item
     }
 
@@ -132,21 +135,44 @@ object Later {
     fun fire(c: Context, id: Int): Boolean {
         val app = c.applicationContext as? FdsApp ?: return false
         val item = list(c).firstOrNull { it.id == id } ?: return false
+        // 系统可能推迟闹钟，重试也可能拖到夜里：真要开始前再看一次
+        val now = System.currentTimeMillis()
+        if (awake(now) != now) { val n = item.copy(at = awake(now)); put(c, id, n); arm(c, n); return false }
         var why = "AI 持续忙碌"
-        if (!app.runner.running && app.runner.comeBack(goal(item, System.currentTimeMillis()), item.far) { why = it }) {
+        // 谁约的还由谁接着做：工作区和权限都是它的。它不在了就停下告诉用户，不换别人
+        val prefs = prefs(c); val back = Characters.activeId(prefs)
+        if (item.role.isNotEmpty() && item.role !in Characters.ids(prefs)) {
+            cancel(c, id); notify(c, item, "未恢复执行：约定该任务的智能体已删除")
+            try { app.log.add("【延时继续】约定的智能体已删除，未执行：" + item.note) } catch (e: Exception) { }
+            return false
+        }
+        val free = !app.runner.running && GroupRun.busy == null
+        val moved = free && item.role.isNotEmpty() && item.role != back
+        val ready = free && (!moved || Characters.switch(app, item.role))
+        val started = java.util.concurrent.atomic.AtomicBoolean(); val over = java.util.concurrent.atomic.AtomicBoolean()
+        if (ready && app.runner.comeBack(goal(item, now), item.far) { why = it; over.set(true); if (moved && started.get()) restore(app, item.role, back) }) {
+            started.set(true); if (moved && over.get()) restore(app, item.role, back)
             put(c, id, null)
             notify(c, item, "AI 已恢复执行任务")
             try { app.log.add("【回来接着做】" + item.note) } catch (e: Exception) { }
             return true
         }
+        if (moved && ready) Characters.switch(app, back)
         if (item.tries >= 5) {
             cancel(c, id); notify(c, item, "未能恢复执行：" + why.take(60))
             try { app.log.add("【延时继续】未能恢复执行，已放弃（" + why.take(60) + "）：" + item.note) } catch (e: Exception) { }
         } else {
-            val next = Item(item.id, System.currentTimeMillis() + 3 * 60_000L, item.note, item.goal, item.tries + 1, item.far)
+            val next = item.copy(at = awake(System.currentTimeMillis() + 3 * 60_000L), tries = item.tries + 1)
             put(c, id, next); arm(c, next)
         }
         return false
+    }
+
+    /** 做完换回用户原来开着的智能体。任务收尾要一点时间，没换成就再试；期间用户自己换过就不动。 */
+    private fun restore(app: FdsApp, from: String, back: String, turn: Int = 0) {
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (Characters.activeId(prefs(app)) == from && !Characters.switch(app, back) && turn < 20) restore(app, from, back, turn + 1)
+        }, 500)
     }
 
     private fun notify(c: Context, item: Item, title: String) {
@@ -198,7 +224,8 @@ class LaterTool(context: Context) : Tool {
         if (RemoteCaller.active) throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
             "task.later 只能叫醒 FDS 手机中的 AI，叫不醒通过连接接入的你。请用你自己平台的定时/稍后提醒功能；没有的话，如实告诉用户到时需要他来叫你。")
         val goal = (appContext as? FdsApp)?.runner?.currentGoal.orEmpty().removePrefix(Later.TAG)
-        val item = Later.schedule(appContext, minutes, note, goal, (appContext as? FdsApp)?.runner?.far != false)
+        val item = Later.schedule(appContext, minutes, note, goal, (appContext as? FdsApp)?.runner?.far != false,
+            (appContext as? FdsApp)?.runner?.roleId ?: Characters.activeId(appContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)))
         return buildJsonObject {
             put("scheduled", true)
             put("back_at", TimeSense.now(item.at))

@@ -113,6 +113,7 @@ object Characters {
         try { context.applicationContext.deleteSharedPreferences("fds_persona_$s") } catch (e: Exception) { }
         Principals.remove(context, Principals.localId(s))
         saveIds(prefs, ids(prefs) - s)
+        try { Groups.drop(context, s) } catch (e: Exception) { }
         return true
     }
 

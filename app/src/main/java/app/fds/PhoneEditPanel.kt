@@ -84,7 +84,11 @@ fun PhoneEditPanel(initialPath: String = "") {
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 Text("将先备份原件，约 " + StorageUsage.human(PhoneDirect.estimateBackupBytes(p)), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = {
-                    PhoneDirect.requestCommit(c, p) { r -> msg = r; plan = null; source = null; tick++ }
+                    PhoneDirect.requestCommit(c, p) { saved, r ->
+                        // 取消或没写成：只作废这次预览，改过的内容留着
+                        plan = null; tick++
+                        if (saved) { source = null; msg = r } else msg = "$r。修改内容已保留，可再次点击「查看改动」保存"
+                    }
                 }) { Text("确认保存（需验证指纹或锁屏密码）") }
             }
         }
@@ -100,7 +104,7 @@ fun PhoneEditPanel(initialPath: String = "") {
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).padding(top = 12.dp))
             if (!r.undone && !r.pending) TextButton(onClick = { io {
                 val p = PhoneDirect.previewUndo(c, r.id)
-                ui.post { PhoneDirect.requestCommit(c, p) { res -> msg = res; tick++ } }
+                ui.post { PhoneDirect.requestCommit(c, p) { _, res -> msg = res; tick++ } }
             } }) { Text("撤回") }
         }
     }

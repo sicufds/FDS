@@ -72,6 +72,9 @@ class WorkflowTool(private val context: Context) : Tool {
             "finish" -> {
                 val summary = arguments.str("summary")
                 if (summary.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "需要 summary（汇总）")
+                // 还有步骤没报告：先让 AI 报清楚，不替它当成做完了
+                WorkflowRuns.openSteps(context).let { l -> if (l.isNotEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
+                    "第 " + l.joinToString("、") + " 步尚未报告结果，汇总未发出。请先用 action=step 逐步报告（done、failed 或 skipped，按实际情况填写），再调用 finish") }
                 if (WorkflowRuns.finish(context, summary, true)) "汇总已发给用户（通知 + 工作流卡片）。" else "没有正在跑的工作流（这条可以忽略）。"
             }
             "save" -> {

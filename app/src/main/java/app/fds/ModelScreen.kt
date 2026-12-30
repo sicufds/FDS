@@ -81,7 +81,8 @@ fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
         else -> Triple(localName ?: "本地模型", "在本机运行，不联网", localName != null)
     }
     val hint = when {
-        ready -> "任务、悬浮球、定时任务均使用该模型"
+        ready && source == "cloud" -> "任务、悬浮球、定时任务均使用该模型"
+        ready -> "任务和悬浮球使用该模型。定时任务仅支持云端密钥，" + (if (core.keyVault.hasKey(Providers.slot(mainId))) "使用 " + mainP.name.substringBefore("（") + "，按云端用量计费" else "当前未配置，无法运行")
         source == "cloud" -> "没有密钥，请在下方「接入新的 AI」中添加"
         source == "web" -> "未设置，请在下方「网页版」中选择网站并登录"
         else -> "未导入模型，请在下方「本地模型」中导入"
@@ -418,7 +419,7 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
                 ui.post {
                     busy = false
                     files = LocalModels.list(context)
-                    msg = error ?: "导入完成，点击「使用」选择该模型。"
+                    msg = error ?: "导入完成，点击「设为默认」选择该模型。"
                 }
             }.start()
         }
@@ -428,7 +429,7 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { open = true }) {
             Column(Modifier.weight(1f)) {
                 TitleInfo("本地模型", "下载或导入 GGUF 模型，在本机进行推理。为智能体选择本地模型后，可在其设置中训练回答偏好。")
-                Text(selected?.let { "使用中：$it" } ?: "未导入", style = MaterialTheme.typography.bodySmall,
+                Text(selected?.let { "默认本地模型：$it" } ?: "未导入", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("管理", color = MaterialTheme.colorScheme.primary)
@@ -438,7 +439,7 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
         PanelTitle("本地模型")
         StarterDownload(files, busy) {
             files = LocalModels.list(context)
-            msg = "下载完成并通过校验，点击「使用」选择该模型。"
+            msg = "下载完成并通过校验，点击「设为默认」选择该模型。"
         }
         for (f in files) {
             val arch = remember(f.name) { GgufInfo.architecture(f) }
@@ -450,14 +451,19 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (selected == f.name) {
-                    Text("✓ 使用中", color = MaterialTheme.colorScheme.primary)
+                    Text("✓ 默认本地模型", color = MaterialTheme.colorScheme.primary)
+                    if (prefs.getString("ai_source", "cloud") != "local") TextButton(onClick = {
+                        prefs.edit().putString("ai_source", "local").apply(); GptChan.sync(prefs); msg = "已切换为本地模型"; onChanged()
+                    }) { Text("设为当前 AI") }
                 } else {
                     TextButton(onClick = {
                         selected = f.name
                         LocalModels.select(context, f.name)
-                        core.localLlm.unload()
+                        // 卸载要等组件回话，最长 20 秒：不能占着界面
+                        Thread { try { core.localLlm.unload() } catch (_: Exception) { } }.start()
+                        msg = if (prefs.getString("ai_source", "cloud") == "local") "已更换本地模型" else "已设为默认本地模型。当前使用的仍是其他 AI，如需改用，请点击「设为当前 AI」"
                         onChanged()
-                    }) { Text("使用") }
+                    }) { Text("设为默认") }
                 }
                 val removeModel = rememberConfirm()
                 TextButton(onClick = {
@@ -478,7 +484,7 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
             Switch(checked = force, onCheckedChange = { force = it; prefs.edit().putBoolean("local_force", it).apply() })
         }
         Button(enabled = !busy, onClick = { picker.launch("*/*") }, modifier = Modifier.fillMaxWidth()) { Text("导入模型文件（.gguf）") }
-        TextButton(onClick = { core.localLlm.unload(); msg = "已从内存卸载模型" }) { Text("从内存卸载") }
+        TextButton(onClick = { msg = "正在卸载…"; Thread { val ok = try { core.localLlm.unload(); true } catch (_: Exception) { false }; Handler(Looper.getMainLooper()).post { msg = if (ok) "已从内存卸载模型" else "卸载失败，请稍后重试" } }.start() }) { Text("从内存卸载") }
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
         Text("模型越大，速度越慢、内存占用越高；首次使用需加载数十秒。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

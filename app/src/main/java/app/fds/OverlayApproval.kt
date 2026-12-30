@@ -28,7 +28,7 @@ class OverlayApproval(context: Context, private val popupSec: Long = 60L) : Appr
     override fun reset() { absent = false }
 
     /** 用户按了停止：正在等的确认当场作废，不用等到时间。 */
-    override fun abort() { for (w in waits) w.complete(ApprovalCard.DENY) }
+    override fun abort() { for (w in waits) if (!mine.containsKey(w)) w.complete(ApprovalCard.DENY) }
 
     /** 每个插件自己在等的确认，和它被停过几次。 */
     private val mine = java.util.concurrent.ConcurrentHashMap<CompletableFuture<Int>, String>(); private val stops = java.util.concurrent.ConcurrentHashMap<String, Int>()

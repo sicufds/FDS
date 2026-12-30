@@ -249,14 +249,35 @@ internal object GitHub {
 
     // ---------- 工作区里的仓库副本 ----------
 
-    fun dir(ctx: Context, repo: String): File = File(CodeWorkspace.root(ctx), "repos/" + repo.substringAfter('/'))
+    fun dir(ctx: Context, repo: String): File = File(CodeWorkspace.root(ctx), "repos").let { File(it, folder(it, repo)) }
+
+    /** 一条 .meta_ 记录说自己的副本放在哪。dir 为空是 1.9.346 以前写的，都放在 仓库名 下。 */
+    private class Claim(val repo: String, val dir: String?, val time: Long)
+
+    private fun claims(repos: File, name: String): List<Claim> = repos.listFiles().orEmpty()
+        .filter { it.isFile && it.name.startsWith(".meta_") && it.name.endsWith("_$name.json") }.mapNotNull { f ->
+            try { val o = Json.parseToJsonElement(f.readText()).jsonObject; val r = str(o, "repo")
+                if (r.substringAfter('/') == name) Claim(r, str(o, "dir").ifEmpty { null }, f.lastModified()) else null } catch (e: Exception) { null } }
+
+    /**
+     * 这个仓库的副本放在 repos/ 下哪个文件夹：平时就是仓库名；这个名字已经被另一个所有者的同名仓库占了，就用 仓库名@所有者。
+     * 以前两个同名仓库共用一个文件夹，拉第二个会把第一个没提交的改动一起删掉。
+     */
+    internal fun folder(repos: File, repo: String): String {
+        val name = repo.substringAfter('/'); val other = name + "@" + repo.substringBefore('/')
+        val all = claims(repos, name); val own = all.firstOrNull { it.repo == repo }
+        own?.dir?.let { if (it == name || it == other) return it }
+        val rivals = all.filter { it.repo != repo && (it.dir ?: name) == name }
+        // 旧记录里两个都说在这里：最后拉的那个才是真的
+        return if (rivals.all { it.dir == null && own != null && it.time < own.time }) name else other
+    }
     private fun metaFile(ctx: Context, repo: String): File = File(CodeWorkspace.root(ctx), "repos/.meta_" + repo.replace('/', '_') + ".json")
 
     class Meta(val repo: String, val branch: String, val base: String, val files: Map<String, String>)
 
     fun saveMeta(ctx: Context, m: Meta) {
         val o = buildJsonObject {
-            put("repo", m.repo); put("branch", m.branch); put("base", m.base)
+            put("repo", m.repo); put("branch", m.branch); put("base", m.base); put("dir", dir(ctx, m.repo).name)
             put("files", buildJsonObject { for ((k, v) in m.files) put(k, v) })
         }
         app.fds.SafeWrite.text(metaFile(ctx, m.repo), o.toString())
@@ -265,7 +286,9 @@ internal object GitHub {
     fun loadMeta(ctx: Context, repo: String): Meta? = try {
         val o = Json.parseToJsonElement(metaFile(ctx, repo).readText()).jsonObject
         val files = (o["files"] as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.contentOrNull ?: "" } ?: emptyMap()
-        Meta(str(o, "repo"), str(o, "branch"), str(o, "base"), files)
+        // 旧记录，而那个文件夹后来被同名仓库换掉了：副本已经不在，当成没拉过。否则会把整个仓库看成被删光，一推送就真删了
+        if (str(o, "dir").isEmpty() && dir(ctx, repo).name != repo.substringAfter('/')) null
+        else Meta(str(o, "repo"), str(o, "branch"), str(o, "base"), files)
     } catch (e: Exception) { null }
 
     /** 和 git 一样的文件指纹，用来判断哪些文件改过。 */
@@ -324,7 +347,9 @@ internal object GitHub {
     }
 
     /** 拉取：zip 下载、解到 repos/<名字>/，记下每个文件的指纹。 */
-    fun pull(ctx: Context, token: String, repo: String, branch: String, only: List<String>, addTo: Meta? = null): JsonObject {
+    fun pull(ctx: Context, token: String, repo: String, branch: String, only: List<String>, addTo: Meta? = null, overwrite: Boolean = false): JsonObject {
+        if (addTo == null && !overwrite && loadMeta(ctx, repo) == null && dir(ctx, repo).list()?.isNotEmpty() == true)
+            throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区中已有文件夹 " + CodeWorkspace.rel(ctx, dir(ctx, repo)) + "，且没有它的拉取记录，未覆盖。请先将其改名或移走；确定不需要其中内容时，再用 overwrite=true")
         // addTo != null：在已有副本上“补拉”几个文件，已经在工作区里的文件（含你的改动）一个都不动
         val sha = addTo?.base ?: headSha(token, repo, branch)
         val tmp = File(ctx.cacheDir, "gh_pull.zip")
@@ -335,8 +360,9 @@ internal object GitHub {
             ZipFile(tmp).use { z -> noMatch(z.entries().asSequence().filter { !it.isDirectory }.map { it.name.substringAfter('/') }.toList(), only) }
                 ?.let { throw ToolException(ErrorCodes.TARGET_NOT_FOUND, it) }
         } catch (e: Exception) { tmp.delete(); throw e }
-        if (addTo == null) root.deleteRecursively()
-        root.mkdirs()
+        // 整个重拉：先解到旁边，全部解好了再换掉旧副本。中途断了，旧副本还是完整的
+        val into = if (addTo == null) File(root.parentFile, ".pull_" + root.name).also { it.deleteRecursively() } else root
+        check(into.isDirectory || into.mkdirs()) { "无法新建文件夹" }
         val files = HashMap<String, String>()
         if (addTo != null) files.putAll(addTo.files)
         var added = 0
@@ -349,10 +375,10 @@ internal object GitHub {
                     val rel = e.name.substringAfter('/')
                     if (rel.isEmpty() || rel.contains("..")) continue
                     if (only.isNotEmpty() && only.none { rel.startsWith(it.trim().trimStart('/')) }) continue
-                    if (addTo != null && (rel in files || File(root, rel).exists())) continue
+                    if (addTo != null && (rel in files || File(into, rel).exists())) continue
                     if (e.size > MAX_FILE || total + e.size > MAX_REPO) { skipped.add(rel); continue }
-                    val out = File(root, rel)
-                    if (!out.canonicalPath.startsWith(root.canonicalPath + File.separator)) continue
+                    val out = File(into, rel)
+                    if (!out.canonicalPath.startsWith(into.canonicalPath + File.separator)) continue
                     out.parentFile?.mkdirs()
                     val bytes = z.getInputStream(e).use { it.readBytes() }
                     out.writeBytes(bytes)
@@ -361,6 +387,11 @@ internal object GitHub {
                     added++
                 }
             }
+            if (into != root) {
+                if (root.exists() && !root.deleteRecursively()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "旧副本未能清除，未完成拉取，请重试")
+                if (!into.renameTo(root)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "新副本未能就位，请重试")
+            }
+        } catch (e: Exception) { if (into != root) into.deleteRecursively(); throw e
         } finally {
             tmp.delete()
         }
@@ -510,7 +541,7 @@ class GhPullTool(private val context: Context) : Tool {
                 "工作区中的 $repo 有尚未提交的改动（" + ch.all.take(8).joinToString("、") + "）。先 gh.push，或确定不要了再用 overwrite=true")
         }
         val branch = wantBranch ?: old?.branch?.ifEmpty { null } ?: GitHub.defaultBranch(t, repo)
-        return GitHub.pull(context, t, repo, branch, only)
+        return GitHub.pull(context, t, repo, branch, only, overwrite = overwrite)
     }
 }
 

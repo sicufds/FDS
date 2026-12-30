@@ -112,7 +112,8 @@ object ChatView {
 @Composable
 internal fun ChatPage(
     running: Boolean, lastTask: String, answer: String, canSend: Boolean,
-    onSend: (String) -> Unit, onStop: () -> Unit, onOpenWork: () -> Unit,
+    /** 已开始返回 null；没开始返回原因。 */
+    onSend: (String) -> String?, onStop: () -> Unit, onOpenWork: () -> Unit,
     navSpace: androidx.compose.ui.unit.Dp = 0.dp,
     onBack: (() -> Unit)? = null
 ) {
@@ -164,7 +165,13 @@ internal fun ChatPage(
     var sawRun by remember { mutableStateOf(false) }
     LaunchedEffect(running) { if (running) sawRun = true }
     val mine = sentCount >= 0 && turns.size <= sentCount && (running || !sawRun)
-    val send: (String) -> Unit = { m -> sentCount = turns.size; sentText = m; sawRun = false; onSend(m) }
+    var refused by remember(draftKey) { mutableStateOf("") }
+    /** 任务真的开始了才返回 true；没开始就把原因留在输入框上面，写的内容不动。 */
+    val send: (String) -> Boolean = { m ->
+        val why = onSend(m); refused = why.orEmpty()
+        if (why == null) { sentCount = turns.size; sentText = m; sawRun = false }
+        why == null
+    }
     val pending = mine || (running && lastTask.isNotBlank() && turns.lastOrNull()?.task != lastTask)
     val pendingText = if (mine) sentText else lastTask
     val failed = !running && lastTask.isNotBlank() && turns.lastOrNull()?.task != lastTask &&
@@ -341,6 +348,7 @@ internal fun ChatPage(
         }
         // 底下：附件 + 输入栏
         Column(Modifier.fillMaxWidth().padding(bottom = lift).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (refused.isNotEmpty() && !running) Text("未发送：$refused", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             AttachChips(attach)
             Row(Modifier.fillMaxWidth().clip(Round.card).background(Color(LocalSkin.current.card)).border(1.dp, Color(LocalSkin.current.outline), Round.card).padding(5.dp), verticalAlignment = Alignment.Bottom) {
                 Box {
@@ -354,8 +362,7 @@ internal fun ChatPage(
                 val can = running || (canSend && (text.isNotBlank() || attach.files.isNotEmpty()))
                 Box(Modifier.size(44.dp).clip(Round.button).background(Color(if (can) sk.primary else sk.selected)).clickable(enabled = can, role = androidx.compose.ui.semantics.Role.Button) {
                     if (running) onStop() else {
-                        send(attach.with(text))
-                        text = ""; attach.files = emptyList(); draftPrefs.edit().remove(draftKey).apply()
+                        if (send(attach.with(text))) { text = ""; attach.files = emptyList(); draftPrefs.edit().remove(draftKey).apply() }
                     }
                 }, contentAlignment = Alignment.Center) {
                     if (running) Box(Modifier.size(14.dp).background(Color(sk.onPrimary)).semantics { contentDescription = "停止" })

@@ -203,7 +203,7 @@ fun CharactersPanel(app: FdsApp, onChanged: () -> Unit) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("删除「" + Characters.nameOf(context, del) + "」？") },
-            text = { Text("其记忆、聊天记录和人设将一并删除，无法恢复。") },
+            text = { Text("其记忆、聊天记录和人设将一并删除，无法恢复。" + Groups.dropNote(Groups.all(context), del) { Characters.nameOf(context, it) }) },
             confirmButton = {
                 TextButton(onClick = {
                     Characters.delete(context, prefs, del)

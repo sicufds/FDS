@@ -61,6 +61,17 @@ object Workflows {
     /** 定时用的短文本（定时任务文本最长 200 字）。 */
     fun schedText(w: Workflow): String = SCHED_TAG + w.name + "：" + w.steps.joinToString("；")
 
+    /** 编辑页填的时间：空 = 不定时（-1），写错 = null。分钟写错以前会当成整点。 */
+    fun time(text: String): Pair<Int, Int>? {
+        if (text.isBlank()) return -1 to 0
+        val m = Regex("""(\d{1,2})[:：](\d{2})""").matchEntire(text.trim()) ?: return null
+        val h = m.groupValues[1].toInt(); val mi = m.groupValues[2].toInt()
+        return if (h > 23 || mi > 59) null else h to mi
+    }
+
+    /** 这个名字是不是已经被另一个模板用了。self 是正在编辑的那个，新建时为空。 */
+    fun taken(list: List<Workflow>, name: String, self: String?): Boolean = name != self && list.any { it.name == name }
+
     /** 保存（同名覆盖）；处理定时。返回错误文字或 null。 */
     fun save(c: Context, w0: Workflow): String? {
         val list = load(c).toMutableList()

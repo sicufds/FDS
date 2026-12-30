@@ -17,7 +17,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-/** 一步的进度。status：todo / doing / done / failed / skipped。 */
+/** 一步的进度。status：todo / doing / done / failed / skipped；结束时仍没有报告结果的是 unknown。 */
 data class WfStep(val text: String, val status: String = "todo", val note: String = "")
 
 /** 一次工作流运行：每步进度 + 最后的汇总。finishedAt = 0 表示还没结束。 */
@@ -64,11 +64,26 @@ object WorkflowRuns {
     }
 
     fun completed(run: WfRun, summary: String, ok: Boolean, now: Long): WfRun {
+        // 没报告过的步骤不能当成做完了：以前一律改成「已完成」，第一步失败也写「完成」
         val steps = run.steps.map {
-            if (it.status == "todo" || it.status == "doing") it.copy(status = if (ok) "done" else "skipped") else it
+            if (it.status == "todo" || it.status == "doing") it.copy(status = if (ok) "unknown" else "skipped") else it
         }
-        return run.copy(steps = steps, finishedAt = now, summary = summary.trim().take(MAX_SUMMARY), ok = ok)
+        return run.copy(steps = steps, finishedAt = now, summary = summary.trim().take(MAX_SUMMARY), ok = ok && steps.all { it.status == "done" })
     }
+
+    /** 还没有报告结果的步骤编号。 */
+    fun open(run: WfRun): List<Int> = run.steps.mapIndexedNotNull { i, s -> if (s.status == "todo" || s.status == "doing") i + 1 else null }
+
+    /** 一句话说清结果：全部完成，或几步完成、几步失败、几步没报告。 */
+    fun state(r: WfRun): String {
+        if (r.ok) return "已完成"
+        fun n(s: String) = r.steps.count { it.status == s }
+        val parts = listOf("done" to "完成", "failed" to "失败", "skipped" to "跳过", "unknown" to "未报告结果").mapNotNull { (k, t) -> n(k).takeIf { it > 0 }?.let { "$it 步$t" } }
+        return "未全部完成" + if (parts.isEmpty()) "" else "（" + parts.joinToString("，") + "）"
+    }
+    fun icon(status: String) = when (status) { "done" -> "✅"; "doing" -> "⏳"; "failed" -> "❌"; "skipped" -> "⏭"; "unknown" -> "❔"; else -> "⚪" }
+
+    fun openSteps(c: Context): List<Int> = synchronized(lock) { load(c)?.takeIf { !it.finished }?.let(::open).orEmpty() }
 
     /** 任务的最后一句回复是不是“停了/出错了”这类。 */
     fun isFailureAnswer(answer: String): Boolean {
@@ -86,10 +101,9 @@ object WorkflowRuns {
         val sb = StringBuilder()
         sb.append("《").append(r.name).append("》工作流结果\n")
         sb.append("时间：").append(whenText).append('\n')
-        sb.append("状态：").append(if (r.ok) "完成" else "未完成").append("\n\n步骤\n")
+        sb.append("状态：").append(state(r)).append("\n\n步骤\n")
         r.steps.forEachIndexed { i, s ->
-            val icon = when (s.status) { "done" -> "✅"; "failed" -> "❌"; "skipped" -> "⏭"; else -> "⚪" }
-            sb.append(i + 1).append(". ").append(icon).append(' ').append(s.text)
+            sb.append(i + 1).append(". ").append(icon(s.status)).append(' ').append(s.text)
             if (s.note.isNotBlank()) sb.append(" — ").append(s.note)
             sb.append('\n')
         }
@@ -252,8 +266,7 @@ object WorkflowRuns {
             val open = Intent(c, MainActivity::class.java).putExtra("wf_open", true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val tap = PendingIntent.getActivity(c, 7, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val doneCount = r.steps.count { it.status == "done" }
-            val head = if (r.ok) "工作流《${r.name}》完成（$doneCount/${r.steps.size} 步）" else "工作流《${r.name}》未完成"
+            val head = "工作流《${r.name}》" + state(r)
             val body = r.summary.ifBlank { "无汇总内容，请打开 FDS 查看详情。" } + (if (r.file.isNotEmpty()) "\n\n已保存至：" + r.file else "")
             val n = Notification.Builder(c, CHANNEL)
                 .setContentTitle(head)

@@ -553,7 +553,7 @@ class RequestCoordinator(
             synchronized(all) { stopEpoch++ }
             val list = synchronized(all) { all.toList() }
             for (c in list) try { c.cancelAll() } catch (e: Throwable) { }
-            app.fds.side.SideScreen.closeAll("用户已停止任务，独立屏幕已关闭")
+            app.fds.side.SideScreen.closeAll("用户已停止任务，独立屏幕已关闭") { !app.fds.plugin.Plugins.isRole(it.subject.removePrefix("local:")) }
         }
     }
 

@@ -219,7 +219,9 @@ class TapTool : Tool {
             if (done && before != null) {
                 // 网页里的按钮常常“接受了点击却没反应”：界面没变就再像手指一样点一下它的中间
                 try { Thread.sleep(700) } catch (e: InterruptedException) { }
-                if (ScreenChange.signature(service) == before.sig) {
+                // 开关和勾选框不补点：第一下可能已经生效，再点就拨回去了。结果由下面的变化说明交给 AI 判断
+                val toggles = node.isCheckable || target?.isCheckable == true
+                if (!toggles && ScreenChange.untouched(service, before)) {
                     val b = Rect()
                     node.getBoundsInScreen(b)
                     if (!b.isEmpty && node.isVisibleToUser && service.tapAt(b.centerX(), b.centerY())) method = "click+gesture"

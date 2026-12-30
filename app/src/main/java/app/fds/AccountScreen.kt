@@ -44,6 +44,8 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
     var pending by remember { mutableStateOf<ByteArray?>(null) }
     var importBytes by remember { mutableStateOf<ByteArray?>(null) }
     var importCode by remember { mutableStateOf("") }
+    var importName by remember { mutableStateOf("") }
+    var skipped by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var codeConfirmed by remember { mutableStateOf(false) }
     var keyWarn by remember { mutableStateOf(false) }
@@ -62,6 +64,12 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
         -1L
     }
 
+    fun nameOf(uri: Uri): String = try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null
+        }
+    } catch (e: Exception) { null } ?: "未命名文件"
+
     // 恢复或保存进行中，不让返回
     BackHandler(enabled = busy || (code.isNotEmpty() && !codeConfirmed)) { msg = "正在处理，请稍候" }
 
@@ -71,7 +79,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
             busy = true
             Thread {
                 val ok = try {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
                     true
                 } catch (e: Exception) {
                     false
@@ -81,7 +89,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
                     pending = null
                     code = ""
                     codeConfirmed = false
-                    msg = if (ok) "备份文件已保存。恢复码不再显示；如遗失，请重新导出备份。" else "保存失败，请更换保存位置"
+                    msg = if (ok) "备份文件已保存" + (if (skipped.isEmpty()) "" else "（部分备份，" + skipped.size + " 个大文件未包含）") + "。恢复码不再显示；如遗失，请重新导出备份。" else "保存失败，请更换保存位置"
                     if (ok && looksCloud(uri)) cloudWarn = true
                 }
             }.start()
@@ -93,12 +101,15 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        // 换选就先放下上一份：以前新选的读取失败时，「恢复」用的仍是上一份
+        if (uri != null) { importBytes = null; importCode = ""; importName = "" }
         val declared = if (uri != null) sizeOf(uri) else -1L
         if (uri != null && declared > Backup.MAX_BYTES) {
             msg = "文件超过 100 MB，不是有效的 FDS 备份"
         } else if (uri != null) {
             busy = true
             Thread {
+                val name = nameOf(uri)
                 // 即使系统没报告大小，也最多读 100MB，超了就停
                 val bytes = try {
                     context.contentResolver.openInputStream(uri)?.use { input ->
@@ -124,6 +135,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
                         msg = "读取失败，或文件超过 100 MB"
                     } else {
                         importBytes = bytes
+                        importName = name
                         msg = "已选择备份文件，请输入恢复码"
                     }
                 }
@@ -172,7 +184,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
 
         Text("备份与迁移", style = MaterialTheme.typography.titleMedium)
         Text(
-            "备份内容：记忆、角色设置与图片、我的工具、我的文件、常规设置。不含：权限开关（新设备需重新授权）、本地模型文件（需重新导入）、对话历史。",
+            "备份内容：记忆、角色设置与图片、我的工具、我的文件、常规设置。不含：超过 20 MB 的单个文件（导出时列出）、权限开关（新设备需重新授权）、本地模型文件（需重新导入）、对话历史。",
             style = MaterialTheme.typography.bodySmall
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -184,9 +196,11 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
             msg = "正在打包并加密…"
             Thread {
                 val c = Backup.newCode()
-                val bytes = try { Backup.export(context, core, includeKeys, c) } catch (e: Throwable) { null }
+                val left = ArrayList<String>()
+                val bytes = try { Backup.export(context, core, includeKeys, c, left) } catch (e: Throwable) { null }
                 ui.post {
                     busy = false
+                    skipped = left
                     if (bytes == null) {
                         msg = "打包失败"
                     } else if (bytes.size > Backup.MAX_BYTES) {
@@ -202,6 +216,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
         Text("从备份恢复", style = MaterialTheme.typography.titleSmall)
         Button(enabled = !busy, onClick = { picker.launch(arrayOf("*/*")) }) { Text("选择备份文件") }
         if (importBytes != null) {
+            Text("当前文件：$importName", style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(
                 modifier = Modifier.fillMaxWidth(),
                 value = importCode,
@@ -237,7 +252,10 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
             onDismissRequest = { },
             title = { Text("请抄录恢复码") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (skipped.isNotEmpty()) Text("以下 " + skipped.size + " 个文件超过 20 MB，不包含在本次备份中，请另行保存：\n" +
+                        skipped.take(10).joinToString("\n") + (if (skipped.size > 10) "\n等 " + skipped.size + " 个" else ""),
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     Text(code, style = MaterialTheme.typography.headlineSmall)
                     Text(
                         "请用纸笔抄录。请勿截图、复制或发送给他人，剪贴板和输入法内容可能被其他应用读取。" +

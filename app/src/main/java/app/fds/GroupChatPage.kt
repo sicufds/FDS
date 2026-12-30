@@ -50,6 +50,11 @@ object GroupRun {
             if (id == null || stopped || turns >= Groups.MAX_TURNS) { finish(); return }
             turns++
             main.post {
+                // 成员已被删除：不能让默认智能体顶替它说话
+                if (id !in Characters.ids(prefs)) {
+                    Groups.add(app, g.id, Groups.Msg(System.currentTimeMillis(), id, "该智能体已被删除，未执行。请在群设置中更换成员或主持。"))
+                    main.postDelayed({ next() }, 300); return@post
+                }
                 if (!Characters.switch(app, id)) { finish(); return@post }
                 speaking = id
                 val task = Groups.prompt(g.name, Groups.messages(app, g.id), names, id)
@@ -79,13 +84,13 @@ fun GroupChatPage(groupId: String, onBack: () -> Unit) {
     LaunchedEffect(groupId) {
         while (true) {
             val m = Groups.messages(c, groupId)
-            if (m.size != msgs.size) msgs = m
+            if (m != msgs) msgs = m
             busy = GroupRun.busy; speaking = GroupRun.speaking
             kotlinx.coroutines.delay(700)
         }
     }
     val list = rememberLazyListState()
-    LaunchedEffect(msgs.size, speaking) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1 + (if (busy != null) 1 else 0)) }
+    LaunchedEffect(msgs.lastOrNull(), speaking) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1 + (if (busy != null) 1 else 0)) }
     var text by remember { mutableStateOf("") }
     val mine = busy == groupId
     Column(Modifier.fillMaxSize()) {

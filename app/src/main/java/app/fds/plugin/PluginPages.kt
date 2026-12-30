@@ -23,8 +23,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -296,11 +299,13 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
     var saved by remember(id) { mutableStateOf(edit.text) }
     var note by remember(id) { mutableStateOf("") }
     val now by rememberUpdatedState(edit.text)
-    fun save() { if (p.mine && now != saved) try { Plugins.saveCode(c, id, now); saved = now; note = "" } catch (e: Exception) { note = e.message ?: "未保存" } }
+    var leaving by remember(id) { mutableStateOf(false) }
+    /** 存上了（或本来就没改）返回 true。 */
+    fun save(): Boolean { if (p.mine && now != saved) try { Plugins.saveCode(c, id, now); saved = now; note = "" } catch (e: Exception) { note = e.message ?: "未保存"; return false }; return true }
     LaunchedEffect(edit.text) { delay(700); save() }
     DisposableEffect(id) { onDispose { save() } }
     val out = remember(id) { PluginConsole.of(id) }; val running = out.running; val mine = running || out.result != null
-    val back = { save(); onClose() }
+    val back = { if (save()) onClose() else leaving = true }
     // 要运行模型、手机上还没有那个模块：先带用户去下载，不让他运行到一半才报错
     var fetch by remember(id) { mutableStateOf(false) }
     var level by remember(id) { mutableStateOf(false) }
@@ -311,7 +316,8 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
     var turn by remember(id) { mutableStateOf(0) }       // 第几次点运行
     fun go() {
         if (lacking()) { fetch = true; return }
-        save(); note = ""; tab = "use"; turn++
+        if (!save()) return   // 没存上就不运行：手机上留着的还是旧代码
+        note = ""; tab = "use"; turn++
         PluginFloat.run(c, p, now)?.let { note = it }
     }
     LaunchedEffect(id) { if (runNow) go() }
@@ -339,11 +345,15 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val ready = edit.text.isNotBlank()
                 SkinButton(if (running) "停止" else "运行", Modifier.weight(1f), enabled = running || ready, filled = !running && !p.outside) { if (running) app.runner.plugins.stop(id) else { focus.clearFocus(); go() } }
-                SkinButton("浮窗", Modifier.weight(1f), enabled = ready, filled = p.outside && !running) { focus.clearFocus(); save(); if (lacking()) fetch = true else note = PluginFloatService.open(c, id).orEmpty() }
+                SkinButton("浮窗", Modifier.weight(1f), enabled = ready, filled = p.outside && !running) { focus.clearFocus(); if (!save()) Unit else if (lacking()) fetch = true else note = PluginFloatService.open(c, id).orEmpty() }
             }
         }
     }) {
         ProtectSelf()
+        if (leaving) AlertDialog(onDismissRequest = { leaving = false }, title = { Text("代码未保存") },
+            text = { Text("$note。现在离开，本次修改将丢失。可先全选复制代码，另行保存。") },
+            confirmButton = { TextButton(onClick = { leaving = false }) { Text("继续编辑") } },
+            dismissButton = { TextButton(onClick = { leaving = false; onClose() }) { Text("放弃修改", color = MaterialTheme.colorScheme.error) } })
         if (note.isNotEmpty()) Text(note, Modifier.padding(bottom = 10.dp), style = Type.bodyStrong, color = Color(s.blocked))
         when (tab) {
             "use" -> {

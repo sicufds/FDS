@@ -47,7 +47,7 @@ class BrowserTool private constructor(private val context: Context, private val 
                 val r = p.ask(f, "type", JsonPrimitive(n % Frames.STEP), JsonPrimitive(arguments.str("text")), JsonPrimitive(arguments.yes("append")))
                 if (r.yes("gone")) no("[$n] 已不在页面中，请用 browser.read 重新读取"); if (r.yes("secret")) refuse("密码和验证码只能由用户本人填写"); if (r.yes("none")) no("没有这个选项")
                 r.str("wrong").takeIf { it.isNotEmpty() }?.let { no("[$n] 是$it，不能填字") }
-                p.settle(1_500, 100, f); buildJsonObject { put("typed", r.yes("ok")); put("now", r.str("now")); if (!r.yes("ok")) put("note", "网页未接受填写内容，请用 browser.read 查看当前值") } }
+                p.settle(1_500, 100, f); buildJsonObject { put("typed", r.yes("ok")); put("now", r.str("now")); if (!r.yes("ok")) put("note", "网页中的内容与要填写的不一致，未填写成功。当前值见 now" + (r.num("max")?.toInt()?.let { "，该输入框最多 $it 个字符" } ?: "") + "。不要直接提交，请先调整内容或告诉用户") } }
             "go" -> go(p, arguments.str("action"))
             "upload" -> upload(p, arguments)
             "download" -> download(p)

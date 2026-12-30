@@ -74,7 +74,7 @@ object SideScreen {
         note()
     }
     /** 用户按了停止。 */
-    fun closeAll(why: String) { if (any) Thread({ list().forEach { close(it.subject, why) } }, "fds-side-close").start() }
+    fun closeAll(why: String, only: (Side) -> Boolean = { true }) { if (any) Thread({ list().filter(only).forEach { close(it.subject, why) } }, "fds-side-close").start() }
 
     /** 屏幕还在不在。高级权限服务停了，系统会把屏幕一起收走。 */
     private fun check(c: Context, subject: String) { val s = sides[subject] ?: return

@@ -18,6 +18,7 @@ class PyTaskService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         starting = false; PyTasks.store(this)
         if (intent?.action == STOP) PyTasks.stopAll(this)
+        if (intent?.action == STOP_ONE) intent.getStringExtra("id")?.let { PyTasks.stop(this, it) }
         try { startForeground(NOTE, note(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); live = this } catch (_: Exception) { stopSelf(); return START_NOT_STICKY }
         if (PyTasks.active.isEmpty()) close()
         return START_NOT_STICKY
@@ -26,7 +27,7 @@ class PyTaskService : Service() {
     override fun onDestroy() { if (live === this) live = null; super.onDestroy() }
 
     companion object {
-        private const val CHANNEL = "fds_python"; private const val NOTE = 4717; private const val STOP = "app.fds.PYTHON_STOP"
+        private const val CHANNEL = "fds_python"; private const val NOTE = 4717; private const val STOP = "app.fds.PYTHON_STOP"; private const val STOP_ONE = "app.fds.PYTHON_STOP_ONE"
         @Volatile private var live: PyTaskService? = null
         /** 后台保护是否生效。 */
         val protectedNow get() = live != null
@@ -39,7 +40,11 @@ class PyTaskService : Service() {
             return Notification.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle("Python 任务：" + t?.title.orEmpty())
                 .setContentText(listOfNotNull(t?.state?.label, t?.stage?.ifEmpty { null }, if (total != null) "$pct%" else null, if (l.size > 1) "共 ${l.size} 个任务" else null).joinToString(" · "))
                 .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true).setProgress(100, pct, total == null)
-                .addAction(Notification.Action.Builder(null, "停止", PendingIntent.getService(c, 2, Intent(c, PyTaskService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)).build()).build() }
+                .apply {
+                    fun act(label: String, code: Int, i: Intent) { addAction(Notification.Action.Builder(null, label, PendingIntent.getService(c, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()) }
+                    if (t != null) act(if (l.size > 1) "停止当前任务" else "停止", 3, Intent(c, PyTaskService::class.java).setAction(STOP_ONE).putExtra("id", t.id))
+                    if (l.size > 1) act("全部停止（${l.size}）", 2, Intent(c, PyTaskService::class.java).setAction(STOP))
+                }.build() }
 
         /** 已经请求启动、系统还没送到。这时不能再请求，也不能停：停在它前面，系统会当成没有按时显示通知，直接结束应用。只在主线程上读写。 */
         private var starting = false

@@ -100,16 +100,20 @@ object Backup {
         zip.closeEntry()
     }
 
-    private fun addDir(zip: ZipOutputStream, base: File, dir: File, prefix: String) {
+    /** 单个文件的上限。超过的不放进备份，名字记进 skipped，导出时告诉用户。 */
+    internal const val MAX_ONE = 20L * 1024 * 1024
+
+    internal fun addDir(zip: ZipOutputStream, base: File, dir: File, prefix: String, skipped: MutableList<String>) {
         if (!dir.isDirectory) return
         for (f in dir.walkTopDown()) {
             if (!f.isFile) continue
-            if (f.length() > 20L * 1024 * 1024) continue
-            addFile(zip, prefix + f.relativeTo(base).path.replace('\\', '/'), f.readBytes())
+            val rel = f.relativeTo(base).path.replace('\\', '/')
+            if (f.length() > MAX_ONE) { skipped.add(rel + "（" + app.fds.StorageUsage.human(f.length()) + "）"); continue }
+            addFile(zip, prefix + rel, f.readBytes())
         }
     }
 
-    fun export(context: Context, core: FdsCore, includeKeys: Boolean, code: String): ByteArray {
+    fun export(context: Context, core: FdsCore, includeKeys: Boolean, code: String, skipped: MutableList<String> = ArrayList()): ByteArray {
         val files = context.filesDir
         val zipBytes = ByteArrayOutputStream()
         ZipOutputStream(zipBytes).use { zip ->
@@ -124,7 +128,8 @@ object Backup {
             for (mem in files.listFiles { f -> f.isFile && f.name.startsWith("memory") && f.name.endsWith(".json") } ?: emptyArray()) {
                 addFile(zip, "files/" + mem.name, mem.readBytes())
             }
-            for (d in listOf("lumi", "webtools", "userfiles")) addDir(zip, files, File(files, d), "files/")
+            for (d in listOf("lumi", "webtools", "userfiles")) addDir(zip, files, File(files, d), "files/", skipped)
+            if (skipped.isNotEmpty()) addFile(zip, "skipped.json", buildJsonArray { for (x in skipped) add(x) }.toString().toByteArray())
             if (includeKeys) {
                 val keys = buildJsonObject {
                     for (p in Providers.ALL) {
@@ -165,6 +170,7 @@ object Backup {
         var n = 0
         val base = context.filesDir.canonicalFile
         var keys = 0
+        var left = 0
         try {
         ZipInputStream(ByteArrayInputStream(plain)).use { zip ->
             while (true) {
@@ -181,6 +187,7 @@ object Backup {
                             (Json.parseToJsonElement(String(bytes)) as? JsonObject)?.let { applyPrefs(context, "fds_persona_$cid", it); n++ }
                         }
                     }
+                    name == "skipped.json" -> left = (Json.parseToJsonElement(String(bytes)) as? JsonArray)?.size ?: 0
                     name == "keys.json" -> {
                         val o = Json.parseToJsonElement(String(bytes)) as? JsonObject
                         if (o != null) for ((id, v) in o) {
@@ -203,6 +210,6 @@ object Backup {
         } catch (e: Exception) {
             return Result(false, "备份内容损坏，已停止恢复（已恢复的部分可能不完整）。请更换备份文件。")
         }
-        return Result(true, "恢复完成（$n 项" + (if (keys > 0) "，API Key $keys 个" else "") + "）。请完全关闭 FDS 再重新打开。权限类开关（无障碍、悬浮窗、文件管理、高级权限等）需要在新手机上重新授予。")
+        return Result(true, "恢复完成（$n 项" + (if (keys > 0) "，API Key $keys 个" else "") + "）。" + (if (left > 0) "该备份导出时有 $left 个大文件未包含，需另行复制。" else "") + "请完全关闭 FDS 再重新打开。权限类开关（无障碍、悬浮窗、文件管理、高级权限等）需要在新手机上重新授予。")
     }
 }

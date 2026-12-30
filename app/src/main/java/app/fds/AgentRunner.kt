@@ -257,6 +257,9 @@ class AgentRunner(
         private set
     @Volatile var lastResult: String = ""
         private set
+    /** 第几次任务。界面靠它认出「换了一个任务」，两次轮询之间做完的也不会漏。 */
+    @Volatile var runNo = 0
+        private set
 
     /** 任务接力：下一次 start 用这个 AI 来做（"local" = 本地模型，其余是云端服务商 id）。用一次就清掉。 */
     @Volatile
@@ -292,9 +295,11 @@ class AgentRunner(
     internal val plugins = app.fds.plugin.PluginLanes(core, approver, log, ::grantScope, ::loadSwitches) { taskBusy }
     /** 用户点了插件的「运行」，或智能体按用户的话启动（by）。 */
     internal fun startPlugin(run: app.fds.plugin.PluginRun, by: app.fds.plugin.PluginAi.Start? = null, onDone: (String) -> Unit): Boolean = plugins.start(run, by, onDone)
+    /** 正在做任务的智能体编号；没有任务就是空。 */
+    internal val roleId: String? get() = taskRole?.roleId
     /** 正在做的这一个任务；没有就是空。只用来认是不是同一个。 */
     internal val taskToken: Any? get() = taskHandle
-    /** 智能体的任务和所有插件一起停。安装更新、悬浮球上的「停止」用。 */
+    /** 智能体的任务和所有插件一起停。安装更新、悬浮球上的「全部停止」用。只停当前任务用 [cancel]。 */
     fun stopAll() { cancel(); plugins.stopAll() }
 
     private fun admit(task: String, onEvent: (String) -> Unit, onDone: (String) -> Unit, from: Boolean = false): Boolean {
@@ -396,7 +401,7 @@ class AgentRunner(
     }
 
     private fun startInner0(task: String, onEvent: (String) -> Unit, finish: (String) -> Unit): Boolean = startInner(
-        task.also { if (!running) { currentGoal = it; lastResult = "" }; try { if (!running) { TaskConsole.begin(it); if (!it.startsWith(Checkpoint.RESUME_TAG)) AiTerminal.beginRun() } } catch (e: Exception) { } },
+        task.also { if (!running) { currentGoal = it; lastResult = ""; runNo++ }; try { if (!running) { TaskConsole.begin(it); if (!it.startsWith(Checkpoint.RESUME_TAG)) AiTerminal.beginRun() } } catch (e: Exception) { } },
         { line -> try { TaskConsole.feed(line) } catch (e: Exception) { }; try { AiTerminal.event(line) } catch (e: Exception) { }; try { AssistantSignals.progress?.invoke(line) } catch (e: Exception) { }; onEvent(line) },
         finish
     )
@@ -685,7 +690,17 @@ class AgentRunner(
             if (stepsGiven && (prefs.getBoolean("work_mode", false) || prefs.getBoolean(app.fds.team.Council.PREF_ON, false)))
                 log.add("任务已包含具体步骤：跳过方案和议会，直接执行")
             if (((prefs.getBoolean("work_mode", false) && !outingTask) || devOn) && recipe == null && !stepsGiven && !chatMode) {
-                val plan = try { workPlan(baseTask, history, { mk() }, onEvent) } catch (e: Throwable) { "" }
+                var plan = try { workPlan(baseTask, history, { mk() }, onEvent) } catch (e: Throwable) { "" }
+                // 方案没做出来就停下问用户：工作模式说好了先看方案再动手，不能悄悄跳过
+                while (plan != null && plan.isEmpty()) {
+                    if (cancelRequested) { plan = null; break }
+                    log.add("工作模式：方案制定失败，等待用户选择")
+                    when (core.asker.ask("方案制定失败，任务尚未执行。请选择后续操作：", listOf("重新制定方案", "不制定方案，直接执行", "取消"))) {
+                        "重新制定方案" -> plan = try { workPlan(baseTask, history, { mk() }, onEvent) } catch (e: Throwable) { "" }
+                        "不制定方案，直接执行" -> break
+                        else -> plan = null
+                    }
+                }
                 if (plan == null) {
                     approver.reset()
                     liveBackends.clear()
@@ -1362,7 +1377,7 @@ class AgentRunner(
     /**
      * 工作模式的规划阶段：一个“提问官”帮手先对主 AI 连环发问（目的、缺什么、坑在哪、用哪些 App、哪里要用户确认），
      * 主 AI 想清楚、必要时联网查，再给出一份简短方案，弹给用户确认。
-     * 返回：方案文字（用户同意）；空字符串 = 规划没成功，直接按原任务做；null = 用户不同意或停止。
+     * 返回：方案文字（用户同意）；空字符串 = 规划没成功，由调用处问用户怎么办；null = 用户不同意或停止。
      */
     private fun workPlan(
         task: String,
@@ -1629,10 +1644,11 @@ class AgentRunner(
         }
         loadSwitches()
         val steps = java.util.Collections.synchronizedList(ArrayList<String>())
+        val brain = app.fds.local.LocalBackend(core.localLlm)
         val loop = AgentLoop(
             registry = core.registry,
             coordinator = core.coordinator,
-            backend = app.fds.local.LocalBackend(core.localLlm),
+            backend = brain,
             askApproval = { toolId, summary -> approver.ask(toolId, summary) },
             askFresh = { toolId, summary -> approver.askFresh(toolId, summary) },
             askCarry = { toolId, summary -> approver.askCarry(toolId, summary) },
@@ -1647,9 +1663,16 @@ class AgentRunner(
             systemPrompt = Prompts.buildLocal(core.persona) +
                 app.fds.local.StyleProfile(core.appContext, agentId, file.name).hint(task),
             onStep = { steps.add(it); checkpointStep(it) },
+            // 以前没接这三个：悬浮球上显示「已暂停」「已收到补充」，本地模型却照旧往下做
+            pollSupplement = { supplements.poll() },
+            waitIfPaused = { waitWhilePaused() },
+            isPaused = { paused },
             rolePin = taskRole
         )
+        supplements.clear()
+        paused = false
         approver.reset()
+        liveBackends.clear(); liveBackends.add(brain)
         running = true
         log.add("—— 新任务（本地模型）：" + task)
         checkpointBegin(task, "本地模型")
@@ -1667,7 +1690,7 @@ class AgentRunner(
             } catch (e: Throwable) {
                 lastEmotion = null
                 "本地模型发生错误：" + (e.message ?: e.javaClass.simpleName)
-            }
+            } finally { liveBackends.remove(brain) }
             val localFailed = answer.startsWith("本地模型发生错误")
             checkpointEnd(keep = localFailed && !loop.notificationSensitive, why = if (localFailed && !loop.notificationSensitive) answer else "")
             approver.reset()

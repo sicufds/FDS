@@ -28,10 +28,15 @@ class WorkflowRunsTest {
         assertEquals("done", WorkflowRuns.withStep(r, 1, "weird", "").steps[0].status)
     }
 
-    @Test fun completeMarksRemainingDoneOrSkipped() {
+    @Test fun unreportedStepsAreNeverCalledDone() {
         val r = WorkflowRuns.withStep(WorkflowRuns.newRun(w, 1L), 1, "failed", "")
         val ok = WorkflowRuns.completed(r, " 汇总 ", true, 5L)
-        assertEquals(listOf("failed", "done", "done"), ok.steps.map { it.status })
+        assertEquals(listOf("failed", "unknown", "unknown"), ok.steps.map { it.status })
+        assertEquals(false, ok.ok)
+        assertEquals("未全部完成（1 步失败，2 步未报告结果）", WorkflowRuns.state(ok))
+        assertEquals(listOf(2, 3), WorkflowRuns.open(r))
+        val all = (1..3).fold(WorkflowRuns.newRun(w, 1L)) { x, i -> WorkflowRuns.withStep(x, i, "done", "") }
+        assertEquals("已完成", WorkflowRuns.state(WorkflowRuns.completed(all, "s", true, 5L)))
         assertEquals("汇总", ok.summary)
         assertEquals(true, ok.finished)
         val bad = WorkflowRuns.completed(r, "已停止", false, 5L)

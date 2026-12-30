@@ -17,8 +17,8 @@ object ScreenChange {
      * 某一刻屏幕上的应用和看得见的文字（不含密码框）。thumb 是整屏的灰度缩略图（宽 TW 格），
      * 用来发现“文字没变、画面变了”的情况——计算器显示屏、游戏、自绘界面的字读屏读不到。
      */
-    class Snap(val pkg: String, val texts: List<String>, val thumb: IntArray? = null) {
-        val sig: Int = (pkg + "|" + texts.joinToString("\n")).hashCode()
+    class Snap(val pkg: String, val texts: List<String>, val thumb: IntArray? = null, /** 开关、勾选、选中的样子：文字不变，这些也算变化。 */ val states: String = "") {
+        val sig: Int = (pkg + "|" + texts.joinToString("\n") + "|" + states).hashCode()
         val at: Long = System.currentTimeMillis()
     }
 
@@ -27,9 +27,10 @@ object ScreenChange {
     /** image=true 时顺便截一张缩略图（多花一两百毫秒），点击、滑动这类动作用。 */
     fun snap(service: FdsAccessibilityService, image: Boolean = false): Snap? {
         val root = try { service.rootInActiveWindow } catch (e: Exception) { null } ?: return null
-        val out = ArrayList<String>()
+        val out = ArrayList<String>(); val states = StringBuilder()
         fun rec(n: AccessibilityNodeInfo, d: Int) {
             if (d > 40 || out.size > 600) return
+            if (n.isVisibleToUser && (n.isCheckable || n.isSelected)) states.append(if (n.isChecked) 'c' else '-').append(if (n.isSelected) 's' else '-')
             if (n.isVisibleToUser && !n.isPassword) {
                 val t = (n.text ?: n.contentDescription)?.toString()?.trim().orEmpty()
                 if (t.isNotEmpty()) out.add(t.take(60))
@@ -37,7 +38,7 @@ object ScreenChange {
             for (i in 0 until n.childCount) n.getChild(i)?.let { rec(it, d + 1) }
         }
         rec(root, 0)
-        return Snap(root.packageName?.toString() ?: "", out, if (image) thumb(service) else null)
+        return Snap(root.packageName?.toString() ?: "", out, if (image) thumb(service) else null, states.toString())
     }
 
     /** 截屏缩成 TW 格宽的灰度图，只在本机比较，不保存、不发出去。截不了（旧系统、受保护的画面）返回 null。 */
@@ -76,6 +77,14 @@ object ScreenChange {
             }
         }
         return false
+    }
+
+    /** 点一下之后完全没有反应：文字、勾选状态、画面都和之前一样。拿不准就算有反应，免得再点一次把开关拨回去。 */
+    fun untouched(service: FdsAccessibilityService, before: Snap): Boolean {
+        val now = snap(service) ?: return false
+        if (now.sig != before.sig) return false
+        val old = before.thumb ?: return true
+        return !visualChanged(old, thumb(service) ?: return false)
     }
 
     fun signature(service: FdsAccessibilityService): Int? = snap(service)?.sig

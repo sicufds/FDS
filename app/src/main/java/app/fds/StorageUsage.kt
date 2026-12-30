@@ -41,8 +41,7 @@ object StorageUsage {
         var freed = 0L
         try {
             val limit = System.currentTimeMillis() - days * 86_400_000L
-            app.fds.tools.files.FsGuard.recycleDir(c).listFiles()?.forEach { f ->
-                val t = f.name.substringBefore("__").toLongOrNull() ?: f.lastModified()
+            recycled(app.fds.tools.files.FsGuard.recycleDir(c)).forEach { (f, t) ->
                 if (t in 1 until limit) { val n = sizeOf(f); if (f.deleteRecursively()) freed += n }
             }
             // 1.9.163：审计——回收站以前只按天数清，没有大小上限（30 天内就积了 3GB）。超过 1GB 就从最旧的开始删。
@@ -59,10 +58,18 @@ object StorageUsage {
     fun setRecycleCapMb(c: Context, v: Long) { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit().putLong(KEY_RECYCLE_CAP, v).apply() }
     val RECYCLE_CAP: Long get() = (appCtx?.let { try { recycleCapMb(it) } catch (e: Throwable) { null } } ?: 1024L) * 1024 * 1024
 
+    /**
+     * 回收站里的每一项和放进去的时间。用户手动删的放在 own 里，要逐项算：
+     * 以前把 own 当成一项，超过上限时会连刚删的一起清掉。
+     */
+    internal fun recycled(dir: File): List<Pair<File, Long>> = (dir.listFiles() ?: emptyArray()).flatMap { f ->
+        if (f.name == "own" && f.isDirectory) f.listFiles().orEmpty().map { it to (it.name.substringBefore('_').toLongOrNull() ?: it.lastModified()) }
+        else listOf(f to (f.name.substringBefore("__").toLongOrNull() ?: f.lastModified()))
+    }
+
     /** 把文件夹里的东西从最旧的开始删，直到不超过 cap。纯文件操作，方便测试。 */
     fun trimToCap(dir: File, cap: Long): Long {
-        val items = (dir.listFiles() ?: return 0L).map { it to (it.name.substringBefore("__").toLongOrNull() ?: it.lastModified()) }
-            .sortedBy { it.second }.map { it.first }
+        val items = recycled(dir).sortedBy { it.second }.map { it.first }
         var total = items.sumOf { sizeOf(it) }
         var freed = 0L
         for (f in items) {

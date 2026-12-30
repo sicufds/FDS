@@ -188,6 +188,18 @@ class FsTxTest {
         } finally { root.deleteRecursively(); bin.deleteRecursively() }
     }
 
+    @Test fun undoKeepsACopiedFolderWithSameLengthEdits() {
+        for (edit in listOf("内容", "空文件夹", "没有")) {
+            val root = tree(); val bin = createTempDir("fdsbin")
+            try {
+                val j = File(bin, "j"); assertTrue(apply(m("""[{"op":"copy","path":"Download/sub","to":"Download/sub2"}]"""), root, bin, j).ok)
+                if (edit == "内容") File(root, "Download/sub2/d.txt").writeText("u") else if (edit == "空文件夹") File(root, "Download/sub2/new").mkdirs()
+                assertEquals(edit, if (edit == "没有") 1 else 0, FsTx.undo(root, j).first)
+                assertEquals(edit, edit != "没有", File(root, "Download/sub2").exists())
+            } finally { root.deleteRecursively(); bin.deleteRecursively() }
+        }
+    }
+
     @Test fun scopeBlocksOtherFolders() {   // A01
         val root = tree()
         try {

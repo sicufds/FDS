@@ -86,7 +86,8 @@ internal object Plugins {
 
     @Synchronized fun saveCode(c: Context, id: String, code: String) {
         val p = get(c, id) ?: return
-        check(p.mine && code.length <= PluginManifest.MAX_CODE) { "代码过长，未保存" }
+        check(p.mine) { "该插件的代码不可修改" }
+        check(code.length <= PluginManifest.MAX_CODE) { "代码共 ${code.length} 个字符，超过 ${PluginManifest.MAX_CODE} 的上限，未保存" }
         write(c, p, code)
     }
 

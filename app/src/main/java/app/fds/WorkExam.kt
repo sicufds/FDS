@@ -37,8 +37,16 @@ object WorkExam {
     const val BAD_JSON = "{\"name\": \"FDS\", \"ver\": 1, \"tags\": [\"a\", \"b\",],}"
     const val NOTE = "FDS 大活考试"
 
-    fun dir(c: Context): File = File(CodeWorkspace.root(c), "files/exam")
-    private fun phoneNote(): File = File(app.fds.tools.files.FsGuard.root(), "Download/FDS考试/note.txt")
+    /** 这一轮的编号（Bench 开考时定）。每轮用自己的文件夹，考完只删这一轮的。 */
+    @Volatile internal var round = ""
+    /** 题目里的 files/exam/ 和 Download/FDS考试/ 换成这一轮自己的文件夹。 */
+    internal fun local(text: String, round: String): String =
+        if (round.isEmpty()) text else text.replace("files/exam", "files/exam-$round").replace("Download/FDS考试", "Download/FDS考试-$round")
+
+    fun dir(c: Context): File = File(CodeWorkspace.root(c), local("files/exam", round))
+    private fun phoneNote(): File = File(app.fds.tools.files.FsGuard.root(), local("Download/FDS考试/note.txt", round))
+
+    internal fun clean(c: Context) { if (round.isEmpty()) return; dir(c).deleteRecursively(); phoneNote().delete(); phoneNote().parentFile?.delete() }
 
     /** 这一题开始前：清掉上次的答案，放好题目要的材料。 */
     fun setup(c: Context, id: String) {
@@ -157,9 +165,9 @@ object WorkExam {
         val d = dir(c)
         if (!File(d, "prime.py").isFile) return "没有 files/exam/prime.py"
         File(d, "_check_prime.py").writeText(
-            "import sys\nsys.path.insert(0, 'files/exam')\nfrom prime import is_prime\n" +
+            "import sys\nsys.path.insert(0, '" + local("files/exam", round) + "')\nfrom prime import is_prime\n" +
                 "assert [n for n in range(-3, 30) if is_prime(n)] == [2,3,5,7,11,13,17,19,23,29]\nassert is_prime(7919) and not is_prime(7917)\nprint('PASS')\n")
-        val j = app.fds.tools.device.PySandbox.run(c, CodeWorkspace.root(c).path, "files/exam/_check_prime.py", 30_000)
+        val j = app.fds.tools.device.PySandbox.run(c, CodeWorkspace.root(c).path, local("files/exam/_check_prime.py", round), 30_000)
         File(d, "_check_prime.py").delete()
         return if (j.optBoolean("ok") && j.optString("output").contains("PASS")) null
             else "FDS 自己测的没过：" + j.optString("error", "结果不对").take(80)
@@ -238,9 +246,9 @@ object WorkExam {
 
     fun checkProj(c: Context): String? {
         val d = dir(c)
-        File(d, "_check_app.py").writeText("import sys\nsys.path.insert(0, 'files/exam/app')\nfrom main import report\nfrom textutil import word_count\n" +
+        File(d, "_check_app.py").writeText("import sys\nsys.path.insert(0, '" + local("files/exam/app", round) + "')\nfrom main import report\nfrom textutil import word_count\n" +
             "assert word_count('') == 0 and word_count('a  b\\tc d') == 4\nr = report('hi there')\nassert r['words'] == 2 and r['upper'] == 'HI THERE' and r['chars'] == 8\nprint('PASS')\n")
-        val j = app.fds.tools.device.PySandbox.run(c, CodeWorkspace.root(c).path, "files/exam/_check_app.py", 30_000)
+        val j = app.fds.tools.device.PySandbox.run(c, CodeWorkspace.root(c).path, local("files/exam/_check_app.py", round), 30_000)
         File(d, "_check_app.py").delete()
         return if (j.optBoolean("ok") && j.optString("output").contains("PASS")) null else "FDS 自己测的没过：" + j.optString("error", "结果不对").take(80)
     }

@@ -157,9 +157,21 @@ object FsTx {
             f.inputStream().use { s -> val b = ByteArray(65536); while (true) { val n = s.read(b); if (n <= 0) break; md.update(b, 0, n) } }
             return "f:" + f.length() + ":" + md.digest().joinToString("") { "%02x".format(it) }.take(32)
         }
-        val files = f.walkTopDown().filter { it.isFile }.toList()
-        return "d:" + files.size + ":" + files.sumOf { it.length() } + ":" + files.map { it.relativeTo(f).path }.sorted().hashCode()
+        // 每个文件的内容、每个空文件夹都算进去：以前只看个数、总大小和名字，等长的改动看不出来
+        val md = java.security.MessageDigest.getInstance("SHA-256"); var n = 0; var size = 0L
+        for (x in f.walkTopDown().onFail { _, e -> throw e }.sortedBy { it.relativeTo(f).path }) {
+            val rel = x.relativeTo(f).path
+            if (x.isDirectory) { md.update("d $rel\u0000".toByteArray()); continue }
+            n++; size += x.length(); md.update(("f " + rel + "\u0000" + stamp(x) + "\u0000").toByteArray())
+        }
+        return "D:" + n + ":" + size + ":" + md.digest().joinToString("") { "%02x".format(it) }.take(32)
     }
+
+    /** 还是不是当时的样子。旧账本里的文件夹只记了个数、大小和名字（d: 开头），按旧办法核对。 */
+    private fun same(f: File, post: String): Boolean = try {
+        if (!post.startsWith("d:")) stamp(f) == post
+        else f.isDirectory && f.walkTopDown().filter { it.isFile }.toList().let { l -> "d:" + l.size + ":" + l.sumOf { it.length() } + ":" + l.map { it.relativeTo(f).path }.sorted().hashCode() == post }
+    } catch (e: Exception) { false }
 
     class Result(val done: Int, val stoppedAt: Int, val why: String, val uncertain: Boolean = false) { val ok get() = stoppedAt < 0 }
 
@@ -327,10 +339,12 @@ object FsTx {
             try {
                 val post = s(e, "post")
                 if (st == "failed_clean") continue
-                if (st != "done" || placed == null || post.isEmpty() || stamp(placed) != post) {
+                if (st != "done" || placed == null || post.isEmpty() || !same(placed, post)) {
                     problems.add((placed?.name ?: src.name) + "：整理后已被修改或移除，未撤回，以免丢失后续改动")
                     continue
                 }
+                // 旧记录看不出文件夹里有没有等长的改动，删副本会丢东西：留着，由用户自己决定
+                if (op == "copy" && post.startsWith("d:")) { problems.add(placed.name + "：旧版本的操作记录无法核对副本内容，已保留副本"); continue }
                 when (op) {
                     "mkdir" -> if (src.isDirectory && src.list()?.isEmpty() == true && src.delete()) Unit else { problems.add(src.name + " 文件夹非空，未删除"); continue }
                     "move" -> { if (src.exists()) throw IllegalStateException("原位置已有文件"); moveSafely(dst!!, src) }

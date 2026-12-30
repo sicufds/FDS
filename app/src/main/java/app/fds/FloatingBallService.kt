@@ -609,10 +609,15 @@ class FloatingBallService : Service(), AssistantHost {
         val stop = ViewLook.button(this)
         stop.text = "停止"
         stop.setOnClickListener {
-            runner.stopAll()
+            runner.cancel()
             showBubble("正在停止…", if (runner.background) 4_000 else 0)
             hidePanel()
         }
+        // 「停止」只停这个任务（和它启动的插件）。用户自己开的插件要停，另外点这个，写明会停几个
+        val others = app.fds.plugin.PluginConsole.live.size
+        val all = ViewLook.button(this)
+        all.text = "全部停止（含 $others 个插件）"
+        all.setOnClickListener { runner.stopAll(); showBubble("正在停止任务和插件…", 4_000); hidePanel() }
         val close = ViewLook.button(this)
         close.text = "关闭"
         close.setOnClickListener { hidePanel() }
@@ -636,6 +641,7 @@ class FloatingBallService : Service(), AssistantHost {
         box.addView(row, LinearLayout.LayoutParams(wide))
         // 和输入面板一样单独占一行：四个按钮挤在一排，最后一个会被压扁
         box.addView(add, LinearLayout.LayoutParams(wide))
+        if (others > 0) box.addView(all, LinearLayout.LayoutParams(wide))
 
         // 可以输入文字，所以不能带 FLAG_NOT_FOCUSABLE
         val lp = overlayParams(

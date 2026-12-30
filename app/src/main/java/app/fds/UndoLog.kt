@@ -326,15 +326,15 @@ object UndoLog {
     private fun wsFiles(ctx: Context): File? = try { app.fds.tools.device.CodeWorkspace.resolve(ctx, "files") } catch (e: Exception) { null }
 
     /** 把工作区 files 整个文件夹快照一份（调用方要持有 lock）。太大（超过 20MB）就不拍。 */
-    private fun snapshotWs(ctx: Context, tool: String, keep: Set<Int> = emptySet(), group: Int? = null): Int? {
+    private fun snapshotWs(ctx: Context, tool: String, keep: Set<Int> = emptySet(), group: Int? = null, at: File? = null): Int? {
         lastSkip = ""
-        val root = wsFiles(ctx) ?: return null
+        val root = at ?: wsFiles(ctx) ?: return null
         if (!root.isDirectory) return null
         val total = root.walkTopDown().onFail { _, e -> throw e }.filter { it.isFile }.sumOf { it.length() }
         cannotBackup(ctx, total)?.let { lastSkip = "工作区 files " + it; return null }
         val list = readIndex(ctx)
         // 和上一个快照相比什么都没变（连着跑了几次只读的代码）：不再重复拍
-        val sig = root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path + ":" + it.length() + ":" + it.lastModified() }.sorted().joinToString("|").hashCode().toString()
+        val sig = root.path + "|" + root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path + ":" + it.length() + ":" + it.lastModified() }.sorted().joinToString("|").hashCode()
         val sigFile = File(dir(ctx), "last_sig")
         if (tool == "code.exec" && list.lastOrNull()?.let { it.tool == "code.exec" && !it.undone } == true &&
             (try { sigFile.readText() } catch (e: Exception) { "" }) == sig) return null
@@ -343,7 +343,7 @@ object UndoLog {
         // 1.9.161：增量快照。以前每次跑代码都把整个 files 复制一份，几 GB 的模组包跑六次就占了 16GB。
         // 现在和上一个快照比：大小和修改时间都没变的文件只做硬链接（不占新空间），变了的才复制。
         // 链接只在两个备份之间，从不和工作区里的文件共用，所以工作区里原地改文件不会改到备份。
-        val prev = list.lastOrNull { it.tool == "code.exec" && bakDir(ctx, it.id).isDirectory }?.let { bakDir(ctx, it.id) }
+        val prev = list.lastOrNull { it.tool == "code.exec" && it.path == root.absolutePath && bakDir(ctx, it.id).isDirectory }?.let { bakDir(ctx, it.id) }
         val dest = bakDir(ctx, id)
         check(!dest.exists() && !bak(ctx, id).exists()) { "存在未核实的备份，已停止" }
         try {
@@ -427,7 +427,9 @@ object UndoLog {
         var g: Int? = null
         for (m in members.distinctBy { it.path }) try {
             val f = File(m.path)
-            if (bakDir(ctx, m.id).isDirectory) { val nid = snapshotWs(ctx, "undo", keep, g) ?: return "当前快照超过额度，未执行撤回"; if (g == null) g = nid }
+            // 快照拍的是这条记录自己的工作区，不是现在正用着的那个：换了智能体再撤回，两者不是一个地方
+            if (bakDir(ctx, m.id).isDirectory) { if (!f.isDirectory) return "该记录所属的工作区已不存在，未执行撤回"
+                val nid = snapshotWs(ctx, "undo", keep, g, f) ?: return "当前快照超过额度，未执行撤回"; if (g == null) g = nid }
             else if (m.existed || f.isFile) { val nid = captureFile(ctx, f, m.shown, "undo", keep = keep, group = g); if (g == null) g = nid }
         } catch (x: Throwable) { return "无法保存撤回前的状态，未执行撤回" }
         val msgs = ArrayList<String>()

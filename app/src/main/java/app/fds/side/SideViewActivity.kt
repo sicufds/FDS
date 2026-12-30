@@ -47,7 +47,7 @@ class SideViewActivity : Activity() {
             val field = EditText(this@SideViewActivity).apply { hint = "代为输入：请先点击画面中的输入框"; textSize = 15f; setTextColor(k.ink); setHintTextColor(k.muted); background = round(k.card, k.outline); setPadding(dp(14), 0, dp(14), 0); minHeight = dp(48); isSingleLine = true }
             addView(LinearLayout(this@SideViewActivity).apply { setPadding(0, dp(12), 0, 0)
                 addView(field, LinearLayout.LayoutParams(0, dp(48), 1f)); addView(button("填写", true) { val t = field.text.toString(); if (t.isNotEmpty()) hands.execute { val ok = SideScreen.typeByUser(s, t); runOnUiThread { if (ok) field.setText("") else say("未找到输入框，请先点击画面中的输入框") } } }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) }) })
-            addView(button("关闭该屏幕", false) { SideScreen.closeAll("用户已关闭独立屏幕"); finish() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            addView(button("关闭该屏幕", false) { Thread({ SideScreen.close(s.subject, "用户已关闭独立屏幕") }, "fds-side-close").start(); finish() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
     }
 
@@ -55,6 +55,7 @@ class SideViewActivity : Activity() {
         Thread({ while (running) { val t = System.currentTimeMillis()
             if (SideScreen.of(s.subject) !== s) { runOnUiThread { if (!isFinishing) { say("该屏幕已关闭"); finish() } }; break }
             try { BuiltInShell.frame(s.id, 70)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.let(v::show) } } catch (_: Exception) { }
+            v.check()
             Thread.sleep((300 - (System.currentTimeMillis() - t)).coerceIn(50, 300)) } }, "fds-side-view").apply { isDaemon = true }.start() }
     override fun onStop() { running = false; super.onStop() }
 
@@ -62,12 +63,17 @@ class SideViewActivity : Activity() {
         @Volatile private var bmp: Bitmap? = null; private val box = Rect(); private val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         private var x0 = 0f; private var y0 = 0f; private var t0 = 0L; private var mine = false
         init { contentDescription = s.name + " 的屏幕画面" }
-        fun show(b: Bitmap) { bmp = b; postInvalidateOnAnimation() }
+        /** 最后一次取到画面的时间。取不到新画面时，看到的已经不是现在的样子，不能再把点击发过去。 */
+        @Volatile private var at = 0L; @Volatile private var stale = false
+        private val fresh get() = bmp != null && android.os.SystemClock.elapsedRealtime() - at < STALE_MS
+        fun show(b: Bitmap) { bmp = b; at = android.os.SystemClock.elapsedRealtime(); stale = false; postInvalidateOnAnimation() }
+        fun check() { val old = bmp != null && !fresh; if (old != stale) { stale = old; postInvalidateOnAnimation() } }
         override fun onDraw(c: Canvas) {
             val w = s.metrics.widthPixels.toFloat(); val h = s.metrics.heightPixels.toFloat(); val z = minOf(width / w, height / h)
             val bw = (w * z).toInt(); val bh = (h * z).toInt(); box.set((width - bw) / 2, (height - bh) / 2, (width + bw) / 2, (height + bh) / 2)
             p.color = k.card; c.drawRect(box, p); val b = bmp
             if (b != null) c.drawBitmap(b, null, box, p) else { p.color = k.muted; p.textSize = 14 * resources.displayMetrics.density; p.textAlign = Paint.Align.CENTER; c.drawText("暂无画面", box.exactCenterX(), box.exactCenterY(), p) }
+            if (b != null && stale) { p.color = 0xB0000000.toInt(); c.drawRect(box, p); p.color = android.graphics.Color.WHITE; p.textSize = 14 * resources.displayMetrics.density; p.textAlign = Paint.Align.CENTER; c.drawText("画面已中断，操作暂停", box.exactCenterX(), box.exactCenterY(), p) }
             p.style = Paint.Style.STROKE; p.strokeWidth = resources.displayMetrics.density; p.color = k.outline; c.drawRect(box, p); p.style = Paint.Style.FILL
         }
         private fun sx(x: Float) = ((x - box.left) * s.metrics.widthPixels / maxOf(1, box.width())).toInt()
@@ -75,11 +81,11 @@ class SideViewActivity : Activity() {
         @android.annotation.SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { mine = PluginFloat.byHand(e.flags, e.deviceId) && box.contains(e.x.toInt(), e.y.toInt()); x0 = e.x; y0 = e.y; t0 = e.eventTime }
-                MotionEvent.ACTION_UP -> if (mine && PluginFloat.byHand(e.flags, e.deviceId)) { val a = intArrayOf(sx(x0), sy(y0), sx(e.x), sy(e.y)); val ms = e.eventTime - t0; hands.execute { SideScreen.byUser(s, a[0], a[1], a[2], a[3], ms) } }
+                MotionEvent.ACTION_DOWN -> { mine = fresh && PluginFloat.byHand(e.flags, e.deviceId) && box.contains(e.x.toInt(), e.y.toInt()); x0 = e.x; y0 = e.y; t0 = e.eventTime }
+                MotionEvent.ACTION_UP -> if (mine && fresh && PluginFloat.byHand(e.flags, e.deviceId)) { val a = intArrayOf(sx(x0), sy(y0), sx(e.x), sy(e.y)); val ms = e.eventTime - t0; hands.execute { SideScreen.byUser(s, a[0], a[1], a[2], a[3], ms) } }
             }
             return true
         }
     }
-    private companion object { val PICTURE = View.generateViewId() }
+    private companion object { val PICTURE = View.generateViewId(); const val STALE_MS = 2_000L }
 }

@@ -270,12 +270,13 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val parts = time.trim().split(":", "：")
-                    val h = if (time.isBlank()) -1 else parts.getOrNull(0)?.toIntOrNull() ?: -2
-                    val mi = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                    val at = app.fds.Workflows.time(time)
+                    val h = at?.first ?: -2; val mi = at?.second ?: 0
                     val st = app.fds.Workflows.splitSteps(steps)
                     if (name.isBlank() || st.isEmpty()) wrong = "请填写名称和步骤"
-                    else if (h == -2 || h > 23 || mi !in 0..59) wrong = "时间格式错误，应为 07:30"
+                    else if (at == null) wrong = "时间格式错误，应为 07:30"
+                    else if (app.fds.Workflows.taken(app.fds.Workflows.load(context), name.trim(), if (isNew) null else w.name))
+                        wrong = "已有名为《${name.trim()}》的模板，请使用其他名称，以免覆盖其步骤和定时"
                     else {
                         // 先存上再删旧的，没存成就留在这里改
                         val said = app.fds.Workflows.save(context, app.fds.Workflow(name.trim(), st, h, mi)).orEmpty()
@@ -320,11 +321,11 @@ internal fun WorkflowResultDialog(onDismiss: () -> Unit, onOpenTools: () -> Unit
     val r = remember { app.fds.WorkflowRuns.load(context) } ?: run { onDismiss(); return }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("《${r.name}》" + if (r.finished) (if (r.ok) "已完成" else "未完成") else "进行中") },
+        title = { Text("《${r.name}》" + if (r.finished) app.fds.WorkflowRuns.state(r) else "进行中") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 r.steps.forEachIndexed { i, s ->
-                    val icon = when (s.status) { "done" -> "✅"; "doing" -> "⏳"; "failed" -> "❌"; "skipped" -> "⏭"; else -> "⚪" }
+                    val icon = app.fds.WorkflowRuns.icon(s.status)
                     Text("$icon ${i + 1}. ${s.text}", style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(10.dp))
@@ -347,8 +348,7 @@ internal fun WorkflowResultDialog(onDismiss: () -> Unit, onOpenTools: () -> Unit
 private fun WorkflowRunPanel(r: app.fds.WfRun, interrupted: Boolean, notifyOn: Boolean, saveOn: Boolean, onToggleNotify: () -> Unit, onToggleSave: () -> Unit, onClear: () -> Unit) {
     FdsCard {
         val state = when {
-            r.finished && r.ok -> "已完成"
-            r.finished -> "未完成"
+            r.finished -> app.fds.WorkflowRuns.state(r)
             interrupted -> "已中断"
             else -> "进行中…"
         }
@@ -359,6 +359,7 @@ private fun WorkflowRunPanel(r: app.fds.WfRun, interrupted: Boolean, notifyOn: B
                 "doing" -> "⏳"
                 "failed" -> "❌"
                 "skipped" -> "⏭"
+                "unknown" -> "❔"
                 else -> "⚪"
             }
             Text("$icon ${i + 1}. ${s.text}", style = MaterialTheme.typography.bodyMedium)

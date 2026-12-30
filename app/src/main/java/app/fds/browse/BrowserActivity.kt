@@ -16,6 +16,7 @@ import android.widget.TextView
 import app.fds.Skin
 import app.fds.browse.Browser.item
 import app.fds.browse.Browser.str
+import app.fds.browse.Browser.num
 import app.fds.browse.Browser.yes
 import app.fds.plugin.PluginFloat
 import kotlinx.serialization.json.JsonPrimitive
@@ -109,7 +110,8 @@ class BrowserActivity : Activity() {
     private fun pick(x: Float, y: Float) { val p = page ?: return; work.execute { val (at, r) = try { p.deep("pick", JsonPrimitive(x), JsonPrimitive(y)) } catch (_: Exception) { return@execute }; if (r.yes("none")) return@execute
         runOnUiThread { if (!isFinishing && page === p) choices(r) { v -> work.execute { try { p.ask(at, "put", kotlinx.serialization.json.Json.parseToJsonElement(v)) } catch (_: Exception) { } } } } } }
     private fun choices(r: kotlinx.serialization.json.JsonObject, put: (String) -> Unit) {
-        val title = r.str("label").ifEmpty { "请选择" }; val b = android.app.AlertDialog.Builder(this).setTitle(title).setNegativeButton("取消", null); val l = (r["list"] as? kotlinx.serialization.json.JsonArray)?.map { it as kotlinx.serialization.json.JsonObject }
+        val all = r.num("all")?.toInt() ?: 0; val shown = (r["list"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+        val title = r.str("label").ifEmpty { "请选择" } + if (all > shown) "（共 $all 项，仅列出前 $shown 项，其余保持不变）" else ""; val b = android.app.AlertDialog.Builder(this).setTitle(title).setNegativeButton("取消", null); val l = (r["list"] as? kotlinx.serialization.json.JsonArray)?.map { it as kotlinx.serialization.json.JsonObject }
         if (l != null) { val names = l.map { it.str("t") + if (it.yes("off")) "（不能选）" else "" }.toTypedArray(); val on = l.map { it.yes("on") }.toBooleanArray()
             if (r.yes("many")) b.setMultiChoiceItems(names, on) { d, n, v -> if (l[n].yes("off")) (d as android.app.AlertDialog).listView.setItemChecked(n, !v) else on[n] = v }.setPositiveButton("确定") { _, _ -> put(on.indices.filter { on[it] }.toString()) }.show()
             else b.setSingleChoiceItems(names, on.indexOf(true)) { d, n -> if (l[n].yes("off")) say("该选项不可用") else { put("[$n]"); d.dismiss() } }.show()
@@ -129,7 +131,7 @@ class BrowserActivity : Activity() {
     private fun fill(enter: Boolean) { val t = field.text.toString(); val id = from; val send = if (id.isEmpty()) t.isNotEmpty() else t != base; if (!send && !enter) return
         mine { p -> work.execute { val r = try { if (send) p.deep("fill", JsonPrimitive(t), JsonPrimitive(id)).second else null } catch (_: Exception) { null }; val ok = !send || r?.yes("ok") == true
             if (enter && ok) p.key(KeyEvent.KEYCODE_ENTER)
-            runOnUiThread { if (!ok) say("请先点击网页中的输入位置") else if (id.isEmpty()) put("", "") else if (from == id) base = t; if (ok) field.postDelayed(::aim, 300) } } } }
+            runOnUiThread { if (!ok && r?.yes("cut") == true) say("网页未完整接受输入内容" + (r.num("max")?.toInt()?.let { "，该输入框最多 $it 个字符" } ?: "") + "，未提交。输入内容已保留") else if (!ok) say("请先点击网页中的输入位置") else if (id.isEmpty()) put("", "") else if (from == id) base = t; if (ok) field.postDelayed(::aim, 300) } } } }
     /** 下面的框已经空了还按删除：删网页里光标前面的一个字。密码、带格式的长文章这样删。 */
     private fun erase() { if (from.isEmpty()) mine { p -> work.execute { try { p.key(KeyEvent.KEYCODE_DEL) } catch (_: Exception) { } } } }
     private inner class Typing(c: Context) : EditText(c) {

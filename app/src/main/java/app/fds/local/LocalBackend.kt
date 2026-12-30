@@ -92,7 +92,10 @@ class LocalBackend(private val llm: LocalLlm) : ChatBackend {
             kept.addFirst(t)
             budget -= t.second.length
         }
-        if (turns.isNotEmpty() && kept.first() !== turns[0]) kept.addFirst(turns[0])
+        // 最新一条自己就超了：留头留尾，不能一条都不剩
+        if (kept.isEmpty() && turns.isNotEmpty()) { val (who, t) = turns.last(); val n = maxOf(600, MAX_PROMPT_CHARS - system.length) / 2
+            kept.addFirst(who to if (t.length <= n * 2) t else t.take(n) + "\n（中间过长，已省略）\n" + t.takeLast(n)) }
+        if (turns.size > 1 && kept.first() !== turns[0]) kept.addFirst(turns[0])
 
         return llm.format.render(system.toString(), kept.toList())
     }

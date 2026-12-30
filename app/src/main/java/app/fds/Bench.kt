@@ -180,7 +180,13 @@ object Bench {
         c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
     } catch (e: Exception) { -1 }
 
-    private fun checkPath(c: Context, name: String = "fds-check.txt"): File = File(File(c.applicationContext.filesDir, "userfiles"), name)
+    /** 这一轮测试的编号。文件名都带着它，只碰、只删这一轮自己做的，不会动到用户的同名文件。 */
+    @Volatile private var round = ""
+    internal fun roundName(name: String, round: String) = name.substringBeforeLast('.') + "-" + round + "." + name.substringAfterLast('.')
+    internal fun goalFor(cs: Case, round: String): String = WorkExam.local(
+        listOf("fds-check.txt", "fds-list.txt").fold(cs.goal) { g, n -> g.replace(n, roundName(n, round)) }, round)
+
+    private fun checkPath(c: Context, name: String = "fds-check.txt"): File = File(File(c.applicationContext.filesDir, "userfiles"), roundName(name, round))
 
     private fun wifiOn(c: Context): Int = try {
         android.provider.Settings.Global.getInt(c.contentResolver, "wifi_on", -1).let { if (it < 0) -1 else if (it == 0) 0 else 1 }
@@ -200,6 +206,8 @@ object Bench {
         stopAsked = false
         status = "准备开始…"
         val cases = if (work) WorkExam.CASES else CASES
+        round = SimpleDateFormat("MMddHHmmss", Locale.US).format(Date())
+        WorkExam.round = round
         Thread {
             val results = ArrayList<Result>()
             val model = (if (work) "构建·" else "") + try { currentAiLabel(c, app.core) } catch (e: Throwable) { "" }
@@ -223,6 +231,7 @@ object Bench {
             } catch (e: Throwable) {
                 status = "测试中断：" + (e.message ?: e.javaClass.simpleName)
             } finally {
+                if (work) try { WorkExam.clean(c) } catch (e: Exception) { }
                 running = false
             }
         }.start()
@@ -233,14 +242,12 @@ object Bench {
         // 上一项可能还在收尾，等它停下
         var w = 0
         while (app.runner.running && w < 60) { Thread.sleep(500); w++ }
-        if (cs.id == "file") try { checkPath(c).delete() } catch (e: Exception) { }
-        if (cs.id == "edit") try { checkPath(c, "fds-list.txt").delete() } catch (e: Exception) { }
         val work = cs.id.startsWith("w_")
         if (work) try { WorkExam.setup(c, cs.id) } catch (e: Exception) { }
         val t0 = System.currentTimeMillis()
         var answer = ""
         val latch = CountDownLatch(1)
-        val started = app.runner.start(TAG + cs.goal, { }, { a -> answer = a; latch.countDown() })
+        val started = app.runner.start(TAG + goalFor(cs, round), { }, { a -> answer = a; latch.countDown() })
         if (!started) return Result(cs.id, cs.title, false, "AI 正在执行其他任务，无法开始", 0, 0, 0)
         var timedOut = false
         if (!latch.await(if (work) 420L else 240L, TimeUnit.SECONDS)) {
@@ -337,7 +344,7 @@ fun BenchPanel() {
     Button(enabled = !running, onClick = { msg = Bench.start(c) ?: ""; running = Bench.running }) {
         Text(if (running) "测试中…" else "开始基础测试（10 项）")
     }
-    Text("构建测试：" + WorkExam.CASES.size + " 项实际任务：" + WorkExam.CASES.joinToString("、") { it.title } + "。任务在 FDS 工作区内执行，最后一项会向 Download/FDS考试 写入一个小文件，核验后删除。预计耗时 10~20 分钟。",
+    Text("构建测试：" + WorkExam.CASES.size + " 项实际任务：" + WorkExam.CASES.joinToString("、") { it.title } + "。任务在 FDS 工作区内执行，最后一项会在 Download 中新建一个临时文件夹并写入一个小文件，核验后删除。预计耗时 10~20 分钟。",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Button(enabled = !running, onClick = { msg = Bench.start(c, work = true) ?: ""; running = Bench.running }) {
         Text(if (running) "测试中…" else "开始构建测试（" + WorkExam.CASES.size + " 题）")

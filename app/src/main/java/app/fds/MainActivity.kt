@@ -363,9 +363,14 @@ fun HomeScreen(
     var aiAnswer by remember { mutableStateOf(if (runner.running) "" else runner.lastResult) }
     // 界面切到后台再回来时可能被系统重建：以后台真正在跑的任务为准，每秒对一次
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        var seen = runner.runNo
         while (true) {
             val r = runner.running
-            if (r && !aiRunning) {
+            val n = runner.runNo
+            if (n != seen) {
+                // 别处（悬浮球、定时、群聊）开始了新任务：问题和结果一起换，不能把乙的回答配给甲
+                seen = n; lastTask = runner.currentGoal; aiRunning = r; aiAnswer = if (r) "" else runner.lastResult
+            } else if (r && !aiRunning) {
                 aiRunning = true
                 if (lastTask.isEmpty()) lastTask = runner.currentGoal
                 aiAnswer = ""
@@ -457,7 +462,9 @@ fun HomeScreen(
         }
     }
 
-    fun runAi(resume: String? = null, provider: String? = null): Boolean {
+    /** 没启动时返回 false，并把原因交给 onRefused，由发送的地方保留用户写的内容。 */
+    fun runAi(resume: String? = null, provider: String? = null, onRefused: (String) -> Unit = {}): Boolean {
+        var early = ""
         val ui = Handler(Looper.getMainLooper())
         val task = resume ?: goal
         if (runner.running) {
@@ -465,6 +472,7 @@ fun HomeScreen(
             aiRunning = true
             if (lastTask.isEmpty()) lastTask = runner.currentGoal
             android.widget.Toast.makeText(context, "AI 正在执行：" + runner.currentGoal.take(30) + "。请查看「执行中」卡片，或先停止任务", android.widget.Toast.LENGTH_LONG).show()
+            onRefused("AI 正在执行其他任务，请等待完成或先停止")
             return false
         }
         if (provider != null) runner.relayTo = provider
@@ -472,6 +480,7 @@ fun HomeScreen(
             task = task,
             onEvent = { line -> ui.post { addLog(line) } },
             onDone = { answer ->
+                early = answer
                 ui.post {
                     aiAnswer = answer
                     aiRunning = false
@@ -479,12 +488,14 @@ fun HomeScreen(
             }
         )
         if (started) {
+            log = emptyList()   // 「本次运行记录」只记这一次的
             lastTask = task
             if (resume == null) { goal = ""; prefs.edit().remove("act_draft").apply() }
             aiRunning = true
             aiAnswer = ""
-        } else if (provider != null && runner.relayTo == provider) {
-            runner.relayTo = null
+        } else {
+            if (provider != null && runner.relayTo == provider) runner.relayTo = null
+            onRefused(early.ifBlank { "任务未能启动，请重试" })
         }
         return started
     }
@@ -688,7 +699,7 @@ fun HomeScreen(
                 else done(context, "其他智能体正在执行任务，请在完成或停止后打开")
             }, onOpenGroup = { gid -> groupOpen = gid })
             else if (shownTab == 6) ChatPage(aiRunning, lastTask, aiAnswer, modelReady,
-                onSend = { t -> runAi(t) }, onStop = { runner.cancel() }, onOpenWork = { tab = 0 },
+                onSend = { t -> var why: String? = null; if (runAi(t, onRefused = { why = it })) null else why.orEmpty() }, onStop = { runner.cancel() }, onOpenWork = { tab = 0 },
                 navSpace = inner.calculateBottomPadding(), onBack = { chatOpen = false })
             else if (shownTab == 11) FocusBenchPage(aiRunning, lastTask, aiAnswer,
                 onRun = { t, p -> if (p.isNotEmpty()) runner.relayTo = p; runAi(t) },
