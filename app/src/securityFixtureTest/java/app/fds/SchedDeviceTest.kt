@@ -52,10 +52,10 @@ class SchedDeviceTest {
         model { throw java.io.IOException("连不上网") }
         put(due(1, false), due(2, false).copy(begun = System.currentTimeMillis() - 5000), due(3, true).copy(at = System.currentTimeMillis() - 5 * 3_600_000L))
         alarm(1); until("kept") { one(1)!!.said.isNotEmpty() }
-        one(1)!!.let { assertTrue(it.toString(), !it.enabled && it.begun == 0L && "没做成" in it.said) }
+        one(1)!!.let { assertTrue(it.toString(), !it.enabled && it.begun == 0L && "执行失败" in it.said) }
         until("idle") { !app.runner.taskBusy }; val n = asked
         Sched.rescheduleAll(app)
-        one(2)!!.let { assertTrue(it.toString(), !it.enabled && "做到一半" in it.said) }; one(3)!!.let { assertTrue(it.toString(), it.enabled && it.at > System.currentTimeMillis() && "错过" in it.said) }
+        one(2)!!.let { assertTrue(it.toString(), !it.enabled && "执行过程中" in it.said) }; one(3)!!.let { assertTrue(it.toString(), it.enabled && it.at > System.currentTimeMillis() && "未执行" in it.said) }
         for (id in 1..3) alarm(id); Thread.sleep(1500); assertEquals("停着的不会自己又做", n, asked)
         Sched.setEnabled(app, 2, true); one(2)!!.let { assertTrue(it.toString(), it.enabled && it.said.isEmpty() && it.at > System.currentTimeMillis()) }
     }
