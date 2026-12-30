@@ -785,6 +785,7 @@ fun A11yFixCard(tick: Int) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             app.fds.Button(onClick = { app.fds.tools.screen.A11yHealth.openSettings(c) }) { Text("前往重新开启") }
             TextButton(onClick = { more = !more }) { Text(if (more) "收起" else "频繁出现？") }
+            KeepSetupButton()
         }
         if (more) {
             Text(

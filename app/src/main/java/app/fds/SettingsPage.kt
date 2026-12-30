@@ -239,14 +239,17 @@ internal fun SettingsPage(
     )
     var showCaps by remember { mutableStateOf(false) }
     var showCheck by remember { mutableStateOf(false) }
+    var showSetup by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(navSub) {
         when (navSub) {
             "selfcheck" -> { showCheck = true; FdsNav.sub.value = null }
             "caps" -> { showCaps = true; FdsNav.sub.value = null }
+            "setup" -> { showSetup = true; FdsNav.sub.value = null }
         }
     }
     collectSection("帮助", listOf(
         Entry(I.Info, "FDS 功能说明", "当前可用的功能和缺少的条件") { showCaps = true },
+        Entry(I.Lock, "一键设置", "依次开启 FDS 所需的系统权限和后台运行设置") { showSetup = true },
         Entry(I.Build, "一键自检", "检查密钥、读屏、文件、撤回状态，并可测试 AI 能力") { showCheck = true },
         Entry(I.PlayArrow, "新手引导", "") { onOpen("onboarding") },
         Entry(I.List, "任务记录", "AI 的执行步骤和长期项目") { onOpen("log") },
@@ -255,6 +258,7 @@ internal fun SettingsPage(
     PopPanel(visible = showBench, onDismiss = { showBench = false }) { BenchPanel() }
     PopPanel(visible = showCaps, onDismiss = { showCaps = false }) { CapabilityPanel { showCaps = false; onOpen(it) } }
     PopPanel(visible = showCheck, onDismiss = { showCheck = false }) { SelfCheckPanel() }
+    PopPanel(visible = showSetup, onDismiss = { showSetup = false }) { KeepSetupPanel { showSetup = false } }
     var expanded by remember { mutableStateOf("") }
     if (term.isNotEmpty()) {
         for ((title, items) in sections) EntryGroup(title, items)
@@ -319,7 +323,7 @@ internal fun SettingsPage(
                 "files" to listOf("我的文件", "直接编辑手机文件", "撤回改动与备份", "回收站", "存储占用与上限"),
                 "tools" to listOf("定时任务", "我的工具", "专注台", "插件与扩展", "GitHub", "编程环境与开发模式", "高级权限"),
                 "memory" to listOf("记忆", "隐私", "账号、安全与备份"),
-                "help" to listOf("FDS 功能说明", "新手引导", "一键自检", "任务记录", "关于")
+                "help" to listOf("一键设置", "FDS 功能说明", "新手引导", "一键自检", "任务记录", "关于")
             )
             val names = groups[sub].orEmpty()
             val items = names.mapNotNull { n -> all.firstOrNull { it.title == n } }

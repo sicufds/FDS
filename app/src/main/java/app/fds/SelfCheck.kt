@@ -151,7 +151,10 @@ fun SelfCheckPanel() {
                 }
             }
         }
-        Button(onClick = { items = SelfCheck.run(c) }) { Text("重新检查") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { items = SelfCheck.run(c) }) { Text("重新检查") }
+            KeepSetupButton("一键设置权限与后台运行")
+        }
         SkinLine()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

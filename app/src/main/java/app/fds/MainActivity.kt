@@ -394,7 +394,7 @@ fun HomeScreen(
             "chat" -> tab = 6
             "records" -> tab = 8
             "term" -> { from = 8; tab = 7 }
-            "me", "wallet", "undo", "selfcheck", "caps", "wf" -> tab = 3
+            "me", "wallet", "undo", "selfcheck", "setup", "caps", "wf" -> tab = 3
             "toolbox" -> { from = 3; tab = 4 }
             "bench" -> { tab = 3; showBench = true }
             "model" -> { tab = 3; showModel = true }
