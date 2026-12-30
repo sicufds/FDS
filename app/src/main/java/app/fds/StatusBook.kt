@@ -163,6 +163,7 @@ internal object StatusBook {
 
     fun report(c: Context, history: Boolean): String { val who = CageRuntime.caller()?.subject
         val head = "FDS ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · 现在 ${time(System.currentTimeMillis())} · 这次从 ${time(began)} 开始运行" + LinkKeeper.exits(c).let { if (it.isEmpty()) "" else "\n最近几次中断：" + it.joinToString("") { x -> "\n- $x" } } +
+            "\n" + MemoryLook.now(c) +
             (who?.let { try { "\n您的权限级别：" + CageAccess.summary(c, it) } catch (_: Exception) { "" } }.orEmpty())
         app.fds.net.Downloads.init(c)
         val got = app.fds.net.Downloads.items.takeLast(8).joinToString("") { i -> "\n- ${i.title}：" + when (i.phase) { app.fds.net.Downloads.Phase.RUN -> "正在下载"; app.fds.net.Downloads.Phase.PAUSED -> "用户已暂停"; app.fds.net.Downloads.Phase.FAILED -> "没有下完"; app.fds.net.Downloads.Phase.DONE -> "下载完成" + if (i.kind == app.fds.net.Downloads.Kind.PHONE) "，在「下载/FDS」，名字是 ${i.saved}" else "" } + (if (i.phase != app.fds.net.Downloads.Phase.DONE) " ${i.sized}" else "") + if (i.note.isEmpty()) "" else "（${i.note}）" }

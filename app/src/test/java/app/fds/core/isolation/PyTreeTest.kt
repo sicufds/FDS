@@ -93,4 +93,15 @@ class PyTreeTest {
             val all = PyTree.scan(r, max = 1000, fair = 10); assertEquals(61, all.files.size); assertTrue(!all.cut)
         } finally { r.deleteRecursively() }
     }
+
+    /** 1.9.349：很多小文件夹加起来有上万个文件，一样不能挤掉仓库里的代码。 */
+    @Test fun manySmallFoldersDoNotHideTheRestEither() {
+        val r = java.nio.file.Files.createTempDirectory("tree").toFile()
+        try {
+            for (b in 0 until 40) { val d = java.io.File(r, "files/game/pack/b%02d".format(b)).apply { mkdirs() }; for (i in 0 until 20) java.io.File(d, "a%02d.bin".format(i)).writeText("x") }
+            val want = (0 until 30).map { "repos/FDS/app/src/main/java/m$it/A.kt" }; for (p in want) java.io.File(r, p).apply { parentFile!!.mkdirs(); writeText("x") }
+            val t = PyTree.scan(r, max = 200); assertTrue(t.cut); assertTrue(t.files.keys.containsAll(want)); assertTrue(t.files.size + t.dirs.size <= 200)
+            val all = PyTree.scan(r); assertEquals(830, all.files.size); assertTrue(!all.cut); assertEquals(all.dirs.size, all.dirs.toSet().size)
+        } finally { r.deleteRecursively() }
+    }
 }

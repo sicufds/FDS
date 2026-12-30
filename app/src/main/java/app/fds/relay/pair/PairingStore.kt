@@ -34,7 +34,8 @@ internal class PairingStore(
             fun str(k: String) = o.getValue(k).jsonPrimitive.also { check(it.isString) }.content
             PairingCore.Connection(str("id"), str("client"), str("resource"), str("name"),
                 o.getValue("created").jsonPrimitive.long, o.getValue("last").jsonPrimitive.long,
-                str("hash"), o.getValue("used").jsonArray.map { it.jsonPrimitive.content })
+                str("hash"), o.getValue("used").jsonArray.map { it.jsonPrimitive.content },
+                o["from"]?.jsonPrimitive?.content.orEmpty())
         }
     }
 
@@ -53,6 +54,7 @@ internal class PairingStore(
                     put("created", c.created)
                     put("last", c.last)
                     put("hash", c.hash)
+                    if (c.from.isNotEmpty()) put("from", c.from)
                     put("used", JsonArray(c.used.map { JsonPrimitive(it) }))
                 })
             })

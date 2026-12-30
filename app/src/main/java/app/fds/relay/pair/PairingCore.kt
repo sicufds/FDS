@@ -10,14 +10,18 @@ internal class PairingCore(
     val resource: String,
     private val store: Store,
     private val wall: () -> Long = System::currentTimeMillis,
-    private val elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    private val elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    /** 写进活动日志。只写发生了什么，不带任何凭据。 */
+    private val note: (String) -> Unit = {}
 ) {
     interface Store {
         fun load(): List<Connection>
         fun save(rows: List<Connection>)
     }
     class Connection(val id: String, val clientId: String, val resource: String, val name: String,
-                     val created: Long, val last: Long, val hash: String, val used: List<String>)
+                     val created: Long, val last: Long, val hash: String, val used: List<String>,
+                     /** 换出现在这一份时用的是哪一把（只存哈希）；对方用过新的一份以后清空。 */
+                     val from: String = "")
     class Identity(val id: String, val name: String, val created: Long, val last: Long)
     class Txn(val clientId: String, val redirect: String, val challenge: String, val resource: String,
               val state: String, val scope: String)
@@ -55,6 +59,7 @@ internal class PairingCore(
             require(c.resource == resource && valid(c.id) && valid(c.clientId) && c.name == label(c.name))
             require(c.created in 1..c.last && c.used.size <= ROTATIONS)
             require((c.used + c.hash).all { valid(it) && seen.add(it) })
+            require(c.from.isEmpty() || c.from in c.used)
             lastTime = maxOf(lastTime, c.last)
         }
         rows = loaded.toList()
@@ -178,9 +183,9 @@ internal class PairingCore(
         return issue(token(), clientId, g.p.name, lastTime, emptyList(), n)
     }
 
-    private fun issue(id: String, client: String, name: String, created: Long, used: List<String>, n: Long): Tokens {
+    private fun issue(id: String, client: String, name: String, created: Long, used: List<String>, n: Long, from: String = ""): Tokens {
         val t = Tokens(token(), token())
-        val row = Connection(id, client, resource, name, created, lastTime, sha(t.refresh), used)
+        val row = Connection(id, client, resource, name, created, lastTime, sha(t.refresh), used, from)
         persist(rows.filter { active(it) && it.id != id } + row)
         access.entries.removeAll { it.value.id == id || rows.none { c -> c.id == it.value.id } }
         access[sha(t.access)] = Access(id, n + 900_000)
@@ -198,13 +203,21 @@ internal class PairingCore(
             val r = rotated[hash]
             if (r != null && r.id == old.id && old.clientId == clientId && active(old) &&
                 old.hash == sha(r.tokens.refresh)) return r.tokens
+            // 新的一份发出去了，对方却从没用过，又拿同一把旧的来换：是回复在路上丢了，或 FDS 正好被系统关闭。
+            // 重新发一份，丢掉的那份作废；谁要是再拿丢掉的那份来用，仍然整个撤销。
+            if (old.from == hash && old.clientId == clientId && active(old) && old.used.size < ROTATIONS) {
+                note("「${old.name}」上次更换登录凭据未完成，已重新发放")
+                return issue(old.id, clientId, old.name, old.created, old.used + old.hash, n, hash)
+                    .also { rotated[hash] = Rotated(old.id, it, n + ROTATE_GRACE) }
+            }
             revoke(old.id)
+            note("「${old.name}」使用了已失效的登录凭据，已自动撤销，需重新配对")
             return null
         }
         val c = rows.firstOrNull { it.hash == hash } ?: return null
         if (c.clientId != clientId) return null
-        if (!active(c) || c.used.size >= ROTATIONS) { revoke(c.id); return null }
-        return issue(c.id, clientId, c.name, c.created, c.used + c.hash, n)
+        if (!active(c) || c.used.size >= ROTATIONS) { revoke(c.id); note("「${c.name}」的配对已到期，需重新配对"); return null }
+        return issue(c.id, clientId, c.name, c.created, c.used + c.hash, n, c.hash)
             .also { rotated[hash] = Rotated(c.id, it, n + ROTATE_GRACE) }
     }
 
@@ -212,7 +225,11 @@ internal class PairingCore(
         tick()
         if (session !== s || audience != resource || !valid(bearer)) return null
         val id = access[sha(bearer)]?.id ?: return null
-        return rows.singleOrNull { it.id == id && active(it) }?.id
+        val row = rows.singleOrNull { it.id == id && active(it) } ?: return null
+        // 对方已经在用新的一份：从现在起，旧的再出现就是不该有的
+        if (row.from.isNotEmpty()) persist(rows.map { if (it !== row) it else
+            Connection(it.id, it.clientId, it.resource, it.name, it.created, it.last, it.hash, it.used) })
+        return id
     }
 
     /** A reference to the exact access record, never the bearer. */

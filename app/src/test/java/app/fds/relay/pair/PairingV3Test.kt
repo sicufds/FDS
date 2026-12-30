@@ -138,9 +138,33 @@ class PairingV3Test {
         assertNull(again.submit(ws, again.newCode(ws), tx("https://a@client.example/x")))
     }
 
+    /** 换好了，回复却没送到（FDS 正好被系统关掉）：对方只有旧的一把，不能因此把配对撤销。 */
+    @Test fun aLostReplyDoesNotCostThePairing() {
+        val t = login(); assertNotNull(core.verify(s, t.access, resource))
+        val lost = core.refresh(s, t.refresh, id, resource)!!
+        now += 3_600_000; val again = load(); val w = again.open(2)            // FDS 重新启动，内存里的都没了
+        val got = again.refresh(w, t.refresh, id, resource); assertNotNull(got)
+        now += 3_600_000; val third = load(); val x = third.open(3)            // 再丢一次也一样
+        val ok = third.refresh(x, t.refresh, id, resource)!!; assertNotNull(third.verify(x, ok.access, resource))
+        assertEquals(1, third.connections().size)
+        // 用上新的以后，旧的再出现仍然整个撤销，而且重启后也记得
+        now += 3_600_000; val last = load(); val y = last.open(4)
+        assertNull(last.refresh(y, t.refresh, id, resource)); assertTrue(last.connections().isEmpty())
+        assertNull(last.refresh(y, lost.refresh, id, resource)); assertNull(last.refresh(y, ok.refresh, id, resource))
+    }
+    /** 丢掉的那一份不是真丢了，而是在别人手里：他一用就整个撤销。 */
+    @Test fun theLostOneIsNeverHonoured() {
+        val t = login(); val lost = core.refresh(s, t.refresh, id, resource)!!
+        now += 3_600_000; val again = load(); val w = again.open(2)
+        assertNotNull(again.refresh(w, t.refresh, id, resource))
+        assertNull(again.refresh(w, lost.refresh, id, resource)); assertTrue(again.connections().isEmpty())
+        val u = PairingStore(dir) { }; assertTrue(u.load().isEmpty())
+    }
+
     @Test fun oldRefreshOutsideGraceOrFromOtherClientStillRevokes() {
         val t = login()
         val a = core.refresh(s, t.refresh, id, resource)!!
+        assertNotNull(core.verify(s, a.access, resource))   // 对方已经用上新的一份
         now += 60000
         assertNull(core.refresh(s, t.refresh, id, resource))
         assertNull(core.verify(s, a.access, resource))

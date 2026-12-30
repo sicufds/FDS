@@ -92,5 +92,6 @@ class FdsApp : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         try { app.fds.webai.WebAiManager.onTrimMemory(level) } catch (e: Throwable) { }
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) MemoryLook.left(this)
     }
 }

@@ -18,23 +18,35 @@ internal object PyTree {
     class Entry(val path: String, val size: Long, val time: Long)
     class Tree(val root: File, val files: Map<String, Entry>, val dirs: List<String>, /** 文件太多，没有全列。 */ val cut: Boolean)
 
-    /** 一个文件夹先列这么多，其余的等别处都列完再补：不让一个装了上万文件的文件夹把仓库里的代码挤掉。 */
-    private const val FAIR = 2_000
+    /** 一次从一个文件夹里最多拿这么多，拿完让别处先列。 */
+    private const val FAIR = 200
 
+    /** 还没列的：一个文件夹，或一个大文件夹剩下的部分。 */
+    private class Heap(val order: Int) { val todo = ArrayDeque<Pair<List<File>?, String>>(); var taken = 0 }
+
+    /**
+     * 列出工作区。文件太多列不全时，按「files/某某」「repos/某某」这样分堆，每次都让列得最少的那一堆先列：
+     * 一堆里有上万个文件，不管是一个大文件夹还是很多小文件夹，都挤不掉别处的。
+     */
     fun scan(root: File, max: Int = MAX_FILES, fair: Int = FAIR): Tree {
         val base = root.canonicalFile; val files = LinkedHashMap<String, Entry>(); val dirs = ArrayList<String>(); var cut = false
-        // 一层一层来：文件太多时，先保住离根近的
-        val todo = ArrayDeque<Pair<File, String>>().apply { add(base to "") }; val rest = ArrayDeque<Pair<List<File>, String>>()
-        while (todo.isNotEmpty() || rest.isNotEmpty()) {
-            val (list, at) = if (todo.isNotEmpty()) { val (dir, p) = todo.removeFirst(); val all = dir.listFiles().orEmpty().sortedBy { it.name }
-                if (all.size > fair) rest.add(all.drop(fair) to p); all.take(fair) to p } else rest.removeFirst()
-            for (f in list) {
+        val heaps = HashMap<String, Heap>(); val next = java.util.PriorityQueue<Heap>(compareBy<Heap> { it.taken }.thenBy { it.order })
+        fun put(at: String, list: List<File>?) { val k = at.split('/', limit = 3).take(2).joinToString("/"); val h = heaps.getOrPut(k) { Heap(heaps.size) }; h.todo.add(list to at); if (h.todo.size == 1) next.add(h) }
+        put("", null)
+        while (true) {
+            val h = next.poll() ?: break; if (files.size + dirs.size >= max) { cut = true; break }
+            // 一层一层来：同一堆里先保住离根近的
+            val (some, at) = h.todo.first(); val all = some ?: (if (at.isEmpty()) base else File(base, at)).listFiles().orEmpty().sortedBy { it.name }
+            for (f in all.take(fair)) {
                 if (files.size + dirs.size >= max) { cut = true; break }
-                val p = if (at.isEmpty()) f.name else at + "/" + f.name
+                val p = if (at.isEmpty()) f.name else at + "/" + f.name; h.taken++
                 // 链接可能指到工作区外面；.git 里的东西脚本用不上，数量又多
                 if (f.name == ".git" || java.nio.file.Files.isSymbolicLink(f.toPath())) continue
-                if (f.isDirectory) { dirs.add(p); todo.add(f to p) } else if (f.isFile) files[p] = Entry(p, f.length(), f.lastModified())
+                if (f.isDirectory) { dirs.add(p); put(p, null) } else if (f.isFile) files[p] = Entry(p, f.length(), f.lastModified())
             }
+            if (cut) break
+            h.todo.removeFirst(); if (all.size > fair) h.todo.add(all.subList(fair, all.size) to at)
+            if (h.todo.isNotEmpty()) next.add(h)
         }
         return Tree(base, files, dirs, cut)
     }

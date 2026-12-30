@@ -43,6 +43,7 @@ internal object PyBox {
     private const val GRACE_MS = 8_000L
     private const val PIECE = 3 * 1024 * 1024
     private const val TRIES = 8
+    private const val AGAIN_MS = 10_000L
     private val NEEDED = listOf(JavaScriptSandbox.JS_FEATURE_WASM_COMPILATION, JavaScriptSandbox.JS_FEATURE_PROMISE_RETURN,
         JavaScriptSandbox.JS_FEATURE_PROVIDE_CONSUME_ARRAY_BUFFER, JavaScriptSandbox.JS_FEATURE_EVALUATE_WITHOUT_TRANSACTION_LIMIT)
 
@@ -136,7 +137,8 @@ internal object PyBox {
         var give = PyTree.choose(tree, main, source); val giveFonts = LinkedHashSet<String>(fonts.keys.filter { it in source }); var extra = extras(app, source); val demand = wanted(k, source)
         fun bad(why: String) = JSONObject().put("ok", false).put("output", "").put("error", why).put("where", "").put("source_line", "")
         try {
-            for (n in 1..TRIES) start(app, k, end, cancelled, extra = extra, demand = demand).use { s ->
+            // 补文件重跑是 FDS 的事，花的时间不算在代码头上，否则小程序也会被说成死循环
+            for (n in 1..TRIES) start(app, k, end + minOf(n - 1, 3) * AGAIN_MS, cancelled, extra = extra, demand = demand).use { s ->
                 val blob = ByteArray((give.sumOf { tree.files.getValue(it).size } + giveFonts.sumOf { fonts.getValue(it).length() } + 1).toInt()); var used = 0; val files = JSONArray()
                 fun put(f: File, size: Long): Int = f.inputStream().use { i -> val n = size.toInt(); var got = 0; while (got < n) { val x = i.read(blob, used + got, n - got); if (x < 0) break; got += x }; if (got == n && i.read() < 0) used.also { used += n } else -1 }
                 for (e in tree.files.values) {

@@ -153,7 +153,8 @@ internal class PairingBridge(private val core: PairingCore, private val tools: V
             val host = URI(resource).host.orEmpty().filter { it.isLetterOrDigit() || it == '-' || it == '.' }
             val dir = File(base, if (host.startsWith("fds-relay-test.")) "relay-v3" else "relay-v3-" + host)
             if (!dir.exists()) { check(dir.mkdir()); sync(base) }
-            return PairingBridge(PairingCore(resource, PairingStore(dir, ::sync)), tools)
+            return PairingBridge(PairingCore(resource, PairingStore(dir, ::sync),
+                note = { s -> try { (ctx.applicationContext as app.fds.FdsApp).log.add("【AI 连接】$s") } catch (_: Exception) { } }), tools)
         }
     }
 }
