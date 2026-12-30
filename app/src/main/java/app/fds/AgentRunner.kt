@@ -609,10 +609,11 @@ class AgentRunner(
         // 1.9.192：关掉聊天快车道。它靠正则猜「这句是闲聊」，猜错时只给 AI 几个小工具，AI 就说「我没有工具」。
         val chatOnly = taskRole?.chatOnly == true
         val fastChat = chatOnly
+        val brain = mk()
         val loop = AgentLoop(
             registry = core.registry,
             coordinator = core.coordinator,
-            backend = mk(),
+            backend = brain,
             askApproval = { toolId, summary ->
                 // A fixed response must never approve an action, even during teardown.
                 testModel == null && approver.ask(toolId, summary)
@@ -634,6 +635,7 @@ class AgentRunner(
             skillsSave = { prefs.edit().putString("skills_v1", it).apply() },
             // 1.9.129：运行时 v3（问一次要完整方案，本地执行验收）——和脚本优先同样的场合才用，可在设置里关掉
             v3 = prefs.getBoolean("runtime_v3", true) && !fastChat && !task.startsWith(Checkpoint.RESUME_TAG) && !task.contains("【专注台】"),
+            voice = { if (Bench.isBench(task)) "" else Prompts.voice(core.persona) },
             workspaceRoot = { try { app.fds.tools.device.CodeWorkspace.root(core.appContext) } catch (e: Throwable) { null } },
             programHost = app.fds.core.kernel.fs.FsProgram(core.appContext, h),   // 1.9.143：绑定本次运行自己的句柄，不读全局当前任务
             // 1.9.104：闲聊只发短提示词（人设 + 陪伴 + 底线），不发整套办事规则
@@ -666,7 +668,7 @@ class AgentRunner(
             // 体检：每一项都从零开始，不带聊天记录和往事，也不记进去，成绩才可比
             val bench = Bench.isBench(task)
             // 1.9.114：干活的任务只有话里接着前面说（刚才、继续、把它…）时才带聊天历史和往事；否则一句不带（以前写个小程序也带着 4 轮闲聊 + 5 件往事）
-        val keepHistory = fastChat || task.startsWith(Checkpoint.RESUME_TAG) || needsHistory(task)
+        val keepHistory = fastChat || task.startsWith(Checkpoint.RESUME_TAG) || needsHistory(task) || chatty(task)
         val carry = if (bench) TaskContext() else if (!keepHistory) contextFor(task, emptyList(), episodes = false)
             else contextFor(task, try { condense(conversation.history(), condenseWithLocal) } catch (e: Throwable) { conversation.history().takeLast(4) }, episodes = true)
         val history = carry.messages
@@ -766,7 +768,7 @@ class AgentRunner(
             try { if (Team.enabled(prefs)) TaskConsole.setStage("执行（" + (if (webMode) "网页 AI" else provider.name) + "）") } catch (e: Exception) { }
             checkpointBegin(goalForCheckpoint, if (webMode) "网页 AI" else provider.name)
             val rawAnswer0 = try {
-                loop.run(runTask + (try { imageNote(task, webMode, onEvent) } catch (e: Throwable) { "" }), history, if (cancelRequested) null else recipe?.steps, focus = task)
+                loop.run(runTask + (try { imageNote(task, webMode, onEvent, (brain as? DeepSeekBackend)?.takeIf { app.fds.core.ai.Sight.direct(provider.id, model) }) } catch (e: Throwable) { "" }), history, if (cancelRequested) null else recipe?.steps, focus = task)
             } catch (e: Exception) {
                 "发生错误，已停止"
             }
@@ -848,7 +850,7 @@ class AgentRunner(
             Usage.saveTotals(prefs)
             Usage.taskLine().let { if (it.isNotEmpty()) log.add(it) }
             lastActions = if (loop.notificationSensitive) emptyList() else loop.actionSummaries.toList()
-            if (!answer.startsWith("连接 AI 失败") && !bench) {
+            if (!answer.startsWith("连接 AI 失败") && !answer.startsWith(ConversationStore.CUT) && !bench) {
                 // 含通知内容的回答照常给用户看，但不进后续上下文，也不写入文件
                 if (loop.notificationSensitive) conversation.add(task, emptyList(), "（本次回答含通知内容，未保存。如需使用，可重新读取通知。）", emptyList(), shown = answer)
                 else conversation.add(task, loop.actionSummaries, answer, tagged.second)
@@ -885,9 +887,15 @@ class AgentRunner(
      * 1.9.9：用户在对话里发了图。主力模型大多看不到图：接了看图模型就先让它看（照例先问用户），把描述交给主力；
      * 没接就明确告诉主力“你看不到这张图”，免得它编。
      */
-    private fun imageNote(task: String, webMode: Boolean, onEvent: (String) -> Unit): String {
+    private fun imageNote(task: String, webMode: Boolean, onEvent: (String) -> Unit, direct: DeepSeekBackend? = null): String {
         val names = ChatView.attachedImages(task)
         if (names.isEmpty()) return ""
+        return pictures(task, names, webMode, onEvent, direct) + if (task.startsWith(ChatView.PICTURES)) Prompts.PICTURE_ONLY else ""
+    }
+    /** 短句、又不像是要动手的，当聊天看：带上前面说过的话，才接得上。 */
+    private fun chatty(task: String) = task.startsWith(ChatView.PICTURES) || task.length <= 60 && !task.startsWith("【") && !app.fds.privacy.Router.isOperation(task)
+
+    private fun pictures(task: String, names: List<String>, webMode: Boolean, onEvent: (String) -> Unit, direct: DeepSeekBackend?): String {
         val ctx = core.appContext
         val dir = app.fds.tools.files.Inbox.dir(ctx)
         // 1.9.31：用网页版时，图直接随消息发给网页 AI（DeepSeek、Kimi 等网页版自己能看图）
@@ -896,6 +904,16 @@ class AgentRunner(
             if (fs.isNotEmpty()) {
                 app.fds.webai.WebBrainBackend.pendingImages = fs
                 return "\n【图片】用户发的 " + fs.size + " 张图已随这条消息一起发给你了，直接看图回答；如果你其实没看到任何图，就如实说没收到，不要编。"
+            }
+        }
+        // 主力模型自己能看图：图随用户这条消息直接发给它。图本来就是用户发给这个 AI 的，不再另外询问
+        if (direct != null) {
+            val lost = ArrayList<String>()
+            val got = names.mapNotNull { n -> try { "data:image/jpeg;base64," + app.fds.tools.ext.ExtModels.jpegBase64(java.io.File(dir, n), 2000) } catch (e: Throwable) { lost.add(n.substringAfter('_')); null } }
+            if (got.isNotEmpty()) {
+                direct.imagesIn = names.first(); direct.images = got
+                log.add("已将 " + got.size + " 张图片直接发送给所用模型")
+                return "\n【图片】用户发的 " + got.size + " 张图就在这条消息里，按附件顺序排列，直接看，不用再读附件。" + if (lost.isEmpty()) "" else "未能读取：" + lost.joinToString("、") + "，如实告诉用户。"
             }
         }
         val ready = app.fds.tools.ext.ExtModels.usable(ctx, core.keyVault)

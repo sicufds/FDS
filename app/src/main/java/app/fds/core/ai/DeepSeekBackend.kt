@@ -30,11 +30,15 @@ class DeepSeekBackend(
     /** 1.9.211：任务开始时的参数快照（不可变），不会串到别的任务 */
     private val params: ApiParams.P = ApiParams.P()
 ) : ChatBackend {
+    /** 用户这次发来的图（data: 开头），随他那条消息一起发。空 = 没有图。 */
+    @Volatile internal var images: List<String> = emptyList()
+    /** 那条消息里一定有的字，用来认出是哪一条；认不出就放进最后一条用户消息。 */
+    @Volatile internal var imagesIn: String = ""
 
     override fun complete(messages: JsonArray, tools: JsonArray): JsonObject {
         val body = ApiParams.apply(buildJsonObject {
             put("model", model)
-            put("messages", messages)
+            put("messages", withImages(messages, images, imagesIn))
             if (tools.isNotEmpty()) put("tools", tools)
             // Thinking is turned off so replies stay simple (no extra reasoning fields to pass back).
             // (Only DeepSeek understands this field; other services may reject it.)
@@ -85,6 +89,20 @@ class DeepSeekBackend(
         } finally {
             conn.disconnect()
             if (current === conn) current = null
+        }
+    }
+
+    companion object {
+        /** 图片只能放在用户的消息里，其他消息原样不动。 */
+        internal fun withImages(all: JsonArray, images: List<String>, mark: String): JsonArray {
+            if (images.isEmpty()) return all
+            fun text(e: JsonElement) = (e as? JsonObject)?.takeIf { (it["role"] as? JsonPrimitive)?.contentOrNull == "user" }?.let { (it["content"] as? JsonPrimitive)?.contentOrNull }
+            val at = all.indexOfLast { e -> text(e)?.let { mark.isNotEmpty() && mark in it } == true }.takeIf { it >= 0 } ?: all.indexOfLast { text(it) != null }
+            if (at < 0) return all
+            return JsonArray(all.mapIndexed { i, e -> if (i != at) e else JsonObject((e as JsonObject) + ("content" to buildJsonArray {
+                add(buildJsonObject { put("type", "text"); put("text", text(e)!!) })
+                for (u in images) add(buildJsonObject { put("type", "image_url"); put("image_url", buildJsonObject { put("url", u) }) })
+            })) })
         }
     }
 

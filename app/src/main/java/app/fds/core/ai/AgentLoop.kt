@@ -100,6 +100,8 @@ class AgentLoop(
     /** 1.9.122：技能库的存取（没有就不用技能）。 */
     private val skillsLoad: () -> String? = { null },
     private val skillsSave: (String) -> Unit = {},
+    /** 直接回答用户时用的身份和语气。完整方案的提示词里没有人设，不带上就会像说明书。 */
+    private val voice: () -> String = { "" },
     /** 1.9.129：运行时 v3——先问一次要完整方案，本地执行并验收；做不成再走一步一问。 */
     private val v3: Boolean = false,
     /** 工作区根目录（验收方案生成的文件用）。 */
@@ -302,7 +304,7 @@ class AgentLoop(
         // 1.9.129：运行时 v3：问一次要完整方案，本地执行、验收；做不成才往下走老办法
         if (v3 && !skillRan && recipe.isNullOrEmpty() && !isCancelled() && road != ToolGroups.Road.WEB) {  // 网页要看一步做一步，没法一次写完
             v3Committing = false
-            val r = try { runV3(goal, messages) } catch (e: Throwable) {
+            val r = try { runV3(goal, messages, history) } catch (e: Throwable) {
                 contract = null
                 if (v3Committing) {
                     onEvent("执行时发生错误：" + (e.message ?: e.javaClass.simpleName).take(60))
@@ -347,9 +349,8 @@ class AgentLoop(
             var reply: JsonObject? = null
             var lastError: Exception? = null
             var attempt = 0
-            // 1.9.108：服务商说「太忙 / 请求太频繁」（429，免费模型常见）时多等几次、每次等更久，而不是 6 秒就放弃
-            var maxTry = 2
-            while (attempt <= maxTry) {
+            // 等多久、试几次见 Retry
+            while (true) {
                 try {
                     try { app.fds.TaskConsole.setWait(waitLabel()) } catch (x: Throwable) { }
                     val before = app.fds.Usage.snapshot()
@@ -369,12 +370,10 @@ class AgentLoop(
                         continue
                     }
                     lastError = e
-                    val busy = (e.message ?: "").let { it.contains("429") || it.contains("访问量过大") || it.contains("太频繁") }
-                    if (busy) maxTry = 5
-                    if (attempt >= maxTry || !isTransient(e)) break
-                    val waitSec = if (busy) minOf(30, 5 * (attempt + 1)) else (attempt + 1) * 2
-                    try { app.fds.TaskConsole.setProblem((if (busy) "AI 服务商繁忙（" else "连接不稳定（") + explainFailure(e) + "），" + waitSec + " 秒后自动重试第 " + (attempt + 1) + " 次") } catch (x: Throwable) { }
-                    onEvent((if (busy) "服务商繁忙，" else "连接不稳，") + waitSec + " 秒后自动重试（" + (attempt + 1) + "/" + maxTry + "）")
+                    val waitSec = Retry.wait(e, attempt, asked > 0) ?: break
+                    val why = Retry.why(e)!!.label
+                    try { app.fds.TaskConsole.setProblem(why + "，" + waitSec + " 秒后自动重试第 " + (attempt + 1) + " 次") } catch (x: Throwable) { }
+                    onEvent(why + "，" + waitSec + " 秒后自动重试（" + (attempt + 1) + "/" + Retry.times(e, asked > 0) + "）")
                     // 1.9.26：重试前等待时也随时能停（每 0.1 秒看一次有没有按停止）
                     val until = System.currentTimeMillis() + waitSec * 1000L
                     while (System.currentTimeMillis() < until) {
@@ -1029,7 +1028,7 @@ class AgentLoop(
     private fun stoppedByGuard(out: String): Boolean =
         listOf("denied_by_user", "target_not_allowed", "cancelled", "pending_approval", "硬禁令").any { out.contains(it) }
 
-    private fun runV3(goal: String, fallback: MutableList<JsonElement>): String? {
+    private fun runV3(goal: String, fallback: MutableList<JsonElement>, history: List<JsonElement> = emptyList()): String? {
         v3Committing = false
         val t0 = System.currentTimeMillis()
         // 1.9.137：「撤回刚才的整理」是内核的事，不问 AI：直接按账本撤回，如实报告撤了几条
@@ -1057,9 +1056,9 @@ class AgentLoop(
             val m = try { app.fds.Manuals.forTool(l.removePrefix("[只读] ").substringBefore(" — "), goal.take(300), shown, "") } catch (e: Throwable) { "" }
             if (m.isNotBlank()) man.append(m.trim()).append('\n')
         }
-        val sys = app.fds.core.runtime.V3Prompt.build(app.fds.core.runtime.V3Prompt.catalog(lines), man.toString())
+        val sys = app.fds.core.runtime.V3Prompt.build(app.fds.core.runtime.V3Prompt.catalog(lines), man.toString()) + (try { voice() } catch (e: Throwable) { "" })
         val now = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm EEEE", java.util.Locale.CHINA).format(java.util.Date())
-        val msgs = mutableListOf<JsonElement>(message("system", sys), message("user", "（现在是 $now）\n" + goal))
+        val msgs = mutableListOf<JsonElement>(message("system", sys)).apply { addAll(history); add(message("user", "（现在是 $now）\n" + goal)) }
         val tools = JsonArray(listOf(app.fds.core.runtime.Envelopes.tool()))
         onEvent("请求 AI 制定完整方案（发送约 " + sys.length + " 字，目录 " + lines.size + " 个工具）")
         term("sys", "v3 提示词 " + sys.length + " 字 · 目录 " + lines.size + " 个工具")
@@ -1076,18 +1075,19 @@ class AgentLoop(
             onEvent("第 $asked 次请求 AI（完整方案）")
             // 1.9.133：服务商太忙（429/5xx）、网络抖动就等一会儿再问，不再一失败就退回老办法
             var reply: JsonObject? = null
-            for (attempt in 0..4) {
+            for (attempt in 0..9) {
                 try { reply = notificationGuard.sending { backend.complete(JsonArray(msgs), tools) }; break } catch (e: Exception) {
                     if (isCancelled()) return "已停止"
-                    if (isTransient(e) && attempt < 4) {
-                        val wait = 5L shl attempt
-                        onEvent("服务商繁忙，" + wait + " 秒后重试（" + (attempt + 1) + "/4）")
-                        val until = System.currentTimeMillis() + wait * 1000
+                    val wait = Retry.wait(e, attempt, round > 0)
+                    if (wait != null) {
+                        onEvent(Retry.why(e)!!.label + "，" + wait + " 秒后重试（" + (attempt + 1) + "/" + Retry.times(e, round > 0) + "）")
+                        val until = System.currentTimeMillis() + wait * 1000L
                         while (System.currentTimeMillis() < until) { if (isCancelled()) return "已停止"; try { Thread.sleep(100) } catch (x: InterruptedException) { return "已停止" } }
                         continue
                     }
                     onEvent("请求 AI 失败：" + (e.message ?: "").take(60)); stats("失败（请求失败）")
-                    return "本次未完成：无法连接 AI 服务（" + (e.message ?: "").take(80) + "）。文件未改动，请稍后重试。"
+                    // 还没动过手：和其他地方的连接失败一样处理（保留消息、可重新发送、可换其他 AI）。做到一半的不能自动从头再来
+                    return if (round == 0) "连接 AI 失败：" + explainFailure(e) else "本次未完成：无法连接 AI 服务。" + explainFailure(e) + "此前步骤的改动已保留，可在「记录 → 撤回改动」中查看。"
                 }
             }
             if (reply == null) return "已停止"
@@ -1360,15 +1360,9 @@ class AgentLoop(
     }
 
     /** 只有“再试一次可能就好了”的错误才自动重试：超时、断网、限流、服务器繁忙。 */
-    private fun isTransient(e: Exception): Boolean {
-        if (e is java.net.SocketTimeoutException || e is java.net.UnknownHostException || e is java.net.ConnectException) return true
-        val m = e.message ?: return false
-        return m.contains("（429）") || m.contains("（529）") || Regex("（5\\d\\d）").containsMatchIn(m)
-    }
-
     /** 把失败原因翻成人话；网络类的错误明确说是网络问题。 */
     private fun explainFailure(e: Exception?): String = when {
-        e is java.net.UnknownHostException || e is java.net.ConnectException -> "网络不可用，请检查网络或 Wi-Fi 后重试。"
+        Retry.why(e) == Retry.Why.OFFLINE -> "网络不可用，请检查网络或 Wi-Fi 后重试。"
         e is java.net.SocketTimeoutException -> "AI 响应超时，网络可能较慢，请稍后重试。"
         else -> e?.message ?: "未知错误"
     }

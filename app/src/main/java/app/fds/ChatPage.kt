@@ -74,6 +74,11 @@ object ChatView {
     fun attachNote(names: List<String>): String =
         if (names.isEmpty()) "" else "\n（附件在收集箱（输入筐）：" + names.joinToString("、") + "。先用 inbox.read 读）"
 
+    /** 只发图没写字时的正文。 */
+    const val PICTURES = "（发来图片）"
+    private val PICTURE = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic")
+    fun onlyPictures(names: List<String>) = names.isNotEmpty() && names.all { it.substringAfterLast('.', "").lowercase() in PICTURE }
+
     fun isProactive(task: String) = task.startsWith("（") && task.contains("主动来找你")
 
     /** 1.9.11：“过程”那一行的字。 */
@@ -84,7 +89,7 @@ object ChatView {
     fun attachedImages(task: String): List<String> {
         val m = ATTACH.find(task) ?: return emptyList()
         return m.groupValues[1].split("、").map { it.trim() }.filter {
-            it.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic")
+            it.substringAfterLast('.', "").lowercase() in PICTURE
         }
     }
 

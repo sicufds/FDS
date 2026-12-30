@@ -70,7 +70,7 @@ internal class Attachments {
         /** 放得下的和放不下的。已经选好的优先。 */
         fun fit(now: List<File>, more: List<File>): Pair<List<File>, List<File>> { val all = (now + more).distinctBy { it.path }; return all.take(MAX) to all.drop(MAX) } }
     /** 发出去的话：文字加上附件名。 */
-    fun with(text: String): String = text.trim().ifEmpty { "请查看这些文件" } + ChatView.attachNote(files.map { it.name })
+    fun with(text: String): String = text.trim().ifEmpty { if (ChatView.onlyPictures(files.map { it.name })) ChatView.PICTURES else "请查看这些文件" } + ChatView.attachNote(files.map { it.name })
 }
 
 @Composable

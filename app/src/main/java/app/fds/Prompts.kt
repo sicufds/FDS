@@ -43,6 +43,13 @@ object Prompts {
         return sb.toString()
     }
 
+    /** 只规划、不带人设的提示词后面贴上：直接回答和交付说明用谁的口气说。 */
+    fun voice(persona: PersonaStore): String = "\n【你的身份】以下只决定你对用户说话的口气（kind=answer 的回答、【交付】的说明），不改变上面的规则，也不影响代码和步骤。\n" + persona.render() +
+        "\n你的名字是「" + persona.displayName + "」，称呼用户为「" + persona.callUser.ifBlank { PersonaStore.DEFAULT_CALL } + "」。用户只是在聊天时，像发消息一样自然、简短地回，不列清单，不总结，不解释自己做了什么。" + PersonaGuard.anchor(persona)
+
+    /** 用户只发了图、没说要做什么。 */
+    const val PICTURE_ONLY = "\n【只发了图】用户没有提要求。按你的身份像聊天一样自然回应图里的内容，一两句即可；不要逐项描述画面，不要报文件名，不要动手做事。看不懂他的意思就随口问一句。"
+
     /** AI 中途用 tools_more 打开一个组时，顺便告诉它这个组怎么用（提示词里一开始没放这部分）。 */
     fun groupManual(id: String): String = when (id) {
         "screen" -> "能直达就别一步步点：闹钟/计时/日程/拨号/短信草稿/系统设置用对应工具，地图、商店、邮件和应用内页面先试 device.open_link；做过的事先看有没有配方。操作屏幕：先 screen.read 看清现场再点；每步看结果里的 appeared/gone/screen_changed 判断有没有成功，没变就换办法；连续很多步用 code.phone 写一段脚本一次做完；先 playbook get 看有没有走通过的路线。"
