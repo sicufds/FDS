@@ -18,13 +18,17 @@ internal object PyTree {
     class Entry(val path: String, val size: Long, val time: Long)
     class Tree(val root: File, val files: Map<String, Entry>, val dirs: List<String>, /** 文件太多，没有全列。 */ val cut: Boolean)
 
-    fun scan(root: File, max: Int = MAX_FILES): Tree {
+    /** 一个文件夹先列这么多，其余的等别处都列完再补：不让一个装了上万文件的文件夹把仓库里的代码挤掉。 */
+    private const val FAIR = 2_000
+
+    fun scan(root: File, max: Int = MAX_FILES, fair: Int = FAIR): Tree {
         val base = root.canonicalFile; val files = LinkedHashMap<String, Entry>(); val dirs = ArrayList<String>(); var cut = false
         // 一层一层来：文件太多时，先保住离根近的
-        val todo = ArrayDeque<Pair<File, String>>().apply { add(base to "") }
-        while (todo.isNotEmpty()) {
-            val (dir, at) = todo.removeFirst()
-            for (f in dir.listFiles().orEmpty().sortedBy { it.name }) {
+        val todo = ArrayDeque<Pair<File, String>>().apply { add(base to "") }; val rest = ArrayDeque<Pair<List<File>, String>>()
+        while (todo.isNotEmpty() || rest.isNotEmpty()) {
+            val (list, at) = if (todo.isNotEmpty()) { val (dir, p) = todo.removeFirst(); val all = dir.listFiles().orEmpty().sortedBy { it.name }
+                if (all.size > fair) rest.add(all.drop(fair) to p); all.take(fair) to p } else rest.removeFirst()
+            for (f in list) {
                 if (files.size + dirs.size >= max) { cut = true; break }
                 val p = if (at.isEmpty()) f.name else at + "/" + f.name
                 // 链接可能指到工作区外面；.git 里的东西脚本用不上，数量又多

@@ -81,4 +81,16 @@ class PyTreeTest {
         refused("不一致") { PyTree.parse("""{"size":1,"list":[{"k":"write","p":"a","at":0,"n":9}]}""") }; refused("超过") { PyTree.parse("""{"size":99999999999,"list":[]}""") }
         val t = PyTree.scan(tmp.newFolder("ws")); refused("不一致") { PyTree.apply(t, change("""{"size":0,"list":[{"k":"move","p":"a","from":"别处"}]}"""), ByteArray(0)) { null } }
     }
+
+    /** 1.9.347：一个装满文件的文件夹不能把仓库里的代码挤出清单。 */
+    @Test fun aHugeFolderDoesNotHideTheRest() {
+        val r = java.nio.file.Files.createTempDirectory("tree").toFile()
+        try {
+            val big = java.io.File(r, "files/res").apply { mkdirs() }; for (i in 0 until 60) java.io.File(big, "a%02d.bin".format(i)).writeText("x")
+            val deep = java.io.File(r, "repos/FDS/app/src/main/java").apply { mkdirs() }; java.io.File(deep, "A.kt").writeText("x")
+            val t = PyTree.scan(r, max = 40, fair = 10)
+            assertTrue("repos/FDS/app/src/main/java/A.kt" in t.files); assertTrue(t.cut)
+            val all = PyTree.scan(r, max = 1000, fair = 10); assertEquals(61, all.files.size); assertTrue(!all.cut)
+        } finally { r.deleteRecursively() }
+    }
 }
