@@ -44,7 +44,7 @@ fun InboxScreen(busy: Boolean, onRun: (String) -> Unit) {
     }
     val files = remember(tick) { try { Inbox.list(ctx) } catch (e: Exception) { emptyList() } }
     val cards = remember(tick) { try { SpecCards.refresh(ctx); SpecCards.names } catch (e: Exception) { emptyList() } }
-    var ask by remember { mutableStateOf("") }
+    var ask by remember { mutableStateOf("") }; var all by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         var ok = 0
         for (u in uris) {
@@ -72,7 +72,7 @@ fun InboxScreen(busy: Boolean, onRun: (String) -> Unit) {
             Text("提供给 AI 的文件、截图和规则文档均存放于此。也可在其他应用中点击「分享 → 放进 FDS 收集箱」。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        for (f in files.take(50)) {
+        for (f in if (all) files else files.take(50)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val kb = (f.length() + 1023) / 1024
                 Text(f.name.substringAfter('_').take(40) + " · " + (if (kb >= 1024) "%.1f MB".format(kb / 1024.0) else "$kb KB"),
@@ -84,6 +84,7 @@ fun InboxScreen(busy: Boolean, onRun: (String) -> Unit) {
                 }) { Text("移除") }
             }
         }
+        if (files.size > 50) TextButton(onClick = { all = !all }) { Text(if (all) "收起" else "显示全部 ${files.size} 项（当前为最新 50 项）") }
     }
 
     // 放了东西才出现“让 AI 做什么”
@@ -115,18 +116,18 @@ fun InboxScreen(busy: Boolean, onRun: (String) -> Unit) {
         showCards = true
         Thread {
             val saved = ArrayList<String>()
-            val bad = ArrayList<String>()
+            val bad = ArrayList<String>(); val notes = ArrayList<String>()
             for (u in uris) {
                 val nm = ProjectFileOps.nameAndSize(ctx, u).first
                 val tmp = java.io.File(ctx.cacheDir, "spec_up_" + ProjectFileOps.safeName(nm))
                 try {
                     ctx.contentResolver.openInputStream(u)?.use { i -> tmp.outputStream().use { i.copyTo(it) } }
                     val t = SpecCards.readUpload(tmp)
-                    if (t == null) bad.add(nm) else saved.add(SpecCards.saveUpload(ctx, nm, t))
+                    if (t == null) bad.add(nm) else { saved.add(SpecCards.saveUpload(ctx, nm, t.text)); if (t.note.isNotEmpty()) notes.add("「$nm」" + t.note) }
                 } catch (e: Throwable) { bad.add(nm) } finally { tmp.delete() }
             }
             ui.post {
-                specMsg = (if (saved.isNotEmpty()) "已保存：" + saved.joinToString("、") + "。AI 编写代码和配置前会先读取。" else "") +
+                specMsg = (if (saved.isNotEmpty()) "已保存：" + saved.joinToString("、") + "。AI 编写代码和配置前会先读取。" else "") + (if (notes.isEmpty()) "" else "内容不完整：" + notes.joinToString("；") + "。") +
                     (if (bad.isNotEmpty()) "未识别到文字：" + bad.joinToString("、") + "（图片、加密或损坏的文件）。" else "")
                 tick++
             }

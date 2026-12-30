@@ -45,6 +45,12 @@ object Ship {
         return out to name
     }
 
+    private val SIDE = Regex("test|security|emulator|probe|lint|release|publish|deploy|测试|发布|检查", RegexOption.IGNORE_CASE)
+    private val BUILD = Regex("fds ci|public ci|build|构建|android|apk|\\bci\\b", RegexOption.IGNORE_CASE)
+    /** 纯逻辑：几个工作流里哪个是产出安装包的构建。名字各仓库不同，先排除测试和发布，再选名字像构建的；都不像就用剩下的第一个。 */
+    fun mainBuild(names: List<String>): Int { val left = names.indices.filter { !SIDE.containsMatchIn(names[it]) }
+        return left.firstOrNull { BUILD.containsMatchIn(names[it]) } ?: left.firstOrNull() ?: names.indices.firstOrNull { BUILD.containsMatchIn(names[it]) } ?: -1 }
+
     /** 纯逻辑：第 round 轮构建红了之后让 AI 怎么做。 */
     fun advice(round: Int, max: Int = DevMode.MAX_FIX_ROUNDS): String =
         if (round < max) "第 $round 轮构建没过（最多自己修 $max 轮）。按 errors 中的文件和行号先 code.read 看准，再 code.edit 修，然后再调一次 dev.ship（bump=false，版本号已加过了）。"
@@ -135,13 +141,13 @@ class DevShipTool(private val context: Context) : Tool {
         while (true) {
             val runs = (GitHub.obj(GitHub.json(GitHub.call(t, "GET", "/repos/$repo/actions/runs?per_page=20")))["workflow_runs"] as? JsonArray)
                 ?.mapNotNull { it as? JsonObject }
-                // 只看产出安装包的主构建；安全/组件测试工作流的运行不算
-                ?.filter { GitHub.str(it, "name") == "FDS CI" } ?: emptyList()
-            run = if (commit.isNotEmpty()) runs.firstOrNull { GitHub.str(it, "head_sha").startsWith(commit) } else runs.firstOrNull()
+                ?.filter { commit.isEmpty() || GitHub.str(it, "head_sha").startsWith(commit) } ?: emptyList()
+            // 只看产出安装包的主构建；安全/组件测试工作流的运行不算
+            run = runs.getOrNull(Ship.mainBuild(runs.map { GitHub.str(it, "name") }))
             val done = run != null && GitHub.str(run, "status") == "completed"
             if (done || System.currentTimeMillis() >= end) break
             looks++
-            if (looks % 4 == 0) term("正在构建（已等待约 " + looks * 15 + " 秒）")
+            if (looks % 4 == 0) term((if (run == null) "尚未找到这次推送的构建，继续等待（约 " else "正在构建（已等待约 ") + looks * 15 + " 秒）")
             try { Thread.sleep(15_000) } catch (e: InterruptedException) { break }
         }
         if (run == null) return buildJsonObject {
@@ -216,7 +222,8 @@ class DevShipTool(private val context: Context) : Tool {
             put("state", "success"); put("run_id", id); put("commit", commit); put("version", version)
             put("apk", apk.name); put("install_dialog", seen)
             if (asked && !seen) put("notice", "安装界面没有弹到前台（系统可能拦了后台弹窗）。已发一条通知「FDS 新版本已就绪，点击此处安装」：请用户下拉通知栏点它。")
-            put("next", if (shown) "系统安装界面已弹出，等用户点击“安装”。安装完成后自己验收：能用 display.own 就先打开你自己的屏幕（不占用户的），再 device.open_app 打开新版，用 screen.capture 看界面对不对，把这次改的功能亲手点一遍。"
+            put("next", if (shown && !seen) "已请求系统安装，但未确认安装界面出现。请用户从通知栏点击「FDS 新版本已就绪」打开；不要说已经安装或正在安装。"
+                else if (shown) "系统安装界面已弹出，等用户点击“安装”。安装完成后自己验收：能用 display.own 就先打开你自己的屏幕（不占用户的），再 device.open_app 打开新版，用 screen.capture 看界面对不对，把这次改的功能亲手点一遍。"
                 else "要先允许 FDS 安装应用：系统设置页已打开，让用户打开开关后，再调 dev.ship action=status 安装。")
         }
     }

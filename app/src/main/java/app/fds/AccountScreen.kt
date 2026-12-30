@@ -254,7 +254,7 @@ fun AccountScreen(core: FdsCore, onBack: () -> Unit) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (skipped.isNotEmpty()) Text("以下 " + skipped.size + " 个文件超过 20 MB，不包含在本次备份中，请另行保存：\n" +
-                        skipped.take(10).joinToString("\n") + (if (skipped.size > 10) "\n等 " + skipped.size + " 个" else ""),
+                        skipped.joinToString("\n"),
                         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     Text(code, style = MaterialTheme.typography.headlineSmall)
                     Text(

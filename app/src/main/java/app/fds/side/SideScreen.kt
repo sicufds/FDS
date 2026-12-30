@@ -161,9 +161,9 @@ object SideScreen {
         val nm = ctx.getSystemService(NotificationManager::class.java); val s = list().firstOrNull()
         if (s == null) { nm.cancel(NOTE); return }
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "AI 独立屏幕", NotificationManager.IMPORTANCE_LOW))
-        fun go(code: Int, close: Boolean) = PendingIntent.getActivity(ctx, code, Intent(ctx, SideViewActivity::class.java).putExtra("close", close).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        fun go(code: Int, close: Side?) = PendingIntent.getActivity(ctx, code, Intent(ctx, SideViewActivity::class.java).putExtra("close", close != null).putExtra("subject", close?.subject).putExtra("screen", close?.id ?: -1).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         nm.notify(NOTE, Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).setOnlyAlertOnce(true)
             .setContentTitle(list().joinToString("、") { it.name } + " 正在独立屏幕上执行任务").setContentText("不占用您的屏幕，可正常使用手机。点击查看")
-            .setContentIntent(go(1, false)).addAction(Notification.Action.Builder(null, "关闭该屏幕", go(2, true)).build()).build())
+            .setContentIntent(go(1, null)).apply { val l = list(); l.forEachIndexed { i, x -> addAction(Notification.Action.Builder(null, if (l.size == 1) "关闭该屏幕" else "关闭「${x.name.take(8)}」的屏幕", go(2 + i, x)).build()) } }.build())
     } catch (_: Exception) { } }
 }

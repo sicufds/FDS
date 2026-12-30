@@ -398,7 +398,7 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
      */
     private fun attachImages(files: List<java.io.File>): Int {
         var ok = 0
-        for (f in files.take(4)) {
+        for (f in files) {
             val b64: String = try { WebImgModels.jpegBase64(f) } catch (e: Throwable) { continue }
             val js = "(function(b64,name){try{" +
                 "var bin=atob(b64),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);" +
@@ -546,12 +546,13 @@ class WebAiSession(private val app: Context, val config: WebSiteConfig) : WebPag
             }
 
             val imgs = pendingImages
-            if (imgs.isNotEmpty()) { val n = attachImages(imgs); note("已添加图片 $n/" + imgs.size + " 张"); lastImagesSent = n }
+            var missed = ""
+            if (imgs.isNotEmpty()) { val n = attachImages(imgs); if (n < imgs.size) missed = "\n【FDS】图片共 ${imgs.size} 张，实际仅附上 $n 张。请先说明收到几张，不要描述未收到的图片。"; note("已添加图片 $n/" + imgs.size + " 张"); lastImagesSent = n }
             note("正在写入并发送")
             if (harvestDir != null) baseImgs = pageImgs().mapNotNull { (it["s"] as? JsonPrimitive)?.contentOrNull }.toSet()
             val before = st!!.int("replies")
             val baseline = st.str("last")
-            val sent = evalObj("window.__fds.send(" + config.toScriptJson() + "," + Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(text)) + ",'auto')")
+            val sent = evalObj("window.__fds.send(" + config.toScriptJson() + "," + Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(text + missed)) + ",'auto')")
             if (sent != null && sent.str("err") == "limit") return WebReply("LIMIT", "", "网站提示额度用完：" + sent.str("limit").take(120) + "（换一个对话或等额度恢复）")
             if (sent == null || !sent.bool("ok")) return WebReply("ERROR", "", "未能写进输入框：" + (sent?.str("err") ?: "脚本未响应"))
 

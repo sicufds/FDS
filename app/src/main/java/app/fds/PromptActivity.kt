@@ -92,7 +92,8 @@ class PromptActivity : Activity() {
 
     override fun onDestroy() {
         // Closed without answering (back button, swipe away): treat as "no".
-        if (!done) {
+        // 转屏等原因重建时页面会马上回来，请求仍在等待，不算拒绝
+        if (!done && !isChangingConfigurations) {
             req?.approval?.complete(0)
             req?.answer?.complete(null)
         }

@@ -124,7 +124,7 @@ object ProjectFileOps {
                     page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     val text = app.fds.tools.screen.ScreenOcr.recognize(bmp)?.text.orEmpty()
                     bmp.recycle()
-                    sb.append("【第 ").append(i + 1).append(" 页】\n").append(text.ifBlank { "（该页未识别到文字）" }).append("\n\n")
+                    sb.append("【第 ").append(i + 1).append(" 页】\n").append(text.ifBlank { app.fds.tools.files.SpecCards.NO_TEXT }).append("\n\n")
                 }
             }
             return sb.toString().trim() to total

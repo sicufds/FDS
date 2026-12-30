@@ -163,7 +163,11 @@ class ImageEditTool(private val context: Context) : Tool {
         readOnly = false
     )
 
-    override fun describeAction(arguments: JsonObject) = "处理图片：" + (docArg(arguments, "path") ?: "")
+    override fun describeAction(arguments: JsonObject) = "处理图片：" + (docArg(arguments, "path") ?: "") + (try { shrunk(FsGuard.resolveRead(context, docArg(arguments, "path"))) } catch (_: Exception) { "" })
+    /** 原图太大、只能先缩小再处理时要说明，旋转和换格式也一样。 */
+    private fun shrunk(f: File): String { val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(f.absolutePath, o); val k = shrink(o.outWidth, o.outHeight)
+        return if (k == 1) "" else "（原图 ${o.outWidth}×${o.outHeight} 过大，将先缩小到约 ${o.outWidth / k}×${o.outHeight / k}）" }
+    private fun shrink(w: Int, h: Int): Int { var k = 1; while (maxOf(w, h) / k > 4096) k *= 2; return k }
 
     override fun execute(arguments: JsonObject): JsonObject {
         val src = FsGuard.resolveRead(context, docArg(arguments, "path"))
@@ -173,8 +177,7 @@ class ImageEditTool(private val context: Context) : Tool {
         BitmapFactory.decodeFile(src.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ToolException(ErrorCodes.EXECUTION_FAILED, "这不是能读的图片")
         // 解码时就缩小，避免大图占满内存
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
+        val sample = shrink(bounds.outWidth, bounds.outHeight)
         var bmp: Bitmap = app.fds.Upright.decode(src.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "图片解码失败")
 

@@ -145,7 +145,7 @@ fun TerminalScreen(running: () -> Boolean, embedded: Boolean = false, onBack: ()
         SkinTabs(listOf("all" to "全部", "tools" to "工具", "ai" to "AI", "err" to "出错"), mode) { mode = it; follow = true }
         val shape = Round.card
         Box(Modifier.weight(1f).fillMaxWidth().clip(shape).background(TermLook.bg()).border(1.dp, TermLook.edge(s), shape)) {
-            if (shown.isEmpty()) Text(if (lines.isEmpty()) "暂无记录。AI 执行任务时，此处逐行显示提问、工具调用和结果。\n\n→AI 提问　AI> 回答　$ 使用工具　< 结果　! 错误　? 等待批准\n\n只读，关闭 FDS 后清空。" else "没有符合筛选条件的记录。",
+            if (shown.isEmpty()) Text(if (lines.isEmpty()) "暂无记录。AI 执行任务时，此处逐行显示提问、工具调用和结果。\n\n→AI 提问　AI> 回答　$ 使用工具　< 结果　! 错误　? 等待批准\n\n只读。此处仅显示本次启动以来的内容，关闭 FDS 后不再显示；任务日志另外保存在本机，保留最近 7 天，可在「日志」中查看、导出和清空。" else "没有符合筛选条件的记录。",
                 Modifier.padding(14.dp), style = TermLook.type, color = TermLook.muted)
             else SelectionContainer {
                 LazyColumn(state = list, contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

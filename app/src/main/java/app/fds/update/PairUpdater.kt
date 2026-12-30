@@ -468,7 +468,7 @@ internal object PairUpdater {
         val p = readState(c)
         check(expectedTx != null && p.getProperty("pending.tx") == expectedTx &&
             p.getProperty("pending.status") == "unknown") { "安装已变化，请重新核对" }
-        if (c.packageManager.packageInstaller.mySessions.isNotEmpty()) throw IllegalStateException("系统里还有未结束的安装，先等它结束")
+        if (c.packageManager.packageInstaller.mySessions.isNotEmpty()) throw IllegalStateException("系统中仍有未结束的安装，请先点击「放弃未结束的安装」")
         p.setProperty("high.host", maxOf(high(p, "host"), installedVersion(c, PairRelease.HOST)).toString())
         p.setProperty("high.worker", maxOf(high(p, "worker"), installedVersion(c, PairRelease.WORKER)).toString())
         clearPending(c, p)

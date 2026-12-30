@@ -214,18 +214,22 @@ class AgentRunner(
     private val supplements = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
     /** 任务运行中补充一句话，AI 在下一步开始前会看到。 */
-    fun supplement(text: String) {
+    fun supplement(text: String): Boolean {
         val t = text.trim()
-        if (t.isNotEmpty() && running) supplements.add(t.take(500))
+        return t.isNotEmpty() && running && supplements.add(Checkpoint.whole(t))
     }
+    /** 任务结束时还没交给 AI 的补充。只算用户写的，不算 FDS 自己加的。 */
+    private fun unread(): String { val l = generateSequence { supplements.poll() }.filter { it != Baton.RESUMED }.toList()
+        return if (l.isEmpty()) "" else "\n\n（任务结束前未能处理您补充的内容：" + l.joinToString("；") { it.take(200) } + "。如仍需要，请重新发送）" }
 
     /**
      * 任务中途改目标：AI 在下一步开始前会收到新目标，已做的步骤保留、不重做，只调整剩下的。
      * 断点里的目标也同步改掉，之后恢复或换 AI 接力用的都是新目标。
      */
     fun changeGoal(newGoal: String): Boolean {
-        val g = newGoal.trim().take(300)
-        if (g.isEmpty() || !running) return false
+        if (newGoal.isBlank() || !running) return false
+        val g = Checkpoint.whole(newGoal)
+        currentGoal = g   // 稍后继续、界面、断点都从这里拿，不能还是旧目标
         supplements.add("【改目标】用户把这个任务的目标改成了：" + g + "。之前已做完的步骤保留，不要重做；只按新目标调整剩下要做的事。")
         try { TaskConsole.changeGoal(g) } catch (e: Exception) { }
         synchronized(this) {
@@ -339,8 +343,9 @@ class AgentRunner(
         }
         // 1.9.143：没拿到运行槽就立刻返回，不进入任何启动流程（不改 BenchGrant/currentGoal 等）
         if (!owner) { try { onDone("已有任务正在运行，请稍候") } catch (e: Exception) { }; return false }
-        val finish: (String) -> Unit = { result ->
+        val finish: (String) -> Unit = { raw ->
             if (once.compareAndSet(false, true)) {
+                var result = raw
                 if (owner) {
                     stopHook = null
                     // 1.9.135：任务结束，收回「仅这次任务」的应用授权
@@ -356,7 +361,8 @@ class AgentRunner(
                     try { AiTerminal.add("done", "任务结束，以下为回答：\n" + result) } catch (e: Exception) { }
                     try { AssistantSignals.progress?.invoke(null) } catch (e: Exception) { }
                     try { WorkingGlow.done(!result.startsWith("已停止")) } catch (e: Throwable) { }
-                    try { WorkflowRuns.onTaskDone(result) } catch (e: Exception) { }
+                    try { WorkflowRuns.onTaskDone(result, "run:$runNo") } catch (e: Exception) { }
+                    result += unread()
                     lastResult = result
                     // Reporting completion is independent of draining worker threads.
                 }
@@ -401,7 +407,7 @@ class AgentRunner(
     }
 
     private fun startInner0(task: String, onEvent: (String) -> Unit, finish: (String) -> Unit): Boolean = startInner(
-        task.also { if (!running) { currentGoal = it; lastResult = ""; runNo++ }; try { if (!running) { TaskConsole.begin(it); if (!it.startsWith(Checkpoint.RESUME_TAG)) AiTerminal.beginRun() } } catch (e: Exception) { } },
+        task.also { if (!running) { currentGoal = it; lastResult = ""; runNo++; try { WorkflowRuns.started(core.appContext, it, "run:$runNo") } catch (e: Exception) { } }; try { if (!running) { TaskConsole.begin(it); if (!it.startsWith(Checkpoint.RESUME_TAG)) AiTerminal.beginRun() } } catch (e: Exception) { } },
         { line -> try { TaskConsole.feed(line) } catch (e: Exception) { }; try { AiTerminal.event(line) } catch (e: Exception) { }; try { AssistantSignals.progress?.invoke(line) } catch (e: Exception) { }; onEvent(line) },
         finish
     )
@@ -846,7 +852,7 @@ class AgentRunner(
                 // 含通知内容的回答照常给用户看，但不进后续上下文，也不写入文件
                 if (loop.notificationSensitive) conversation.add(task, emptyList(), "（本次回答含通知内容，未保存。如需使用，可重新读取通知。）", emptyList(), shown = answer)
                 else conversation.add(task, loop.actionSummaries, answer, tagged.second)
-            }
+            } else if (!bench) conversation.addFailed(task, Lines.dress(answer))
             liveBackends.clear()
             running = false
             // 1.9.71：这次动了文件就告诉用户能一键撤回
@@ -867,7 +873,7 @@ class AgentRunner(
             val changed = entries.size + python
             val undoNote = if (changed > 0) "\n\n（本次改动了 $what。如需还原，请在「记录」中撤回上个任务的全部改动。仅支持撤回文件，已发送的内容及其他应用中的操作无法撤回）" else ""
             // 1.9.99：AI 说做出了哪些文件，FDS 自己去看在不在
-            val claimNote = if (bench) "" else try { ClaimCheck.note(core.appContext, answer) } catch (e: Throwable) { "" }
+            val claimNote = if (bench) "" else try { Workspaces.withAgent(roleId ?: Workspaces.currentId()) { ClaimCheck.note(core.appContext, answer) } } catch (e: Throwable) { "" }
             if (claimNote.isNotEmpty()) log.add("核对未通过：" + claimNote.trim())
             onDone(Lines.dress(answer) + claimNote + undoNote)
         }
@@ -886,7 +892,7 @@ class AgentRunner(
         val dir = app.fds.tools.files.Inbox.dir(ctx)
         // 1.9.31：用网页版时，图直接随消息发给网页 AI（DeepSeek、Kimi 等网页版自己能看图）
         if (webMode) {
-            val fs = names.take(4).map { java.io.File(dir, it) }.filter { it.isFile }
+            val fs = names.map { java.io.File(dir, it) }.filter { it.isFile }
             if (fs.isNotEmpty()) {
                 app.fds.webai.WebBrainBackend.pendingImages = fs
                 return "\n【图片】用户发的 " + fs.size + " 张图已随这条消息一起发给你了，直接看图回答；如果你其实没看到任何图，就如实说没收到，不要编。"
@@ -905,9 +911,10 @@ class AgentRunner(
             "然后再用 inbox.read 读到的文字尽量帮忙。不要编造你看到了什么。"
         }
         val sb = StringBuilder()
-        for (n in names.take(4)) {
+        for (n in names) {
             val f = java.io.File(dir, n)
-            if (!f.isFile || cancelRequested) continue
+            if (cancelRequested) break
+            if (!f.isFile) { sb.append("\n【图片 ").append(n).append("】文件已不在收集箱，未识别。"); continue }
             if (!approver.ask("vision.look", "将您发送的图片 " + n.substringAfter('_') + " 发送至看图模型识别，并将识别结果提供给 AI")) {
                 sb.append("\n【图片 ").append(n).append("】用户没让发给看图模型，你看不到它的画面，如实说。")
                 continue
@@ -1644,7 +1651,7 @@ class AgentRunner(
         }
         loadSwitches()
         val steps = java.util.Collections.synchronizedList(ArrayList<String>())
-        val brain = app.fds.local.LocalBackend(core.localLlm)
+        val brain = app.fds.local.LocalBackend(core.localLlm); val bench = Bench.isBench(task)
         val loop = AgentLoop(
             registry = core.registry,
             coordinator = core.coordinator,
@@ -1682,7 +1689,9 @@ class AgentRunner(
                 try { TaskConsole.setWait("本地模型（本机运算，可能需要数分钟）") } catch (e: Exception) { }
                 core.localLlm.ensureLoaded(file.absolutePath)
                 val examples = Examples.pick(task, Examples.all(core.appContext, agentId), 1)
-                val history = examples.flatMap { listOf(msg("user", it.q.take(240)), msg("assistant", it.a.take(480))) }
+                // 范例在前、近期对话在后：放不下时先舍弃范例
+                val history = examples.flatMap { listOf(msg("user", it.q.take(240)), msg("assistant", it.a.take(480))) } +
+                    if (bench) emptyList() else try { conversation.history() } catch (_: Exception) { emptyList() }
                 val raw = loop.run(task, history)
                 val parsed = Emotions.parse(raw.ifBlank { "……" })
                 lastEmotion = parsed.second
@@ -1695,7 +1704,11 @@ class AgentRunner(
             checkpointEnd(keep = localFailed && !loop.notificationSensitive, why = if (localFailed && !loop.notificationSensitive) answer else "")
             approver.reset()
             if (!loop.notificationSensitive) log.add("本地模型回复：" + answer)
-            if (!loop.notificationSensitive) Journal.add(prefs, task, steps.toList(), answer)
+            if (!loop.notificationSensitive && !bench) Journal.add(prefs, task, steps.toList(), answer)
+            // 和云端一样留在对话里，下一句才接得上
+            if (bench) { } else if (localFailed) conversation.addFailed(task, answer)
+            else if (loop.notificationSensitive) conversation.add(task, emptyList(), "（本次回答含通知内容，未保存。如需使用，可重新读取通知。）", emptyList(), shown = answer)
+            else conversation.add(task, loop.actionSummaries, answer, lastTags)
             running = false
             onDone(Lines.dress(answer))
         }

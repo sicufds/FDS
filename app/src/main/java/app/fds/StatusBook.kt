@@ -133,7 +133,7 @@ internal object StatusBook {
         l.add(if (FdsNotificationListener.instance != null) Item("notif", "通知读取服务", true, "正常") else if (given) Item("notif", "通知读取服务", false, "已授权，服务未连接", true, "请用户在系统的通知使用权里把 FDS 关闭再打开") else Item("notif", "通知读取服务", false, "未授权", fix = "请用户在系统的通知使用权里允许 FDS"))
         val shell = BuiltInShell.state(); val how = "请用户到 $HOME → 高级权限，重新启动"
         l.add(if (shell == BuiltInShell.State.READY) Item("advanced", "高级权限", true, "正常") else if (app.fds.tools.shizuku.ShizukuShell.ready()) Item("advanced", "高级权限", true, "用 Shizuku 或 Root") else if (shell == BuiltInShell.State.OFF) Item("advanced", "高级权限", false, "服务未运行", !p.getBoolean("launcher_off", false), how) else Item("advanced", "高级权限", false, "未设置", fix = how))
-        if (PairingHost.wanted(c)) l.add(if (PairingHost.state == "已连接") Item("link", "外部连接", true, "正常") else Item("link", "外部连接", false, "未连接", true, "检查网络，打开 FDS 会立刻重连")) else l.add(Item("link", "外部连接", false, "未开启"))
+        if (PairingHost.wanted(c)) l.add(if (PairingHost.shown == "已连接") Item("link", "外部连接", true, "正常") else Item("link", "外部连接", false, "未连接", true, "检查网络，打开 FDS 会立刻重连")) else l.add(Item("link", "外部连接", false, "未开启"))
         may("overlay", "悬浮窗") { Settings.canDrawOverlays(c) }; may("files", "所有文件访问") { app.fds.tools.files.FsGuard.hasAllFilesPermission() }; may("write", "修改系统设置") { Settings.System.canWrite(c) }
         may("battery", "后台不受省电限制") { LinkKeeper.unlimited(c) }; if (Build.VERSION.SDK_INT >= 33) may("post", "发送通知") { has(Manifest.permission.POST_NOTIFICATIONS) }
         may("contacts", "通讯录") { has(Manifest.permission.READ_CONTACTS) }; may("calendar", "日历") { has(Manifest.permission.READ_CALENDAR) }

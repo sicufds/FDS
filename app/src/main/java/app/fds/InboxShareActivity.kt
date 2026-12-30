@@ -29,6 +29,7 @@ class InboxShareActivity : ComponentActivity() {
         Thread {
             var ok = 0
             var fail = 0
+            var left = 0
             try {
                 val uris = ArrayList<Uri>()
                 when (i.action) {
@@ -39,7 +40,8 @@ class InboxShareActivity : ComponentActivity() {
                 if (uris.isEmpty() && !text.isNullOrBlank()) {
                     if (Inbox.addText(app, i.getStringExtra(Intent.EXTRA_SUBJECT), text) != null) ok++ else fail++
                 }
-                for (u in uris.take(30)) {
+                left = (uris.size - MOST).coerceAtLeast(0)
+                for (u in uris.take(MOST)) {
                     val saved = try {
                         contentResolver.openInputStream(u)?.use { Inbox.add(app, nameOf(u), it) }
                     } catch (e: Exception) { null }
@@ -54,11 +56,13 @@ class InboxShareActivity : ComponentActivity() {
                 else -> "添加失败（文件过大、工作区已满或未收到内容）"
             }
             runOnUiThread {
-                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, msg + (if (left > 0) "。一次最多添加 $MOST 项，另有 $left 项未添加，请分次分享" else ""), Toast.LENGTH_LONG).show()
                 finish()
             }
         }.start()
     }
+
+    private companion object { const val MOST = 100 }
 
     private fun nameOf(uri: Uri): String {
         var name: String? = null

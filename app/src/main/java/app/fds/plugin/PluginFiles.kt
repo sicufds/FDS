@@ -95,7 +95,7 @@ internal class PluginFiles(private val host: Host) {
     @Volatile private var job: ((List<File>, File?) -> Unit)? = null
     fun go(from: List<File>, to: File?) { (job ?: throw IllegalStateException("没有要做的事")).also { job = null }(from, to) }
 
-    fun close() { picked.clear(); room?.deleteRecursively(); room = null }
+    fun close() { picked.clear(); room?.let { it.deleteRecursively(); live.remove(it.name); it.parentFile?.delete() }; room = null }
 
     /** 用户选过的文件；普通路径返回空。 */
     fun mine(path: String): File? { if (!path.startsWith(HEAD)) return null; return picked[path.removePrefix(HEAD).substringBefore('/').toIntOrNull() ?: -1] ?: throw IllegalStateException("该文件为上次运行时选择，已不存在。请重新选择，或选择后用 save 保存") }
@@ -144,12 +144,16 @@ internal class PluginFiles(private val host: Host) {
         val many = o.text("many") == "true"; val t = o["type"]
         val (mime, ends) = if (t is JsonArray) "*/*" to t.map { (it as? JsonPrimitive)?.contentOrNull.orEmpty().trim().removePrefix(".").lowercase() }.also { l -> check(l.size in 1..20 && l.all { it.matches(Regex("[a-z0-9]{1,12}")) }) { "type 写成 [\".json\", \".txt\"] 这样" } }
             else when (o.text("type").ifEmpty { "any" }) { "image" -> "image/*" to emptyList(); "model" -> "*/*" to listOf("onnx"); "zip" -> "*/*" to listOf("zip"); "any" -> "*/*" to emptyList(); else -> throw IllegalStateException("type 写 \"image\"、\"model\"、\"zip\"、\"any\"，或者结尾的清单，比如 [\".json\"]") }
-        val base = room ?: File(host.cache(), "picked").also { it.deleteRecursively() }.also { check(it.mkdirs()) { "没有地方放选好的文件" }; room = it }
+        val base = room ?: own().also { check(it.mkdirs()) { "没有地方放选好的文件" }; room = it }
         val into = File(base, "${++count}"); check(into.mkdir()) { "没有地方放选好的文件" }
         val got = host.pick(mime, many, into)
         got.firstOrNull { f -> ends.isNotEmpty() && f.extension.lowercase() !in ends }?.let { into.deleteRecursively(); throw IllegalStateException("选的是「${it.name}」，要选 ${ends.joinToString("、") { e -> ".$e" }} 结尾的文件") }
         return buildJsonArray { for (f in got) { val n = ++count; picked[n] = f; add(buildJsonObject { put("name", f.name); put("size", f.length()); put("path", "$HEAD$n/${f.name}") }) } }
     }
 
-    companion object { const val HEAD = "picked:"; private const val REPLY = 200_000 }
+    /** 每次运行一个自己的文件夹：几个插件同时运行时，谁也清不掉别人选的。顺便清掉上次没来得及清的。 */
+    private fun own(): File { val all = File(host.cache(), "picked"); all.listFiles().orEmpty().filter { it.name !in live }.forEach { it.deleteRecursively() }
+        val n = java.util.UUID.randomUUID().toString(); live.add(n); return File(all, n) }
+
+    companion object { private val live = java.util.concurrent.ConcurrentHashMap.newKeySet<String>(); const val HEAD = "picked:"; private const val REPLY = 200_000 }
 }

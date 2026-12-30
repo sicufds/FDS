@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -123,6 +124,10 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
     var importText by remember { mutableStateOf("") }
     var importBad by remember { mutableStateOf(false) }
     var copied by remember(openId) { mutableStateOf(false) }
+    var sheet by remember(openId) { mutableStateOf<String?>(null) }
+    sheet?.let { t -> androidx.compose.material3.AlertDialog(onDismissRequest = { sheet = null }, title = { Text("模板内容") },
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { Text("以下为将要复制的全部内容。目标和设定按原文带出，请确认其中不含个人信息。", style = MaterialTheme.typography.bodySmall); SelectionContainer { Text(t.replace("\\n", "\n"), style = MaterialTheme.typography.bodySmall) } } },
+        confirmButton = { TextButton(onClick = { copyText(context, t); copied = true; sheet = null }) { Text("复制") } }, dismissButton = { TextButton(onClick = { sheet = null }) { Text("取消") } }) }
     var editing by remember { mutableStateOf("") }
     var editText by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
@@ -512,11 +517,11 @@ fun ProjectsScreen(canAsk: Boolean, onAsk: (String) -> Unit, tabs: @Composable (
                 SelectionContainer { Text(p.notes, style = MaterialTheme.typography.bodySmall) }
             }
             Text("分享为模板", style = MaterialTheme.typography.titleMedium)
-            Text("仅包含设定、步骤、状态结构和主持方式，不含进展、决策、玩家及其信息。复制后发送给他人，对方可在「项目」中选择「从模板导入」。",
+            Text("仅包含目标、设定、步骤、空白的状态结构和主持方式，不含进展、决策、玩家及其信息。复制后发送给他人，对方可在「项目」中选择「从模板导入」。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row {
-                TextButton(onClick = { copyText(context, Projects.exportTemplate(p, false)); copied = true }) { Text(if (copied) "已复制" else "复制模板") }
-                if (p.secrets.isNotBlank()) TextButton(onClick = { copyText(context, Projects.exportTemplate(p, true)); copied = true }) { Text("复制模板（含秘密）") }
+                TextButton(onClick = { sheet = Projects.exportTemplate(p, false) }) { Text(if (copied) "已复制" else "复制模板") }
+                if (p.secrets.isNotBlank()) TextButton(onClick = { sheet = Projects.exportTemplate(p, true) }) { Text("复制模板（含秘密）") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 TextButton(onClick = { val to = !p.pinned; Projects.edit(context, p, touch = false) { it.pinned = to }; refresh() }) { Text(if (p.pinned) "取消置顶" else "置顶") }

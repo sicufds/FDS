@@ -37,7 +37,7 @@ class WorkflowTool(private val context: Context) : Tool {
                 put("hour", buildJsonObject { put("type", "integer") })
                 put("minute", buildJsonObject { put("type", "integer") })
                 put("index", buildJsonObject { put("type", "integer") })
-                put("status", buildJsonObject { put("type", "string") })
+                put("status", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { for (x in WorkflowRuns.STATUSES) add(JsonPrimitive(x)) }) })
                 put("note", buildJsonObject { put("type", "string"); put("maxLength", 200) })
                 put("summary", buildJsonObject { put("type", "string"); put("maxLength", 1500) })
             })
@@ -55,6 +55,10 @@ class WorkflowTool(private val context: Context) : Tool {
 
     override fun describeAction(arguments: JsonObject) = "工作流模板：" + arguments.str("action")
 
+    /** 这次调用可能属于哪些任务，最像的在前。 */
+    private fun by(): List<String> { val r = (context.applicationContext as? app.fds.FdsApp)?.runner
+        return if (app.fds.RemoteCaller.active) listOf("ext") else listOfNotNull(if (r?.running == true) "run:${r.runNo}" else null, if (r?.background == true) "sched" else null).ifEmpty { listOf("ext") } }
+
     override fun execute(arguments: JsonObject): JsonObject {
         val msg: String = when (arguments.str("action")) {
             "list" -> Workflows.load(context).let { l ->
@@ -62,12 +66,13 @@ class WorkflowTool(private val context: Context) : Tool {
             }
             "get" -> {
                 val w = Workflows.find(context, arguments.str("name")) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "未找到该模板，请先用 list 查看。")
-                WorkflowRuns.begin(context, w)
-                Workflows.toPrompt(w)
+                (if (WorkflowRuns.begin(context, w, by().first())) "" else "（另一个工作流正在运行，本次不记录进度，step 和 finish 不会生效，做完后直接告诉用户结果）\n") + Workflows.toPrompt(w)
             }
             "step" -> {
                 val idx = (arguments["index"] as? JsonPrimitive)?.intOrNull ?: 0
-                if (WorkflowRuns.step(context, idx, arguments.str("status"), arguments.str("note"))) "已记录。" else "没有正在跑的工作流，或步骤编号不对（这条可以忽略，继续做事）。"
+                val st = arguments.str("status")
+                if (st !in WorkflowRuns.STATUSES) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "status 只能是 doing、done、failed、skipped，本次未记录，该步骤保持原来的状态")
+                if (WorkflowRuns.step(context, idx, st, arguments.str("note"), by())) "已记录。" else "没有正在跑的工作流，或步骤编号不对（这条可以忽略，继续做事）。"
             }
             "finish" -> {
                 val summary = arguments.str("summary")
@@ -75,10 +80,11 @@ class WorkflowTool(private val context: Context) : Tool {
                 // 还有步骤没报告：先让 AI 报清楚，不替它当成做完了
                 WorkflowRuns.openSteps(context).let { l -> if (l.isNotEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS,
                     "第 " + l.joinToString("、") + " 步尚未报告结果，汇总未发出。请先用 action=step 逐步报告（done、failed 或 skipped，按实际情况填写），再调用 finish") }
-                if (WorkflowRuns.finish(context, summary, true)) "汇总已发给用户（通知 + 工作流卡片）。" else "没有正在跑的工作流（这条可以忽略）。"
+                if (WorkflowRuns.finish(context, summary, true, by())) "汇总已发给用户（通知 + 工作流卡片）。" else "没有正在跑的工作流（这条可以忽略）。"
             }
             "save" -> {
-                val steps = ((arguments["steps"] as? JsonArray) ?: JsonArray(emptyList())).mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }.filter { it.isNotEmpty() }.take(30)
+                val steps = ((arguments["steps"] as? JsonArray) ?: JsonArray(emptyList())).mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }.filter { it.isNotEmpty() }
+                if (steps.size > Workflows.STEPS) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "最多 ${Workflows.STEPS} 步，当前 ${steps.size} 步，未保存。请合并后再存")
                 val name = arguments.str("name")
                 if (name.isEmpty() || steps.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "需要 name 和 steps")
                 val h = (arguments["hour"] as? JsonPrimitive)?.intOrNull ?: -1

@@ -25,10 +25,13 @@ object Examples {
     } catch (e: Exception) { emptyList() }
 
     @Synchronized
-    fun add(c: Context, agent: String, q: String, a: String) {
-        val list = all(c, agent).filterNot { it.q == q && it.a == a } + Ex(System.currentTimeMillis(), q.take(MAX_Q), a.take(MAX_A))
-        SafeWrite.text(file(c, agent), encode(list.takeLast(MAX)))
+    fun add(c: Context, agent: String, q: String, a: String): Boolean {
+        val list = room(all(c, agent), Ex(System.currentTimeMillis(), q.take(MAX_Q), a.take(MAX_A))) ?: return false
+        SafeWrite.text(file(c, agent), encode(list)); return true
     }
+    const val FULL = "范例已达 $MAX 条上限，未保存。请先在智能体设置的「范例」中移除不需要的记录"
+    /** 满了就不收，不悄悄挤掉最早的一条。同样的内容只留一条。 */
+    fun room(now: List<Ex>, x: Ex): List<Ex>? = (now.filterNot { it.q == x.q && it.a == x.a } + x).takeIf { it.size <= MAX }
 
     @Synchronized
     fun remove(c: Context, agent: String, time: Long) {

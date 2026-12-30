@@ -138,6 +138,7 @@ object Starter {
                 lastErr = null
                 break
             } catch (e: Exception) {
+                if (e is ToolException && e.code == app.fds.core.tool.ErrorCodes.TARGET_NOT_ALLOWED) throw e   // 有没提交的改动，重试也一样
                 lastErr = e
                 Thread.sleep(2500)
             }

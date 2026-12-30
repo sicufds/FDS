@@ -386,7 +386,7 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
                 }; Spacer(Modifier.height(12.dp)) }
                 if (p.mine) Editor(edit, fault?.line ?: 0) { edit = CodeEdit.typed(edit, it) } else CodeView(edit.text)
             }
-            else -> About(p, back) { fetch = true }
+            else -> About(p, ::save, back) { fetch = true }
         }
     }
     if (fetch) ModelModulePage { fetch = false }
@@ -469,13 +469,20 @@ private fun Output(out: PluginConsole, toCode: (() -> Unit)?, onModule: () -> Un
 }
 
 @Composable
-private fun About(p: Plugins.Plugin, onClose: () -> Unit, onModule: () -> Unit) {
+private fun About(p: Plugins.Plugin, save: () -> Boolean, onClose: () -> Unit, onModule: () -> Unit) {
     val c = LocalContext.current; val s = LocalSkin.current; val m = p.manifest
     var msg by remember { mutableStateOf("") }
     val put: ((PluginManifest) -> PluginManifest) -> Unit = { f -> try { Plugins.saveAbout(c, p.id, f) } catch (e: Exception) { msg = e.message ?: "未保存" } }
-    val pack = { val b = Plugins.share(c, p.id); val name = m.title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().take(40).ifEmpty { "插件" } + ".fdsmod"; name to b }
+    /** 输入框里还没存的名称、简介和网站。 */
+    var flush by remember { mutableStateOf({}) }
+    /** 打包前先把代码和设置都存上：自动保存有延迟，直接打包会拿到旧的。没存上就不打包。 */
+    val pack = { check(save()) { "代码未能保存，请返回「代码」页查看原因" }; msg = ""; flush(); check(msg.isEmpty()) { msg }
+        val b = Plugins.share(c, p.id); val name = (Plugins.get(c, p.id)?.manifest ?: m).title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().take(40).ifEmpty { "插件" } + ".fdsmod"; name to b }
     val keep = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) try { c.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(pack().second) }; msg = "已保存" } catch (e: Exception) { msg = "未保存：" + (e.message ?: "") }
+    }
+    val keepData = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) msg = try { c.contentResolver.openOutputStream(uri, "wt")!!.use { o -> Plugins.data(c, p.id).inputStream().use { it.copyTo(o) } }; "数据已导出" } catch (e: Exception) { "未导出：" + (e.message ?: "") }
     }
     if (p.mine) {
         var title by remember(p.id) { mutableStateOf(m.title) }
@@ -487,6 +494,7 @@ private fun About(p: Plugins.Plugin, onClose: () -> Unit, onModule: () -> Unit) 
         LaunchedEffect(title, summary, sites) { delay(500); commit() }
         // 写完马上返回也要存上
         val last by rememberUpdatedState(commit)
+        androidx.compose.runtime.SideEffect { flush = { check(PluginManifest.sites(sites) != null) { "网站格式不正确，请修改后再试" }; last() } }
         DisposableEffect(p.id) { onDispose { if (Plugins.get(c, p.id) != null) last() } }
         OutlinedTextField(title, { title = it.replace("\n", "").take(48) }, Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
         Spacer(Modifier.height(10.dp))
@@ -508,12 +516,14 @@ private fun About(p: Plugins.Plugin, onClose: () -> Unit, onModule: () -> Unit) 
         SkinCard {
             SkinLink("分享", if (p.mine) "生成 .fdsmod 文件，对方导入后即可使用" else "将原安装包分享给他人", first = true) {
                 msg = try { send(c, pack()); "" } catch (e: Exception) { e.message ?: "操作失败" } }
-            SkinLink("保存到手机") { if (p.mine && m.summary.isBlank()) msg = "请先填写简介，便于他人了解用途" else keep.launch(m.title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifEmpty { "插件" } + ".fdsmod") }
+            SkinLink("保存到手机") { try { flush() } catch (e: Exception) { msg = e.message ?: "未保存"; return@SkinLink }; if (p.mine && Plugins.get(c, p.id)?.manifest?.summary.isNullOrBlank()) msg = "请先填写简介，便于他人了解用途" else keep.launch(m.title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifEmpty { "插件" } + ".fdsmod") }
         }
         if (msg.isNotEmpty()) Text(msg, Modifier.padding(top = 10.dp), style = Type.small, color = Color(s.muted))
         Spacer(Modifier.height(12.dp))
+        val data = Plugins.data(c, p.id)
+        if (data.isFile) { SkinText("导出数据") { keepData.launch("插件数据_" + p.id.takeLast(8) + ".json") }; Spacer(Modifier.height(12.dp)) }
         SkinText("删除插件", s.blocked) {
-            SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "删除插件「${m.title}」", if (p.mine) "代码将一并删除，无法恢复。如需保留，请先「保存到手机」。" else "其权限将一并收回，可重新导入。",
+            SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "删除插件「${m.title}」", if (p.mine) "代码将一并删除，无法恢复。如需保留，请先「保存到手机」。" else "其权限将一并收回，保存的设置和进度也将删除。重新导入仅恢复插件本身，不恢复上述数据。如需保留，请先「导出数据」。",
                 { Plugins.remove(c, p.id); "已删除" }) { if (it == "已删除") onClose() else msg = it }
         }
     }

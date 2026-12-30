@@ -374,11 +374,12 @@ object Projects {
     // ---------- 项目模板：导出 / 导入（以后放到社区分享） ----------
 
     /** 纯逻辑：把项目做成模板文字。只带设定、步骤、状态骨架、主持方式；进展、决定、玩家、私信不带，秘密要问过才带。 */
+    /** 状态只带这类项目自带的空结构：用户的状态里可能写着玩家名字和数值，认不出哪些是结构，就都不带。 */
     fun exportTemplate(p: Project, withSecrets: Boolean): String {
         val steps = JSONArray()
         for (s in p.steps) steps.put((if (s.phase.isNotBlank()) s.phase + "|" else "") + s.who + ": " + s.title)
         val o = JSONObject().put("fds_template", 1).put("title", p.title).put("goal", p.goal).put("kind", p.kind)
-            .put("spec", p.spec).put("state", p.state).put("host", p.host).put("steps", steps)
+            .put("spec", p.spec).put("state", kind(p.kind).state).put("host", p.host).put("steps", steps)
         if (withSecrets && p.secrets.isNotBlank()) o.put("secrets", p.secrets)
         return o.toString()
     }

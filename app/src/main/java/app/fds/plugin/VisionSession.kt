@@ -96,7 +96,7 @@ internal class VisionSession(private val host: Host) {
         host.awake(true)
         try { if (!plan.quiet) host.say("（正在准备 ${train.size} 张图）"); VisionTrain.write(file, s, train, plan, host::shrink) { host.stopped || Thread.interrupted() }; gym.start(file, VisionTrain.options(plan, s.classes.size)); run = Run(s, plan, train.size, check) }
         catch (e: Throwable) { host.awake(false); throw e } finally { file.delete() }
-        return buildJsonObject { put("steps", plan.steps); put("width", plan.width); put("height", plan.height); put("train", train.size); put("val", check.size) }
+        return buildJsonObject { put("steps", plan.steps); put("width", plan.width); put("height", plan.height); put("train", train.size); put("val", check.size); val n = s.numbers().toMap(); put("trainBoxes", train.sumOf { n[it] ?: 0 }); put("valBoxes", check.sumOf { n[it] ?: 0 }) }
     }
 
     /** 等一秒，说练到哪了；练完就存好、打分。 */

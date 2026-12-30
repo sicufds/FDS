@@ -28,16 +28,16 @@ object ScreenChange {
     fun snap(service: FdsAccessibilityService, image: Boolean = false): Snap? {
         val root = try { service.rootInActiveWindow } catch (e: Exception) { null } ?: return null
         val out = ArrayList<String>(); val states = StringBuilder()
-        fun rec(n: AccessibilityNodeInfo, d: Int) {
+        fun rec(n: AccessibilityNodeInfo, d: Int, at: String) {
             if (d > 40 || out.size > 600) return
-            if (n.isVisibleToUser && (n.isCheckable || n.isSelected)) states.append(if (n.isChecked) 'c' else '-').append(if (n.isSelected) 's' else '-')
+            if (n.isVisibleToUser && (n.isCheckable || n.isSelected)) states.append(if (n.isChecked) 'c' else '-').append(if (n.isSelected) 's' else '-').append(at).append(';')   // 记下是哪一个：选中的从甲换到乙，样子加起来是一样的
             if (n.isVisibleToUser && !n.isPassword) {
                 val t = (n.text ?: n.contentDescription)?.toString()?.trim().orEmpty()
                 if (t.isNotEmpty()) out.add(t.take(60))
             }
-            for (i in 0 until n.childCount) n.getChild(i)?.let { rec(it, d + 1) }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { rec(it, d + 1, "$at.$i") }
         }
-        rec(root, 0)
+        rec(root, 0, "")
         return Snap(root.packageName?.toString() ?: "", out, if (image) thumb(service) else null, states.toString())
     }
 
@@ -83,8 +83,8 @@ object ScreenChange {
     fun untouched(service: FdsAccessibilityService, before: Snap): Boolean {
         val now = snap(service) ?: return false
         if (now.sig != before.sig) return false
-        val old = before.thumb ?: return true
-        return !visualChanged(old, thumb(service) ?: return false)
+        // 截不到画面就没法证明「没反应」：不补点
+        return !visualChanged(before.thumb ?: return false, thumb(service) ?: return false)
     }
 
     fun signature(service: FdsAccessibilityService): Int? = snap(service)?.sig

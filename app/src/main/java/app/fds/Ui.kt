@@ -372,19 +372,28 @@ object TaskOutputs {
         else -> null
     }
 
+    /** 一次调用做出来的全部文件。运行器把结果包在 data 里，成批导出的在 files 里。 */
+    fun targets(toolId: String, args: JsonObject, raw: JsonObject?): List<Target> {
+        val result = raw?.get("data") as? JsonObject ?: raw
+        val saved = (result?.get("files") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? JsonObject }
+        if (toolId == "ws.export" && saved != null) return saved.filter { str(it, "verified") == "true" }.mapNotNull { str(it, "phone_path") }.distinct().map { Target("fs", it) }
+        return listOfNotNull(target(toolId, args, result))
+    }
+
     /** AgentLoop 每次工具成功后调用。 */
     fun onTool(toolId: String, args: JsonObject, resultJson: String) {
         val ctx = ctx ?: return
         val result = try { Json.parseToJsonElement(resultJson) as? JsonObject } catch (e: Exception) { null }
-        val t = target(toolId, args, result) ?: return
-        val f = try {
-            when (t.kind) {
-                "my" -> File(File(ctx.applicationContext.filesDir, "userfiles"), t.path)
-                else -> app.fds.tools.files.FsGuard.resolve(ctx, t.path)
-            }
-        } catch (e: Exception) { null } ?: return
-        if (!f.isFile) return
-        list = (list.filter { it.canonicalPath != f.canonicalPath } + f).takeLast(12)
+        for (t in targets(toolId, args, result)) {
+            val f = try {
+                when (t.kind) {
+                    "my" -> File(File(ctx.applicationContext.filesDir, "userfiles"), t.path)
+                    else -> app.fds.tools.files.FsGuard.resolve(ctx, t.path)
+                }
+            } catch (e: Exception) { null } ?: continue
+            if (!f.isFile) continue
+            list = (list.filter { it.canonicalPath != f.canonicalPath } + f).takeLast(30)
+        }
     }
 
     private fun mime(f: File): String {
@@ -411,15 +420,7 @@ object TaskOutputs {
 
     /** 复制一份到手机的“下载/FDS”文件夹，在文件管理里就能找到。 */
     fun saveToDownloads(ctx: Context, f: File): String = try {
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, f.name)
-            put(MediaStore.Downloads.MIME_TYPE, mime(f))
-            put(MediaStore.Downloads.RELATIVE_PATH, "Download/FDS")
-        }
-        val r = ctx.contentResolver
-        val u = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("系统拒绝保存")
-        r.openOutputStream(u)?.use { out -> f.inputStream().use { it.copyTo(out) } }
-        "已保存至 下载/FDS/" + f.name
+        "已保存至 下载/FDS/" + app.fds.net.PhoneSave.put(ctx, f.name, mime(f), f)
     } catch (e: Exception) { "保存失败：" + (e.message ?: "") }
 }
 
@@ -470,7 +471,8 @@ fun recycleOwnFile(c: Context, f: File): String = try {
     if (cf.isDirectory) require(cf.walkTopDown().none { java.nio.file.Files.isSymbolicLink(it.toPath()) }) { "文件夹里有链接，不处理" }
     val bin = File(base, "recycle/own").also { it.mkdirs() }
     var dest: File
-    do { dest = File(bin, System.currentTimeMillis().toString() + "_" + java.util.UUID.randomUUID().toString().take(8) + "__" + cf.name) } while (dest.exists())
+    val tail = Recycle.mark(cf.path.removePrefix(base.path + "/")).takeIf { it.toByteArray().size <= 220 } ?: cf.name   // 名字里记着原位置；太长放不下就只记文件名
+    do { dest = File(bin, System.currentTimeMillis().toString() + "_" + java.util.UUID.randomUUID().toString().take(8) + "__" + tail) } while (dest.exists())
     val ok = cf.renameTo(dest) || (cf.isFile && run { cf.copyTo(dest, overwrite = false); cf.delete() })
     check(ok && !cf.exists()) { "移动失败" }
     "已移到回收站：" + f.name

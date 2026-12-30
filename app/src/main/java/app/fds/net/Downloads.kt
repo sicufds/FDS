@@ -64,6 +64,8 @@ object Downloads {
         items = decode(prefs().getString(KEY, null)).map { i -> val p = part(i); if (i.phase == Phase.DONE) i else i.copy(done = if (p.isFile) p.length() else 0) }.filter { it.phase != Phase.DONE || it.kind != Kind.KEEP || file(it).isFile } } }
     fun find(id: String) = items.firstOrNull { it.id == id }
     val active get() = items.filter { it.phase == Phase.RUN }
+    /** 排在后面、还没轮到的。 */
+    fun waiting(i: Item) = i.phase == Phase.RUN && synchronized(lock) { i.id !in working }
 
     /** 打开 FDS、恢复联网时调用：该下而没在下的，从断的地方接着下。 */
     fun resume(c: Context) { init(c); held = false; pump() }
@@ -83,7 +85,7 @@ object Downloads {
         if (synchronized(lock) { id !in working }) wipe(i) }
     /** 用完了、或已经放到该放的地方：从清单里去掉。 */
     fun clear(id: String) { val i = find(id) ?: return; if (i.phase == Phase.DONE) delete(id) }
-    private fun wipe(i: Item) { part(i).delete(); if (i.kind == Kind.KEEP) file(i).delete() }
+    private fun wipe(i: Item) { part(i).delete(); File(part(i).path + Transfer.NEW).delete(); if (i.kind == Kind.KEEP) file(i).delete() }
 
     private fun change(id: String, f: (Item) -> Item) { synchronized(lock) { val i = find(id) ?: return; val n = f(i); if (n != i) put(n) } }
     private fun put(n: Item) { items = if (items.any { it.id == n.id }) items.map { if (it.id == n.id) n else it } else items + n; store() }
@@ -99,7 +101,7 @@ object Downloads {
     private fun nap(id: String, ms: Long) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { if (stopped(id)) return; Thread.sleep(300) } }
 
     private fun work(id: String) {
-        val i = find(id) ?: return; val p = part(i); val s = Transfer.State(i.tag, i.total); var bad = 0; var no = 0; var last = 0L; var turn = 0
+        val i = find(id) ?: return; val p = part(i); val s = Transfer.State(i.tag, i.total, sure = i.sha.isNotEmpty()); var bad = 0; var no = 0; var last = 0L; var turn = 0
         while (true) {
             if (stopped(id)) return
             if (!online()) { change(id) { it.copy(note = "没有网络，联网后接着下") }; nap(id, 3_000); continue }
@@ -144,18 +146,17 @@ object Downloads {
             Kind.KEEP -> { val to = file(i); to.delete(); if (!p.renameTo(to)) throw Transfer.Fatal("保存失败"); i.name }
             Kind.PHONE -> { change(i.id) { it.copy(note = "正在存进「下载/FDS」") }; publish(i, p).also { p.delete() } }
         }
+        // 存的时候用户删掉了这个下载：不再报完成
+        if (find(i.id) == null) return
         change(i.id) { it.copy(phase = Phase.DONE, done = s.total, total = s.total, note = "", saved = saved) }; DownloadService.finished(own, i.copy(saved = saved))
         // 放进手机里的留着最近几条，别的地方查得到；太旧的去掉（只是记录）
         synchronized(lock) { items.filter { it.phase == Phase.DONE && it.kind != Kind.KEEP }.dropLast(20).forEach { items = items - it }; store() }
     }
 
     /** 写完整了才让别的应用看见。返回真正的名字（重名时系统会加编号）。 */
-    private fun publish(i: Item, p: File): String { val r = own.contentResolver
-        val at = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, i.name); put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/FDS"); put(MediaStore.Downloads.IS_PENDING, 1) }) ?: throw Transfer.Fatal("手机不让存进「下载/FDS」")
-        var ok = false
-        try { r.openOutputStream(at)!!.use { o -> p.inputStream().use { it.copyTo(o, 1 shl 17) } }; r.update(at, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null); ok = true
-            return r.query(at, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: i.name
-        } catch (e: java.io.IOException) { throw Transfer.Fatal("存进「下载/FDS」时出错，可能空间不足：" + e.message.orEmpty().take(80)) } finally { if (!ok) try { r.delete(at, null, null) } catch (_: Exception) { } } }
+    private fun publish(i: Item, p: File): String = try { PhoneSave.put(own, i.name, null, p) { find(i.id) == null } }
+        catch (_: PhoneSave.Dropped) { throw Transfer.Stopped() }
+        catch (e: Exception) { throw Transfer.Fatal("存进「下载/FDS」时出错，可能空间不足：" + e.message.orEmpty().take(80)) }
 
     internal fun sha(f: File, stop: () -> Boolean = { false }): String { val md = MessageDigest.getInstance("SHA-256"); val b = ByteArray(1 shl 17)
         f.inputStream().use { i -> while (!stop()) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }; return md.digest().joinToString("") { "%02x".format(it) } }

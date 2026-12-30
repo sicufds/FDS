@@ -13,7 +13,9 @@ internal object Transfer {
     class Stopped : IOException("已暂停")
 
     /** tag：上次那份文件的标记（ETag 或修改时间）。服务器上的文件换过时，标记对不上就从头下，不会把两份拼在一起。 */
-    class State(var tag: String = "", var total: Long = 0)
+    class State(var tag: String = "", var total: Long = 0, /** 下完会核对整个文件的校验值：没有标记也能接着下。 */ val sure: Boolean = false) {
+        /** 这个网站接着下不可靠，只能整个下。 */
+        internal var whole = false }
 
     private val RANGE = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+|\\*)")
 
@@ -25,7 +27,8 @@ internal object Transfer {
         if (stop()) throw Stopped()
         val have = if (part.isFile) part.length() else 0L
         val head = HashMap<String, String>(); head["Accept-Encoding"] = "identity"
-        if (have > 0) { head["Range"] = "bytes=$have-"; if (s.tag.isNotEmpty()) head["If-Range"] = s.tag }
+        val ask = have > 0 && !s.whole && (s.sure || s.tag.isNotEmpty())
+        if (ask) { head["Range"] = "bytes=$have-"; if (s.tag.isNotEmpty()) head["If-Range"] = s.tag }
         val c = open(head)
         try {
             val code = c.responseCode
@@ -40,24 +43,35 @@ internal object Transfer {
             val from: Long; val total: Long
             if (code == 206) {
                 val m = RANGE.matchEntire(c.getHeaderField("Content-Range").orEmpty().trim()) ?: throw IOException("网站未提供续传位置")
-                if (m.groupValues[1].toLong() != have) throw IOException("网站接着下的位置不对")
-                from = have; total = m.groupValues[3].toLongOrNull() ?: if (length >= 0) have + length else 0L
+                if (!ask || m.groupValues[1].toLong() != have) { s.whole = true; throw IOException("网站接着下的位置不对") }
+                // 不说总共多大，就没法知道有没有下全：改成整个下
+                from = have; total = m.groupValues[3].toLongOrNull() ?: run { s.whole = true; throw IOException("网站未说明文件大小，重新下载") }
             } else { from = 0; total = length.coerceAtLeast(0) }
             if (total > cap || from > cap) throw Fatal("文件比预计的大，未下载")
             val need = if (total > 0) total - from else 0L
-            // 从头下时，旧的半截会被换掉，那部分空间能用
-            if (need > room() + (have - from)) throw Fatal("手机空间不足，还要 ${human(need)}")
+            // 从头下时先写到旁边，下得比原来多了才换掉：刚连上就断线，不会把已经下好的弄丢。空间只够放一份时才直接换
+            val left = room(); if (need > left + (have - from)) throw Fatal("手机空间不足，还要 ${human(need)}")
+            val to = if (from == 0L && have > 0 && need <= left) File(part.path + NEW).also { it.delete() } else part
+            val oldTag = s.tag; val oldTotal = s.total
             s.tag = c.getHeaderField("ETag")?.takeIf { it.startsWith("\"") } ?: c.getHeaderField("Last-Modified").orEmpty(); s.total = total
             var done = from; on(done)
-            RandomAccessFile(part, "rw").use { out -> out.setLength(from); out.seek(from)
+            try { RandomAccessFile(to, "rw").use { out -> out.setLength(from); out.seek(from)
                 val b = ByteArray(128 * 1024)
                 c.inputStream.use { i -> while (true) { if (stop()) throw Stopped(); val n = i.read(b); if (n < 0) break
                     if (done + n > cap) throw Fatal("文件比预计的大，未下载")
                     out.write(b, 0, n); done += n; on(done) } } }
-            if (total > 0 && done != total) throw IOException("连接中断")
+                if (total > 0 && done != total) throw IOException("连接中断")
+            } catch (e: Throwable) {
+                if (to != part) { if (to.length() > have && to.renameTo(part)) { } else { to.delete(); s.tag = oldTag; s.total = oldTotal } }
+                throw e
+            }
+            if (to != part && !to.renameTo(part)) { to.delete(); throw Fatal("保存失败") }
             s.total = done
         } finally { c.disconnect() }
     }
+
+    /** 重新下的那份先放这里。 */
+    const val NEW = ".new"
 
     fun human(n: Long): String = when { n >= 1L shl 30 -> String.format(java.util.Locale.US, "%.2f GB", n / 1073741824.0); n >= 1L shl 20 -> String.format(java.util.Locale.US, "%.1f MB", n / 1048576.0); n >= 1024 -> "${n / 1024} KB"; else -> "$n 字节" }
 }

@@ -462,11 +462,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
                     maxLines = 6, modifier = Modifier.fillMaxWidth())
                 Button(enabled = question.isNotBlank() && answer.isNotBlank() && samples.size < Examples.MAX, onClick = {
                     try {
-                        Examples.add(c, id, question.trim(), answer.trim())
-                        question = ""
-                        answer = ""
-                        kbVer++
-                        notice = "已保存到当前智能体"
+                        if (Examples.add(c, id, question.trim(), answer.trim())) { question = ""; answer = ""; kbVer++; notice = "已保存到当前智能体" } else notice = Examples.FULL
                     } catch (_: Exception) { notice = "保存失败，请检查存储空间" }
                 }) { Text("保存范例") }
                 if (samples.size >= Examples.MAX) Text("范例数量已达上限，请先移除不需要的记录。")

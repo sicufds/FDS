@@ -98,11 +98,14 @@ object ChatView {
 
     /** 用户那一侧显示什么：系统交代的长任务只显示一句，附件显示成 📎，太长的截断。 */
     fun userText(task: String): String {
-        if (task.startsWith("【")) return "（移交的任务：" + task.lineSequence().first().replace(Regex("【[^】]*】"), "").trim().take(40) + "…）"
+        if (handed(task)) return "（移交的任务：" + task.lineSequence().first().replace(Regex("【[^】]*】"), "").trim().take(40) + "…）"
         val m = ATTACH.find(task)
-        val body = if (m != null) task.substring(0, m.range.first) + "\n📎 " + m.groupValues[1].split("、").joinToString("、") { it.substringAfter('_') } else task
-        return if (body.length > 400) body.take(400) + "…" else body
+        return if (m != null) task.substring(0, m.range.first) + "\n📎 " + m.groupValues[1].split("、").joinToString("、") { it.substringAfter('_') } else task
     }
+
+    /** FDS 自己交代的任务，开头都是固定的几种。用户自己写的「【设计要求】…」不算，要原样显示。 */
+    private val HANDED = listOf("断点恢复", "任务接力", "回来接着做", "延时继续", "群聊「", "FDS 体检", "FDS 执行结果", "新手授权向导", "开发者授权向导", "工作流", "接管对话", "定时任务", "试】", "AI 出门玩")
+    fun handed(task: String): Boolean = task.startsWith("【") && HANDED.any { task.startsWith("【$it") }
 }
 
 /**
@@ -258,11 +261,12 @@ internal fun ChatPage(
                                 }
                             }
                             SelectionContainer { Column { AnswerText(PersonaGuard.fix(t.answer), 14) } }
+                            if (t.failed && i == turns.size - 1 && !running) SmallAction("重新发送") { send(t.task) }
                             if (i == turns.size - 1 && !running) SeePage(c, roleId)
                             // 没动过手的回答不会有改动
                             if (i == turns.size - 1 && !running && t.actions.isNotEmpty()) TaskChangesCard(prev?.timeMs ?: 0L, t.timeMs + 60_000L, Principals.localId(roleId))
                             // 1.9.209：满意的回答存成范例，换了哪家 AI 都照这个风格
-                            if (!proactive && t.answer.isNotBlank()) {
+                            if (!proactive && !t.failed && t.answer.isNotBlank()) {
                                 val exCtx = androidx.compose.ui.platform.LocalContext.current
                                 val exAgent = remember { Characters.activeId(exCtx.getSharedPreferences("fds_prefs", android.content.Context.MODE_PRIVATE)) }
                                 val q = ChatView.userText(t.task)
@@ -273,7 +277,7 @@ internal fun ChatPage(
                                 Text(if (saved) "已存为范例" else "存为范例", style = MaterialTheme.typography.labelSmall,
                                     color = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.clickable {
-                                        if (!saved) { Examples.add(exCtx, exAgent, q, t.answer); saved = true }
+                                        if (!saved) { if (Examples.add(exCtx, exAgent, q, t.answer)) saved = true else done(exCtx, Examples.FULL) }
                                         else { Examples.all(exCtx, exAgent).filter { it.q == q.take(Examples.MAX_Q) && it.a == t.answer.take(Examples.MAX_A) }.forEach { Examples.remove(exCtx, exAgent, it.time) }; saved = false }
                                     }.heightIn(min = 44.dp).wrapContentHeight().padding(end = 12.dp))
                             }
@@ -359,10 +363,10 @@ internal fun ChatPage(
                 PlainField(text, "发消息给 $name", Modifier.weight(1f).align(Alignment.CenterVertically).padding(horizontal = 6.dp, vertical = 10.dp), Type.body, Color(sk.ink), Color(sk.muted), 5) {
                     text = it.take(4000); draftPrefs.edit().putString(draftKey, text).apply()
                 }
-                val can = running || (canSend && (text.isNotBlank() || attach.files.isNotEmpty()))
+                val can = running || (canSend && attach.busy.isEmpty() && (text.isNotBlank() || attach.files.isNotEmpty()))
                 Box(Modifier.size(44.dp).clip(Round.button).background(Color(if (can) sk.primary else sk.selected)).clickable(enabled = can, role = androidx.compose.ui.semantics.Role.Button) {
                     if (running) onStop() else {
-                        if (send(attach.with(text))) { text = ""; attach.files = emptyList(); draftPrefs.edit().remove(draftKey).apply() }
+                        if (send(attach.with(text))) { text = ""; attach.files = emptyList(); attach.note = ""; draftPrefs.edit().remove(draftKey).apply() }
                     }
                 }, contentAlignment = Alignment.Center) {
                     if (running) Box(Modifier.size(14.dp).background(Color(sk.onPrimary)).semantics { contentDescription = "停止" })
@@ -382,13 +386,20 @@ internal fun ChatPage(
     )
 }
 
+/** 用户的长消息先显示这么多字。 */
+private const val FOLD = 400
+
 @Composable
 private fun UserBubble(text: String) {
+    var all by remember(text) { mutableStateOf(text.length <= FOLD) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(10.dp, 10.dp, 0.dp, 10.dp), modifier = Modifier.widthIn(max = 300.dp).padding(start = 40.dp)) {
             SelectionContainer {
-                Text(text, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text(if (all) text else text.take(FOLD) + "…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    if (text.length > FOLD) Text(if (all) "收起" else "展开全文（${text.length} 字）", Modifier.clickable { all = !all }.heightIn(min = 44.dp).wrapContentHeight(),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
     }

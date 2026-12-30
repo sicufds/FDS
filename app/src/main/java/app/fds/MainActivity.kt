@@ -363,13 +363,16 @@ fun HomeScreen(
     var aiAnswer by remember { mutableStateOf(if (runner.running) "" else runner.lastResult) }
     // 界面切到后台再回来时可能被系统重建：以后台真正在跑的任务为准，每秒对一次
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        var seen = runner.runNo
+        var seen = runner.runNo; var goalSeen = runner.currentGoal
         while (true) {
             val r = runner.running
             val n = runner.runNo
             if (n != seen) {
                 // 别处（悬浮球、定时、群聊）开始了新任务：问题和结果一起换，不能把乙的回答配给甲
-                seen = n; lastTask = runner.currentGoal; aiRunning = r; aiAnswer = if (r) "" else runner.lastResult
+                seen = n; if (lastTask != runner.currentGoal) log = emptyList()   // 别处开始的，运行记录也从头记
+                lastTask = runner.currentGoal; goalSeen = lastTask; aiRunning = r; aiAnswer = if (r) "" else runner.lastResult
+            } else if (r && runner.currentGoal != goalSeen) {
+                goalSeen = runner.currentGoal; lastTask = goalSeen   // 控制台里改了目标
             } else if (r && !aiRunning) {
                 aiRunning = true
                 if (lastTask.isEmpty()) lastTask = runner.currentGoal
@@ -698,7 +701,7 @@ fun HomeScreen(
                 if (id == Characters.activeId(prefs) || Characters.switch(fa, id)) chatOpen = true
                 else done(context, "其他智能体正在执行任务，请在完成或停止后打开")
             }, onOpenGroup = { gid -> groupOpen = gid })
-            else if (shownTab == 6) ChatPage(aiRunning, lastTask, aiAnswer, modelReady,
+            else if (shownTab == 6) ChatPage(aiRunning, lastTask, aiAnswer, AgentModel.ready(context, Characters.activeId(prefs), modelReady),
                 onSend = { t -> var why: String? = null; if (runAi(t, onRefused = { why = it })) null else why.orEmpty() }, onStop = { runner.cancel() }, onOpenWork = { tab = 0 },
                 navSpace = inner.calculateBottomPadding(), onBack = { chatOpen = false })
             else if (shownTab == 11) FocusBenchPage(aiRunning, lastTask, aiAnswer,

@@ -25,7 +25,9 @@ class LocalBackend(private val llm: LocalLlm) : ChatBackend {
     override fun abort() { llm.stopNow() }
 
     override fun complete(messages: JsonArray, tools: JsonArray): JsonObject {
-        val prompt = buildPrompt(messages, tools)
+        val prompt = try { buildPrompt(messages, tools) } catch (e: TooLong) {
+            return buildJsonObject { put("role", "assistant"); put("content", e.message.orEmpty()) }
+        }
         val text = try {
             llm.generateRaw(prompt)
         } catch (e: Exception) {
@@ -57,16 +59,20 @@ class LocalBackend(private val llm: LocalLlm) : ChatBackend {
         }
     }
 
-    private fun buildPrompt(messages: JsonArray, tools: JsonArray): String {
+    private class TooLong(message: String) : Exception(message)
+
+    internal fun buildPrompt(messages: JsonArray, tools: JsonArray): String {
         val system = StringBuilder()
         val turns = ArrayList<Pair<String, String>>()
+        /** 这次任务里用户自己写的话（原文和中途补充），必须完整交给模型。 */
+        val told = LinkedHashSet<Int>()
         for (el in messages) {
             val m = el as? JsonObject ?: continue
             val role = (m["role"] as? JsonPrimitive)?.contentOrNull ?: continue
             val content = (m["content"] as? JsonPrimitive)?.contentOrNull ?: ""
             when (role) {
                 "system" -> system.append(content)
-                "user" -> turns.add("user" to content)
+                "user" -> { if (!content.startsWith("【FDS")) told.add(turns.size); turns.add("user" to content) }
                 "assistant" -> {
                     val sb = StringBuilder(content)
                     (m["tool_calls"] as? JsonArray)?.forEach { c ->
@@ -75,6 +81,8 @@ class LocalBackend(private val llm: LocalLlm) : ChatBackend {
                         val a = (f["arguments"] as? JsonPrimitive)?.contentOrNull ?: "{}"
                         sb.append("\n<tool_call>{\"name\":\"").append(n).append("\",\"arguments\":").append(a).append("}</tool_call>")
                     }
+                    // 没有调用工具的回答是上一轮对话的结尾，再往前的都是旧对话
+                    if (m["tool_calls"] == null) told.clear()
                     turns.add("assistant" to sb.toString())
                 }
                 // Tool results are long (a whole screen): keep them short for the small model.
@@ -83,21 +91,13 @@ class LocalBackend(private val llm: LocalLlm) : ChatBackend {
         }
         system.append("\n\n").append(describeTools(tools))
 
-        // Keep the prompt inside the model's memory: always keep the first user message and the newest turns.
-        var budget = MAX_PROMPT_CHARS - system.length
-        val kept = ArrayDeque<Pair<String, String>>()
-        for (i in turns.indices.reversed()) {
-            val t = turns[i]
-            if (budget - t.second.length < 0 && i != 0) break
-            kept.addFirst(t)
-            budget -= t.second.length
-        }
-        // 最新一条自己就超了：留头留尾，不能一条都不剩
-        if (kept.isEmpty() && turns.isNotEmpty()) { val (who, t) = turns.last(); val n = maxOf(600, MAX_PROMPT_CHARS - system.length) / 2
-            kept.addFirst(who to if (t.length <= n * 2) t else t.take(n) + "\n（中间过长，已省略）\n" + t.takeLast(n)) }
-        if (turns.size > 1 && kept.first() !== turns[0]) kept.addFirst(turns[0])
-
-        return llm.format.render(system.toString(), kept.toList())
+        // 模型能记住的长度有限：用户这次说的话和最新一条必须完整，旧的从最近的开始补，补不下就不带
+        val room = MAX_PROMPT_CHARS - system.length
+        val keep = java.util.TreeSet<Int>(told).apply { if (turns.isNotEmpty()) add(turns.lastIndex) }
+        val need = keep.sumOf { turns[it].second.length }
+        if (room < MIN_ROOM) throw TooLong("本地模型可处理的内容长度不足：智能体设定和工具说明已占 ${system.length} 字，上限为 $MAX_PROMPT_CHARS 字。请精简智能体设定，或改用云端模型。")
+        if (need > room) throw TooLong("内容过长，本地模型未处理：本次任务共 $need 字，本地模型最多可接收 $room 字。请缩短或分段提交，或改用云端模型。")
+        return llm.format.render(system.toString(), fill(turns.map { it.second.length }, keep, room - need).map { turns[it] })
     }
 
     private fun describeTools(tools: JsonArray): String {
@@ -125,6 +125,11 @@ class LocalBackend(private val llm: LocalLlm) : ChatBackend {
         private val CALL_RE = Regex("(?s)<tool_call>\\s*(\\{.*?\\})\\s*</tool_call>")
         private const val MAX_RESULT_CHARS = 1500
         private const val MAX_PROMPT_CHARS = 5200
+        private const val MIN_ROOM = 300
+        /** 必须带的之外，从最近的往前补，直到放不下。返回按原顺序排好的位置。 */
+        internal fun fill(sizes: List<Int>, must: Set<Int>, spare: Int): List<Int> { val keep = java.util.TreeSet(must); var left = spare
+            for (i in sizes.indices.reversed()) if (i !in keep) { if (sizes[i] > left) break; keep.add(i); left -= sizes[i] }
+            return keep.toList() }
 
         /** The basic tools offered to the local model (names as the AI sees them: dots become underscores). */
         val ALLOWED = setOf(

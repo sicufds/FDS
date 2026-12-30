@@ -250,34 +250,7 @@ fun FilesScreen(canAsk: Boolean, onAsk: (String) -> Unit, onBack: () -> Unit) {
         )
     }
 
-    if (showRecycle) {
-        val dir = FsGuard.recycleDir(context)
-        val bin = remember(showRecycle, tick) { dir.listFiles()?.sortedByDescending { it.name } ?: emptyList() }
-        AlertDialog(
-            onDismissRequest = { showRecycle = false },
-            title = { Text("回收站（" + bin.size + "）") },
-            text = {
-                LazyColumn {
-                    items(bin) { item ->
-                        val shownName = item.name.substringAfter("__").replace('｜', '/')
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(shownName, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = {
-                                run {
-                                    val target = File(root, shownName)
-                                    if (target.exists()) throw IllegalStateException("原位置已有同名文件")
-                                    target.parentFile?.mkdirs()
-                                    item.copyRecursively(target, overwrite = false); item.deleteRecursively(); "已恢复：$shownName"
-                                }
-                            }) { Text("恢复") }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showRecycle = false }) { Text("关闭") } },
-            dismissButton = { TextButton(onClick = { dir.listFiles()?.forEach { it.deleteRecursively() }; tick++ }) { Text("清空") } }
-        )
-    }
+    if (showRecycle) RecyclePage { showRecycle = false; tick++ }
 }
 
 private var renameTarget: File? = null

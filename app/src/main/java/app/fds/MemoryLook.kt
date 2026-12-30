@@ -13,9 +13,9 @@ internal object MemoryLook {
     /** 系统记下的、被结束前最后一次的占用。没有记到就不写。 */
     fun atExit(pssKb: Long, rssKb: Long) = if (pssKb > 0) "，当时占用 ${mb(pssKb)}" else if (rssKb > 0) "，当时占用约 ${mb(rssKb)}（含共享部分）" else ""
 
-    private val PARTS = listOf("java-heap" to "程序数据", "native-heap" to "本机代码数据", "graphics" to "图形", "code" to "程序代码", "stack" to "线程", "private-other" to "其他")
+    private val PARTS = listOf("java-heap" to "程序数据", "native-heap" to "本机代码数据", "graphics" to "图形", "code" to "程序代码", "stack" to "线程", "private-other" to "其他", "system" to "系统共用及压缩存放")
     fun line(stats: Map<String, String>): String { fun kb(k: String) = stats["summary.$k"]?.toLongOrNull() ?: 0L
-        return "占用 ${mb(kb("total-pss"))}（" + PARTS.map { it.second to kb(it.first) }.filter { it.second >= 1024 }.sortedByDescending { it.second }.joinToString("、") { it.first + " " + mb(it.second) } + "）" }
+        return "占用 ${mb(kb("total-pss"))}（" + PARTS.map { it.second to kb(it.first) }.filter { it.second >= 1024 }.sortedByDescending { it.second }.joinToString("、") { it.first + " " + mb(it.second) } + "）" + kb("total-swap").let { if (it >= 1024) "，其中 ${mb(it)} 已由系统压缩存放" else "" } }
 
     /** 要花零点几秒，不在界面线程上用。 */
     fun now(c: Context): String = try {

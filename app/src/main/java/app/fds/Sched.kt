@@ -195,7 +195,7 @@ object Sched {
                 editOne(app, id) { it.copy(begun = System.currentTimeMillis(), said = "", at = if (it.daily) nextTime(it) else it.at) }
                 cancel(app, id)
                 app.log.add("—— 定时任务：" + t.text)
-                if (wf != null) WorkflowRuns.begin(app, wf)
+                if (wf != null) WorkflowRuns.begin(app, wf, "sched")
             }) { answer = it }
         } catch (e: Throwable) {
             app.log.add("定时任务出错：" + (e.message ?: e.javaClass.simpleName)); answer = "发生错误，已停止"; null
@@ -209,7 +209,7 @@ object Sched {
         if (WorkflowRuns.isFailureAnswer(said)) editOne(app, id) { failed(it, "执行失败：" + said.ifBlank { "AI 未返回内容" }.take(80), System.currentTimeMillis()) }
         else editOne(app, id) { if (it.daily) it.copy(begun = 0) else null }
         live = 0; arm(app, id)
-        if (wf != null) WorkflowRuns.onTaskDone(said) else notify(app, t, said)
+        if (wf == null || !WorkflowRuns.onTaskDone(said, "sched")) notify(app, t, said)
     }
 
     private fun miss(app: FdsApp, id: Int, why: String) {

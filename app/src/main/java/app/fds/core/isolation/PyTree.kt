@@ -127,7 +127,7 @@ internal object PyTree {
         /** 运行这段时间里，别的智能体或用户可能也在改。 */
         fun untouched(p: String) {
             val f = at(p); val was = tree.files[p]
-            if (was == null) { if (f.exists() && !tree.cut) throw Refused("运行期间 $p 已被其他操作创建，未覆盖。请查看后重新运行") else if (f.isDirectory) throw Refused("$p 是文件夹，不能写成文件") }
+            if (was == null) { if (f.isDirectory) throw Refused("$p 是文件夹，不能写成文件") else if (f.exists()) throw Refused(if (tree.cut) "$p 已存在，但工作区文件过多，运行前未能核对它，未覆盖。请换一个文件名，或先整理工作区" else "运行期间 $p 已被其他操作创建，未覆盖。请查看后重新运行") }
             else if (!f.isFile || f.length() != was.size || f.lastModified() != was.time) throw Refused("运行期间 $p 已被其他操作修改，未覆盖。请查看后重新运行")
         }
         val moves = changes.filter { it.kind == Kind.MOVE }; val dead = changes.filter { it.kind == Kind.GONE && it.path in tree.files }

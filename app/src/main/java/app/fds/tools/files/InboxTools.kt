@@ -36,7 +36,9 @@ internal object Inbox {
 
     fun dir(ctx: Context): File = File(DataFiles.dir(ctx), "inbox").also { it.mkdirs() }
 
-    fun list(ctx: Context): List<File> = dir(ctx).listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: emptyList()
+    fun list(ctx: Context): List<File> = order(dir(ctx).listFiles().orEmpty().filter { it.isFile })
+    /** 新放进来的在前。名字里的时间不带年份，跨年会排反，所以看文件自己的时间。 */
+    internal fun order(l: List<File>) = l.sortedWith(compareByDescending<File> { it.lastModified() }.thenByDescending { it.name })
 
     fun count(ctx: Context): Int = list(ctx).size
 
@@ -72,7 +74,7 @@ internal object Inbox {
         val dest = uniqueName(ctx, name)
         var written = 0L
         var tooBig = false
-        dest.outputStream().use { out ->
+        try { dest.outputStream().use { out ->
             val buf = ByteArray(64 * 1024)
             while (true) {
                 val n = input.read(buf)
@@ -81,7 +83,7 @@ internal object Inbox {
                 if (written > DataFiles.MAX_FILE) { tooBig = true; break }
                 out.write(buf, 0, n)
             }
-        }
+        } } catch (e: Throwable) { dest.delete(); throw e }   // 读到一半断了，不留半个文件
         if (tooBig || DataFiles.total(ctx) > DataFiles.MAX_TOTAL) { dest.delete(); return null }
         return dest
     }
@@ -115,7 +117,7 @@ class InboxListTool(private val context: Context) : Tool {
     override fun execute(arguments: JsonObject): JsonObject {
         val items = Inbox.list(context)
         return buildJsonObject {
-            put("count", items.size)
+            put("count", items.size); if (items.size > 100) put("note", "仅列出最新的 100 项，其余 ${items.size - 100} 项未列出")
             put("items", buildJsonArray {
                 for (f in items.take(100)) add(buildJsonObject {
                     put("name", Inbox.wsPath(f)); put("kind", Inbox.kindOf(f)); put("bytes", f.length())

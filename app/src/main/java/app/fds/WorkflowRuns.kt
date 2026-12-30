@@ -41,7 +41,7 @@ data class WfRun(
 object WorkflowRuns {
     const val MAX_SUMMARY = 1500
     private const val CHANNEL = "fds_workflow"
-    private val STATUSES = setOf("todo", "doing", "done", "failed", "skipped")
+    val STATUSES = setOf("todo", "doing", "done", "failed", "skipped")
     private val lock = Any()
 
     /** 点了通知打开 FDS：界面据此弹出汇总。 */
@@ -49,6 +49,16 @@ object WorkflowRuns {
 
     /** 当前有一次运行正由某个任务驱动。 */
     @Volatile private var live = false
+    /** 是哪个任务在驱动：run:编号 = 前台任务，sched = 定时任务，ext = 外部 AI。别的任务的结果不能写到它头上。 */
+    @Volatile private var owner = ""
+    /** 用户点了「运行」、任务还没真正开始的模板。被拒绝时，正在跑的那条记录不受影响。 */
+    @Volatile private var want: Workflow? = null
+    fun prepare(w: Workflow) { want = w }
+    /** 任务真的开始了：是刚才点的那个模板，才新建记录。 */
+    fun started(c: Context, task: String, by: String) { val w = want; want = null; if (w != null && Workflows.toPrompt(w) in task) begin(c, w, by) }
+
+    /** 新的能不能换掉正在跑的。前台任务一次只有一个，外部 AI 可能中途就不来了，这两种可以换。纯逻辑。 */
+    internal fun mayReplace(live: Boolean, now: String, by: String) = !live || now == by || now.startsWith("ext") || now.startsWith("run:") && by.startsWith("run:")
     @Volatile private var ctx: Context? = null
 
     // ---------- 纯逻辑（单元测试用） ----------
@@ -57,9 +67,10 @@ object WorkflowRuns {
 
     fun withStep(run: WfRun, index: Int, status: String, note: String): WfRun {
         if (index !in 1..run.steps.size) return run
-        val st = if (status in STATUSES) status else "done"
+        // 认不出的结果不能当成做完了，保留上一次的
+        if (status !in STATUSES) return run
         val steps = run.steps.toMutableList()
-        steps[index - 1] = steps[index - 1].copy(status = st, note = note.trim().take(200))
+        steps[index - 1] = steps[index - 1].copy(status = status, note = note.trim().take(200))
         return run.copy(steps = steps)
     }
 
@@ -210,15 +221,18 @@ object WorkflowRuns {
     }
 
     /** 开始一次运行（运行按钮、AI 取模板、定时触发时调用）。 */
-    fun begin(c: Context, w: Workflow) = synchronized(lock) {
+    fun begin(c: Context, w: Workflow, by: String): Boolean = synchronized(lock) {
+        if (!mayReplace(live, owner, by)) return@synchronized false
         ctx = c.applicationContext
-        live = true
-        save(c, newRun(w, System.currentTimeMillis()))
+        live = true; owner = by
+        save(c, newRun(w, System.currentTimeMillis())); true
     }
+    /** 这条记录是不是 by 里某一个任务的。FDS 重新打开后接着做的，认作它的。 */
+    private fun mine(by: List<String>): Boolean { if (!live) { live = true; owner = by.firstOrNull().orEmpty(); return true }; return owner in by }
 
-    fun step(c: Context, index: Int, status: String, note: String): Boolean = synchronized(lock) {
+    fun step(c: Context, index: Int, status: String, note: String, by: List<String>): Boolean = synchronized(lock) {
         val r = load(c)
-        if (r == null || r.finished || index !in 1..r.steps.size) {
+        if (r == null || r.finished || index !in 1..r.steps.size || status !in STATUSES || !mine(by)) {
             false
         } else {
             save(c, withStep(r, index, status, note))
@@ -227,13 +241,13 @@ object WorkflowRuns {
     }
 
     /** 结束并发通知。已经结束的不会重复处理。 */
-    fun finish(c: Context, summary: String, ok: Boolean): Boolean {
+    fun finish(c: Context, summary: String, ok: Boolean, by: List<String>): Boolean {
         val finished: WfRun = synchronized(lock) {
             val r = load(c)
             if (r == null || r.finished) {
-                live = false
+                if (owner in by) live = false
                 null
-            } else {
+            } else if (!mine(by)) null else {
                 val d = completed(r, summary, ok, System.currentTimeMillis())
                 save(c, d)
                 live = false
@@ -245,7 +259,7 @@ object WorkflowRuns {
             val path = saveFile(c, finished)
             if (path.isNotEmpty()) {
                 done = finished.copy(file = path)
-                synchronized(lock) { save(c, done) }
+                synchronized(lock) { if (load(c)?.startedAt == done.startedAt) save(c, done) }   // 存文件时又开始了新的一次，就不写回去
             }
         }
         if (notifyEnabled(c)) notify(c, done)
@@ -253,10 +267,10 @@ object WorkflowRuns {
     }
 
     /** 任务结束时调用：AI 没自己收尾的话，用它最后一句回复当汇总。 */
-    fun onTaskDone(answer: String) {
-        val c = ctx ?: return
-        if (!live) return
-        finish(c, answer, !isFailureAnswer(answer))
+    fun onTaskDone(answer: String, by: String): Boolean {
+        val c = ctx ?: return false
+        if (!live || owner != by) return false
+        return finish(c, answer, !isFailureAnswer(answer), listOf(by))
     }
 
     private fun notify(c: Context, r: WfRun) {

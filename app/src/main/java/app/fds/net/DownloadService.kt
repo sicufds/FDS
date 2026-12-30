@@ -41,7 +41,7 @@ class DownloadService : Service() {
             return Notification.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(title).setContentText(text).setContentIntent(open).setOnlyAlertOnce(true) }
 
         private fun note(c: Context): Notification { val l = Downloads.active; val i = l.firstOrNull(); val total = l.sumOf { it.total }; val known = l.isNotEmpty() && l.all { it.total > 0 }; val pct = if (known) (l.sumOf { it.done } * 100 / total).toInt().coerceIn(0, 100) else 0
-            return base(c, if (l.size > 1) "正在下载 ${l.size} 个文件" else "正在下载 " + i?.title.orEmpty(), (if (known) "$pct%" else "下载中") + i?.note.orEmpty().let { if (it.isEmpty()) "" else " · $it" }).setOngoing(true).setProgress(100, pct, !known)
+            return base(c, if (l.size > 1) l.count { !Downloads.waiting(it) }.let { n -> "正在下载 $n 个文件" + if (n < l.size) "，${l.size - n} 个排队中" else "" } else "正在下载 " + i?.title.orEmpty(), (if (known) "$pct%" else "下载中") + i?.note.orEmpty().let { if (it.isEmpty()) "" else " · $it" }).setOngoing(true).setProgress(100, pct, !known)
                 .addAction(Notification.Action.Builder(null, "暂停", PendingIntent.getService(c, 1, Intent(c, DownloadService::class.java).setAction(PAUSE), PendingIntent.FLAG_IMMUTABLE)).build()).build() }
 
         /** 已经请求启动、系统还没送到。这时不能再请求，也不能停，否则系统会直接结束应用。只在主线程上读写。 */

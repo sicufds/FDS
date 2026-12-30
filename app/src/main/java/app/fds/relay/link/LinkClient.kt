@@ -87,8 +87,11 @@ internal class LinkClient(
         // 中断记在 cut 里，免得它打断后面的等待；走之前还给调用方
         var cut = false
         try {
+            if (try { stopped() } catch (_: Exception) { true }) return Answer(StepLedger.State.CANCELLED.name, "已停止，未发送给对方手机。")
             var l = try { line(id) } catch (_: InterruptedException) { cut = true; return Answer(StepLedger.State.CANCELLED.name, "已停止，未发送给对方手机。") }
-            if (Thread.interrupted()) { cut = true; return Answer(StepLedger.State.CANCELLED.name, "已停止，未发送给对方手机。") }
+            // 连上之后、发出之前再看一眼：发出去以后才发现要停，对方可能已经做完了
+            if (Thread.interrupted()) cut = true
+            if (cut || try { stopped() } catch (_: Exception) { true }) return Answer(StepLedger.State.CANCELLED.name, "已停止，未发送给对方手机。")
             val seq = counter(id).next()
             fun lost(why: String) = Answer(LOST, why, seq = seq)
             val end = System.nanoTime() + limitMs * 1_000_000; var asked = 0L; var lostAt = 0L

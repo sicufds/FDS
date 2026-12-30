@@ -181,9 +181,9 @@ object WorkExam {
 
     fun checkBug(c: Context): String? {
         val d = dir(c)
-        File(d, "_check_calc.py").writeText("import sys\nsys.path.insert(0, 'files/exam')\nfrom calc import average\n" +
+        File(d, "_check_calc.py").writeText("import sys\nsys.path.insert(0, '" + local("files/exam", round) + "')\nfrom calc import average\n" +
             "assert average([]) == 0\nassert abs(average([1,2,3,4]) - 2.5) < 1e-9\nassert average([5]) == 5\nprint('PASS')\n")
-        val j = app.fds.tools.device.PySandbox.run(c, CodeWorkspace.root(c).path, "files/exam/_check_calc.py", 30_000)
+        val j = app.fds.tools.device.PySandbox.run(c, CodeWorkspace.root(c).path, local("files/exam/_check_calc.py", round), 30_000)
         File(d, "_check_calc.py").delete()
         return if (j.optBoolean("ok") && j.optString("output").contains("PASS")) null else "FDS 自己测的没过：" + j.optString("error", "结果不对").take(80)
     }

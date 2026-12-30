@@ -54,6 +54,9 @@ class PluginFloatService : Service() {
     private var id: String? = null
     private var open = true
     private var choosing = false
+    /** 点过一次「全部停止并关闭」，等用户确认。 */
+    private var sure = false
+    private val calm = Runnable { sure = false; drawn = null; draw() }
     /** 智能体启动插件时自己露出来的，用户没有点过：都跑完就自己收走。 */
     private var guest = false
     /** 上次看时正在跑的。 */
@@ -90,7 +93,9 @@ class PluginFloatService : Service() {
 
     private val lanes get() = (application as FdsApp).runner.plugins
     /** 关掉浮窗时，正在跑的插件也停下，不留一个看不见的在跑。 */
-    private fun close() { lanes.stopAll(); stopSelf() }
+    private fun close() { ui.removeCallbacks(calm)
+        if (PluginConsole.live.size > 1 && !sure && Settings.canDrawOverlays(this)) { sure = true; open = true; choosing = false; drawn = null; draw(); ui.postDelayed(calm, 10_000); return }
+        lanes.stopAll(); stopSelf() }
 
     private fun drop(v: View?) { if (v != null) try { wm.removeView(v) } catch (_: Exception) { } }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -109,8 +114,8 @@ class PluginFloatService : Service() {
     private fun draw() {
         val p = id?.let { Plugins.get(this, it) }
         val live = PluginConsole.live.toList(); val out = id?.let { PluginConsole.of(it) }; val running = out?.running == true; val face = out?.panel?.takeIf { running && it.now != null }; val panel = face?.now
-        val state = PluginFloat.State(p?.manifest?.title, running, if (panel == null) out?.tail().orEmpty() else emptyList(), if (choosing) Plugins.all(this).filter { Plugins.code(this, it.id).isNotBlank() }.map { it.id to it.manifest.title } else null, panel, face, live.filter { it != id || choosing }.map { it to (title(it) ?: "插件") })
-        val key = if (open) state else live.size; if (drawn == key && shell != null) return
+        val state = PluginFloat.State(p?.manifest?.title, running, if (panel == null) out?.tail().orEmpty() else emptyList(), if (choosing) Plugins.all(this).filter { Plugins.code(this, it.id).isNotBlank() }.map { it.id to it.manifest.title } else null, panel, face, live.filter { it != id || choosing }.map { it to (title(it) ?: "插件") }, sure)
+        val key = if (open) state else live.size; if (live.size < 2) sure = false; if (drawn == key && shell != null) return
         val moved = shell?.wide != open || drawn == null; drawn = key
         val s = shell ?: FloatShell(this, { x, y -> move(x, y) }).also { shell = it }
         s.wide = open; s.tap = if (open) null else ({ hush(); guest = false; open = true; draw() }); s.hold = s.tap; s.dropped = if (open) null else ::land
@@ -294,7 +299,7 @@ internal class FloatShell(c: Context, private val move: (Int, Int) -> Unit) : Fr
 
 internal object PluginFloat {
     const val DOT = 48
-    data class State(val title: String?, val running: Boolean, val lines: List<String>, val list: List<Pair<String, String>>?, /** 插件自己的界面。 */ val panel: List<PluginPanel.Item>? = null, val face: PluginPanel? = null, /** 另外还在跑的。 */ val others: List<Pair<String, String>> = emptyList())
+    data class State(val title: String?, val running: Boolean, val lines: List<String>, val list: List<Pair<String, String>>?, /** 插件自己的界面。 */ val panel: List<PluginPanel.Item>? = null, val face: PluginPanel? = null, /** 另外还在跑的。 */ val others: List<Pair<String, String>> = emptyList(), /** 等用户确认全部停止。 */ val sure: Boolean = false)
     interface Acts { fun toggle(); fun stop(id: String); fun choose(); fun pick(id: String); fun fold(); fun close(); fun fds() }
 
     /** 无障碍服务发出的触摸带有 0x800 标记，设备号是 0。 */
@@ -336,7 +341,7 @@ internal object PluginFloat {
             background = GradientDrawable().apply { setColor(s.card); cornerRadius = 16 * d; setStroke(dp(1), s.outline) } }
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
         head.addView(text(if (st.list != null) "选择插件" else st.title ?: "暂无插件", 17f, s.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, lp(0, weight = 1f))
-        head.addView(act("收起", a::fold)); val on = st.others.size + if (st.running) 1 else 0; head.addView(act(if (on > 1) "全部停止并关闭" else if (on == 1) "停止并关闭" else "关闭", a::close)); box.addView(head, lp())
+        head.addView(act("收起", a::fold)); val on = st.others.size + if (st.running) 1 else 0; head.addView(act(if (st.sure) "确认停止 $on 个插件" else if (on > 1) "全部停止并关闭" else if (on == 1) "停止并关闭" else "关闭", a::close)); box.addView(head, lp())
         val body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         if (st.list != null) {
             for ((id, name) in st.list) body.addView(text(name, 15f, s.ink).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = dp(48); setOnClickListener { a.pick(id) } }, lp())

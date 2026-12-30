@@ -61,7 +61,7 @@ if(t==='IFRAME'){let d=null;try{d=n.contentDocument}catch(e){}if(d&&d.body)walk(
 const k=kind(n);let r=null;
 if(k){r=n.getBoundingClientRect();if(r.width>=1&&r.height>=1||n.type==='checkbox'||n.type==='radio'){
 const o=what(n);const full=k==='输入框'||k==='下拉'?o.label:label(n);const deep=full.length>80||(k!=='输入框'&&k!=='下拉'&&n.querySelector&&n.querySelector('a[href],button,input,textarea,[role=button]'));
-br();out.push({e:n,o,href:k==='链接'?(n.href||'').split('#')[0]:'',text:deep?o.label.slice(0,40)+(o.label.length>40?'…':''):o.label,also:'',deep:!!deep,
+br();out.push({e:n,o,href:k==='链接'?(n.href||''):'',text:deep?o.label.slice(0,40)+(o.label.length>40?'…':''):o.label,also:'',deep:!!deep,
 more:(o.secret?' 要用户自己填':'')+(o.search?'（搜索用）':'')+(o.value?' 现在是「'+o.value+'」':'')+(o.options?' 可选：'+o.options.join('、').slice(0,300):'')+('on'in o?(o.on?' 已选':' 未选'):'')+(o.off?' 不能点':'')});
 if(!deep)return}else return}
 const h=/^H[1-6]$/.test(t);const d=getComputedStyle(n).display;const b=!/^(inline|inline-block|inline-flex|contents)$/.test(d);
@@ -122,8 +122,10 @@ const want='value'in e?(more?e.value+text:text):null,had='value'in e?null:one(e.
 let ok=false;try{ok=text===''?d.execCommand('delete'):d.execCommand('insertText',false,text)}catch(x){}
 if(want!==null&&e.value!==want&&!(e.value&&ok)){const p=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value');p&&p.set?p.set.call(e,want):e.value=want;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}
 const now='value'in e?e.value:e.innerText;return JSON.stringify(want!==null?{ok:same(now,want),now:one(now).slice(0,120),...room(e)}:{ok:text===''?!one(now):one(now).includes(one(text))&&(!more||!one(text)||one(now).length>had),now:one(now).slice(0,120)})};
-// 网页里留下的是不是想要的内容。网页自己加的空格、括号、中间的横杠、千分位（电话、卡号、金额的排版）和换行写法不同不算差别；小数点和负号算
-const same=(now,want)=>now===want||(s=>s(now)===s(want))(x=>x.toLowerCase().replace(/[\s()/]|(?<=\w)-(?=\w)|(?<=\d),(?=\d{3}(?!\d))/g,''))&&/[^\s()/]/.test(want);
+// 网页里留下的是不是想要的内容。普通文字一个字都不能差（只有换行的写法可以不同）。
+// 只有要填的全是数字和排版符号时（电话、卡号、日期、金额），网页自己加减的空格、括号、横杠、千分位才不算差别；小数点和负号算
+const same=(now,want)=>{const nl=x=>x.replace(/\r\n?/g,'\n');if(nl(now)===nl(want))return true;if(!/\d/.test(want)||!/^[\d\s()+\-.,/]+$/.test(want))return false;
+const s=x=>x.replace(/[\s()/]|(?<=\d)-(?=\d)|(?<=\d),(?=\d{3}(?!\d))/g,'');return s(now)===s(want)};
 const room=e=>e.maxLength>0?{max:e.maxLength}:{};
 // 光标在哪：一层层往里找；停在别的网站的框上就说是哪个框
 const aim=()=>{let e=document.activeElement;for(let i=0;e&&i<20;i++){if(e.shadowRoot&&e.shadowRoot.activeElement){e=e.shadowRoot.activeElement;continue}

@@ -48,6 +48,15 @@ internal object HeldApprovals {
     fun open(c: Context, item: HeldRequests.Item) = c.startActivity(Intent(c, HeldApprovalActivity::class.java).putExtra(EXTRA, item.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     fun title(item: HeldRequests.Item) = what(item)
 
+    const val AGAIN = "again"; private const val DENIED = 999
+    /** 拒绝已经生效。如果是误触，用户点这条通知，智能体会重新核对并再次申请；这里不会批准任何操作。 */
+    fun denied(c: Context, card: ApprovalCard.Spec) { val what = card.headline.takeIf { it != ApprovalCard.PLAIN } ?: card.body.lineSequence().first().take(60)
+        show(c, DENIED, "已拒绝", "$what\n如为误触，点击此处重新申请这一步", 120_000L, PendingIntent.getActivity(c, BASE + DENIED, Intent(c, HeldApprovalActivity::class.java).putExtra(AGAIN, what)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)) }
+    fun again(c: Context, what: String) { cancel(c, DENIED)
+        val ok = (c.applicationContext as FdsApp).runner.supplement("刚才拒绝「$what」属于误触。请重新核对当前状态；如仍需要，请再次申请，获得批准后方可执行。")
+        android.widget.Toast.makeText(c, if (ok) "已通知智能体重新申请" else "任务已结束，请重新发起任务", android.widget.Toast.LENGTH_LONG).show() }
+
     fun cancel(c: Context, id: Int) { try { manager(c).cancel(BASE + id) } catch (_: Exception) { } }
 
     private fun what(item: HeldRequests.Item) = item.card.headline.takeIf { it != ApprovalCard.PLAIN } ?: item.card.body.lineSequence().first().take(60)
@@ -76,6 +85,7 @@ class HeldApprovalActivity : Activity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); load(intent) }
 
     private fun load(from: Intent) {
+        from.getStringExtra(HeldApprovals.AGAIN)?.let { HeldApprovals.again(this, it); finish(); return }
         id = from.getIntExtra(HeldApprovals.EXTRA, 0)
         val item = HeldApprovals.requests.open(id)
         if (item == null) {

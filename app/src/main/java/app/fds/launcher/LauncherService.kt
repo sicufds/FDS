@@ -21,7 +21,7 @@ import app.fds.update.confirmationGate
  * 配对码在通知栏里输入：系统的配对窗口一离开就关，不能切回 FDS 填。配对期间 AI 的自动操作暂停。
  */
 class LauncherService : Service() {
-    private val ui = Handler(Looper.getMainLooper()); private var finder: PortFinder? = null; private var port = 0; private var gate: String? = null; private var working = false; private var end = 0L
+    private val ui = Handler(Looper.getMainLooper()); private var finder: PortFinder? = null; private var port = 0; private var gate: String? = null; private var working = false; /** 每轮一个编号：取消或重新开始后，上一轮迟到的结果不算数。 */ private var round = 0; private var end = 0L
     override fun onBind(i: Intent?): IBinder? = null
     private val nm get() = getSystemService(NotificationManager::class.java)
 
@@ -56,17 +56,17 @@ class LauncherService : Service() {
     private fun why(e: Throwable) = when (e) { is AdbLink.WrongCode, is AdbLink.NotPaired -> e.message!!; is java.net.ConnectException, is java.net.SocketTimeoutException -> "无法连接系统的无线调试，请关闭后重新开启并重试"; else -> e.message ?: e.javaClass.simpleName }
 
     @android.annotation.SuppressLint("NewApi")
-    private fun work(text: String, job: () -> Unit, done: (Throwable?) -> Unit) { working = true; show(text); Thread { val e = try { job(); null } catch (e: Throwable) { e }; ui.post { working = false; done(e) } }.start() }
+    private fun work(text: String, job: () -> Unit, done: (Throwable?) -> Unit) { working = true; val mine = ++round; show(text); Thread { val e = try { job(); null } catch (e: Throwable) { e }; ui.post { if (mine == round) { working = false; done(e) } } }.start() }
 
     /** problem 为空：成功。 */
     private fun over(problem: String) {
-        finder?.cancel(); finder = null; free(); BuiltInShell.problem = problem; val ok = problem.isEmpty() && BuiltInShell.ready()
+        round++; working = false; finder?.cancel(); finder = null; free(); BuiltInShell.problem = problem; val ok = problem.isEmpty() && BuiltInShell.ready()
         stopForeground(STOP_FOREGROUND_REMOVE)
         if (problem != "已取消") nm.notify(NOTE + 1, base(if (ok) "高级权限已启动" else "启动失败", if (ok) (if (BuiltInShell.usbDebugging(this)) "现在可关闭无线调试，请保持「USB 调试」开启。手机重启后需重新启动" else "请暂勿关闭无线调试：先在开发者选项中开启「USB 调试」（无需连接数据线），否则服务将停止") else problem).setTimeoutAfter(60_000).setAutoCancel(true).build())
         stopSelf()
     }
     private fun free() { gate?.let { confirmationGate.release(it) }; gate = null }
-    override fun onDestroy() { finder?.cancel(); ui.removeCallbacksAndMessages(null); free(); super.onDestroy() }
+    override fun onDestroy() { round++; finder?.cancel(); ui.removeCallbacksAndMessages(null); free(); super.onDestroy() }
     private fun toast(t: String) = android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show()
 
     private fun base(title: String, text: String = "") = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_manage).setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setOnlyAlertOnce(false)

@@ -22,7 +22,7 @@ internal fun DownloadRow(i: Downloads.Item) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(i.title, style = MaterialTheme.typography.bodyMedium)
         if (i.total > 0) LinearProgressIndicator(progress = { (i.done.toFloat() / i.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth()) else if (run) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text(when (i.phase) { Downloads.Phase.RUN -> if (i.done == 0L && i.note.isEmpty()) "正在连接" else "后台下载中，可离开本页"; Downloads.Phase.PAUSED -> "已暂停"; Downloads.Phase.FAILED -> "下载未完成"; Downloads.Phase.DONE -> "已下载" } +
+        Text(when (i.phase) { Downloads.Phase.RUN -> if (Downloads.waiting(i)) "排队中" else if (i.done == 0L && i.note.isEmpty()) "正在连接" else "后台下载中，可离开本页"; Downloads.Phase.PAUSED -> "已暂停"; Downloads.Phase.FAILED -> "下载未完成"; Downloads.Phase.DONE -> "已下载" } +
             (if (i.done > 0) " · ${i.sized}" + (if (i.total > 0) " · ${i.percent}%" else "") else "") + if (i.note.isEmpty()) "" else "\n" + i.note, style = MaterialTheme.typography.bodySmall)
         Row { if (run) TextButton(onClick = { Downloads.pause(i.id) }) { Text("暂停") } else if (i.phase != Downloads.Phase.DONE) TextButton(onClick = { Downloads.go(i.id) }) { Text("继续下载") }
             TextButton(onClick = { confirm.ask("删除这个下载？", "「${i.title}」已下载的 ${Transfer.human(i.done)} 将一并删除，再次使用需重新下载。如仅需中止，请选择「暂停」。") { Downloads.delete(i.id) } }) { Text("删除") } }

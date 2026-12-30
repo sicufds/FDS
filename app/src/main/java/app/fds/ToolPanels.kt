@@ -238,7 +238,7 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
         list.forEach { w ->
             Text("《${w.name}》${w.steps.size} 步" + if (w.hour >= 0) "，每天 %02d:%02d".format(w.hour, w.minute) else "", style = MaterialTheme.typography.bodyMedium)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                TextButton(onClick = { app.fds.WorkflowRuns.begin(context, w); onRun(app.fds.Workflows.toPrompt(w)) }) { Text("运行") }
+                TextButton(onClick = { app.fds.WorkflowRuns.prepare(w); onRun(app.fds.Workflows.toPrompt(w)) }) { Text("运行") }
                 TextButton(onClick = { editing = w; isNew = false }) { Text("编辑") }
                 TextButton(onClick = { confirm.ask("删除《${w.name}》？", "${w.steps.size} 步将全部删除" + if (w.hour >= 0) "，每日定时同时取消。" else "。") { app.fds.Workflows.delete(context, w.name); list = app.fds.Workflows.load(context) } }) { Text("删除") }
             }
@@ -263,7 +263,7 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, label = { Text("名称") }, singleLine = true)
-                    OutlinedTextField(value = steps, onValueChange = { steps = it.take(3000) }, label = { Text("步骤（每行一步）") }, minLines = 4)
+                    OutlinedTextField(value = steps, onValueChange = { steps = it.take(12_000) }, label = { Text("步骤（每行一步）") }, minLines = 4)
                     OutlinedTextField(value = time, onValueChange = { time = it.take(5) }, label = { Text("每日定时（如 07:30，可留空）") }, singleLine = true)
                     if (wrong.isNotEmpty()) Text(wrong, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
@@ -274,6 +274,7 @@ internal fun WorkflowCard(onRun: (String) -> Unit) {
                     val h = at?.first ?: -2; val mi = at?.second ?: 0
                     val st = app.fds.Workflows.splitSteps(steps)
                     if (name.isBlank() || st.isEmpty()) wrong = "请填写名称和步骤"
+                    else if (st.size > app.fds.Workflows.STEPS) wrong = "最多 ${app.fds.Workflows.STEPS} 步，当前 ${st.size} 步，请合并或删减"
                     else if (at == null) wrong = "时间格式错误，应为 07:30"
                     else if (app.fds.Workflows.taken(app.fds.Workflows.load(context), name.trim(), if (isNew) null else w.name))
                         wrong = "已有名为《${name.trim()}》的模板，请使用其他名称，以免覆盖其步骤和定时"

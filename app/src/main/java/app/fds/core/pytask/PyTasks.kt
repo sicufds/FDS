@@ -48,6 +48,9 @@ internal object PyTasks {
     private fun changed() { android.os.Handler(android.os.Looper.getMainLooper()).post { tick++ }; PyTaskService.refresh(ctx) }
 
     val active: List<PyTask> get() = ready?.all().orEmpty().filter { !it.state.over }
+    fun ahead(t: PyTask): Int = ready?.ahead(t) ?: 0
+    /** 正在使用这个来源的任务：还没结束的，或者之后还能从检查点继续的。 */
+    fun using(source: String): Boolean = ready?.all().orEmpty().any { t -> (!t.state.over || t.resumable) && t.inputs.any { it.source == source } }
     private fun bad(m: String): Nothing = throw ToolException(ErrorCodes.INVALID_ARGUMENTS, m)
 
     /** 参数里写的输入：(别名, 来源)。写法不对的抛出。 */

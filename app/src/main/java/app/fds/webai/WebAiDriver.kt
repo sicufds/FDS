@@ -293,7 +293,8 @@ object WebAiDriver {
       var ls = (document.body.innerText || '').split('\n');
       for (var li = ls.length - 1; li >= 0 && li >= ls.length - 60; li--) {
         var lt = ls[li].trim();
-        if (lt.length > 0 && lt.length <= 80 && /账户已切换|account (has )?(been )?switched|Something went wrong|出现了问题|出错了，请|发生错误|Network error|请重新发送消息|Error in message stream/i.test(lt)) { pageError = lt; break; }
+        // 问题或回答里本来就有这句话的不算网页出错
+        if (lt.length > 0 && lt.length <= 80 && (window.__fdsSent || '').indexOf(lt) < 0 && !(replies.length ? turnText(replies) : diffText).includes(lt) && /账户已切换|account (has )?(been )?switched|Something went wrong|出现了问题|出错了，请|发生错误|Network error|请重新发送消息|Error in message stream/i.test(lt)) { pageError = lt; break; }
       }
     } catch (e) {}
     var path = location.pathname || '';

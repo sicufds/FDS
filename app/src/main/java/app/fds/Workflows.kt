@@ -49,7 +49,9 @@ object Workflows {
 
     /** 把用户一段文字拆成步骤：按行拆，去掉开头的编号和符号。 */
     fun splitSteps(text: String): List<String> =
-        text.split('\n', '；', ';').map { it.trim().replace(Regex("^(\\d+[.、)）]|[-•·*])\\s*"), "").trim() }.filter { it.isNotEmpty() }.take(30)
+        text.lines().map { it.trim().replace(Regex("^(\\d+[.、)）]|[-•·*])\\s*"), "").trim() }.filter { it.isNotEmpty() }
+    /** 一个模板最多几步。超过时提示用户，不悄悄去掉后面的。 */
+    const val STEPS = 30
 
     fun toPrompt(w: Workflow): String =
         "请按顺序完成工作流《${w.name}》的每一步，做完一步再做下一步：\n" +

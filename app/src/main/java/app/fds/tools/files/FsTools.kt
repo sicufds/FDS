@@ -46,7 +46,7 @@ object FsGuard {
 
     fun recycleDir(context: Context): File = File(context.applicationContext.filesDir, "recycle").also { it.mkdirs() }
 
-    fun recycleCount(context: Context): Int = recycleDir(context).listFiles()?.size ?: 0
+    fun recycleCount(context: Context): Int = app.fds.Recycle.list(recycleDir(context)).size
 
     fun requireOn(context: Context) {
         if (mode(context) !in setOf("folders", "all")) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户未打开「文件管理」权限")
@@ -337,7 +337,8 @@ class FsWriteTool(private val context: Context) : Tool {
 /** 返回它在回收站里的位置。 */
 internal fun moveToRecycle(context: Context, f: File, copyOnly: Boolean = false): File {
     FsGuard.checkSize(f)
-    val rel = f.path.removePrefix(FsGuard.root().canonicalPath).trimStart('/')
+    val data = context.applicationContext.filesDir.canonicalPath + "/"; val at = f.canonicalPath
+    val rel = if (at.startsWith(data)) "@" + at.removePrefix(data) else f.path.removePrefix(FsGuard.root().canonicalPath).trimStart('/')
     return synchronized(app.fds.update.JournalScan) {
         val dest = app.fds.RecycleBudget.destination(FsGuard.recycleDir(context), f, rel, app.fds.StorageUsage.RECYCLE_CAP)
         check(f.copyRecursively(dest, overwrite = false)) { "回收站备份失败" }
@@ -446,6 +447,8 @@ class FsRestoreTool(private val context: Context) : Tool {
         if (!item.canonicalPath.startsWith(dir.canonicalPath + "/") || !item.exists()) {
             throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "回收站里没有这一项")
         }
+        if (app.fds.Recycle.inside(item.name) != null) return buildJsonObject {
+            put("restored", app.fds.Recycle.restore(app.fds.Recycle.list(dir).first { it.file.name == item.name }, FsGuard.root(), File(context.applicationContext.filesDir, "userfiles"))) }
         val rel = RecycleNames.original(item.name)
         val target = FsGuard.resolve(context, rel)
         if (target.exists()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "原位置已有同名文件")

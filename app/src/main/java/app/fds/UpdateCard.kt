@@ -286,6 +286,8 @@ private fun SecureComponentSection() {
             Text("上次安装结果与预期不一致，任务已暂停。请在系统「应用管理」中核对 FDS 和安全执行组件的版本。", style = MaterialTheme.typography.bodySmall)
             Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { app.fds.update.SensitiveConfirm.request(context, "解除「结果不明」", "本次安装结果不会记为成功，仅解除暂停。请确认已核对两个程序的版本。",
                 { app.fds.update.PairUpdater.acknowledgeUnknown(context, tx); "已解除，本次结果未记为成功" }) { msg = it } }) { Text("已核对，解除") }
+            // 系统里还有没结束的安装时，上面的「解除」不会成功，先在这里放弃它
+            Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { run { app.fds.update.PairUpdater.abandon(context, tx).ifEmpty { "已放弃未结束的安装" } } }) { Text("放弃未结束的安装") }
         }
         ps != null -> {
             Text("正在安装更新，任务已暂停。如未出现系统弹窗，可放弃本次安装。", style = MaterialTheme.typography.bodySmall)

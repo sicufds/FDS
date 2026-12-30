@@ -69,7 +69,7 @@ class RelayService : Service() {
 
         // 通知跟着真实的连接状态走：没连上就不说「已就绪」
         private val READY: String get() {
-            val s = app.fds.relay.pair.PairingHost.state
+            val s = app.fds.relay.pair.PairingHost.shown
             return if (s == "已连接") "配对连接已就绪" else "配对连接：$s"
         }
 

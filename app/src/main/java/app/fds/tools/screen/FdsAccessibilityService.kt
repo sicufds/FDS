@@ -365,12 +365,13 @@ object A11yHealth {
     }
 
     /** 直接打开 FDS 自己的无障碍页面（一眼能看到那个开关）；手机不支持就打开无障碍总列表。 */
-    fun openSettings(ctx: Context) {
+    fun openSettings(ctx: Context): Boolean {
         val detail = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
             .putExtra(Intent.EXTRA_COMPONENT_NAME, ctx.packageName + "/" + cls)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try { ctx.startActivity(detail); return } catch (e: Exception) { }
-        try { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+        try { ctx.startActivity(detail); return true } catch (e: Exception) { }
+        try { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true } catch (e: Exception) { }
+        return false
     }
 
     /**

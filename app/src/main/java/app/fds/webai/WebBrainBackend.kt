@@ -43,7 +43,7 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
         if (!fresh && (reply.status == "ERROR" || reply.status == "TIMEOUT") && !reply.detail.contains("悬浮窗权限")) {
             fresh = true
             text = opening(messages, tools)
-            reply = session.ask(text, true)
+            reply = session.ask(text, true, images = imgs)
         }
         var tries = 0
         // 刚问过它「是不是照抄」的那段命令：原样再发一次就是确认要做
@@ -215,7 +215,7 @@ class WebBrainBackend(private val session: WebPage) : ChatBackend {
     }
 
     private fun build(text: String, calls: List<Pair<String, JsonObject>>): JsonObject {
-        val content = text.replace(TAG, "").replace(FENCE, "").replace(Regex("```[a-zA-Z]*\\s*```"), "").trim()
+        val content = text.replace(TAG, "").let { if (calls.isEmpty()) it else it.replace(FENCE, "") }.replace(Regex("```[a-zA-Z]*\\s*```"), "").trim()
             .let { if (it.contains("DSML")) "（网页版 AI 的工具调用格式错误，未完成。请重新提交，或改用密钥模式。）" else it }
             // 1.9.113：有调用时只留前面那句给人看的话（网页把代码块渲染成「代码」+ 半截标签时，以前会把原始调用显示出来）
             .let { c -> if (calls.isEmpty()) c else Regex("<tool_call|```|(^|\\n)\\s*(代码|Code|code|json|JSON|Python|python|fds)\\s*(\\n|$)").find(c)?.let { m -> c.substring(0, m.range.first).trim() } ?: c }

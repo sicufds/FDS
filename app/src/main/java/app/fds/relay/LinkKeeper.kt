@@ -65,9 +65,10 @@ internal object LinkKeeper {
     // ---- 省电限制 ----
     fun unlimited(c: Context) = try { c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName) } catch (_: Exception) { false }
     /** 打开系统自己的询问，由用户决定。 */
-    fun ask(c: Context) {
+    fun ask(c: Context): Boolean {
         for (i in listOf(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + c.packageName)), Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)))
-            try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) { }
+            try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true } catch (_: Exception) { }
+        return false
     }
 
     // ---- 上次是被什么结束的 ----
@@ -83,15 +84,22 @@ internal object LinkKeeper {
         else -> null   // 自己退出、更新等，不算意外
     }
     /** 系统留着的最近几次意外中断，新的在前。只看最后一条会漏：更新一次，前面被关掉的就看不到了。 */
-    fun exits(c: Context): List<String> = try { c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 16).filter { it.processName == c.packageName }
-        .mapNotNull { e -> why(e.reason)?.let { SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(e.timestamp)) + " " + it + "（${e.reason}/${e.status}" + e.description.orEmpty().take(80).let { d -> if (d.isEmpty()) "" else " $d" } + "）" + app.fds.MemoryLook.atExit(e.pss, e.rss) } }.take(6) } catch (_: Exception) { emptyList() }
+    fun exits(c: Context): List<String> { val p = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
+        return merge(p.getString("exits", null).orEmpty(), system(c)).take(6).map { it.second } }
+    private const val KEPT = 20
+    /** 系统只留最近 16 条，FDS 的其他进程退出也占名额，几次之后主进程的记录就被挤掉了；所以自己另存一份。每行：时刻、制表符、内容。新的在前。 */
+    internal fun merge(saved: String, now: List<Pair<Long, String>>): List<Pair<Long, String>> =
+        (now + saved.lines().mapNotNull { l -> l.substringBefore('\t').toLongOrNull()?.let { it to l.substringAfter('\t') } }).distinctBy { it.first }.sortedByDescending { it.first }.take(KEPT)
+    private fun system(c: Context): List<Pair<Long, String>> = try { c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0).filter { it.processName == c.packageName }
+        .mapNotNull { e -> why(e.reason)?.let { e.timestamp to (SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(e.timestamp)) + " " + it + "（${e.reason}/${e.status}" + e.description.orEmpty().replace(Regex("\\s+"), " ").take(80).let { d -> if (d.isEmpty()) "" else " $d" } + "）" + app.fds.MemoryLook.atExit(e.pss, e.rss)) } } } catch (_: Exception) { emptyList() }
     /** FDS 启动时记一次，写进日志；同一次不重复写。 */
     fun note(c: Context) { try {
-        val e = c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 10).firstOrNull { it.processName == c.packageName } ?: return
-        val p = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE); if (e.timestamp <= p.getLong("last_exit_at", 0L)) return
-        val said = why(e.reason)?.let { "FDS 在 " + SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(e.timestamp)) + " " + it }
-        p.edit().putLong("last_exit_at", e.timestamp).putString("last_exit", said.orEmpty()).apply()
-        if (said != null) (c.applicationContext as app.fds.FdsApp).log.add("【后台】$said（${e.reason}/${e.status} ${e.description.orEmpty().take(80)}）")
+        val p = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE); val all = merge(p.getString("exits", null).orEmpty(), system(c)); val seen = p.getLong("last_exit_at", 0L)
+        p.edit().putString("exits", all.joinToString("\n") { "${it.first}\t${it.second}" }).apply()
+        val e = c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0).firstOrNull { it.processName == c.packageName }
+        for (x in all.filter { it.first > seen }.reversed()) (c.applicationContext as app.fds.FdsApp).log.add("【后台】FDS 在 " + x.second)
+        if (e == null || e.timestamp <= seen) return
+        p.edit().putLong("last_exit_at", e.timestamp).putString("last_exit", why(e.reason)?.let { "FDS 在 " + SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(e.timestamp)) + " " + it }.orEmpty()).apply()
     } catch (_: Exception) { } }
     fun last(c: Context): String = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getString("last_exit", null).orEmpty()
 }
@@ -100,7 +108,7 @@ internal object LinkKeeper {
 class LinkJob : JobService() {
     override fun onStartJob(p: JobParameters): Boolean {
         val c = applicationContext
-        if (PairingHost.state == "已连接") return false
+        if (PairingHost.shown == "已连接") return false
         Thread { try { LinkKeeper.beat(c, "后台任务") } catch (_: Exception) { } finally { jobFinished(p, false) } }.start()
         return true
     }

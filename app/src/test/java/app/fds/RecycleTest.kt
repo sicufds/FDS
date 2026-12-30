@@ -22,7 +22,7 @@ class RecycleTest {
         assertEquals("新笔记", File(phone, "Download/笔记.txt").readText()); assertTrue(list[2].file.exists())
         // 「我的文件」里同名的换个名字
         File(mine, "账本.xlsx").writeText("新账")
-        assertEquals("已恢复到：我的文件/账本 (2).xlsx", Recycle.restore(list[1], phone, mine)); assertEquals("新账", File(mine, "账本.xlsx").readText()); assertEquals("账", File(mine, "账本 (2).xlsx").readText())
+        assertEquals("已恢复到：我的文件/账本 (1).xlsx", Recycle.restore(list[1], phone, mine)); assertEquals("新账", File(mine, "账本.xlsx").readText()); assertEquals("账", File(mine, "账本 (1).xlsx").readText())
         assertEquals(1, Recycle.list(bin).size)
     }
 

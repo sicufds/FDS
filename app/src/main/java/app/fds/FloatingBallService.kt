@@ -592,7 +592,7 @@ class FloatingBallService : Service(), AssistantHost {
         add.setOnClickListener {
             val t = edit.text.toString().trim()
             if (t.isNotEmpty()) {
-                runner.supplement(t)
+                if (!runner.supplement(t)) { showBubble("任务已结束，补充内容未发送。", 4_000); return@setOnClickListener }
                 edit.setText("")
                 showBubble("已收到，将在下一步生效。", 4_000)
                 hidePanel()

@@ -46,10 +46,15 @@ internal class VisionSet private constructor(val dir: File, val classes: List<St
     fun add(f: Frame, boxes: JsonArray, encode: (Frame) -> ByteArray): Int {
         if (count >= IMAGES) throw VisionError("LIMIT", "一个文件夹最多 $IMAGES 张")
         if (dir.usableSpace < SPARE) throw VisionError("LIMIT", "手机剩下的空间不多了，先不存")
-        val text = lines(f, boxes); val raw = encode(f); val name = String.format(Locale.US, "%06d", next)
+        val text = lines(f, boxes); val raw = encode(f)
+        // 同一个文件夹可能打开了两次：编号在写之前当场再看一眼，两边轮着写也不会盖掉对方的
+        synchronized(locks.getOrPut(dir.canonicalPath) { Any() }) {
+        while (listOf(File(images, "%06d.jpg".format(Locale.US, next)), label(next), File(dir, "removed/%06d.jpg".format(Locale.US, next))).any { it.exists() }) { next++; count = minOf(count + 1, IMAGES) }
+        if (next > 999_999) throw VisionError("LIMIT", "这个文件夹的编号用完了，请换一个新的文件夹")
+        val name = String.format(Locale.US, "%06d", next)
         // 先写框再写图：打包时只认有图的，写到一半断了也不会留下没有框的图
         File(labels, "$name.txt").writeText(text); val part = File(images, "$name.part"); part.writeBytes(raw); check(part.renameTo(File(images, "$name.jpg"))) { "图存不进去" }
-        next++; count++; return text.count { it == '\n' }
+        next++; count++ }; return text.count { it == '\n' }
     }
     private fun kind(o: JsonObject, who: String): Int {
         val n = o["name"]; if (n != null && n !is JsonNull) { val t = (n as? JsonPrimitive)?.contentOrNull; return classes.indexOf(t).takeIf { it >= 0 } ?: VisionBatch.arg("$who 的 name「$t」不在 classes 里") }
@@ -59,9 +64,17 @@ internal class VisionSet private constructor(val dir: File, val classes: List<St
 
     /** 第 i 张是不是留着检查用的，不拿去练。 */
     private fun check(i: Int, all: Int) = i / (if (all >= 50) 10 else 2) % 5 == 4
+    /** 留着检查的是哪几张。拿去练的里面不能一个框都没有：都被留去检查时，把有框的换一半回来。 */
+    internal fun held(all: List<Pair<Int, Int>>): List<Int> {
+        val (train, test) = all.withIndex().partition { !check(it.index, all.size) }.let { (a, b) -> a.map { it.value } to b.map { it.value } }
+        if (train.any { it.second > 0 }) return test.map { it.first }
+        val back = test.filter { it.second > 0 }.let { it.take((it.size + 1) / 2) }
+        return (test - back.toSet() + train.take(back.size)).map { it.first }.sorted()
+    }
     /** 拿去练的，和留着检查的。 */
-    fun split(): kotlin.Pair<List<Int>, List<Int>> { val all = numbers().map { it.first }; if (all.size < 10) throw VisionError("ARG", "才 ${all.size} 张图，至少要 10 张。想要好用，每一类最好有几百张")
-        if (numbers().none { it.second > 0 }) throw VisionError("ARG", "图里一个框都没有，不知道要认什么。先用 f.mark 或 f.find 标出来"); return all.withIndex().partition { !check(it.index, all.size) }.let { (a, b) -> a.map { it.value } to b.map { it.value } } }
+    fun split(): kotlin.Pair<List<Int>, List<Int>> { val all = numbers(); if (all.size < 10) throw VisionError("ARG", "才 ${all.size} 张图，至少要 10 张。想要好用，每一类最好有几百张")
+        if (all.none { it.second > 0 }) throw VisionError("ARG", "图里一个框都没有，不知道要认什么。先用 f.mark 或 f.find 标出来")
+        val kept = held(all).toSet(); return all.map { it.first }.partition { it !in kept } }
     /** 练好的模型存在哪：每次一个新的，不盖掉以前的。 */
     fun model(): File = generateSequence(1) { it + 1 }.map { File(dir, "model-$it.onnx") }.first { !it.exists() }
 
@@ -69,7 +82,7 @@ internal class VisionSet private constructor(val dir: File, val classes: List<St
     /** 每 50 张里拿连着的 10 张做检查：连着的画面长得几乎一样，隔一张抽一张等于拿原题考试。 */
     fun pack(stopped: () -> Boolean = { false }): Pack {
         val all = images.listFiles { f -> f.name.endsWith(".jpg") }.orEmpty().sortedBy { it.name }; if (all.size < 10) throw VisionError("ARG", "才 ${all.size} 张图，至少要 10 张。想要好用，每一类最好有几百张")
-        fun test(i: Int) = check(i, all.size)
+        val kept = held(numbers()).toSet(); fun test(i: Int) = all[i].name.removeSuffix(".jpg").toIntOrNull() in kept
         val out = File(dir, PACK); val part = File(dir, "$PACK.part"); var a = 0; var b = 0
         try { ZipOutputStream(part.outputStream().buffered()).use { z ->
             fun put(n: String, d: ByteArray) { z.putNextEntry(ZipEntry(n)); z.write(d); z.closeEntry() }
@@ -83,6 +96,7 @@ internal class VisionSet private constructor(val dir: File, val classes: List<St
     companion object {
         const val IMAGES = 5000; const val BOXES = 200; const val KINDS = 80; const val PACK = "fds-yolo.zip"; private const val SPARE = 300L * 1024 * 1024
         private const val LIST = "classes.txt"
+        private val locks = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
         fun names(l: List<String?>): List<String> { if (l.isEmpty() || l.size > KINDS) VisionBatch.arg("classes 写 1 到 $KINDS 个名字")
             val n = l.map { it?.trim()?.takeIf { s -> s.length in 1..40 && s.none(Char::isISOControl) } ?: VisionBatch.arg("每一类的名字写 1 到 40 个字") }; if (n.toSet().size != n.size) VisionBatch.arg("classes 里有重复的名字"); return n }

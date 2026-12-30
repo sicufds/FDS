@@ -22,36 +22,47 @@ import app.fds.tools.files.RecycleNames
 import java.io.File
 
 /**
- * 回收站里有两种东西：手机里被 AI 删掉或覆盖的（名字里带着原位置），
- * 和用户自己从「我的文件」删的（在 own 里，只有文件名，恢复到「我的文件」）。
+ * 回收站里有两种东西：手机里的（名字里带着原位置），和 FDS 自己文件夹里的（我的文件、工作区、收集箱）。
+ * 自己文件夹里的，原位置写成 @ 开头、相对 FDS 数据目录的路径。更早删的只记了文件名，恢复到「我的文件」。
  */
 internal object Recycle {
-    class Item(val file: File, val name: String, val time: Long, val own: Boolean) {
+    /** inside：在 FDS 数据目录里的原位置；手机里的和没记下来的为空。 */
+    class Item(val file: File, val name: String, val time: Long, val own: Boolean, val inside: String? = null) {
         val title get() = name.substringAfterLast('/')
-        val from get() = if (own) "我的文件" else name.substringBeforeLast('/', "").ifEmpty { "手机存储" }
+        val from get() = if (inside != null) place(inside).substringBeforeLast('/', "") else if (own) "我的文件" else name.substringBeforeLast('/', "").ifEmpty { "手机存储" }
     }
 
-    private const val OWN = "own"
+    private const val OWN = "own"; private const val IN = "@"
+    fun mark(rel: String) = IN + rel.replace('/', '｜')
+    /** 回收站里的名字说它原来在 FDS 数据目录的哪里。1.9.349 以前从收集箱移除的，记的是整条系统路径。 */
+    fun inside(name: String): String? { val s = RecycleNames.original(name)
+        return if (s.startsWith(IN)) s.drop(1).ifEmpty { null } else if (Regex("data/(user/\\d+|data)/[^/]+/files/.+").matches(s)) s.substringAfter("/files/") else null }
+    /** 给人看的位置。 */
+    private fun place(rel: String) = when { rel.startsWith("userfiles/") -> "我的文件/" + rel.removePrefix("userfiles/"); rel.startsWith("code_ws/files/inbox/") -> "收集箱/" + rel.removePrefix("code_ws/files/inbox/")
+        rel.startsWith("code_ws/") -> "工作区/" + rel.removePrefix("code_ws/"); else -> rel }
+
     fun list(dir: File): List<Item> {
-        val phone = dir.listFiles().orEmpty().filter { it.name != OWN && "__" in it.name }.map { Item(it, RecycleNames.original(it.name), it.name.substringBefore("__").toLongOrNull() ?: it.lastModified(), false) }
-        val own = File(dir, OWN).listFiles().orEmpty().map { Item(it, it.name.substringAfter("__"), it.name.substringBefore('_').toLongOrNull() ?: it.lastModified(), true) }
+        fun item(f: File, time: Long?, own: Boolean): Item { val i = inside(f.name); return Item(f, i ?: RecycleNames.original(f.name), time ?: f.lastModified(), own || i != null, i) }
+        val phone = dir.listFiles().orEmpty().filter { it.name != OWN && "__" in it.name }.map { item(it, it.name.substringBefore("__").toLongOrNull(), false) }
+        val own = File(dir, OWN).listFiles().orEmpty().map { item(it, it.name.substringBefore('_').toLongOrNull(), true) }
         return (phone + own).sortedByDescending { it.time }
     }
 
-    /** 放回去。原位置已经有同名的不覆盖；先完整复制好，再从回收站拿掉。 */
+    /** 放回去。原位置已经有同名的不覆盖；先完整复制好，再从回收站拿掉。ownRoot 是「我的文件」。 */
     fun restore(item: Item, phoneRoot: File, ownRoot: File): String = synchronized(app.fds.update.JournalScan) {
         check(item.file.exists()) { "回收站中已无该文件" }
-        val base = (if (item.own) ownRoot else phoneRoot).canonicalFile
-        var target = File(base, item.name).canonicalFile
-        check(target.path.startsWith(base.path + File.separator)) { "原位置无效，未恢复" }
-        if (item.own) { var n = 2; val dot = item.name.lastIndexOf('.').takeIf { it > 0 } ?: item.name.length
-            while (target.exists()) target = File(base, item.name.take(dot) + " ($n)" + item.name.drop(dot)).also { n++ } }
+        val data = ownRoot.absoluteFile.parentFile!!
+        val base = (if (item.inside != null) File(data, item.inside.substringBefore('/')).also { check(it.name == "userfiles" || it.name == "code_ws") { "原位置无效，未恢复" } } else if (item.own) ownRoot else phoneRoot).canonicalFile
+        val name = if (item.inside != null) item.inside.substringAfter('/', "") else item.name
+        var target = File(base, name).canonicalFile
+        check(name.isNotEmpty() && target.path.startsWith(base.path + File.separator)) { "原位置无效，未恢复" }
+        if (item.own) target = app.fds.plugin.Zips.free(target.parentFile!!, target.name)
         check(!target.exists()) { "原位置已有同名文件，未覆盖" }
         target.parentFile?.mkdirs()
         val ok = try { item.file.copyRecursively(target, overwrite = false) } catch (e: Exception) { target.deleteRecursively(); throw IllegalStateException("写入失败：" + (e.message ?: "存储空间可能不足")) }
         check(ok) { "恢复不完整，回收站中的文件已保留" }
         item.file.deleteRecursively()
-        "已恢复到：" + if (item.own) "我的文件/" + target.name else item.name
+        "已恢复到：" + if (item.inside != null) place(item.inside).substringBeforeLast('/') + "/" + target.name else if (item.own) "我的文件/" + target.name else item.name
     }
 }
 

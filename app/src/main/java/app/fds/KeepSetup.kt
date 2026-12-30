@@ -86,15 +86,17 @@ internal object KeepSetup {
     private fun go(c: Context, i: Intent) = try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
     private fun info(c: Context) = go(c, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.packageName)))
 
-    fun open(c: Context, s: Step) {
-        Toast.makeText(c, s.how, Toast.LENGTH_LONG).show()
-        when (s.id) {
-            "post" -> if (!go(c, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName))) info(c)
-            "battery" -> if (LinkKeeper.unlimited(c)) info(c) else LinkKeeper.ask(c)
-            AUTOSTART -> if (autostartPages(brand).none { (p, a) -> go(c, Intent().setComponent(ComponentName(p, a))) }) info(c)
-            "overlay" -> if (!go(c, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + c.packageName)))) info(c)
-            "a11y" -> A11yHealth.openSettings(c)
+    /** 返回有没有打开。系统页面和应用信息页都打不开时为 false，由页面说明并继续下一项。 */
+    fun open(c: Context, s: Step): Boolean {
+        val ok = when (s.id) {
+            "post" -> go(c, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)) || info(c)
+            "battery" -> if (LinkKeeper.unlimited(c)) info(c) else LinkKeeper.ask(c) || info(c)
+            AUTOSTART -> autostartPages(brand).any { (p, a) -> go(c, Intent().setComponent(ComponentName(p, a))) } || info(c)
+            "overlay" -> go(c, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + c.packageName))) || info(c)
+            "a11y" -> A11yHealth.openSettings(c) || info(c)
+            else -> false
         }
+        if (ok) Toast.makeText(c, s.how, Toast.LENGTH_LONG).show(); return ok
     }
 }
 
@@ -109,6 +111,8 @@ internal fun KeepSetupPanel(onClose: () -> Unit) {
     /** 自启动那一项返回后，等用户说开没开。 */
     var asking by remember { mutableStateOf(false) }
     var turn by remember { mutableIntStateOf(0) }
+    /** 系统页面打不开的。 */
+    var shut by remember { mutableStateOf(emptySet<String>()) }
     fun back() { val was = at; if (was.isEmpty()) return; at = ""; if (was == KeepSetup.AUTOSTART) asking = true else if (running) turn++ }
 
     val post = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { back() }
@@ -117,7 +121,7 @@ internal fun KeepSetupPanel(onClose: () -> Unit) {
         at = s.id; been = been + s.id
         // 第一次用系统的询问窗口；拒绝过的系统不再弹，改为打开通知设置
         if (s.id == "post" && !asked && Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) { asked = true; post.launch(Manifest.permission.POST_NOTIFICATIONS) }
-        else KeepSetup.open(c, s)
+        else if (!KeepSetup.open(c, s)) { at = ""; shut = shut + s.id; if (running) turn++ }   // 没离开过 FDS，等不到「返回」，自己接着下一项
     }
     LaunchedEffect(turn) {
         if (turn == 0) return@LaunchedEffect
@@ -152,6 +156,7 @@ internal fun KeepSetupPanel(onClose: () -> Unit) {
         for (s in items) Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text((if (s.done) "✓ " else "✕ ") + s.name, style = MaterialTheme.typography.bodyMedium, color = if (s.done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+                if (!s.done && s.id in shut) Text("系统页面未能打开，请在手机「设置」中搜索「FDS」手动设置", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 if (!s.done) Text(s.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!s.done || s.id == KeepSetup.AUTOSTART) TextButton(onClick = { running = false; asking = false; visit(s) }) { Text(if (s.done) "查看" else "前往设置") }
@@ -167,7 +172,7 @@ internal fun KeepSetupPanel(onClose: () -> Unit) {
         Text("建议在最近任务中下拉锁定 FDS，避免被一键清理。内存不足时系统仍可能关闭 FDS，完成以上设置后可自动恢复。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) Button(onClick = { running = false }) { Text("停止") }
-            else if (left > 0) Button(onClick = { been = emptySet(); asking = false; running = true; turn++ }) { Text("开始设置") }
+            else if (left > 0) Button(onClick = { been = emptySet(); shut = emptySet(); asking = false; running = true; turn++ }) { Text("开始设置") }
             TextButton(onClick = onClose) { Text(if (left == 0) "完成" else "关闭") }
         }
     }

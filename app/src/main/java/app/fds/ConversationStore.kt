@@ -23,7 +23,9 @@ class ConversationStore(
 ) {
     data class Turn(val timeMs: Long, val task: String, val actions: List<String>, val answer: String, val tags: List<String> = emptyList(),
         /** 只在对话页显示的真实回答，不写入文件，也不发给 AI；关掉 FDS 后只剩 answer。 */
-        val shown: String? = null)
+        val shown: String? = null,
+        /** 没有完成的一轮：对话页照样显示并可重新发送，但不发给 AI。 */
+        val failed: Boolean = false)
 
     /** 滚出近期对话的那一轮交给这里（存进本地“往事”）。 */
     @Volatile var onEvict: ((Turn) -> Unit)? = null
@@ -53,12 +55,21 @@ class ConversationStore(
                 try { onEvict?.invoke(old) } catch (e: Exception) { }
             }
             save()
+            dropFailed(task)
             viewTurns.add(turns.last().copy(shown = shown))
             while (viewTurns.size > MAX_VIEW) viewTurns.removeAt(0)
             write(viewTurns, viewFile())
             version++
         }
     }
+
+    /** 连接失败等没有完成的一轮：只进对话页，不进后续上下文。同一句话重发时替换掉上一次的失败。 */
+    fun addFailed(task: String, answer: String) = synchronized(lock) {
+        dropFailed(task); viewTurns.add(Turn(clock(), task, emptyList(), answer, failed = true))
+        while (viewTurns.size > MAX_VIEW) viewTurns.removeAt(0)
+        write(viewTurns, viewFile()); version++
+    }
+    private fun dropFailed(task: String) { while (viewTurns.lastOrNull()?.let { it.failed && it.task == task } == true) viewTurns.removeAt(viewTurns.lastIndex) }
 
     /** 对话页要显示的全部记录。 */
     fun view(): List<Turn> = synchronized(lock) { viewTurns.map { t -> t.shown?.let { t.copy(answer = it, shown = null) } ?: t } }
@@ -149,7 +160,7 @@ class ConversationStore(
             val answer = (o["answer"] as? JsonPrimitive)?.contentOrNull ?: ""
             val actions = (o["actions"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
             val tags = ((o["tags"] as? JsonPrimitive)?.contentOrNull ?: "").split(',').filter { it.isNotBlank() }
-            out.add(Turn(time, task, actions, answer, tags))
+            out.add(Turn(time, task, actions, answer, tags, failed = (o["failed"] as? JsonPrimitive)?.contentOrNull == "true"))
         }
         out
     } catch (e: Exception) { emptyList() }
@@ -164,6 +175,7 @@ class ConversationStore(
                         put("actions", buildJsonArray { for (a in t.actions) add(a) })
                         put("answer", t.answer)
                         put("tags", t.tags.joinToString(","))
+                        if (t.failed) put("failed", true)
                     }
                 }
             )

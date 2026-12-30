@@ -45,7 +45,8 @@ class PlanRunner(
     private val WAIT_KEYS = setOf("do", "text", "appears", "gone", "timeout", "optional", "retry", "id", "note", "why")
 
     val vars = LinkedHashMap<String, String>(initVars)
-    private var count = 0
+    /** count：动过几次手，只用来防止没完没了；done：真正做完的。 */
+    private var count = 0; private var done = 0
     private val notes = ArrayList<String>()
     /** 计划里直接调用的工具返回了什么。AI 写答复时还没执行，必须能看到真实结果。 */
     private val results = ArrayList<String>()
@@ -56,10 +57,11 @@ class PlanRunner(
             put("ok", false); put("error", "计划里没有 steps")
         }
         return try {
+            check(steps, "")
             runSteps(steps, "")
             buildJsonObject {
                 put("ok", true)
-                put("steps_done", count)
+                put("steps_done", done); if (count > done) put("steps_tried", count)
                 put("answer", fill(str(plan, "answer")))
                 put("vars", buildJsonObject { for ((k, v) in vars) put(k, v) })
                 if (results.isNotEmpty()) put("results", buildJsonArray { results.forEach { add(JsonPrimitive(it)) } })
@@ -72,7 +74,7 @@ class PlanRunner(
                 put("expected", f.expected)
                 put("why", f.why)
                 put("kind", f.kind)
-                put("steps_done", count)
+                put("steps_done", done); if (count > done) put("steps_tried", count)
                 // 在另一台手机上做的步骤，这台的画面没有关系，给了反而误导
                 put("screen_now", if (f.far || f.kind == "denied" || f.kind == "refused") "" else try { screenText().take(1200) } catch (e: Exception) { "" })
                 put("vars", buildJsonObject { for ((k, v) in vars) put(k, v) })
@@ -81,9 +83,37 @@ class PlanRunner(
         }
     }
 
+    /** 断言等的是哪些字。写成 text 也认。 */
+    private fun wanted(s: JsonObject) = (list(s, "any") + list(s, "text")).filter { it.isNotBlank() }
+
+    /** 动手之前先把整份计划看一遍：写错的一步都不做，免得做到一半才发现，或者把空条件当成「看到了」。 */
+    private fun check(steps: JsonArray, path: String) {
+        for ((i, el) in steps.withIndex()) {
+            val id = if (path.isEmpty()) (i + 1).toString() else "$path.${i + 1}"
+            fun bad(want: String, why: String): Nothing = throw Fail(id, want, "$why。尚未执行任何步骤", "wrong")
+            val s = el as? JsonObject ?: bad("每一步写成 {\"do\":…}", "这一步不是对象")
+            fun has(vararg k: String) = k.any { str(s, it).isNotBlank() }
+            when (val op = str(s, "do")) {
+                "open" -> if (!has("app")) bad("open 写 app", "未写应用名")
+                "tap" -> if (!has("target", "text")) bad("tap 写 target", "未写要点击的内容")
+                "type" -> if ("text" !in s) bad("type 写 text", "未写要输入的文字")
+                "keys" -> if ((s["keys"] as? JsonArray).isNullOrEmpty()) bad("keys 写成列表", "未写要按的键")
+                "expect", "assert" -> if (wanted(s).isEmpty()) bad("$op 写 any（屏幕上应出现的文字）", "没有可核对的内容")
+                "wait" -> (s.keys - WAIT_KEYS).let { odd -> if (odd.isNotEmpty()) bad("wait 写 text（等它出现）或 gone（等它消失），以及 timeout", "等待条件无法识别：" + odd.joinToString("、"))
+                    if (!has("text", "appears", "gone") && listOf("text", "appears", "gone").any { it in s }) bad("wait 写 text 或 gone", "等待条件无法识别：内容为空") }
+                "if_seen" -> { if (!has("text")) bad("if_seen 写 text", "没有判断条件"); if (s["then"] !is JsonArray && s["else"] !is JsonArray) bad("if_seen 写 then 或 else", "没有要执行的步骤")
+                    (s["then"] as? JsonArray)?.let { check(it, id) }; (s["else"] as? JsonArray)?.let { check(it, id) } }
+                "loop" -> check(s["steps"] as? JsonArray ?: bad("loop 写 steps", "没有 steps"), id)
+                "call" -> if (!has("tool") || str(s, "tool") == "plan.run") bad("call 写 tool", "工具名不对")
+                "back", "scroll", "read", "set" -> { }
+                else -> bad("认识的步骤", "不认识的步骤 do=$op")
+            }
+        }
+    }
+
     private fun runSteps(steps: JsonArray, path: String) {
         for ((i, el) in steps.withIndex()) {
-            val s = el as? JsonObject ?: continue
+            val s = el as JsonObject
             val id = if (path.isEmpty()) (i + 1).toString() else "$path.${i + 1}"
             lastIndex = id
             if (isCancelled()) throw Fail(id, "", "用户停止了任务")
@@ -94,7 +124,7 @@ class PlanRunner(
             for (t in 0 until tries) {
                 try {
                     one(s, id)
-                    last = null
+                    last = null; done++
                     break
                 } catch (f: Fail) {
                     last = f
@@ -163,7 +193,7 @@ class PlanRunner(
                     throw Fail(id, "等到 " + args.toString(), "超时了尚未等到")
             }
             "expect", "assert" -> {
-                val any = list(s, "any").map { fill(it) }
+                val any = wanted(s).map { fill(it) }
                 val timeoutMs = (((s["timeout"] as? JsonPrimitive)?.intOrNull ?: 3).coerceIn(1, 30)) * 1000L
                 if (!seen(any, timeoutMs)) {
                     if (op == "assert") throw Fail(id, "屏幕上有：" + any.joinToString(" / "), "未看到")
@@ -177,7 +207,8 @@ class PlanRunner(
                 fun pickFrom(text: String): String? = if (rx == null) text.take(2000).ifBlank { null } else
                     rx.find(text)?.let { m -> if (m.groupValues.size > 1) m.groupValues[1] else m.value }
                 // 1.9.120：读屏读不到（计算器显示屏、游戏这类自己画的字）就截图识字再找一次，不回头问 AI
-                val v = pickFrom(screenText()) ?: pickFrom(ocrText())
+                var blind: Fail? = null
+                val v = (try { pickFrom(screenText()) } catch (f: Fail) { blind = f; null }) ?: ocrText().let { t -> if (t == null) blind?.let { throw it }; t?.let(::pickFrom) }
                 if (v == null) throw Fail(id, "屏幕上有符合 $pattern 的字（读屏和截图识字都试过）", "未找到")
                 vars[into] = v.trim()
             }
@@ -266,26 +297,32 @@ class PlanRunner(
     }
 
     private fun seen(any: List<String>, timeoutMs: Long): Boolean {
-        if (any.isEmpty()) return true
         var waited = 0L
         while (true) {
-            val t = screenText()
+            var blind: Fail? = null
+            val t = try { screenText() } catch (f: Fail) { blind = f; "" }
             if (any.any { t.contains(it) }) return true
-            if (waited >= timeoutMs) return false
+            if (waited >= timeoutMs) { blind?.let { throw it }; return false }
             sleep(500); waited += 500
         }
     }
 
     private fun screenText(): String {
-        val d = data(call("screen.read", JsonObject(emptyMap()))) ?: return ""
+        var out = call("screen.read", JsonObject(emptyMap()))
+        if (failed(out)) { sleep(700); out = call("screen.read", JsonObject(emptyMap())) }
+        if (failed(out)) throw Fail(lastIndex, "能读到屏幕", "读屏失败，无法判断屏幕上有没有：" + ((parse(out)?.get("message") as? JsonPrimitive)?.contentOrNull ?: "没有结果").take(120), "unknown")
+        val d = data(out) ?: return ""
         val texts = d["texts"] as? JsonArray
         return texts?.joinToString("\n") { (it as? JsonPrimitive)?.contentOrNull ?: it.toString() } ?: d.toString()
     }
 
-    /** 截图识字的文字（从上到下）；用不了就是空。 */
-    private fun ocrText(): String {
-        val d = data(call("screen.read_image", JsonObject(emptyMap()))) ?: return ""
-        val items = d["items"] as? JsonArray ?: return ""
+    /** 没看见和没能看是两回事：没能看的时候，靠它做的判断都不算数。 */
+    private fun failed(out: String) = parse(out).let { it == null || (it["ok"] as? JsonPrimitive)?.contentOrNull == "false" }
+
+    /** 截图识字的文字（从上到下）；没能识别返回空。 */
+    private fun ocrText(): String? {
+        val out = call("screen.read_image", JsonObject(emptyMap())); if (failed(out)) return null
+        val items = data(out)?.get("items") as? JsonArray ?: return ""
         return items.joinToString("\n") { (((it as? JsonObject)?.get("text")) as? JsonPrimitive)?.contentOrNull ?: "" }
     }
 

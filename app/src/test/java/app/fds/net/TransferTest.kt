@@ -43,6 +43,14 @@ class TransferTest {
         part.writeBytes(ByteArray(5000)); ranges = false; go(); assertArrayEquals(data, part.readBytes())
         ranges = true; part.writeBytes(ByteArray(data.size + 9)); assertThrows(IOException::class.java) { go() }; assertFalse(part.exists()); go(); assertArrayEquals(data, part.readBytes()) }
 
+    /** 网站不给版本标记：没法知道文件换没换过，不能接着下。断线时已经下好的也不能丢。 */
+    @Test fun withoutAVersionItNeverContinues() { tag = ""; cut = 300_000; runCatching { go() }; val had = part.readBytes(); assertTrue(had.isNotEmpty()); assertEquals("", s.tag)
+        data = body.reversedArray(); cut = 100; assertThrows(IOException::class.java) { go() }; assertNull(asked.last()); assertArrayEquals(had, part.readBytes()); assertEquals(1, dir.list()!!.size)
+        cut = Int.MAX_VALUE; go(); assertNull(asked.last()); assertArrayEquals(data, part.readBytes())
+        // 下完会核对校验值的，照样可以接着下
+        part.writeBytes(data.copyOf(5000)); Transfer.once(part, Transfer.State(sure = true), 1L shl 30, { h -> (URL("http://127.0.0.1:${web.localPort}/f").openConnection() as HttpURLConnection).also { c -> h.forEach(c::setRequestProperty) } }, { 1L shl 30 }, { false }) { }
+        assertEquals("bytes=5000-", asked.last()); assertArrayEquals(data, part.readBytes()) }
+
     @Test fun whatRetryingCannotFix() { cut = 300_000; runCatching { go() }; cut = Int.MAX_VALUE; val had = part.length()
         for (code in listOf(403, 404)) { fail = code; assertThrows("$code", Transfer.Fatal::class.java) { go() } }; fail = 503; assertFalse(assertThrows(IOException::class.java) { go() } is Transfer.Fatal); fail = 0
         assertTrue("空间" in assertThrows(Transfer.Fatal::class.java) { go(room = 1000) }.message!!); assertThrows(Transfer.Fatal::class.java) { go(cap = 1000) }

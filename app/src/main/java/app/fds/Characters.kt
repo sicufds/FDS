@@ -13,6 +13,13 @@ internal object AgentModel {
     fun local(p: String?) = p?.startsWith("local:") == true
     fun fileName(p: String?) = p?.takeIf { local(it) }?.removePrefix("local:")
         ?.takeIf { it.matches(Regex("[A-Za-z0-9._-]+[.]gguf", RegexOption.IGNORE_CASE)) }
+    /** 这个智能体现在能不能开始任务，判断顺序和 [AgentRunner] 一致：先看它自己绑定的，没有绑定或绑定的不可用再看默认的 [common]。 */
+    fun ready(c: Context, agent: String, common: Boolean): Boolean {
+        val core = (c.applicationContext as FdsApp).core; val p = try { Characters.providerOf(c, agent) } catch (_: Exception) { null }
+        return if (local(p)) fileName(p)?.let { n -> core.localModelsDir()?.let { java.io.File(it, n).isFile } } == true && app.fds.local.LocalLlm.installed(c)
+        else if (p == "web" || p?.startsWith("web:") == true) true
+        else common || p != null && core.keyVault.hasKey(app.fds.core.ai.Providers.slot(p))
+    }
 }
 
 object Characters {

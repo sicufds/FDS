@@ -25,8 +25,9 @@ object WebAiManager {
 
     @Synchronized
     fun session(context: Context, id: String): WebAiSession? {
-        sessions[id]?.let { return it }
-        val adapter = sites(context).firstOrNull { it.config.id == id } ?: return null
+        val adapter = sites(context).firstOrNull { it.config.id == id } ?: return sessions[id]
+        // 配方更新过：旧的那个拿着旧规则，空下来就换掉
+        sessions[id]?.let { old -> if (old.config == adapter.config || old.asking) return old; sessions.remove(id); try { old.release() } catch (_: Exception) { } }
         val s = WebAiSession(context.applicationContext, adapter.config)
         sessions[id] = s
         return s

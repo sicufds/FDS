@@ -356,7 +356,7 @@ while (true) {
 }
 ```
 
-方括号内依次为左、上、右、下，省略时为整个屏幕。e.kind 为 "down"（按下）或 "up"（松开），e.id 用于区分不同手指。仅统计用户的手指，不含插件操作。也可使用 t.on("down", f)，每次按下时执行 f；t.pressed 表示当前是否按住；await t.stop() 停止监听。
+方括号内依次为左、上、右、下，省略时为整个屏幕。e.kind 为 "down"（按下）或 "up"（松开），e.id 用于区分不同手指。仅统计用户的手指，不含插件操作。也可使用 t.on("down", f)，每次按下时执行 f；t.pressed 表示当前是否按住；await t.stop() 停止监听，此时仍在等待的 await t.next() 返回 null，停止后再次调用也返回 null。
 
 如需插件与用户同时触摸屏幕，使用 touch.concurrent：
 
@@ -510,6 +510,8 @@ const out = await m.run([0.5, 1, 2])
 ```
 
 有多个输入时请写明名称：m.run({ 名称: 画面, 另一名称: [1, 2] })。无法推断形状时，请写为 { data: [1, 2], shape: [1, 2] }。
+
+int64 类型的数值超出 9007199254740991 时，请写成 BigInt，例如 9007199254740993n；读取结果包含此类数值时，data 同样以 BigInt 返回。
 
 模型仅需加载一次，请放在循环外。最多同时开启 4 个，使用完毕后调用 await m.close()。
 
@@ -764,7 +766,7 @@ while (!ui.shut) {
 - text：文字。size: "big" 为大号文字，color: "#ff3b30" 设置颜色。
 - button：按钮。main: true 为实心样式。
 - switch：开关，value 为 true 或 false。
-- slider：滑块，需设置 min、max，可设置 step（步长）。
+- slider：滑块，需设置 min、max，可设置 step（步长）。写入的值自动对齐到最近的一格，且不超出范围；ui.value 返回对齐后的值。
 - choice：单选，options 包含 2 到 8 个选项。
 - row：将最多 4 个元素排成一行，不支持滑块和单选。
 
@@ -774,7 +776,7 @@ while (!ui.shut) {
 - ui.on("id", "down", 函数) 和 ui.on("id", "up", 函数)：仅用于按钮，分别在按下和松开时执行。手指移出按钮或浮窗收起也视为松开，因此每次按下后必有一次松开。
 - ui.value("id")：获取当前值。
 - ui.set("id", 新的文字或值)：更新内容。写 { text: "请稍等", off: true } 可同时更新多项，off 表示禁用。
-- await ui.next()：等待用户操作，返回 { id, value }。仅包含未设置 ui.on 的元素。
+- await ui.next()：等待用户操作，返回 { id, value }。仅包含未设置 ui.on 的元素，按钮已设置按下或松开时也不包含在内。界面关闭或被替换后返回 null。
 - 再次调用 panel([…]) 将替换为新的界面。
 
 按住按钮时持续按住屏幕上的指定位置，松开后停止：

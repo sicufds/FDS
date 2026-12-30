@@ -61,7 +61,7 @@ object TaskConsole {
                 items.add(Item(System.currentTimeMillis(), "note", "", if (task.contains("【任务接力】")) "换了一个 AI 接着做" else "从断点继续"))
             } else {
                 items.clear()
-                goal = task.trim().take(300)
+                goal = Checkpoint.whole(task)
                 plan = ""
             }
             current = null
@@ -77,7 +77,7 @@ object TaskConsole {
 
     /** 任务中途改了目标：旧步骤保留，方案标成“改目标前的”。 */
     fun changeGoal(newGoal: String) = synchronized(lock) {
-        goal = newGoal.trim().take(300)
+        goal = Checkpoint.whole(newGoal)
         if (plan.isNotEmpty() && !plan.startsWith("（改目标前的方案）")) plan = "（改目标前的方案）\n" + plan
         add(Item(System.currentTimeMillis(), "note", "", "目标改为：" + goal.take(60)))
     }

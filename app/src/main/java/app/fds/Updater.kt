@@ -228,7 +228,7 @@ object Updater {
         app.fds.update.SensitiveConfirm.request(app.fds.update.SensitivePolicy.OPTIONAL, c,"安装 FDS 更新",
             "版本 " + version + "。确认后将验证包名、签名、系统和版本，再提交系统安装。", {
                 val target = freeze(c,apkFile(c,version),version)
-                if (launchInstaller(c,target)) "已提交系统安装" else "无法启动系统安装"
+                if (launchInstaller(c,target)) "已请求系统安装。如未出现安装界面，请从通知栏打开，或返回此处重试" else "无法启动系统安装"
             }, done)
     }
 
@@ -242,7 +242,7 @@ object Updater {
                 val target = freeze(c, file, null)
                 try { p.verify(c, target) }
                 catch (e: Exception) { target.delete(); throw e }
-                if (launchInstaller(c, target)) "已提交系统安装，完成后请返回此处。" else "无法启动系统安装"
+                if (launchInstaller(c, target)) "已请求系统安装，完成后请返回此处。如未出现安装界面，请重试" else "无法启动系统安装"
             }, done)
     }
 

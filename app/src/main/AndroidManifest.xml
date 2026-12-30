@@ -253,6 +253,7 @@
             android:foregroundServiceType="mediaProjection" />
         <activity
             android:name=".PromptActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""

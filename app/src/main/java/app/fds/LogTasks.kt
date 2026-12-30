@@ -103,15 +103,14 @@ object LogTasks {
         return all.filter { it !in gone }.joinToString("") { e -> (if (e.stamp.isEmpty()) e.text else e.stamp + "  " + e.text) + "\n" }
     }
 
-    /** 两个“MM-dd HH:mm:ss”之间隔了多少秒（跨天也算，按每月 31 天估）。 */
+    /** 两个“MM-dd HH:mm:ss”之间隔了多少秒（按真实的月份天数算。日志不写年份，十二月到一月算跨年）。 */
     fun span(a: String, b: String): Long {
-        fun sec(s: String): Long? {
-            val p = Regex("""(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})""").find(s)?.groupValues ?: return null
-            return (((p[1].toLong() * 31 + p[2].toLong()) * 24 + p[3].toLong()) * 60 + p[4].toLong()) * 60 + p[5].toLong()
-        }
-        val x = sec(a) ?: return 0
-        val y = sec(b) ?: return 0
-        return (y - x).coerceAtLeast(0)
+        fun part(s: String) = Regex("""(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})""").find(s)?.groupValues?.drop(1)?.map { it.toInt() }
+        val x = part(a) ?: return 0; val y = part(b) ?: return 0
+        val now = java.time.Year.now().value; val year = if (listOf(x, y).any { it[0] == 2 && it[1] == 29 } && !java.time.Year.isLeap(now.toLong())) 2024 else now
+        fun at(p: List<Int>, y: Int) = try { java.time.LocalDateTime.of(y, p[0], p[1], p[2], p[3], p[4]) } catch (_: java.time.DateTimeException) { null }
+        val from = at(x, if (x[0] == 12 && y[0] == 1) year - 1 else year) ?: return 0
+        return java.time.Duration.between(from, at(y, year) ?: return 0).seconds.coerceAtLeast(0)
     }
 
     fun duration(s: Long): String = if (s < 60) "$s 秒" else (s / 60).toString() + " 分 " + (s % 60) + " 秒"

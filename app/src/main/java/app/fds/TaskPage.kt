@@ -129,6 +129,8 @@ internal fun TaskPage(
 internal fun SchedCard(withFlows: Boolean = true) {
     val context = LocalContext.current; val confirm = rememberConfirm()
     var schedTick by remember { mutableStateOf(0) }
+    // 后台做完或失败时，打开着的这一页也跟着变
+    androidx.compose.runtime.LaunchedEffect(Unit) { var was = Sched.load(context); while (true) { kotlinx.coroutines.delay(2_000); val now = Sched.load(context); if (now != was) { was = now; schedTick++ } } }
     var schedText by remember { mutableStateOf("") }
     var schedDaily by remember { mutableStateOf(true) }
     var note by remember { mutableStateOf("") }

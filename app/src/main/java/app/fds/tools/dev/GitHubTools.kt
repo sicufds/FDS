@@ -273,22 +273,28 @@ internal object GitHub {
     }
     private fun metaFile(ctx: Context, repo: String): File = File(CodeWorkspace.root(ctx), "repos/.meta_" + repo.replace('/', '_') + ".json")
 
-    class Meta(val repo: String, val branch: String, val base: String, val files: Map<String, String>)
+    /** git：GitHub 上的指纹和下载下来的不一样的文件（仓库设了换行转换），不记下来会以为别人改过。 */
+    class Meta(val repo: String, val branch: String, val base: String, val files: Map<String, String>, val git: Map<String, String> = emptyMap()) {
+        /** 上次拉取或提交时，这个文件在 GitHub 上的指纹。 */
+        fun known(path: String): String? = git[path] ?: files[path]
+    }
 
     fun saveMeta(ctx: Context, m: Meta) {
         val o = buildJsonObject {
             put("repo", m.repo); put("branch", m.branch); put("base", m.base); put("dir", dir(ctx, m.repo).name)
             put("files", buildJsonObject { for ((k, v) in m.files) put(k, v) })
+            if (m.git.isNotEmpty()) put("git", buildJsonObject { for ((k, v) in m.git) put(k, v) })
         }
         app.fds.SafeWrite.text(metaFile(ctx, m.repo), o.toString())
     }
 
     fun loadMeta(ctx: Context, repo: String): Meta? = try {
         val o = Json.parseToJsonElement(metaFile(ctx, repo).readText()).jsonObject
-        val files = (o["files"] as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.contentOrNull ?: "" } ?: emptyMap()
+        fun map(k: String) = (o[k] as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.contentOrNull ?: "" } ?: emptyMap()
+        val files = map("files")
         // 旧记录，而那个文件夹后来被同名仓库换掉了：副本已经不在，当成没拉过。否则会把整个仓库看成被删光，一推送就真删了
         if (str(o, "dir").isEmpty() && dir(ctx, repo).name != repo.substringAfter('/')) null
-        else Meta(str(o, "repo"), str(o, "branch"), str(o, "base"), files)
+        else Meta(str(o, "repo"), str(o, "branch"), str(o, "base"), files, map("git"))
     } catch (e: Exception) { null }
 
     /** 和 git 一样的文件指纹，用来判断哪些文件改过。 */
@@ -299,28 +305,40 @@ internal object GitHub {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    class Changes(val changed: List<String>, val added: List<String>, val deleted: List<String>) {
+    /** 大文件一段一段算，不整个读进内存。 */
+    fun blobSha(f: File): String {
+        val md = MessageDigest.getInstance("SHA-1"); md.update(("blob " + f.length() + "\u0000").toByteArray())
+        f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** big：确实改了、但太大提交不了的。不会被推送，重拉时照样要拦住。 */
+    class Changes(val changed: List<String>, val added: List<String>, val deleted: List<String>, val big: List<String> = emptyList()) {
         val all get() = changed + added + deleted
+        /** 重拉会丢掉的，包括提交不了的大文件。 */
+        val local get() = all + big
         /** 只留路径以 only 里某一项开头的。空 = 全部。写文件夹时按整段比，src/a 不会带上 src/ab.kt。 */
         fun only(l: List<String>): Changes { if (l.isEmpty()) return this; val want = l.map { it.trim().trim('/') }.filter { it.isNotEmpty() }
             fun f(x: List<String>) = x.filter { p -> want.any { p == it || p.startsWith("$it/") } }
-            return Changes(f(changed), f(added), f(deleted)) }
+            return Changes(f(changed), f(added), f(deleted), f(big)) }
     }
 
-    fun localChanges(ctx: Context, m: Meta): Changes {
-        val root = dir(ctx, m.repo)
-        val now = HashMap<String, String>()
+    fun localChanges(ctx: Context, m: Meta): Changes = changes(dir(ctx, m.repo), m.files)
+
+    /** 改了什么，和能不能提交是两回事：太大的单独列出来，不能当成没改。 */
+    internal fun changes(root: File, files: Map<String, String>): Changes {
+        val now = HashMap<String, String>(); val big = ArrayList<String>()
         if (root.isDirectory) for (f in root.walkTopDown()) {
             if (!f.isFile) continue
             val rel = f.relativeTo(root).path.replace('\\', '/')
             // 新加的大文件不提交；原来就有的改大了照样算改动。漏掉它会被当成「已删除」，一推送就从 GitHub 上删掉了
-            if (f.length() > MAX_FILE && rel !in m.files) continue
-            now[rel] = if (f.length() > MAX_PUSH) m.files.getValue(rel) else blobSha(f.readBytes())
+            if (f.length() > MAX_FILE && rel !in files) { big.add(rel); continue }
+            now[rel] = blobSha(f); if (f.length() > MAX_PUSH && now[rel] != files[rel]) { big.add(rel); now[rel] = files.getValue(rel) }
         }
-        val changed = now.filter { (k, v) -> m.files[k] != null && m.files[k] != v }.keys.sorted()
-        val added = now.keys.filter { it !in m.files }.sorted()
-        val deleted = m.files.keys.filter { it !in now }.sorted()
-        return Changes(changed, added, deleted)
+        val changed = now.filter { (k, v) -> files[k] != null && files[k] != v }.keys.sorted()
+        val added = now.keys.filter { it !in files }.sorted()
+        val deleted = files.keys.filter { it !in now }.sorted()
+        return Changes(changed, added, deleted, big.sorted())
     }
 
     /** 将要提交的内容的指纹：文件名和每个文件的内容。读不出来时返回空。 */
@@ -338,6 +356,18 @@ internal object GitHub {
 
     fun defaultBranch(token: String, repo: String): String =
         str(obj(json(call(token, "GET", "/repos/$repo"))), "default_branch").ifEmpty { "main" }
+
+    /** 某次提交里每个文件的指纹和类型。文件太多、GitHub 没给全时 full 为 false。 */
+    class Tree(val shas: Map<String, String>, val modes: Map<String, String>, val full: Boolean)
+    fun tree(token: String, repo: String, sha: String): Tree { val o = obj(json(call(token, "GET", "/repos/$repo/git/trees/$sha?recursive=1")))
+        return Tree((o["tree"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.filter { str(it, "type") == "blob" }.associate { str(it, "path") to str(it, "sha") }, modes(o), str(o, "truncated") != "true") }
+
+    /**
+     * 要提交的文件里，哪些在 GitHub 上已经不是上次拉取时的样子了。逐个文件比，不看整个仓库的提交号：
+     * 只推过 A 之后，没拉下来的 B 仍然算别人改过的。
+     */
+    internal fun clashes(m: Meta, ch: Changes, now: Map<String, String>): List<String> =
+        ch.changed.filter { now[it] != m.known(it) } + ch.added.filter { it in now } + ch.deleted.filter { it in now && now[it] != m.known(it) }
 
     /** only 一个文件都没对上时给 AI 的话；对上了返回 null。 */
     fun noMatch(names: List<String>, only: List<String>): String? {
@@ -365,6 +395,10 @@ internal object GitHub {
         check(into.isDirectory || into.mkdirs()) { "无法新建文件夹" }
         val files = HashMap<String, String>()
         if (addTo != null) files.putAll(addTo.files)
+        val there = try { tree(token, repo, sha).shas } catch (_: Exception) { emptyMap() }
+        val git = HashMap<String, String>(addTo?.git.orEmpty())
+        /** 已有副本里落后于 GitHub、自己又没改过的：补拉时换成新的。 */
+        fun behind(rel: String) = addTo != null && rel in files && there[rel].let { it != null && it != addTo.known(rel) } && File(into, rel).let { it.isFile && blobSha(it) == files[rel] }
         var added = 0
         val skipped = ArrayList<String>()
         var total = 0L
@@ -375,7 +409,7 @@ internal object GitHub {
                     val rel = e.name.substringAfter('/')
                     if (rel.isEmpty() || rel.contains("..")) continue
                     if (only.isNotEmpty() && only.none { rel.startsWith(it.trim().trimStart('/')) }) continue
-                    if (addTo != null && (rel in files || File(into, rel).exists())) continue
+                    if (addTo != null && (rel in files || File(into, rel).exists()) && !behind(rel)) continue
                     if (e.size > MAX_FILE || total + e.size > MAX_REPO) { skipped.add(rel); continue }
                     val out = File(into, rel)
                     if (!out.canonicalPath.startsWith(into.canonicalPath + File.separator)) continue
@@ -383,11 +417,14 @@ internal object GitHub {
                     val bytes = z.getInputStream(e).use { it.readBytes() }
                     out.writeBytes(bytes)
                     total += bytes.size
-                    files[rel] = blobSha(bytes)
+                    files[rel] = blobSha(bytes); there[rel].let { if (it != null && it != files[rel]) git[rel] = it else git.remove(rel) }
                     added++
                 }
             }
             if (into != root) {
+                // 最后一道：不管谁来调用，换掉之前都要看一眼有没有没提交的
+                if (root.exists() && !overwrite) loadMeta(ctx, repo)?.let { old -> val left = localChanges(ctx, old).local
+                    if (left.isNotEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "工作区中的 $repo 有尚未提交的改动（" + left.take(8).joinToString("、") + "），未重新拉取，旧副本保持不变") }
                 if (root.exists() && !root.deleteRecursively()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "旧副本未能清除，未完成拉取，请重试")
                 if (!into.renameTo(root)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "新副本未能就位，请重试")
             }
@@ -395,7 +432,7 @@ internal object GitHub {
         } finally {
             tmp.delete()
         }
-        saveMeta(ctx, Meta(repo, branch, sha, files))
+        saveMeta(ctx, Meta(repo, branch, sha, files, git))
         val top = (root.listFiles() ?: emptyArray()).sortedBy { it.name }.take(40).map { it.name + if (it.isDirectory) "/" else "" }
         return buildJsonObject {
             put("ok", true)
@@ -413,21 +450,18 @@ internal object GitHub {
     fun push(ctx: Context, token: String, repo: String, message: String, only: List<String> = emptyList()): JsonObject {
         val m = loadMeta(ctx, repo) ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "工作区里没有 $repo 的副本，先 gh.pull")
         val every = localChanges(ctx, m); val ch = every.only(only); val left = every.all - ch.all.toSet()
-        if (every.all.isEmpty()) return buildJsonObject { put("ok", true); put("note", "未改动，不用提交") }
+        if (every.all.isEmpty()) { if (every.big.isNotEmpty()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "未提交：改动的文件过大，无法推送到 GitHub：" + every.big.take(8).joinToString("、"))
+            return buildJsonObject { put("ok", true); put("note", "未改动，不用提交") } }
         if (ch.all.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "only 未匹配到任何改动，未提交。当前改动：" + every.all.take(20).joinToString("、") + "。only 写从仓库最上层开始的文件或文件夹")
-        var behind = emptyList<String>()
         val head = headSha(token, repo, m.branch)
-        if (head != m.base) {
-            val cmp = obj(json(call(token, "GET", "/repos/$repo/compare/${m.base}...$head")))
-            val remote = (cmp["files"] as? JsonArray)?.mapNotNull { str(it as? JsonObject, "filename").ifEmpty { null } }?.toSet() ?: emptySet()
-            // 这次不提交的也要看：提交后就以 GitHub 上最新的为准，不现在说，以后会悄悄盖掉别人的
-            val clash = every.all.filter { it in remote }; behind = remote.filter { it !in every.all }.sorted()
-            if (clash.isNotEmpty()) throw ToolException(ErrorCodes.EXECUTION_FAILED,
-                "GitHub 上这些文件在你拉取之后也被他人改过，直接提交会覆盖：" + clash.take(10).joinToString("、") + "。请告诉用户，由用户决定")
-        }
         val baseTree = str(obj(json(call(token, "GET", "/repos/$repo/git/commits/$head")))["tree"] as? JsonObject, "sha")
-        val root = dir(ctx, repo)
-        val mode = if (ch.changed.isEmpty()) emptyMap() else modes(obj(json(call(token, "GET", "/repos/$repo/git/trees/$baseTree?recursive=1"))))
+        val now = tree(token, repo, baseTree)
+        if (!now.full && head != m.base) throw ToolException(ErrorCodes.EXECUTION_FAILED, "仓库文件过多，无法逐个核对他人的改动，未提交。请先另存自己的改动，重新拉取后再提交")
+        val clash = if (now.full) clashes(m, ch, now.shas) else emptyList()
+        if (clash.isNotEmpty()) throw ToolException(ErrorCodes.EXECUTION_FAILED,
+            "GitHub 上这些文件在你拉取之后也被他人改过，直接提交会覆盖：" + clash.take(10).joinToString("、") + "。未提交。请告诉用户，由用户决定。需要合并时，先把自己的版本另存到仓库以外，再重新拉取")
+        val behind = if (now.full) m.files.keys.filter { it !in ch.all && now.shas[it] != m.known(it) }.sorted() else emptyList()
+        val root = dir(ctx, repo); val mode = now.modes
         val newShas = HashMap<String, String>()
         val entries = buildJsonArray {
             for (p in ch.changed + ch.added) {
@@ -438,7 +472,7 @@ internal object GitHub {
                 newShas[p] = blobSha(bytes)
                 add(buildJsonObject { put("path", p); put("mode", mode[p]?.ifEmpty { null } ?: "100644"); put("type", "blob"); put("sha", str(blob, "sha")) })
             }
-            for (p in ch.deleted) add(buildJsonObject { put("path", p); put("mode", "100644"); put("type", "blob"); put("sha", JsonNull) })
+            for (p in ch.deleted) if (!now.full || p in now.shas) add(buildJsonObject { put("path", p); put("mode", "100644"); put("type", "blob"); put("sha", JsonNull) })
         }
         val tree = str(obj(json(call(token, "POST", "/repos/$repo/git/trees", buildJsonObject {
             put("base_tree", baseTree); put("tree", entries)
@@ -451,14 +485,15 @@ internal object GitHub {
         val files = HashMap(m.files)
         files.putAll(newShas)
         for (p in ch.deleted) files.remove(p)
-        saveMeta(ctx, Meta(repo, m.branch, newSha, files))
+        saveMeta(ctx, Meta(repo, m.branch, newSha, files, m.git - ch.all.toSet()))
         return buildJsonObject {
             put("ok", true)
             put("commit", newSha.take(7))
             put("changed", ch.changed.size); put("added", ch.added.size); put("deleted", ch.deleted.size)
             put("files", buildJsonArray { for (p in ch.all.take(30)) add(p) })
             if (left.isNotEmpty()) { put("not_pushed", buildJsonArray { for (p in left.take(30)) add(p) }); put("not_pushed_count", left.size) }
-            if (behind.isNotEmpty()) put("behind", "GitHub 上还有 ${behind.size} 个文件比工作区中的新（" + behind.take(6).joinToString("、") + "）。要改它们，先全部提交完，再 gh.pull 一次")
+            if (every.big.isNotEmpty()) put("too_big", buildJsonArray { for (p in every.big.take(20)) add(p) })
+            if (behind.isNotEmpty()) put("behind", "GitHub 上还有 ${behind.size} 个文件比工作区中的新（" + behind.take(6).joinToString("、") + "）。要改它们，先用 gh.pull 的 only 补拉这些文件")
             put("next", "用 gh.runs（wait_seconds 设 240 左右）等 CI 跑完")
         }
     }
@@ -535,10 +570,10 @@ class GhPullTool(private val context: Context) : Tool {
                 val head = GitHub.headSha(t, repo, old.branch)
                 if (head == old.base) return GitHub.pull(context, t, repo, old.branch, only, addTo = old)
                 // GitHub 上有新提交：没改动就把原来的文件加上新要的一起重新拉，保证都是最新版
-                if (ch.all.isEmpty()) return GitHub.pull(context, t, repo, old.branch, (old.files.keys + only).distinct())
+                if (ch.local.isEmpty()) return GitHub.pull(context, t, repo, old.branch, (old.files.keys + only).distinct())
             }
-            if (ch.all.isNotEmpty()) throw ToolException(ErrorCodes.EXECUTION_FAILED,
-                "工作区中的 $repo 有尚未提交的改动（" + ch.all.take(8).joinToString("、") + "）。先 gh.push，或确定不要了再用 overwrite=true")
+            if (ch.local.isNotEmpty()) throw ToolException(ErrorCodes.EXECUTION_FAILED,
+                "工作区中的 $repo 有尚未提交的改动（" + ch.local.take(8).joinToString("、") + "）。先 gh.push，或确定不要了再用 overwrite=true")
         }
         val branch = wantBranch ?: old?.branch?.ifEmpty { null } ?: GitHub.defaultBranch(t, repo)
         return GitHub.pull(context, t, repo, branch, only, overwrite = overwrite)
@@ -558,6 +593,7 @@ class GhDiffTool(private val context: Context) : Tool {
             put("changed", buildJsonArray { for (p in ch.changed) add(p) })
             put("added", buildJsonArray { for (p in ch.added) add(p) })
             put("deleted", buildJsonArray { for (p in ch.deleted) add(p) })
+            if (ch.big.isNotEmpty()) { put("too_big", buildJsonArray { for (p in ch.big) add(p) }); put("note", "too_big 中的文件有改动，但过大，无法推送") }
         }
     }
 }

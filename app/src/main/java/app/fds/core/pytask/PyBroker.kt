@@ -68,6 +68,8 @@ internal class PyBroker(private val store: PyTaskStore, private val task: PyTask
             for ((n, k) in kept) { val f = part(n); val size = k.getLong("bytes"); val d = MessageDigest.getInstance("SHA-256")
                 if (!f.isFile || f.length() < size || !digest(f, size, d).contentEquals(k.getString("sha256"))) throw No("checkpoint_invalid", "已写出的「$n」与检查点不一致，请重新运行") }
         } else { checkpoint = null; kept = emptyMap(); dir.deleteRecursively() }
+        // 上次已写出的都算在内，这次还没打开的也一样：它们最后同样会放进工作区
+        written = kept.values.sumOf { it.getLong("bytes") }
         dir.mkdirs()
     }
     private fun part(name: String) = File(File(home, "out"), task.outputs.indexOf(name).toString() + ".part")
@@ -118,7 +120,7 @@ internal class PyBroker(private val store: PyTaskStore, private val task: PyTask
         if (name in outs) throw No("conflict", "输出「$name」已打开过")
         val f = part(name); val k = kept[name]; val d = MessageDigest.getInstance("SHA-256"); val size = k?.getLong("bytes") ?: 0
         if (k == null) f.delete() else { java.io.RandomAccessFile(f, "rw").use { it.setLength(size) }; digest(f, size, d) }
-        return Out(name, f, d, size).also { outs[name] = it; written += size }
+        return Out(name, f, d, size).also { outs[name] = it }
     }
     override fun write(name: String, at: Long, data: ByteArray) = guard {
         val o = outs[name] ?: throw No("invalid", "输出未打开"); if (at != o.size) throw No("invalid", "输出只能顺序写入")

@@ -10,20 +10,23 @@ object PersonaGuard {
         Regex("(?i)as an ai( language model)?[,，]?\\s*")
     )
     private val HEARTS = Regex("[♡♥❤]")
-    private val OLD_NAMES = listOf("Lumi（露米）", "Lumi(露米)", "Lumi", "露米")
+    /** 英文名要整个词才算，LumiCache 这样的不是在叫它。 */
+    private val OLD_NAMES = listOf("Lumi（露米）", "Lumi\\(露米\\)", "(?<![A-Za-z0-9_])Lumi(?![A-Za-z0-9_])", "露米").map { Regex(it) }
 
-    /** 修正一条回复。保持开头的表情标签 [开心] 不动。 */
+    /** 必须原样保留的：代码块、行内代码、网址、路径、文件名、引用的原话。 */
+    private val KEEP = Regex("```[\\s\\S]*?(?:```|$)|`[^`\\n]+`|https?://[^\\s，。；、）」』]+|[\\w.\\-\\u4e00-\\u9fa5]*[/\\\\][\\w./\\\\\\-\\u4e00-\\u9fa5]+|[\\w\\-]+\\.[A-Za-z][A-Za-z0-9]{0,7}\\b|“[^”\\n]*”|「[^」\\n]*」|\"[^\"\\n]*\"|(?m:^>.*$)")
+
+    /** 修正一条回复，只动叙述的话。保持开头的表情标签 [开心] 不动。 */
     fun fix(text: String, name: String = PersonaStore.shown): String {
         if (text.isEmpty()) return text
-        var t = text
-        for (r in AI_BOILERPLATE) t = r.replace(t, "")
-        if (name.isNotBlank() && name != PersonaStore.DEFAULT_NAME) {
-            for (o in OLD_NAMES) t = t.replace(o, name)
-        }
+        val out = StringBuilder(); var at = 0; var heart = false
         // 每条回复最多一个 ♡：保留第一个，其余去掉
-        var seen = false
-        t = HEARTS.replace(t) { if (!seen) { seen = true; it.value } else "" }
-        return t
+        fun words(s: String) { var t = s
+            for (r in AI_BOILERPLATE) t = r.replace(t, "")
+            if (name.isNotBlank() && name != PersonaStore.DEFAULT_NAME) for (o in OLD_NAMES) t = o.replace(t, Regex.escapeReplacement(name))
+            out.append(HEARTS.replace(t) { if (!heart) { heart = true; it.value } else "" }) }
+        for (m in KEEP.findAll(text)) { words(text.substring(at, m.range.first)); out.append(m.value); at = m.range.last + 1 }
+        words(text.substring(at)); return out.toString()
     }
 
     /** 钉在整份提示词最后（最靠近用户的话，模型最不容易忘）。 */

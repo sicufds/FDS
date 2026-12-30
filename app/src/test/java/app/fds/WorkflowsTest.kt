@@ -7,6 +7,11 @@ class WorkflowsTest {
     @Test fun splitStripsNumbers() {
         assertEquals(listOf("查天气", "查日程", "发通知"), Workflows.splitSteps("1. 查天气\n2、查日程\n- 发通知"))
     }
+    /** 每行一步：分号不拆，多出来的也不悄悄丢掉（由保存的地方提示）。 */
+    @Test fun oneLineIsOneStep() {
+        assertEquals(listOf("打开甲；看一眼; 关掉"), Workflows.splitSteps("打开甲；看一眼; 关掉"))
+        assertEquals(31, Workflows.splitSteps((1..31).joinToString("\n") { "第 $it 步" }).size)
+    }
     @Test fun roundTrip() {
         val l = listOf(Workflow("a", listOf("x", "y"), 7, 30, 3))
         assertEquals(l, Workflows.parse(Workflows.toJson(l)))
@@ -25,7 +30,14 @@ class WorkflowRunsTest {
         assertEquals("done", r2.steps[1].status)
         assertEquals("ok", r2.steps[1].note)
         assertEquals(r, WorkflowRuns.withStep(r, 9, "done", ""))
-        assertEquals("done", WorkflowRuns.withStep(r, 1, "weird", "").steps[0].status)
+        // 认不出的结果不算做完，保留原来的
+        for (x in listOf("weird", "fail", "unknown", "")) assertEquals("failed", WorkflowRuns.withStep(WorkflowRuns.withStep(r, 1, "failed", ""), 1, x, "").steps[0].status)
+    }
+
+    /** 乙被拒绝时不能动甲的记录；定时任务和前台任务互不覆盖。 */
+    @Test fun oneRunIsNotOverwrittenByAnother() {
+        assertEquals(false, WorkflowRuns.mayReplace(true, "run:3", "sched")); assertEquals(false, WorkflowRuns.mayReplace(true, "sched", "run:4")); assertEquals(false, WorkflowRuns.mayReplace(true, "run:3", "ext"))
+        assertEquals(true, WorkflowRuns.mayReplace(true, "run:3", "run:4")); assertEquals(true, WorkflowRuns.mayReplace(true, "ext", "run:4")); assertEquals(true, WorkflowRuns.mayReplace(false, "sched", "run:4"))
     }
 
     @Test fun unreportedStepsAreNeverCalledDone() {

@@ -187,7 +187,7 @@ object ClaimCheck {
 
     /** 返回不存在的文件（工作区或手机存储）。 */
     fun missing(c: Context, answer: String): List<String> = claimed(answer).filter { (p, ws) ->
-        val f = if (ws) java.io.File(c.filesDir, "code_ws/" + p) else java.io.File(android.os.Environment.getExternalStorageDirectory(), p)
+        val f = if (ws) java.io.File(try { app.fds.tools.device.CodeWorkspace.root(c) } catch (e: Throwable) { java.io.File(c.filesDir, "code_ws") }, p) else java.io.File(android.os.Environment.getExternalStorageDirectory(), p)
         try { !f.exists() } catch (e: Throwable) { false }
     }.map { it.first }
 

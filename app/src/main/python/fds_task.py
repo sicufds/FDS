@@ -9,6 +9,7 @@ import time
 import types
 
 CHUNK = 1 << 20
+LOG = 8000  # 每包日志的字数。表情等占两个单位，最多 16000 个，不超过宿主一次收下的 20000 个
 LIMIT = 64 * 1024
 
 
@@ -18,7 +19,7 @@ def live(ws, main, host, start):
     from pyodide.ffi import run_sync, to_js
 
     info = json.loads(start)
-    state = {"cancel": False, "result": False, "asked": 0.0}
+    state = {"cancel": False, "result": False, "asked": 0.0, "told": 0.0, "wait": None}
 
     class FdsError(Exception):
         """宿主拒绝了这一步。code 是固定的错误代号。"""
@@ -51,11 +52,13 @@ def live(ws, main, host, start):
         def write(self, text):
             if not isinstance(text, str):
                 raise TypeError("print 只能写文字")
-            for at in range(0, len(text), 16000):
-                piece = text[at:at + 16000]
+            at = 0
+            while at < len(text):
+                piece = text[at:at + LOG - self.size]
                 self.parts.append(piece)
                 self.size += len(piece)
-                if self.size >= 16000:
+                at += len(piece)
+                if self.size >= LOG:
                     self.flush()
             if self.size and time.monotonic() - self.last > 0.5:
                 self.flush()
@@ -181,9 +184,16 @@ def live(ws, main, host, start):
         return f
 
     def progress(done, total=None, stage=""):
-        """报告进度。调用得再频繁，也最多每 0.3 秒交给宿主一次；完成的那一次一定会交。"""
-        if time.monotonic() - state["asked"] >= 0.3 or (total is not None and done >= total):
-            ask("progress", done=done, total=total, stage=str(stage)[:80])
+        """报告进度。调用得再频繁，也最多每 0.3 秒交给宿主一次；最后一次一定会交。"""
+        state["wait"] = dict(done=done, total=total, stage=str(stage)[:80])
+        if time.monotonic() - state["told"] >= 0.3 or (total is not None and done >= total):
+            tell()
+
+    def tell():
+        last, state["wait"] = state["wait"], None
+        if last:
+            state["told"] = time.monotonic()
+            ask("progress", **last)
 
     def cancelled():
         """用户是否要求停止。为真时应尽快收尾；几秒后仍未结束会被直接中止。"""
@@ -227,5 +237,6 @@ def live(ws, main, host, start):
         for f in outputs.values():
             if not f.closed:
                 f.close()
+        tell()
 
     return fds_sandbox.run(ws, main, isolated=True, out=log, finish=finish)

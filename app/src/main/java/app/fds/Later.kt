@@ -67,7 +67,7 @@ object Later {
 
     fun goal(item: Item, now: Long): String =
         TAG + "你之前约好现在（" + TimeSense.now(now) + "）回来接着做：" + item.note +
-            (if (item.goal.isNotBlank()) "\n原来的任务：" + item.goal.take(600) else "") +
+            (if (item.goal.isNotBlank()) "\n原来的任务：" + Checkpoint.whole(item.goal) else "") +
             "\n先看看现在的情况（比如 screen.read、读文件），再接着把事做完；做完简单告诉用户结果。"
 
     fun encode(items: List<Item>): String = buildJsonArray {
@@ -103,11 +103,16 @@ object Later {
         (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.at, pending(c, item.id)); true
     } catch (e: Exception) { false }
 
+    /** 改期后重新定闹钟。系统没收下就告诉用户：到点不会自己回来，打开 FDS 时会再定一次。 */
+    private fun alarm(c: Context, item: Item) { if (arm(c, item)) return
+        try { (c.applicationContext as? FdsApp)?.log?.add("【延时继续】系统未能登记闹钟，打开 FDS 后将重试：" + item.note) } catch (_: Exception) { }
+        notify(c, item, "延时任务未能重新安排，打开 FDS 后将重试") }
+
     /** 开机、更新、FDS 重新打开后重新定好闹钟：被强行停止时，系统会把闹钟一起删掉。已经过点的一分钟后补上。 */
     fun rearm(c: Context) {
         val soon = System.currentTimeMillis() + 60_000L
         // 补上的也不在夜里回来
-        for (i in list(c)) { val n = if (i.at >= soon) i else i.copy(at = awake(soon)); if (n != i) put(c, i.id, n); arm(c, n) }
+        for (i in list(c)) { val n = if (i.at >= soon) i else i.copy(at = awake(soon)); if (n != i) put(c, i.id, n); alarm(c, n) }
     }
 
     @Synchronized
@@ -115,7 +120,7 @@ object Later {
         val items = list(c)
         refuse(items.size, usedToday(c), minutes)?.let { throw ToolException(ErrorCodes.INVALID_ARGUMENTS, it) }
         val id = ((items.maxOfOrNull { it.id } ?: 0) + 1) % 10_000
-        val item = Item(id, awake(System.currentTimeMillis() + minutes * 60_000L), note.take(300), goal.take(1500), far = far, role = role)
+        val item = Item(id, awake(System.currentTimeMillis() + minutes * 60_000L), note.take(300), Checkpoint.whole(goal), far = far, role = role)
         // 闹钟没登记上就不算约好：以前照样回「已安排」，到点却没人叫
         if (!arm(c, item)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "系统未能登记闹钟，本次未约定。请稍后重试，或告诉用户到时再来叫你")
         saveList(c, items + item)
@@ -137,7 +142,7 @@ object Later {
         val item = list(c).firstOrNull { it.id == id } ?: return false
         // 系统可能推迟闹钟，重试也可能拖到夜里：真要开始前再看一次
         val now = System.currentTimeMillis()
-        if (awake(now) != now) { val n = item.copy(at = awake(now)); put(c, id, n); arm(c, n); return false }
+        if (awake(now) != now) { val n = item.copy(at = awake(now)); put(c, id, n); alarm(c, n); return false }
         var why = "AI 持续忙碌"
         // 谁约的还由谁接着做：工作区和权限都是它的。它不在了就停下告诉用户，不换别人
         val prefs = prefs(c); val back = Characters.activeId(prefs)
@@ -163,7 +168,7 @@ object Later {
             try { app.log.add("【延时继续】未能恢复执行，已放弃（" + why.take(60) + "）：" + item.note) } catch (e: Exception) { }
         } else {
             val next = item.copy(at = awake(System.currentTimeMillis() + 3 * 60_000L), tries = item.tries + 1)
-            put(c, id, next); arm(c, next)
+            put(c, id, next); alarm(c, next)
         }
         return false
     }

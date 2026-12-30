@@ -20,6 +20,9 @@ object PairingHost {
     @Volatile var state = "未开启"
         private set(v) { field = v; app.fds.relay.RelayService.refresh() }
 
+    /** 给人看的状态。连上中转站不等于能做事：执行服务没起来时，对方发来的操作做不了。 */
+    val shown: String get() = if (state == "已连接" && PairedTools.host == null) "已连接，执行服务未就绪" else state
+
     /** 外部 AI 能不能连进来。 */
     fun on(c: Context) = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getBoolean(KEY, false)
     /** 其他手机能不能控制这台。两样共用一条到中转站的连接，各开各的。 */
@@ -32,7 +35,7 @@ object PairingHost {
         if (wanted(c)) {
             if ((transport != null || launch != null) && mode != (on(c) to devices(c))) stop()
             start(c); LinkKeeper.guard(c)
-            try { app.fds.relay.RelayService.start(c) } catch (_: Exception) { }
+            try { app.fds.relay.RelayService.start(c) } catch (e: Exception) { if (PairedTools.host == null) try { (c.applicationContext as app.fds.FdsApp).log.add("【AI 连接】执行服务未能启动，稍后重试：" + (e.message ?: e.javaClass.simpleName).take(80)) } catch (_: Exception) { } }
         } else {
             stop()
             LinkKeeper.disarm(c)

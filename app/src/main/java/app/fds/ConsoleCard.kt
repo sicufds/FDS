@@ -144,7 +144,7 @@ fun TaskConsoleCard(runner: AgentRunner, toolNames: Map<String, String>) {
                     Text(status + (if (s.by.isNotEmpty()) " · " + s.by else ""), color = MaterialTheme.colorScheme.primary)
                 }
             }
-            Text("目标：" + s.goal, style = MaterialTheme.typography.bodyMedium)
+            Text("目标：" + s.goal.take(300) + if (s.goal.length > 300) "…" else "", style = MaterialTheme.typography.bodyMedium)
             if (s.problem.isNotEmpty()) { Text("⚠ " + s.problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error); ProblemFix(s.problem) }
             if (runner.running) { val w = waitLine(s, System.currentTimeMillis()); if (w.isNotEmpty()) Text(w, style = MaterialTheme.typography.bodyMedium) }
             if (s.stage.isNotEmpty()) Text("阶段：" + s.stage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -191,7 +191,7 @@ fun TaskConsoleCard(runner: AgentRunner, toolNames: Map<String, String>) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("已完成的步骤将保留，不会重复执行。当前步骤完成后，AI 将按新目标调整后续步骤。", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(value = draft, onValueChange = { draft = it.take(300) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = draft, onValueChange = { draft = it.take(Checkpoint.GOAL) }, maxLines = 8, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {

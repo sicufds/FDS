@@ -30,7 +30,7 @@ fun relaySummary(c: Context): String {
     // 1.9.267：只剩配对登录，状态看配对连接
     if (!app.fds.relay.pair.PairingHost.on(c)) return "未启用"
     val n = try { app.fds.relay.ExternalPairing.current.connections().size } catch (e: Exception) { 0 }
-    val s = app.fds.relay.pair.PairingHost.state
+    val s = app.fds.relay.pair.PairingHost.shown
     return when {
         s.startsWith("已连接") -> if (n > 0) "已连接 · 已配对 $n 个 AI" else "已连接 · 未配对 AI"
         s.startsWith("正在") -> "正在连接"
@@ -58,9 +58,9 @@ fun RelayCard() {
     app.fds.ProtectSelf()
     val c = LocalContext.current
     var on by remember { mutableStateOf(PairingHost.on(c)) }
-    var state by remember { mutableStateOf(PairingHost.state) }
+    var state by remember { mutableStateOf(PairingHost.shown) }
     var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(on) { while (true) { state = PairingHost.state; delay(1000) } }
+    LaunchedEffect(on) { while (true) { state = PairingHost.shown; delay(1000) } }
 
     app.fds.FdsCard {
         Text("外部 AI 连接", style = MaterialTheme.typography.titleMedium)

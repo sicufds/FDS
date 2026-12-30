@@ -45,7 +45,7 @@ internal object PyTaskTools {
 
     fun brief(t: PyTask) = buildJsonObject {
         put("task_id", t.id); put("title", t.title); put("state", t.state.code); put("state_text", t.state.label); put("attempt", t.attempt); put("created_at", t.createdAt)
-        if (t.state == PyState.QUEUED) put("ahead", PyTasks.active.count { it.createdAt < t.createdAt })
+        if (t.state == PyState.QUEUED) put("ahead", PyTasks.ahead(t))
         put("elapsed_ms", t.ranMs(System.currentTimeMillis()))
         if (t.done > 0 || t.total != null) put("progress", buildJsonObject { put("done", t.done); t.total?.let { put("total", it) }; if (t.stage.isNotEmpty()) put("stage", t.stage) })
         t.fault?.let { f -> put("error", buildJsonObject { put("code", f.code); put("message", f.message); if (f.where.isNotEmpty()) put("where", f.where); if (f.line.isNotEmpty()) put("source_line", f.line); put("retryable", f.code in setOf("interrupted", "timeout", "sandbox_died", "no_space")) }) }

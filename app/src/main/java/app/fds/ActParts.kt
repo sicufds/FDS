@@ -65,7 +65,7 @@ internal fun ActInput(goal: String, ready: Boolean, onGoal: (String) -> Unit, at
             Spacer(Modifier.weight(1f))
             if (!ready) Text("先配置 AI", Modifier.clip(RoundedCornerShape(24.dp)).background(Color(s.tone.send)).clickable(role = Role.Button, onClick = onModel).heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 18.dp),
                 style = Type.bodyStrong, color = Color.White, maxLines = 1)
-            else { val on = goal.isNotBlank() || attach.files.isNotEmpty()
+            else { val on = attach.busy.isEmpty() && (goal.isNotBlank() || attach.files.isNotEmpty())
                 Box(Modifier.size(48.dp).clip(CircleShape).background(Color(if (on) s.tone.send else s.selected)).clickable(on, role = Role.Button, onClick = onRun), contentAlignment = Alignment.Center) {
                     GlyphIcon(Glyph.act, if (on) -1 else s.mutedOnSelected, 22, "开始任务") } }
         }

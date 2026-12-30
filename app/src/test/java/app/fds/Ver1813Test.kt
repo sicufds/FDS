@@ -17,7 +17,9 @@ class Ver1813Test {
         assertFalse(shown.contains("inbox.read"))
         assertEquals("", ChatView.attachNote(emptyList()))
         assertTrue(ChatView.userText("【AI 出门玩】现在是你自己的自由时间").startsWith("（移交的任务"))
-        assertTrue(ChatView.userText("啊".repeat(500)).length <= 401)
+        // 长消息完整保留，由对话页折叠显示；用户自己写的方头括号不当成移交任务
+        assertEquals(500, ChatView.userText("啊".repeat(500)).length)
+        assertEquals("【设计要求】\n第一条", ChatView.userText("【设计要求】\n第一条"))
         assertTrue(ChatView.isProactive("（九条霜月 主动来找你，发了一条消息）"))
         assertFalse(ChatView.isProactive("今天好累"))
     }

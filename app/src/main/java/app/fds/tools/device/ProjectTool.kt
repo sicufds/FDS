@@ -59,6 +59,9 @@ class ProjectTool(private val context: Context) : Tool {
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
 
+    /** 正文原样取：空格和换行也是内容。没传返回 null，和传了空的不是一回事。 */
+    private fun JsonObject.body() = (this["text"] as? JsonPrimitive)?.contentOrNull
+
     override fun describeAction(arguments: JsonObject) = "项目工作台：" + arguments.str("action")
 
     // 读文件可能要认很久的字，不占锁；其余的读出来到存回去之间，不能让用户在页面上的改动插进来
@@ -164,9 +167,11 @@ class ProjectTool(private val context: Context) : Tool {
             "save_file" -> {
                 val p = need(arguments.str("project"))
                 val name = arguments.str("name").replace(Regex("[^\\w.\\-\\u4e00-\\u9fa5]"), "_").trim('.').ifEmpty { throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "缺少文件名") }
-                val f = File(Projects.filesDir(context, p), name)
-                f.writeText(arguments.str("text"))
-                "已存到项目素材文件夹：" + f.absolutePath
+                val text = arguments.body() ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "缺少 text（正文），未保存。确实要存空文件时写 text=\"\"")
+                val dir = Projects.filesDir(context, p); val old = File(dir, name)
+                if (old.isFile && old.length() == text.toByteArray().size.toLong() && old.readText() == text) "内容与已有文件相同，未改动：" + old.absolutePath
+                else { val f = app.fds.plugin.Zips.free(dir, name); app.fds.SafeWrite.text(f, text)
+                    (if (f.name != name) "已有同名文件，未覆盖，本次另存为：" else "已存到项目素材文件夹：") + f.absolutePath }
             }
             "players" -> {
                 val p = need(arguments.str("project"))
@@ -189,7 +194,7 @@ class ProjectTool(private val context: Context) : Tool {
             "secrets" -> {
                 val p = need(arguments.str("project"))
                 if (arguments.containsKey("text")) {
-                    p.secrets = arguments.str("text").take(Projects.STATE_MAX); Projects.save(context, p); "秘密已更新（只给主持人看）。"
+                    p.secrets = arguments.body().orEmpty().take(Projects.STATE_MAX); Projects.save(context, p); "秘密已更新（只给主持人看）。"
                 } else p.secrets.ifBlank { "（没有秘密）" }
             }
             "brief" -> {
@@ -199,7 +204,7 @@ class ProjectTool(private val context: Context) : Tool {
             "spec" -> {
                 val p = need(arguments.str("project"))
                 if (arguments.containsKey("text")) {
-                    p.spec = arguments.str("text").take(Projects.SPEC_MAX); Projects.save(context, p); "设定已更新（" + p.spec.length + " 字）。"
+                    p.spec = arguments.body().orEmpty().take(Projects.SPEC_MAX); Projects.save(context, p); "设定已更新（" + p.spec.length + " 字）。"
                 } else {
                     val key = arguments.str("name")
                     if (key.isEmpty()) p.spec.ifEmpty { "（尚未设定）" }.take(12000)
@@ -209,7 +214,7 @@ class ProjectTool(private val context: Context) : Tool {
             "state" -> {
                 val p = need(arguments.str("project"))
                 if (arguments.containsKey("text")) {
-                    p.state = arguments.str("text").take(Projects.STATE_MAX); Projects.save(context, p); "状态已更新。"
+                    p.state = arguments.body().orEmpty().take(Projects.STATE_MAX); Projects.save(context, p); "状态已更新。"
                 } else p.state.ifEmpty { "（尚未状态）" }
             }
             "decide" -> {

@@ -26,10 +26,13 @@ object Checkpoint {
     const val KEY = "task_checkpoint"
     const val RESUME_TAG = "【断点恢复】"
     const val KEEP = 30
+    /** 任务原话最多存这么长。超过时写明截断了，不能让 AI 以为看到的就是全部。 */
+    const val GOAL = 4000
+    fun whole(goal: String): String { val g = goal.trim(); return if (g.length <= GOAL) g else g.take(GOAL) + "\n（原文共 ${g.length} 字，以上仅为前 $GOAL 字。涉及后面的内容时先问用户）" }
     private const val STALE_MS = 3L * 24 * 3600 * 1000
     private val RISKY = Regex("发送|发布|付款|支付|转账|下单|提交|删除|下载|保存|购买|上传|分享|移动|推送|短信|share|sms|delete|upload|push|ship", RegexOption.IGNORE_CASE)
 
-    fun begin(goal: String, now: Long, by: String = "") = Cp(goal.trim().take(800), now, emptyList(), 0, false, by)
+    fun begin(goal: String, now: Long, by: String = "") = Cp(whole(goal), now, emptyList(), 0, false, by)
 
     fun addStep(cp: Cp, line: String) = cp.copy(steps = (cp.steps + line.trim().take(100)).takeLast(KEEP), count = cp.count + 1, pending = "")
 
@@ -48,7 +51,7 @@ object Checkpoint {
     /** 换了一个 AI 接着做：记下现在是谁在做。 */
     fun withBy(cp: Cp, by: String) = cp.copy(by = by, why = "")
 
-    fun withGoal(cp: Cp, goal: String) = cp.copy(goal = goal.trim().take(800))
+    fun withGoal(cp: Cp, goal: String) = cp.copy(goal = whole(goal))
 
     fun withWhy(cp: Cp, why: String) = cp.copy(why = why.trim().take(120))
 

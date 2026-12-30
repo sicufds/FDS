@@ -25,7 +25,9 @@ internal data class PyTask(
     val wallMs: Long, val quota: Long, val root: String, val generation: Long, val createdAt: Long,
     val state: PyState = PyState.QUEUED, val attempt: Int = 0, val startedAt: Long = 0, val endedAt: Long = 0, val seenAt: Long = 0,
     val done: Double = 0.0, val total: Double? = null, val stage: String = "", val read: Long = 0, val written: Long = 0,
-    val files: List<PyOutput> = emptyList(), val fault: PyFault? = null, val checkpointAt: Long = 0
+    val files: List<PyOutput> = emptyList(), val fault: PyFault? = null, val checkpointAt: Long = 0,
+    /** 这一次开始排队的时刻。恢复的任务排在队尾，不能按最初提交的时间算。 */
+    val queuedAt: Long = createdAt
 ) {
     val resumable get() = checkpointAt > 0 && state in setOf(PyState.INTERRUPTED, PyState.TIMED_OUT, PyState.CANCELLED, PyState.FAILED)
     fun ranMs(now: Long) = if (startedAt == 0L) 0 else (if (endedAt > 0) endedAt else now) - startedAt
@@ -35,7 +37,7 @@ internal data class PyTask(
         .put("outputs", JSONArray(outputs)).put("wall", wallMs).put("quota", quota).put("root", root).put("generation", generation).put("created", createdAt)
         .put("state", state.name).put("attempt", attempt).put("started", startedAt).put("ended", endedAt).put("seen", seenAt).put("done", done).put("total", total ?: JSONObject.NULL).put("stage", stage).put("read", read).put("written", written)
         .put("files", JSONArray(files.map { JSONObject().put("name", it.name).put("path", it.path).put("bytes", it.bytes).put("sha256", it.sha256) }))
-        .put("fault", fault?.let { JSONObject().put("code", it.code).put("message", it.message).put("where", it.where).put("line", it.line) } ?: JSONObject.NULL).put("checkpoint", checkpointAt)
+        .put("fault", fault?.let { JSONObject().put("code", it.code).put("message", it.message).put("where", it.where).put("line", it.line) } ?: JSONObject.NULL).put("checkpoint", checkpointAt).put("queued", queuedAt)
 
     companion object {
         private fun <T> JSONArray.all(f: (JSONObject) -> T) = (0 until length()).map { f(getJSONObject(it)) }
@@ -44,7 +46,7 @@ internal data class PyTask(
             o.getJSONArray("outputs").let { a -> (0 until a.length()).map(a::getString) }, o.getLong("wall"), o.getLong("quota"), o.getString("root"), o.getLong("generation"), o.getLong("created"),
             PyState.valueOf(o.getString("state")), o.getInt("attempt"), o.getLong("started"), o.getLong("ended"), o.getLong("seen"), o.getDouble("done"), if (o.isNull("total")) null else o.getDouble("total"), o.optString("stage"), o.getLong("read"), o.getLong("written"),
             o.getJSONArray("files").all { PyOutput(it.getString("name"), it.getString("path"), it.getLong("bytes"), it.getString("sha256")) },
-            o.optJSONObject("fault")?.let { PyFault(it.getString("code"), it.getString("message"), it.optString("where"), it.optString("line")) }, o.optLong("checkpoint"))
+            o.optJSONObject("fault")?.let { PyFault(it.getString("code"), it.getString("message"), it.optString("where"), it.optString("line")) }, o.optLong("checkpoint"), o.optLong("queued", o.getLong("created")))
     }
 }
 
@@ -70,6 +72,8 @@ internal class PyTaskStore(val dir: File, private val clock: () -> Long = System
 
     @Synchronized fun get(id: String): PyTask? = tasks[id]
     @Synchronized fun all(): List<PyTask> = tasks.values.sortedByDescending { it.createdAt }
+    /** 排在它前面、还没结束的有几个。 */
+    @Synchronized fun ahead(t: PyTask): Int = tasks.values.count { !it.state.over && it.queuedAt < t.queuedAt }
     @Synchronized fun byRequest(owner: String, request: String): PyTask? = tasks.values.firstOrNull { it.owner == owner && it.requestId == request && request.isNotEmpty() }
     @Synchronized fun add(t: PyTask, code: String) { check(t.id !in tasks); home(t.id).mkdirs(); File(home(t.id), "main.py").writeText(code); save(t) }
     fun code(id: String): String = File(home(id), "main.py").readText()
@@ -83,7 +87,7 @@ internal class PyTaskStore(val dir: File, private val clock: () -> Long = System
     @Synchronized fun touch(id: String, attempt: Int, change: (PyTask) -> PyTask) { val t = tasks[id] ?: return; if (t.attempt == attempt && !t.state.over) tasks[id] = change(t) }
     /** 从已结束回到排队：只有恢复运行时用。 */
     @Synchronized fun again(id: String, generation: Long = 0): PyTask? { val t = tasks[id] ?: return null; if (!t.resumable) return null
-        return t.copy(state = PyState.QUEUED, generation = generation, startedAt = 0, endedAt = 0, fault = null, files = emptyList()).also(::save) }
+        return t.copy(state = PyState.QUEUED, queuedAt = maxOf(clock(), (tasks.values.maxOfOrNull { it.queuedAt } ?: 0) + 1), generation = generation, startedAt = 0, endedAt = 0, fault = null, files = emptyList()).also(::save) }
 
     /** 清掉一个已结束的任务，返回腾出多少字节。已提交到工作区的结果文件不动。 */
     @Synchronized fun remove(id: String): Long { val t = tasks[id] ?: return 0; check(t.state.over); val h = home(id); val n = h.walkTopDown().filter { it.isFile }.sumOf { it.length() }; h.deleteRecursively(); tasks.remove(id); return n }
@@ -100,6 +104,9 @@ internal class PyLog(private val file: File, private val cap: Int = 1 shl 20) {
     class Page(val from: Long, val text: String, val next: Long, val eof: Boolean, val lost: Boolean)
     private val base = File(file.path + ".base")
     private fun start(): Long = try { base.readText().toLong() } catch (_: Exception) { 0 }
+    /** 还留着的最早位置。 */
+    fun first(): Long = synchronized(LOCK) { start() }
+    fun copyTo(o: java.io.OutputStream) = synchronized(LOCK) { if (file.isFile) file.inputStream().use { it.copyTo(o) } }
     fun end(): Long = synchronized(LOCK) { start() + file.length() }
 
     fun add(text: String) = synchronized(LOCK) {

@@ -37,13 +37,46 @@ import java.io.File
 /** 这句话要带上的文件。选好的先放进收集箱，AI 从那里读。对话页和行动页共用。 */
 internal class Attachments {
     var files by mutableStateOf(listOf<File>())
-    fun add(more: List<File>) { files = (files + more).distinctBy { it.path }.take(10) }
+    /** 没加上的要写明是哪几个，不悄悄丢掉。 */
+    var note by mutableStateOf("")
+    /** 正在复制时显示的进度；空 = 没有在复制。 */
+    var busy by mutableStateOf(""); private set
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var stopped = false; @Volatile private var open: java.io.InputStream? = null
+
+    private fun names(l: List<String>) = l.take(3).joinToString("、") { "「$it」" } + if (l.size > 3) " 等 ${l.size} 个文件" else ""
+    fun add(more: List<File>, failed: List<String> = emptyList()) { val (now, over) = fit(files, more); files = now
+        note = listOfNotNull(if (failed.isEmpty()) null else names(failed) + "过大或无法读取，未添加", if (over.isEmpty()) null else "每次最多附加 $MAX 个文件，" + names(over.map { it.name.substringAfter('_') }) + "未添加").joinToString("；") }
+
+    /** 在后台逐个复制，云盘文件可能很慢；随时能取消，已经复制好的保留。 */
+    fun bring(c: Context, uris: List<Uri>, name: (Int) -> String) { if (busy.isNotEmpty() || uris.isEmpty()) return
+        val app = c.applicationContext; stopped = false; note = ""; busy = "正在添加第 1 个，共 ${uris.size} 个"
+        Thread({ val got = ArrayList<File>(); val bad = ArrayList<String>(); var skipped = 0
+            for ((i, u) in uris.withIndex()) { if (stopped) { skipped = uris.size - i; break }
+                val title = nameOf(app, u) ?: name(i)
+                fun say(b: Long) = ui.post { busy = "正在添加第 ${i + 1} 个，共 ${uris.size} 个" + if (b >= 1 shl 20) "（已复制 ${b shr 20} MB）" else "" }
+                say(0)
+                val f = try { app.contentResolver.openInputStream(u)?.use { s -> open = s; Inbox.add(app, title, Counting(s) { b -> if (stopped) throw java.io.IOException("已取消"); say(b) }) } } catch (_: Exception) { null } finally { open = null }
+                if (f != null) got.add(f) else if (stopped) { skipped = uris.size - i; break } else bad.add(title) }
+            ui.post { busy = ""; add(got, bad); if (skipped > 0) note = listOf("已取消，$skipped 个文件未添加", note).filter { it.isNotEmpty() }.joinToString("；") }
+        }, "fds-attach").start() }
+    fun cancel() { stopped = true; val s = open; Thread { try { s?.close() } catch (_: Exception) { } }.start() }
+
+    /** 每读过 1 MB 报一次。 */
+    private class Counting(s: java.io.InputStream, val on: (Long) -> Unit) : java.io.FilterInputStream(s) { private var n = 0L; private var last = 0L
+        override fun read(b: ByteArray, off: Int, len: Int): Int { if (n - last >= 1 shl 20 || n == 0L) { last = n; on(n) }; return super.read(b, off, len).also { if (it > 0) n += it } } }
+
+    companion object { const val MAX = 10
+        /** 放得下的和放不下的。已经选好的优先。 */
+        fun fit(now: List<File>, more: List<File>): Pair<List<File>, List<File>> { val all = (now + more).distinctBy { it.path }; return all.take(MAX) to all.drop(MAX) } }
     /** 发出去的话：文字加上附件名。 */
     fun with(text: String): String = text.trim().ifEmpty { "请查看这些文件" } + ChatView.attachNote(files.map { it.name })
 }
 
 @Composable
 internal fun AttachChips(a: Attachments) {
+    if (a.busy.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(a.busy, Modifier.weight(1f, fill = false), style = Type.small); TextButton(onClick = { a.cancel() }) { Text("取消") } }
+    if (a.note.isNotEmpty()) Text(a.note, style = Type.small, color = androidx.compose.ui.graphics.Color(LocalSkin.current.blocked))
     if (a.files.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (f in a.files) AssistChip(onClick = { a.files = a.files - f }, label = { Text("📎 " + f.name.substringAfter('_').take(24) + "  ×") })
     }
@@ -53,14 +86,9 @@ internal fun AttachChips(a: Attachments) {
 @Composable
 internal fun AttachMenu(a: Attachments, open: Boolean, onClose: () -> Unit) {
     val c = LocalContext.current; var fromInbox by remember { mutableStateOf(false) }
-    fun keep(uris: List<Uri>, unit: String, name: (Int) -> String) {
-        val got = uris.mapIndexedNotNull { i, u -> try { c.contentResolver.openInputStream(u)?.use { Inbox.add(c, nameOf(c, u) ?: name(i), it) } } catch (e: Exception) { null } }
-        if (got.size < uris.size) done(c, "${uris.size - got.size} $unit 过大或无法读取")
-        a.add(got)
-    }
     // 系统照片选择器，不用给相册权限
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { u: List<Uri> -> keep(u, "张") { "photo_${System.currentTimeMillis() % 100000}_$it.jpg" } }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { u: List<Uri> -> keep(u, "个文件") { "file" } }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { u: List<Uri> -> a.bring(c, u) { "photo_${System.currentTimeMillis() % 100000}_$it.jpg" } }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { u: List<Uri> -> a.bring(c, u) { "file" } }
     DropdownMenu(expanded = open, onDismissRequest = onClose) {
         DropdownMenuItem(text = { Text("从相册选照片") }, onClick = { onClose(); gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
         DropdownMenuItem(text = { Text("选择手机文件") }, onClick = { onClose(); picker.launch(arrayOf("*/*")) })
@@ -69,7 +97,7 @@ internal fun AttachMenu(a: Attachments, open: Boolean, onClose: () -> Unit) {
     if (fromInbox) {
         val files = remember { try { Inbox.list(c).sortedByDescending { it.lastModified() } } catch (e: Exception) { emptyList() } }
         var chosen by remember { mutableStateOf(a.files.map { it.path }.toSet()) }
-        AlertDialog(onDismissRequest = { fromInbox = false }, title = { Text("从收集箱选择") },
+        AlertDialog(onDismissRequest = { fromInbox = false }, title = { Text("从收集箱选择（${chosen.size}/${Attachments.MAX}）") },
             text = { LazyColumn(Modifier.fillMaxWidth().height(360.dp)) {
                 if (files.isEmpty()) item { Text("收集箱为空。可在其他应用中点击「分享 → 放进 FDS 收集箱」，或使用「选择手机文件」。", style = Type.small) }
                 items(files) { f -> Row(Modifier.fillMaxWidth().clickable { chosen = if (f.path in chosen) chosen - f.path else chosen + f.path }, verticalAlignment = Alignment.CenterVertically) {
@@ -77,7 +105,7 @@ internal fun AttachMenu(a: Attachments, open: Boolean, onClose: () -> Unit) {
                     Text(f.name.substringAfter('_').take(36), style = Type.body)
                 } }
             } },
-            confirmButton = { TextButton(onClick = { a.files = files.filter { it.path in chosen }.take(10); fromInbox = false }) { Text("添加") } },
+            confirmButton = { TextButton(onClick = { a.files = emptyList(); a.add(files.filter { it.path in chosen }); fromInbox = false }) { Text("添加") } },
             dismissButton = { TextButton(onClick = { fromInbox = false }) { Text("取消") } })
     }
 }

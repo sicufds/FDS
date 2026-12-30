@@ -57,9 +57,18 @@ internal object SpecCards {
     }
 
     /** 把上传的文件读成文字：文字/Word/Excel/PPT/网页/电子书/zip 直接读，PDF 在手机上识别（最多 30 页）。读不出来是 null。 */
-    fun readUpload(f: File): String? =
-        if (f.extension.lowercase() == "pdf") app.fds.ProjectFileOps.pdfText(f, 0, 30).first.takeIf { it.isNotBlank() }
-        else app.fds.ProjectFileOps.textOf(f)?.takeIf { it.isNotBlank() }
+    /** note：哪些内容没读进来。读全了为空。 */
+    class Upload(val text: String, val note: String)
+    fun readUpload(f: File): Upload? {
+        if (f.extension.lowercase() != "pdf") return app.fds.ProjectFileOps.textOf(f)?.takeIf { it.isNotBlank() }?.let { upload(it, 0, 0) }
+        val (t, total) = app.fds.ProjectFileOps.pdfText(f, 0, PDF_PAGES); val none = t.split(NO_TEXT).size - 1
+        return if (none >= minOf(total, PDF_PAGES)) null else upload(t, total, none)
+    }
+    internal fun upload(text: String, pages: Int, blank: Int) = Upload(text, listOfNotNull(
+        if (pages > PDF_PAGES) "共 $pages 页，仅读取前 $PDF_PAGES 页" else null, if (blank > 0) "$blank 页未识别到文字" else null,
+        if (text.length > MAX_CHARS) "共 ${text.length} 字，仅保存前 $MAX_CHARS 字" else null).joinToString("，"))
+    private const val PDF_PAGES = 30
+    const val NO_TEXT = "（该页未识别到文字）"
 
     /** 存成一张规范卡，返回卡名。 */
     fun saveUpload(c: Context, fileName: String, text: String): String {

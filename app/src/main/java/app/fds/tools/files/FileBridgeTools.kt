@@ -32,7 +32,7 @@ internal object DataFiles {
         val n = name.trim().replace('\\', '/').trimStart('/')
         if (n.isEmpty()) return emptyList()
         // 写了文件夹就只认这个位置：以前会退回去按文件名找，可能拿到另一个文件夹里的同名旧稿
-        return listOf(n, "files/$n", "files/out/$n").distinct()
+        return if (n.startsWith("files/")) listOf(n) else listOf(n, "files/$n", "files/out/$n")
     }
 
     /** 几个来源会写到同一个位置的，按目标分组列出来。手机存储不分大小写，A.pdf 和 a.pdf 是同一个。 */

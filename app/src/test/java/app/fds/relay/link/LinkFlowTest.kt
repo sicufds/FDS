@@ -107,6 +107,14 @@ class LinkFlowTest {
         assertEquals("UNKNOWN", got!!.state); assertEquals(2, w.runs.get())
     }
 
+    /** 发出去之前就说要停：一步都不发，对方什么都没做。 */
+    @Test fun stoppingBeforeSendingSendsNothing() {
+        val w = World().apply { boot() }; val id = w.pair(); w.call(id); val before = w.runs.get()
+        assertEquals("CANCELLED", w.call(id) { true }.state); Thread.sleep(300); assertEquals(before, w.runs.get())
+        var asked = 0; assertEquals("连上以后才要停的也一样", "CANCELLED", w.call(id) { asked++ > 0 }.state); Thread.sleep(300); assertEquals(before, w.runs.get())
+        assertEquals("SUCCEEDED", w.call(id).state)
+    }
+
     @Test fun stoppingReachesTheOtherPhone() {
         val w = World().apply { boot() }; val id = w.pair(); w.call(id)
         val inside = CountDownLatch(1); w.act = { _, _, s -> inside.countDown(); while (!s()) try { Thread.sleep(20) } catch (_: InterruptedException) { }; LinkHost.Done(false, "停了") }

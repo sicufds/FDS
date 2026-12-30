@@ -127,7 +127,7 @@ class OverlayApproval(context: Context, private val popupSec: Long = 60L) : Appr
         val holder = AtomicReference<View?>(null)
         AssistantSignals.waiting?.invoke(true)
         ui.post {
-            try { holder.set(attach(spec, decision)) } catch (e: Exception) { decision.complete(ApprovalCard.DENY) }
+            try { holder.set(attach(spec, decision, task)) } catch (e: Exception) { decision.complete(ApprovalCard.DENY) }
         }
         return try {
             PromptBridge.awaitOverlay(appContext, decision, popupSec, silent, { holder.get() }, req) {
@@ -143,9 +143,11 @@ class OverlayApproval(context: Context, private val popupSec: Long = 60L) : Appr
 
     private fun wm(): WindowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
-    private fun attach(spec: ApprovalCard.Spec, decision: CompletableFuture<Int>): View {
+    private fun attach(spec: ApprovalCard.Spec, decision: CompletableFuture<Int>, task: Boolean = false): View {
         val m = appContext.resources.displayMetrics
-        val box = ApprovalCard.view(appContext, spec, (m.heightPixels * 0.4).toInt()) { decision.complete(it) }
+        val box = ApprovalCard.view(appContext, spec, (m.heightPixels * 0.4).toInt()) { decision.complete(it)
+            // 只有开了防误触的用户需要：拒绝立即生效，另给一个重新申请的入口
+            if (it == ApprovalCard.DENY && task && app.fds.update.AntiMistouch.on(appContext)) HeldApprovals.denied(appContext, spec) }
         // Not focusable: the app underneath stays the "active window" for screen reading.
         val lp = WindowManager.LayoutParams(
             minOf((m.widthPixels * 0.88).toInt(), (420 * m.density).toInt()),

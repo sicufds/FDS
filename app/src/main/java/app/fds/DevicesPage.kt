@@ -157,7 +157,7 @@ internal fun DevicesContent() {
     }
     SkinSection("可控制本机的手机", "仅供您本人的手机使用。") {
         SkinCard {
-            SkinSwitch("允许其他手机控制本机", if (on) PairingHost.state else "关闭时任何设备均无法连接", on, true) { v -> on = v; note = ""; Thread { Devices.allow(c, v) }.start() }
+            SkinSwitch("允许其他手机控制本机", if (on) PairingHost.shown else "关闭时任何设备均无法连接", on, true) { v -> on = v; note = ""; Thread { Devices.allow(c, v) }.start() }
             if (on) {
                 controllers.forEach { r -> SkinItem(r.name, if (Devices.current?.connected(r.id) == true) "已连接" else if (r.state.name == "COMMITTING") "已核对，等待首次连接" else CageAccess.summary(c, Principals.deviceId(r.id)), "权限") { open = Principals.Principal(Principals.deviceId(r.id), r.name, true) } }
                 SkinLine(); SkinText("显示配对码") { note = ""; said = ""; val x = try { Devices.current?.offer() } catch (_: Exception) { null }; if (x == null) note = if (PairingHost.state != "已连接") "尚未连接中转站，请稍候再试" else "操作过于频繁，请在一分钟后重试" else offer = x }
