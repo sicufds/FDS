@@ -19,6 +19,13 @@ class UnifiedTest {
         assertEquals("ws.zip", r("file.read", """{"path":"files/a.rwmod"}""").first)
         assertEquals("list", (r("file.read", """{"path":"files/a.zip"}""").second["action"] as kotlinx.serialization.json.JsonPrimitive).content)
         assertEquals("read", (r("file.read", """{"path":"files/a.zip","entry":"x.txt"}""").second["action"] as kotlinx.serialization.json.JsonPrimitive).content)
+        for (path in listOf("files/a.zip", "repos/demo/a.apk", "files/a.npk", "手机:Download/a.zip", "安装包:com.a.b/assets/res.npk")) {
+            val (tool, args) = r("file.read", """{"path":"$path","entry":"a.bin","offset":257,"limit":513}""")
+            assertEquals(if (path.startsWith("安装包:")) "device.apk_asset" else "file.inspect", tool)
+            assertEquals("257", args["offset"].toString())
+            assertEquals("513", args["limit"].toString())
+        }
+        assertEquals("file.inspect", r("file.read", """{"path":"files/a.zip","entry":"x.bin"}""").first)
         assertEquals("file.inspect", r("file.read", """{"path":"files/a.xlsx"}""").first)
         val p = r("file.read", """{"path":"手机:Download/a.txt"}""")
         assertEquals("doc.read", p.first)

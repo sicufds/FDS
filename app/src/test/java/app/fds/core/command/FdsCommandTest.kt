@@ -179,6 +179,25 @@ class FdsCommandTest {
         assertEquals(mapOf(b to "x.txt"), app.fds.tools.files.sameContent(dir.listFiles()!!.toList())); assertTrue(app.fds.tools.files.sameContent(listOf(a, b, d), cap = 5).isEmpty())
     }
 
+    @Test fun hexUsesByteCursorInsteadOfFormattedTextLength() {
+        val c = FdsCommand({ tool, args ->
+            assertEquals("file.inspect", tool)
+            assertEquals("12", args["entry"]!!.jsonPrimitive.content)
+            if (args["offset"] == null) true to """{"hex":"00000000  00 01","offset":0,"count":2,"next_offset":2}"""
+            else {
+                assertEquals("2", args["offset"].toString())
+                true to """{"hex":"00000002  02","offset":2,"count":1}"""
+            }
+        })
+        val cmd = "fds file cat /sdcard/a.npk --entry 12"
+        assertTrue(c.run(cmd).second.contains("--offset 2"))
+        val first = Json.parseToJsonElement(c.run("$cmd --json").second).jsonObject
+        assertEquals("2", first["next"].toString())
+        val last = Json.parseToJsonElement(c.run("$cmd --offset 2 --json").second).jsonObject
+        assertFalse("next" in last)
+        assertTrue(last["text"]!!.jsonPrimitive.content.contains("00000002  02"))
+    }
+
     @Test fun anyFileCanBeRead() {
         val seen = ArrayList<Pair<String, JsonObject>>(); val c = FdsCommand({ t, a -> seen.add(t to a); true to """{"text":"内容"}""" }); fun last(k: String) = seen.last().second[k]?.jsonPrimitive?.content
         for (x in listOf("a.npk", "a.7z", "a.tgz", "a.db")) { assertEquals(x, "内容", c.run("fds file cat /sdcard/$x").second); assertEquals(x, "file.inspect", seen.last().first) }

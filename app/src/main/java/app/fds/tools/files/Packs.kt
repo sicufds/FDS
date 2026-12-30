@@ -88,12 +88,35 @@ internal object Packs {
     }
     fun list(f: File, kind: String): List<Item> = ArrayList<Item>().also { l -> walk(f, kind) { i, _ -> l.add(i) } }
 
-    /** 读一个文件的开头，最多 max 字节。返回空 = 没有这个文件。 */
-    fun read(f: File, kind: String, name: String, max: Int): Pair<Item, ByteArray>? { var out: Pair<Item, ByteArray>? = null
-        fun take(s: InputStream): ByteArray { val o = java.io.ByteArrayOutputStream(); val b = ByteArray(65_536); while (o.size() < max) { val k = s.read(b, 0, minOf(b.size, max - o.size())); if (k < 0) break; o.write(b, 0, k) }; return o.toByteArray() }
+    /** 流只在回调内有效。tar 等顺序容器的流由 walk 统一关闭。 */
+    fun <T : Any> withEntry(f: File, kind: String, name: String, use: (Item, InputStream) -> T): T? {
         val want = name.trimStart('/').removePrefix("./")
-        walk(f, kind) { i, open -> if (i.name == want || i.name.equals(want, true)) { out = i to if (kind == "zip" || kind == "7z") open().use(::take) else take(open()); false } else true }
-        return out }
+        var result: T? = null
+        walk(f, kind) { item, open ->
+            if (!item.name.equals(want, true)) return@walk true
+            val stream = open()
+            result = if (kind == "zip" || kind == "7z") stream.use { use(item, it) } else use(item, stream)
+            false
+        }
+        return result
+    }
+
+    /** 读一个文件的开头，最多 max 字节。返回空 = 没有这个文件。 */
+    fun read(f: File, kind: String, name: String, max: Int): Pair<Item, ByteArray>? =
+        withEntry(f, kind, name) { i, stream -> i to prefix(stream, max) }
+
+    fun prefix(stream: InputStream, max: Int): ByteArray {
+        val o = java.io.ByteArrayOutputStream()
+        val b = ByteArray(minOf(65_536, max))
+        while (o.size() < max) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException("已停止")
+            val k = stream.read(b, 0, minOf(b.size, max - o.size()))
+            if (k < 0) break
+            if (k == 0) throw Broken("条目读取没有进展")
+            o.write(b, 0, k)
+        }
+        return o.toByteArray()
+    }
 
     /** 挑出来写进文件夹。to 返回空就跳过。 */
     fun save(f: File, kind: String, pick: (Item) -> Boolean, to: (Item) -> File?, limit: Long): Int { var left = limit; var n = 0

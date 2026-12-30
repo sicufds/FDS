@@ -83,9 +83,9 @@ object Unified {
         val raw = s(a, "path").orEmpty()
         // 已安装应用的安装包：安装包:包名/assets/x.npk；只写包名就列出有什么
         app.fds.core.command.FdsCommand.installed(raw)?.let { (pkg, inside) ->
-            return if (inside.isEmpty()) "device.apk_resources" to obj("package" to pkg, "query" to a["query"], "offset" to a["offset"]) else "device.apk_asset" to obj("package" to pkg, "path" to inside, "entry" to a["entry"], "query" to a["query"], "offset" to a["offset"]) }
+            return if (inside.isEmpty()) "device.apk_resources" to obj("package" to pkg, "query" to a["query"], "offset" to a["offset"]) else "device.apk_asset" to obj("package" to pkg, "path" to inside, "entry" to a["entry"], "query" to a["query"], "offset" to a["offset"], "limit" to a["limit"]) }
         val l = locate(raw)
-        fun look() = "file.inspect" to obj("path" to l.path, "entry" to a["entry"], "query" to a["query"], "offset" to a["offset"], "bytes" to a["bytes"])
+        fun look() = "file.inspect" to obj("path" to l.path, "entry" to a["entry"], "query" to a["query"], "offset" to a["offset"], "limit" to a["limit"], "bytes" to a["bytes"])
         val picky = listOf("entry", "bytes").any { !s(a, it).isNullOrBlank() }
         return when (l.where) {
             Where.INBOX -> if (l.path.isBlank()) "inbox.list" to obj() else "inbox.read" to obj("name" to l.path)
@@ -99,8 +99,16 @@ object Unified {
                 if (l.path.isBlank()) bad("path 不能空：工作区文件写 files/a.csv，手机文件写 手机:/Download/a.txt，收集箱写 收集箱:名字")
                 when (ext(l.path)) {
                     // 1.9.101：ws.zip 必须带 action，以前漏了导致「读压缩包」报缺参数
-                    in ARCHIVE -> if (ext(l.path) !in ZIPS || !s(a, "bytes").isNullOrBlank()) look() else s(a, "entry")?.takeIf { it.isNotBlank() }?.let { "ws.zip" to obj("path" to l.path, "action" to "read", "entry" to it, "offset" to a["offset"]) }
-                        ?: ("ws.zip" to obj("path" to l.path, "action" to "list"))
+                    in ARCHIVE -> {
+                        val entry = s(a, "entry").orEmpty()
+                        when {
+                            ext(l.path) !in ZIPS || !s(a, "bytes").isNullOrBlank() -> look()
+                            entry.isBlank() -> "ws.zip" to obj("path" to l.path, "action" to "list")
+                            (l.path.startsWith("files/") || l.path.startsWith("repos/")) &&
+                                ("limit" in a || !app.fds.tools.files.ZipPeek.isText(entry)) -> look()
+                            else -> "ws.zip" to obj("path" to l.path, "action" to "read", "entry" to entry, "offset" to a["offset"])
+                        }
+                    }
                     in DOCS -> look()
                     else -> if (picky) look() else "code.read" to obj("path" to l.path, "from_line" to a["from_line"], "to_line" to a["to_line"])
                 }
@@ -227,7 +235,7 @@ object Unified {
         d("file.read", "读文件", "读任何文件：代码/文字带行号；Word、Excel、PDF、PPT 读出文字；压缩包（zip、7z、tar、gz、xz）和 .npk 资源包列出里面的文件（query 按名字筛，entry 读其中一个）；数据库列出表（entry 读一张表）；音频视频、贴图给参数；文件夹列出内容。读已安装应用安装包里的资源写 安装包:包名/assets/…。$PATHDOC",
             buildJsonObject {
                 put("path", str(PATHDOC)); put("from_line", int("只读一段：起始行")); put("to_line", int("只读一段：结束行"))
-                put("offset", int("长文档接着读")); put("query", str("文档里只找含这个词的部分")); put("sheet", int("Excel 第几张表，1 是第一张")); put("entry", str("压缩包、资源包里的某个文件，或数据库里的一张表")); put("bytes", str("什么都认不出时按字节看：开始,长度，如 0,256"))
+                put("offset", int("续读传 next_offset，单条目 hex 按字节计算")); put("limit", int("单条目 hex 每页字节数，默认 1024，最多 2048")); put("query", str("文档里只找含这个词的部分")); put("sheet", int("Excel 第几张表，1 是第一张")); put("entry", str("压缩包、资源包里的某个文件，或数据库里的一张表")); put("bytes", str("什么都认不出时按字节看：开始,长度，如 0,256"))
             }, listOf("path"), true),
         d("file.write", "写文件", "写一个文件（同名覆盖）。代码、数据、结果都先写在工作区（files/… 或 项目文件夹），做好了再用 file.op export 存回手机。不要省略任何内容。",
             buildJsonObject { put("path", str(PATHDOC)); put("content", str("完整内容")); put("append", buildJsonObject { put("type", "boolean"); put("description", "只有我的文件支持追加") }) },

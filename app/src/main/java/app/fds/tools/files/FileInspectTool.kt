@@ -35,7 +35,7 @@ class FileInspectTool(private val context: Context) : Tool {
         description = "把任意一个文件解析成文字给你看，按内容认格式，不看扩展名：zip/apk/jar、7z、tar、gz、bz2、xz 列出里面的文件（query 按名字筛，offset 翻页；apk 还给包名、版本、权限、支持的 CPU）；" +
             ".npk 游戏资源包、KTX/DDS 贴图、音频视频（时长、尺寸、标题）、SQLite 数据库（有哪些表，entry 写表名看内容）；" +
             "gguf 本地模型给架构、层数、上下文长度、量化方式；文字和代码给开头；图片给尺寸；其它文件给文件头和可读字符串。" +
-            "path 相对存储根目录（不知道路径先 fs.search）。想看压缩包里某个文字文件的内容，再传 entry（压缩包内路径，如 assets/config.json），offset 接着读。" +
+            "path 相对存储根目录（不知道路径先 fs.search）。传 entry 看单条目。文字按字符、hex 按字节分页（limit 默认 1024、最大 2048），把 next_offset 传给 offset 接着读。" +
             "什么格式都无法识别时，bytes 写「开始,长度」按字节看，如 0,256，一次最多 4096。" +
             "Excel/PDF 要读内容或改动，用 ws.import 放进工作区再用 Python 处理。只读，每次先问用户。",
         inputSchema = buildJsonObject {
@@ -43,7 +43,7 @@ class FileInspectTool(private val context: Context) : Tool {
             put("properties", buildJsonObject {
                 put("path", buildJsonObject { put("type", "string"); put("maxLength", 300) })
                 put("entry", buildJsonObject { put("type", "string"); put("maxLength", 300) })
-                put("query", buildJsonObject { put("type", "string"); put("maxLength", 100) }); put("offset", buildJsonObject { put("type", "integer") }); put("bytes", buildJsonObject { put("type", "string"); put("maxLength", 40) })
+                put("query", buildJsonObject { put("type", "string"); put("maxLength", 100) }); put("offset", buildJsonObject { put("type", "integer") }); put("limit", buildJsonObject { put("type", "integer") }); put("bytes", buildJsonObject { put("type", "string"); put("maxLength", 40) })
             })
             put("required", buildJsonArray { add("path") })
             put("additionalProperties", false)
@@ -79,8 +79,8 @@ class FileInspectTool(private val context: Context) : Tool {
             val from = arg(arguments, "offset")?.toIntOrNull()?.coerceAtLeast(0) ?: 0; val query = arg(arguments, "query")?.trim().orEmpty(); val pack = Packs.kind(head)
             arg(arguments, "bytes")?.takeIf { it.isNotBlank() }?.let { return dump(f, it) }
             when {
-                app.fds.tools.game.Npk.refuse(head) == null -> app.fds.tools.game.Game.answer { app.fds.tools.game.Npk.open(f).use { app.fds.tools.game.Pack.inspect(it, buildJsonObject { put("entry", entry); put("query", query); put("offset", from) }) } }
-                pack != null && (pack != "zip" || query.isNotEmpty() || from > 0 || entry.isNotEmpty()) -> app.fds.tools.game.Game.answer { if (entry.isNotEmpty()) packEntry(f, pack, entry, from) else packList(f, pack, query, from) }
+                app.fds.tools.game.Npk.refuse(head) == null -> app.fds.tools.game.Game.answer { app.fds.tools.game.Npk.open(f).use { app.fds.tools.game.Pack.inspect(it, buildJsonObject { put("entry", entry); put("query", query); put("offset", arguments["offset"] ?: JsonPrimitive(0)); if (entry.isNotEmpty()) arguments["limit"]?.let { put("limit", it) } }) } }
+                pack != null && (pack != "zip" || query.isNotEmpty() || from > 0 || entry.isNotEmpty()) -> app.fds.tools.game.Game.answer { if (entry.isNotEmpty()) packEntry(f, pack, entry, arguments) else packList(f, pack, query, from) }
                 Packs.name(head) == "SQLite 数据库" -> database(f, entry, from)
                 app.fds.tools.game.Tex.sniff(head).first in setOf("ktx", "dds") -> app.fds.tools.game.Game.answer { val t = app.fds.tools.game.Tex.parse(app.fds.tools.game.Game.small(f)); buildJsonObject { base(f, "texture"); with(app.fds.tools.game.Game) { texture(t) } } }
                 head.size >= 4 && String(head, 0, 4, Charsets.ISO_8859_1) == "GGUF" -> inspectGguf(f)
@@ -116,10 +116,13 @@ class FileInspectTool(private val context: Context) : Tool {
         return buildJsonObject { base(f, kind); put("entries", all.size); put("files", buildJsonArray { for (i in page) add(i.name + if (i.size >= 0) "  [" + FileOps.sizeText(i.size) + "]" else "") })
             if (from + page.size < all.size) put("next_offset", from + page.size); put("hint", "看里面某个文件的内容加 entry；取到工作区用 archive.extract") }
     }
-    private fun packEntry(f: File, kind: String, entry: String, from: Int): JsonObject {
-        val (i, d) = Packs.read(f, kind, entry, 3_000_000) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "压缩包里没有这个文件：" + entry.take(80) + "。用 query 查准确的名字")
-        return buildJsonObject { put("kind", kind + "_entry"); put("entry", i.name); with(app.fds.tools.game.Pack) { content(d, if (i.size >= 0) i.size else d.size.toLong(), from) } }
-    }
+    private fun packEntry(f: File, kind: String, entry: String, arguments: JsonObject): JsonObject =
+        Packs.withEntry(f, kind, entry) { item, stream ->
+            buildJsonObject {
+                put("kind", kind + "_entry"); put("entry", item.name)
+                with(app.fds.tools.game.Pack) { streamContent(stream, item.size, arguments) }
+            }
+        } ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "压缩包里没有这个文件：" + entry.take(80) + "。用 query 查准确的名字")
 
     /** 复制一份再打开：不在原来的位置留下任何附带文件。 */
     private fun database(f: File, table: String, from: Int): JsonObject {

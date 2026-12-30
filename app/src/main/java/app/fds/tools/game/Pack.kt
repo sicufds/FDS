@@ -14,6 +14,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.InputStream
 
 /** 看和取资源包：单独的文件、安装包或压缩包里的都走这里，包放在哪由调用的工具决定。 */
 internal object Pack {
@@ -31,7 +32,7 @@ internal object Pack {
     }
 
     fun inspect(p: Npk, a: JsonObject): JsonObject {
-        val one = Game.s(a, "entry"); if (one.isNotEmpty()) return entry(p, one, Game.n(a, "offset", 0))
+        val one = Game.s(a, "entry"); if (one.isNotEmpty()) return entry(p, one, a)
         val only = Game.s(a, "format").lowercase().trimStart('.'); val q = Game.s(a, "query").lowercase(); val from = Game.n(a, "offset", 0).coerceAtLeast(0); val max = Game.n(a, "limit", 50).coerceIn(1, 200)
         val named = p.entries.firstOrNull()?.name != null; val kinds = HashMap<String, Int>(); val zips = HashMap<String, Int>(); val bad = HashMap<String, Int>(); val rows = ArrayList<JsonObject>(); var hit = 0; var raw = 0L
         fun HashMap<String, Int>.more(k: String) = merge(k, 1, Int::plus)
@@ -74,18 +75,65 @@ internal object Pack {
         return if (k != null) k to "name" else (n ?: none()) to "id"
     }
 
-    private fun entry(p: Npk, one: String, offset: Int): JsonObject { val (e, by) = choose(p.entries, one, { it.id }, { it.key }); val d = p.data(e)
-        return buildJsonObject { put("supported", true); put("id", e.id); put("name", e.key); put("matched_by", by); put("compression", e.zipName); content(d, d.size.toLong(), offset) } }
+    private fun entry(p: Npk, one: String, a: JsonObject): JsonObject { val (e, by) = choose(p.entries, one, { it.id }, { it.key }); val d = p.data(e)
+        return buildJsonObject { put("supported", true); put("id", e.id); put("name", e.key); put("matched_by", by); put("compression", e.zipName); content(d, d.size.toLong(), a) } }
 
-    /** 一段内容给 AI 看：文字分页给原文，贴图给参数，别的给格式名和开头的字节。 */
-    fun JsonObjectBuilder.content(d: ByteArray, size: Long, offset: Int) {
-        put("size", size)
+    // 单页给外部接口的 20000 字符预算留出地址、ASCII、JSON 转义和元数据的空间。
+    private const val DEFAULT_HEX = 1024
+    private const val MAX_HEX = 2048
+    private const val PREVIEW = 3_000_000
+
+    /** 普通压缩包和 APK 的预读区只用于辨认格式。保留后续流，不能把预读上限当成 EOF。 */
+    fun JsonObjectBuilder.streamContent(input: InputStream, size: Long, a: JsonObject) {
+        val d = Packs.prefix(input, if (size in 0L..PREVIEW.toLong()) size.toInt() else PREVIEW)
+        val total = if (size < 0 && d.size < PREVIEW) d.size.toLong() else size
+        content(d, total, a, input)
+    }
+
+    /** 文字的 offset 仍按字符计算。二进制的 offset、count、next_offset 都按解压后的字节计算。 */
+    private fun JsonObjectBuilder.content(d: ByteArray, size: Long, a: JsonObject, tail: InputStream? = null) {
+        val offset = Game.s(a, "offset").ifEmpty { "0" }.toLongOrNull()?.coerceAtLeast(0L) ?: Game.bad("offset 要写整数")
+        if (size >= 0) put("size", size)
         if (d.isNotEmpty() && d.take(4096).none { it.toInt() == 0 } && Tex.sniff(d).first in setOf("txt", "json", "xml", "bin")) {
-            val t = DocText.decode(d); if (t.take(4000).count { it == '\uFFFD' } <= 4) { val from = offset.coerceIn(0, t.length); val end = minOf(t.length, from + 6000)
-                put("format", Tex.sniff(d).first.let { if (it == "bin") "txt" else it }); put("total_chars", t.length); put("offset", from); put("text", t.substring(from, end)); if (end < t.length) put("next_offset", end); if (size > d.size) put("note", "只读了前 ${d.size} 字节"); return }
+            val t = DocText.decode(d); if (t.take(4000).count { it == '\uFFFD' } <= 4) { val from = minOf(offset, t.length.toLong()).toInt(); val end = minOf(t.length, from + 6000)
+                put("format", Tex.sniff(d).first.let { if (it == "bin") "txt" else it }); put("total_chars", t.length); put("offset", from); put("text", t.substring(from, end)); if (end < t.length) put("next_offset", end); if (size < 0 || size > d.size) put("note", "只读了前 ${d.size} 字节"); return }
         }
-        put("format", Packs.name(d).ifEmpty { "无法识别" }); try { val t = Tex.parse(d); with(Game) { texture(t) } } catch (_: Unsupported) { } catch (_: Broken) { }
-        val at = offset.coerceIn(0, d.size); put("hex", Packs.hex(d.copyOfRange(at, minOf(d.size, at + 256)), at.toLong()))
+        val limit = Game.n(a, "limit", DEFAULT_HEX).coerceIn(1, MAX_HEX)
+        val at = if (size < 0) offset else minOf(offset, size)
+        val page = binaryPage(d, tail, at, limit)
+        val count = minOf(limit, page.size)
+        put("offset", at)
+        put("count", count)
+        if (page.size > count) put("next_offset", at + count)
+        else if (size >= 0 && at + count < size) throw Broken("条目提前结束")
+        else if (size < 0 && count > 0) put("size", at + count)
+        put("hex", Packs.hex(page.copyOf(count), at))
+        put("format", Packs.name(d).ifEmpty { "无法识别" })
+        try {
+            val t = Tex.parse(d)
+            val info = buildJsonObject { with(Game) { texture(t) } }
+            // 特别长的贴图注释不能挤掉 hex 尾部，否则按 next_offset 续读会漏字节。
+            for ((key, value) in info) {
+                if (key == "metadata" && value.toString().length > 4096) put("metadata_omitted", true)
+                else put(key, value)
+            }
+        } catch (_: Unsupported) { } catch (_: Broken) { }
+    }
+
+    /** 多读 1 字节判断还有没有下一页，兼容解压前不知道总长度的 gzip。 */
+    private fun binaryPage(head: ByteArray, tail: InputStream?, at: Long, limit: Int): ByteArray {
+        val start = minOf(at, head.size.toLong()).toInt()
+        val n = minOf(head.size - start, limit + 1)
+        val first = head.copyOfRange(start, start + n)
+        if (tail == null || n == limit + 1) return first
+        var left = at - start
+        while (left > 0) {
+            Game.stopped()
+            val skipped = tail.skip(minOf(left, 65536L))
+            if (skipped > 0) left -= skipped
+            else if (tail.read() < 0) return ByteArray(0) else left--
+        }
+        return first + Packs.prefix(tail, limit + 1 - n)
     }
 
     fun extract(c: Context, p: Npk, a: JsonObject, title: String): JsonObject {

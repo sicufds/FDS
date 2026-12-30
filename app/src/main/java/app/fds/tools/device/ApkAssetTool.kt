@@ -22,7 +22,7 @@ import java.util.zip.ZipFile
 internal class ApkAssetTool(context: Context) : Tool {
     private val c = context.applicationContext; private val apks = ApkResourcesTool(c)
     override val descriptor = with(Game) { tool("device.apk_asset", "读安装包中的资源", "读已安装应用安装包中的一个公开资源（assets/…、res/raw/…），多大都行。先用 device.apk_resources 查有哪些。" +
-        "是 .npk 资源包时：默认列出里面的资源，format 按格式、query 按文件名筛，offset/limit 翻页，entry 写文件名，或 id:编号，看那一个的内容。其他文件直接给内容，offset 接着读。" +
+        "是 .npk 资源包时：默认列出里面的资源，format 按格式、query 按文件名筛，offset/limit 翻页，entry 写文件名，或 id:编号，看那一个的内容。其他文件直接给内容。hex 按字节分页，limit 默认 1024、最大 2048，把 next_offset 传给 offset 续读。" +
         "save=true 取到工作区：资源包用 ids、format 或 query 说明取哪些，一次最多 500 个，png=true 时贴图另放一张 PNG；其他文件整个取出。action=search 在资源包全部文件中查找 query（scope=text 查内容，name 查文件名），action=snapshot 记录文件清单供 archive.diff 比较。out 是工作区文件夹。加密的内容不解密。",
         RiskLevel.MEDIUM, false, listOf("package", "path")) { str("package", 255); str("path", 512); str("entry"); str("format", 20); str("query", 100); int("offset"); int("limit"); ids("ids"); bool("save"); bool("png"); str("out"); str("action", 10); str("scope", 10); int("cursor") } }
         .copy(requiredCapabilities = setOf(Capability.LAUNCH_APPS), approval = ApprovalMode.ALWAYS)
@@ -47,7 +47,7 @@ internal class ApkAssetTool(context: Context) : Tool {
             else if (save) { val to = Game.s(a, "out").trimEnd('/').ifEmpty { "files/unpacked/" + Game.folder(pkg) } + "/" + Game.folder(name); val f = Game.fresh(Game.workspace(c, to, "out"), to); Game.room(c, at.size)
                 val t = File(f.parentFile, "." + f.name + ".part"); try { stream { i -> t.outputStream().use { o -> val b = ByteArray(1 shl 16); while (true) { Game.stopped(); val k = i.read(b); if (k < 0) break; o.write(b, 0, k) } } }; if (!t.renameTo(f)) throw Broken("写不进去") } finally { t.delete() }
                 buildJsonObject { put("path", to); put("bytes", f.length()) } }
-            else { val d = part(3_000_000); buildJsonObject { put("name", name); with(Pack) { content(d, at.size, Game.n(a, "offset", 0)) } } }
+            else stream { input -> buildJsonObject { put("name", name); with(Pack) { streamContent(input, at.size, a) } } }
         if (apks.snapshot(pkg) != first) throw Broken("安装包刚更新，请重新执行")
         buildJsonObject { put("package", pkg); for ((k, v) in out) put(k, v) }
     }

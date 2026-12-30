@@ -81,7 +81,7 @@ internal object Game {
 class ArchiveInspectTool(private val context: Context) : Tool {
     override val descriptor = with(Game) { tool("archive.inspect", "看游戏资源包", "看 NXPK / .npk 游戏资源包里有什么：每个资源的编号、文件名、格式、尺寸、压缩方式、原始大小、能不能读。只读。" +
         "path 写工作区路径 files/…，或手机路径 Download/…；资源包在 zip、apk 文件里时，inner 写它在里面的位置。format 只看一种格式（如 ktx），query 按文件名找，offset/limit 翻页（一次最多 200 条）。" +
-        "entry 写文件名，或 id:编号，直接看那一个的内容。已安装的应用写 安装包:包名/assets/…。加密的内容只标出来，不解密。",
+        "entry 写文件名，或 id:编号，直接看那一个的内容。hex 按字节分页，limit 默认 1024、最大 2048，把 next_offset 传给 offset 接着读，末页无 next_offset。已安装的应用写 安装包:包名/assets/…。加密的内容只标出来，不解密。",
         RiskLevel.LOW, true, listOf("path")) { str("path"); str("inner"); str("entry"); str("format", 20); str("query", 100); int("offset"); int("limit") } }
     override fun describeAction(arguments: JsonObject) = "看资源包 " + Game.s(arguments, "path")
     override fun execute(arguments: JsonObject): JsonObject = Game.answer { Pack.open(context, Game.source(context, Game.s(arguments, "path")), Game.s(arguments, "inner")).use { Pack.inspect(it, arguments) } }

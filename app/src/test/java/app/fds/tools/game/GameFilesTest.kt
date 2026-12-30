@@ -33,6 +33,69 @@ class GameFilesTest {
     }
     private val some = listOf(Item(text, 0), Item(text, 1), Item(noise(5000), 2), Item(text, 2), Item(noise(300), 1, 3))
 
+    private fun pageArgs(offset: Int, limit: Int? = null) = kotlinx.serialization.json.buildJsonObject {
+        put("entry", kotlinx.serialization.json.JsonPrimitive("id:0"))
+        put("offset", kotlinx.serialization.json.JsonPrimitive(offset))
+        if (limit != null) put("limit", kotlinx.serialization.json.JsonPrimitive(limit))
+    }
+
+    private fun checkHex(page: kotlinx.serialization.json.JsonObject, data: ByteArray, offset: Int, count: Int) {
+        assertEquals(offset.toString(), page["offset"].toString())
+        assertEquals(count.toString(), page["count"].toString())
+        assertEquals((offset + count).takeIf { it < data.size }?.toString(), page["next_offset"]?.toString())
+        val hex = (page["hex"] as kotlinx.serialization.json.JsonPrimitive).content
+        val out = java.io.ByteArrayOutputStream()
+        if (hex.isNotEmpty()) for (line in hex.lines()) {
+            assertEquals(offset + out.size(), line.substringBefore(" ").toInt(16))
+            for (byte in line.substring(10, 58).trim().split(" ")) out.write(byte.toInt(16))
+        }
+        assertArrayEquals(data.copyOfRange(offset, offset + count), out.toByteArray())
+    }
+
+    @Test fun hexPagesReturnEveryByteOfOneCompressedEntry() {
+        val data = ByteArray(8197) { it.toByte() }
+        Npk.open(pack(listOf(Item(data, 1)))).use { p ->
+            var offset = 0
+            while (true) {
+                val page = Pack.inspect(p, pageArgs(offset))
+                checkHex(page, data, offset, minOf(1024, data.size - offset))
+                offset = page["next_offset"]?.toString()?.toInt() ?: break
+            }
+            assertEquals(8192, offset)
+            checkHex(Pack.inspect(p, pageArgs(13, 257)), data, 13, 257)
+            checkHex(Pack.inspect(p, pageArgs(2, 50000)), data, 2, 2048)
+            checkHex(Pack.inspect(p, pageArgs(5, 1)), data, 5, 1)
+            checkHex(Pack.inspect(p, pageArgs(data.size + 10)), data, data.size, 0)
+        }
+    }
+
+    @Test fun hexLastPageAndTextUseTheirOwnUnits() {
+        for (size in listOf(0, 1, 255, 256, 257, 1024, 1025, 2048)) {
+            val data = ByteArray(size) { it.toByte() }
+            val start = (size - 1024).coerceAtLeast(0)
+            val page = kotlinx.serialization.json.buildJsonObject { with(Pack) { streamContent(data.inputStream(), size.toLong(), pageArgs(start)) } }
+            checkHex(page, data, start, size - start)
+        }
+        Npk.open(pack(listOf(Item("字".repeat(6100).toByteArray(), 0)))).use { p ->
+            val page = Pack.inspect(p, pageArgs(1, 2))
+            assertEquals("6001", page["next_offset"].toString())
+            assertEquals("6100", page["total_chars"].toString())
+            assertFalse("hex" in page)
+        }
+    }
+
+    @Test fun hexCrossesPreviewBoundaryEvenWithoutGzipSize() {
+        val data = ByteArray(3_002_050) { it.toByte() }
+        val gz = tmp()
+        java.util.zip.GZIPOutputStream(gz.outputStream()).use { it.write(data) }
+        for (start in listOf(2_999_995, 3_001_019, 3_002_043)) {
+            val page = app.fds.tools.files.Packs.withEntry(gz, "gz", gz.nameWithoutExtension) { item, input ->
+                kotlinx.serialization.json.buildJsonObject { with(Pack) { streamContent(input, item.size, pageArgs(start)) } }
+            }!!
+            checkHex(page, data, start, minOf(1024, data.size - start))
+        }
+    }
+
     @Test fun readsBothLayouts() {
         for (w in listOf(28, 32)) for (first in listOf(false, true)) Npk.open(pack(some, w, first = first)).use { p ->
             assertEquals(w, p.width); assertEquals(5, p.count)
