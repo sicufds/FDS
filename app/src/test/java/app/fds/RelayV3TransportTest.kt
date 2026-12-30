@@ -62,4 +62,40 @@ class RelayV3TransportTest {
         t.stop(); t.lost("z")
         assertEquals(2, timers.size)
     }
+
+    private fun up(): RelayV3Transport = transport().also {
+        it.feed(JSONObject().put("type", "challenge").put("device", id).put("origin", origin).put("nonce", nonce))
+        it.feed(JSONObject().put("type", "welcome").put("gen", 5)); assertTrue(it.connected)
+    }
+    private fun fire(ms: Long) = timers.filter { it.first == ms }.also { l -> timers.removeAll(l) }.forEach { it.second.run() }
+
+    /** 1.9.347：中转站那边已经没有这条连接了，手机不能一直显示已连接。 */
+    @Test fun aSilentRelayIsNoticedAndReconnected() {
+        val t = up(); val asked = ArrayList<String>()
+        t.probe { asked.add(it) }
+        assertEquals("ping", JSONObject(asked.single()).getString("type"))
+        t.probe { asked.add(it) }; assertEquals(1, asked.size)          // 还在等上一次的回答，不重复问
+        t.feed(JSONObject().put("type", "pong")); fire(RelayV3Transport.PONG_MS)
+        assertTrue(t.connected)
+        t.probe { asked.add(it) }; fire(RelayV3Transport.PONG_MS)       // 这次没有回答
+        assertFalse(t.connected); assertTrue(timers.any { it.first == 2000L })
+    }
+
+    @Test fun openingFdsChecksAConnectionThatLooksFine() {
+        val t = up(); t.nudge()      // 发不出去（测试里没有真正的通道）就当场断开重连
+        assertFalse(t.connected); assertTrue(timers.any { it.first == 2000L })
+    }
+
+    @Test fun aHandshakeThatNeverFinishesIsRetried() {
+        val states = ArrayList<String>()
+        val t = RelayV3Transport("https://127.0.0.1:9", handler, sign = { _, _ -> "" }, spki = { "" }, deviceId = { id }, onState = { states.add(it) },
+            exec = { it.run() }, later = { ms, r -> synchronized(timers) { timers.add(ms to r) } })
+        t.start(); val limit = synchronized(timers) { timers.first { it.first == RelayV3Transport.HANDSHAKE_MS } }
+        limit.second.run(); assertTrue(synchronized(timers) { timers.any { it.first == 2000L } }); t.stop()
+    }
+
+    @Test fun aKeystoreErrorDoesNotEndTheRetries() {
+        val t = RelayV3Transport(origin, handler, sign = { _, _ -> "" }, spki = { "" }, deviceId = { error("keystore") }, exec = { it.run() }, later = { ms, r -> timers.add(ms to r) })
+        t.start(); assertTrue(timers.any { it.first == 2000L })
+    }
 }

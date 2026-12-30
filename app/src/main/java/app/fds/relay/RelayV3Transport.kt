@@ -100,6 +100,8 @@ class RelayV3Transport(
 ) {
     companion object {
         private val SHARED = java.util.concurrent.Executors.newSingleThreadExecutor()
+        /** 从开始连到握手完成最多等多久、问一声最多等多久、连着时隔多久问一次。 */
+        internal const val HANDSHAKE_MS = 30_000L; internal const val PONG_MS = 10_000L; internal const val PROBE_MS = 3 * 60_000L
         private val TIMER = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
     }
     object Reject : RelayV3Handler {
@@ -119,10 +121,13 @@ class RelayV3Transport(
     @Volatile private var attempt = Any()
     private var signed = false
     private var waitingRetry = false
+    /** 等着回的那一次心跳；空 = 没有在等。 */
+    private var probing: Any? = null
 
     private fun invalidate() {
         attempt = Any()
         connected = false
+        probing = null
         signed = false
         gen = 0
         channel?.disconnected()
@@ -136,7 +141,10 @@ class RelayV3Transport(
         ws?.cancel()
         val key = attempt
         stopped = false
-        val id = deviceId()
+        // 到时间还没走完握手就重来。以前没有这个时限：通道开了却等不到对方答复，会一直停在那里，打开 FDS 也不再连
+        later(HANDSHAKE_MS, Runnable { giveUp(key) { !connected } })
+        // 系统密钥库偶尔会出错。以前这里抛出去，重连就此停住
+        val id = try { deviceId() } catch (_: Exception) { lost("无法读取本机密钥"); return }
         val url = RelayV3.phoneUrl(origin, id) ?: run { onState("地址不对"); return }
         ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -158,6 +166,23 @@ class RelayV3Transport(
         })
     }
 
+    /** 这一条确实不行了（[bad]）：掐掉，走正常的断线重连。 */
+    private fun giveUp(key: Any, bad: () -> Boolean) = synchronized(this) {
+        if (key === attempt && !stopped && !waitingRetry && bad()) { val old = ws; lost("连接无响应"); try { old?.cancel() } catch (_: Exception) { } }
+    }
+
+    /**
+     * 问中转站一声，确认它那边还认这条连接。系统层的心跳是离手机最近的节点回的，中转站丢了这条连接也照样回，
+     * 界面于是一直显示「已连接」，外部 AI 却看到手机不在线。
+     */
+    @Synchronized internal fun probe(send: (String) -> Boolean = { ws?.send(it) == true }) {
+        if (stopped || !connected || probing != null) return
+        val key = attempt; val mine = Any(); probing = mine
+        if (!send("{\"type\":\"ping\"}")) { giveUp(key) { true }; return }
+        later(PONG_MS, Runnable { giveUp(key) { probing === mine } })
+    }
+    private fun keepAsking(key: Any) { later(PROBE_MS, Runnable { if (key === attempt && !stopped) { probe(); keepAsking(key) } }) }
+
     /** 断线：旧代次作废，按 2、4、8……最多 60 秒后重连（用户停掉的不重连）。 */
     @Synchronized private fun dropped(key: Any, why: String) {
         if (key === attempt) lost(why)
@@ -173,9 +198,11 @@ class RelayV3Transport(
         later(wait, Runnable { synchronized(this) { if (!stopped && key === attempt) start() } })
     }
 
-    /** 网络恢复或用户打开 FDS：正在等下一次重试的话，不等了，立刻连。已连上或正在连就什么都不做。 */
+    /** 网络恢复、闹钟叫醒或用户打开 FDS：正在等下一次重试的话，不等了，立刻连；显示已连接的，核实一次；正在连的，由时限管。 */
     @Synchronized fun nudge() {
-        if (stopped || !waitingRetry) return
+        if (stopped) return
+        if (connected) { probe(); return }
+        if (!waitingRetry) return
         failures = 0
         start()
     }
@@ -215,10 +242,12 @@ class RelayV3Transport(
                 connected = true
                 failures = 0
                 onState("已连接")
+                keepAsking(key)
                 val socket = ws
                 link?.online({ t -> synchronized(this) { check(key === attempt && connected && g == gen); send(t) } },
                     { b -> synchronized(this) { check(key === attempt && connected && g == gen && socket?.send(okio.ByteString.of(*b)) == true) } }, g)
             }
+            "pong" -> if (connected) probing = null
             "link_slot" -> if (connected && m.optInt("gen") == gen) link?.slot(m.optString("slot"), m.optBoolean("ok"))
             "oauth" -> {
                 if (!connected || m.optInt("gen") != gen) return

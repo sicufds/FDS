@@ -61,7 +61,7 @@ object PairingHost {
                 val resource = origin + "/mcp-v3/" + DeviceTrustKey.deviceId()
                 val core = (app as app.fds.FdsApp).core.coordinator
                 val bridge = if (ai) PairingBridge.create(app, resource, VerifiedTools.onPhone(app, core)) else null
-                val t = RelayV3Transport(origin, bridge ?: RelayV3Transport.Reject, if (phones) Devices.host(app) else null, onState = { state = it; LinkKeeper.arm(app, it == "已连接") })
+                val t = RelayV3Transport(origin, bridge ?: RelayV3Transport.Reject, if (phones) Devices.host(app) else null, onState = { if (it != state) try { (app as app.fds.FdsApp).log.add("【AI 连接】$it") } catch (_: Exception) { }; state = it; LinkKeeper.arm(app, it == "已连接") })
                 synchronized(this) {
                     // 启动途中被关掉（或关了又开）：这一条作废，不留没人管的连接
                     if (launch !== mine) return@Thread
@@ -74,6 +74,7 @@ object PairingHost {
             } catch (e: Throwable) {
                 synchronized(this) { if (launch !== mine) return@Thread; launch = null }
                 state = "启动失败：" + (e.message ?: e.javaClass.simpleName).take(80)
+                LinkKeeper.arm(app, false)   // 几分钟后再试，不等用户打开 FDS
             }
         }.start()
     }
