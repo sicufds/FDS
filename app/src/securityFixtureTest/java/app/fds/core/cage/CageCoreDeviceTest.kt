@@ -241,7 +241,7 @@ class CageCoreDeviceTest {
         val pending = c.submit(call("screen.tap"), Principals.pinLocal(ctx)) as ToolResult.PendingApproval
         sh("am start -W -a android.settings.SETTINGS"); Thread.sleep(2_000)
         val moved = c.approve(pending.requestId)
-        assertTrue("$moved ${windows()}", moved is ToolResult.Failure && moved.message.contains("没有执行")); assertEquals(2, runs["screen.tap"])
+        assertTrue("$moved ${windows()}", moved is ToolResult.Failure && moved.message.contains("未执行")); assertEquals(2, runs["screen.tap"])
     }
     private var during = ""
 
@@ -364,8 +364,8 @@ class CageCoreDeviceTest {
             assertEquals(CageGate.Verdict.DIRECT, decide("device.open_app", "package" to claude).verdict)
             // 提问的过程中：被禁止的直接拒绝，没被禁止但要问的改为每次都问
             app.fds.CageRuntime.calledBy(lumi, lease) { app.fds.OnBehalf.asking(ctx, "chatgpt", 1_000, { _: Int -> true }) {
-                decide("device.open_app", "package" to claude).let { assertEquals(it.reason, CageGate.Verdict.DENY, it.verdict); assertTrue(it.reason, "帮忙" in it.reason && "用户禁止" in it.reason) }
-                decide("device.open_app", "package" to "com.example.other").let { assertEquals(it.reason, CageGate.Verdict.ASK, it.verdict); assertTrue(it.grants.isEmpty()); assertTrue("帮忙" in it.note) }
+                decide("device.open_app", "package" to claude).let { assertEquals(it.reason, CageGate.Verdict.DENY, it.verdict); assertTrue(it.reason, "协助" in it.reason && "用户禁止" in it.reason) }
+                decide("device.open_app", "package" to "com.example.other").let { assertEquals(it.reason, CageGate.Verdict.ASK, it.verdict); assertTrue(it.grants.isEmpty()); assertTrue("协助" in it.note) }
                 assertEquals(CageGate.Verdict.DIRECT, decide("calc.eval").verdict); 1 } }
             // 回答刚取回来的一小段时间仍然算
             assertEquals(CageGate.Verdict.DENY, decide("device.open_app", "package" to claude).verdict)

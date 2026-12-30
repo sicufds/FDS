@@ -35,7 +35,7 @@ class HeldApprovalDeviceTest {
         assertTrue(HeldApprovals.canShow(ctx))
         val runs = AtomicInteger()
         val item = HeldApprovals.requests.add("ext:test", "k", ApprovalCard.Spec(ApprovalCard.TEMP, "测试智能体", "推送到 GitHub", "sicufds/demo"), { true }) { runs.incrementAndGet(); true to "ok" }!!
-        HeldApprovals.post(ctx, item); until("notification") { "测试智能体在等你确认" in shown() }
+        HeldApprovals.post(ctx, item); until("notification") { "测试智能体正在等待您的确认" in shown() }
 
         val first = open(item.id); until("card") { find("推送到 GitHub") != null }
         assertTrue("AI taps must be blocked while this page is open", SelfGuard.active())

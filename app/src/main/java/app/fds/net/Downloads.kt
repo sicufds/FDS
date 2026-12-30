@@ -82,7 +82,7 @@ object Downloads {
     /** 用户确认后才调用：连同已经下好的部分一起删掉。 */
     fun delete(id: String) { val i = synchronized(lock) { val i = find(id) ?: return; items = items - i; store(); i }
         // 还在写的那条线程发现记录没了会自己停，停下时再删一次
-        if (synchronized(lock) { id !in working }) wipe(i) }
+        if (i.phase == Phase.DONE || synchronized(lock) { id !in working }) wipe(i) }
     /** 用完了、或已经放到该放的地方：从清单里去掉。 */
     fun clear(id: String) { val i = find(id) ?: return; if (i.phase == Phase.DONE) delete(id) }
     private fun wipe(i: Item) { part(i).delete(); File(part(i).path + Transfer.NEW).delete(); if (i.kind == Kind.KEEP) file(i).delete() }

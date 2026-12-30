@@ -332,7 +332,7 @@ class LiveScreenDeviceTest {
             val t0 = android.os.SystemClock.uptimeMillis(); fun touch(act: Int, y: Int, sure: Boolean = true) { val m = android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), act, at[0] + 140f, at[1] + y.toFloat(), 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }; val ok = ui.injectInputEvent(m, true); assertTrue("touch $act", ok || !sure); m.recycle(); Thread.sleep(60) }
             touch(0, 20); touch(1, 20); until("a click") { told.toList() == listOf("fire true") }; told.clear()
             face.set(kotlinx.serialization.json.Json.parseToJsonElement("{\"id\":\"fire\",\"press\":true}") as JsonObject)
-            touch(0, 20); assertEquals(listOf("fire down"), told.toList()); for (y in 22..60 step 6) touch(2, y); assertEquals(listOf("fire down"), told.toList()); touch(1, 60); assertEquals("fire up", told[1]); told.clear()
+            touch(0, 20); assertEquals(listOf("fire down"), told.toList()); for (y in 22..28 step 2) touch(2, y); assertEquals("手指轻微移动不算松开", listOf("fire down"), told.toList()); touch(2, 180); assertEquals("移出按钮就是松开", listOf("fire down", "fire up"), told.toList()); touch(1, 180); assertEquals(2, told.size); told.clear()
             // 按着的时候界面没了，也算松开
             touch(0, 20); hide(); until("up when it goes away") { told.toList() == listOf("fire down", "fire up") }; touch(1, 20, sure = false)
         } finally { HeldFingers.letGo("测试结束"); hide() }
