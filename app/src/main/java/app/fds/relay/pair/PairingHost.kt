@@ -31,7 +31,7 @@ object PairingHost {
     @Synchronized fun sync(c: Context) {
         if (wanted(c)) {
             if ((transport != null || launch != null) && mode != (on(c) to devices(c))) stop()
-            start(c)
+            start(c); LinkKeeper.guard(c)
             try { app.fds.relay.RelayService.start(c) } catch (_: Exception) { }
         } else {
             stop()

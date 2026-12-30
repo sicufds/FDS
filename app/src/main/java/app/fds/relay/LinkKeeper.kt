@@ -4,10 +4,16 @@ import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.ApplicationExitInfo
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
@@ -27,8 +33,20 @@ internal object LinkKeeper {
 
     private fun alarms(c: Context) = c.getSystemService(AlarmManager::class.java)
     private fun intent(c: Context) = PendingIntent.getBroadcast(c, 4722, Intent(c, LinkReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    fun arm(c: Context, connected: Boolean) { try { alarms(c).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + gap(connected), intent(c)) } catch (_: Exception) { } }
-    fun disarm(c: Context) { try { alarms(c).cancel(intent(c)) } catch (_: Exception) { } }
+    /** 允许后台运行（不受省电限制）的应用可以定准点的闹钟；不准点的闹钟系统会一拖再拖，FDS 被关掉后可能一个多小时都没人叫醒。 */
+    fun arm(c: Context, connected: Boolean) {
+        val at = SystemClock.elapsedRealtime() + gap(connected)
+        try { if (Build.VERSION.SDK_INT < 31 || alarms(c).canScheduleExactAlarms()) { alarms(c).setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent(c)); return } } catch (_: Exception) { }
+        try { alarms(c).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent(c)) } catch (_: Exception) { }
+    }
+    fun disarm(c: Context) { try { alarms(c).cancel(intent(c)) } catch (_: Exception) { }; try { c.getSystemService(JobScheduler::class.java).cancel(JOB) } catch (_: Exception) { } }
+
+    private const val JOB = 47111
+    /** 第二条恢复途径：系统的定期后台任务，和闹钟互不依赖，重启手机后也还在。已经排上的不重排，否则每次都重新计时。 */
+    fun guard(c: Context) { try {
+        val s = c.getSystemService(JobScheduler::class.java)
+        if (s.getPendingJob(JOB) == null) s.schedule(JobInfo.Builder(JOB, ComponentName(c, LinkJob::class.java)).setPeriodic(15 * MINUTE).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
+    } catch (_: Exception) { } }
 
     /** 做这件事期间不让手机睡着。最长 maxMs，到点系统自己收回。 */
     fun <T> awake(c: Context, maxMs: Long, block: () -> T): T { val lock = hold(c, maxMs); try { return block() } finally { free(lock) } }
@@ -36,8 +54,9 @@ internal object LinkKeeper {
     fun free(lock: PowerManager.WakeLock?) { try { if (lock?.isHeld == true) lock.release() } catch (_: Exception) { } }
 
     /** 被闹钟叫醒：FDS 被系统关掉过就重新开始；断着就立刻连；连着就等一轮心跳，断了能当场发现。 */
-    fun beat(c: Context) {
+    fun beat(c: Context, by: String = "系统闹钟") {
         if (!PairingHost.wanted(c)) { disarm(c); return }
+        if (PairingHost.state == "未开启") try { (c.applicationContext as app.fds.FdsApp).log.add("【后台】FDS 曾停止运行，已由${by}自动恢复") } catch (_: Exception) { }
         arm(c, PairingHost.state == "已连接"); PairingHost.sync(c)
         val end = SystemClock.elapsedRealtime() + if (PairingHost.state == "已连接") 40_000 else 30_000; val was = PairingHost.state == "已连接"
         while (SystemClock.elapsedRealtime() < end && (was || PairingHost.state != "已连接")) Thread.sleep(500)
@@ -75,6 +94,17 @@ internal object LinkKeeper {
         if (said != null) (c.applicationContext as app.fds.FdsApp).log.add("【后台】$said（${e.reason}/${e.status} ${e.description.orEmpty().take(80)}）")
     } catch (_: Exception) { } }
     fun last(c: Context): String = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getString("last_exit", null).orEmpty()
+}
+
+/** 见 [LinkKeeper.guard]。连着就什么都不做。 */
+class LinkJob : JobService() {
+    override fun onStartJob(p: JobParameters): Boolean {
+        val c = applicationContext
+        if (PairingHost.state == "已连接") return false
+        Thread { try { LinkKeeper.beat(c, "后台任务") } catch (_: Exception) { } finally { jobFinished(p, false) } }.start()
+        return true
+    }
+    override fun onStopJob(p: JobParameters) = false
 }
 
 /** 只收自己定的闹钟。 */
