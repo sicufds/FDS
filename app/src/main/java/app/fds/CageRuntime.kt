@@ -148,7 +148,7 @@ internal object CageRuntime {
             sharedWorkspace = !local && Workspaces.assigned(c, Workspaces.REMOTE) == null,
             jsIsolated = d.id == "code.js" && app.fds.core.isolation.JsBox.supported,
             infrastructure = infra, granted = granted(subject, holder, snap.effectiveLevel),
-            remembered = remembered(c, subject, d.id, a), account = account(c, subject, e, a, snap.e4), shared = CageAccess.commonBans(c).orEmpty(), declined = CageAccess.declined(c)
+            remembered = remembered(c, subject, d.id, a), account = account(c, subject, e, a, snap.e4), shared = CageAccess.commonBans(c).orEmpty(), declined = CageAccess.declined(c), needs = Feature.of(d)
         )).copy(apps = targets.known[Kind.APP].orEmpty(), level = snap.effectiveLevel, generation = generation)
             .let { RemotePictures.careful(c, e, raw, it) }
             .takeIf { generation == CageAccess.generation(subject) } ?: CageGate.Decision(CageGate.Verdict.DENY, "权限已变化")

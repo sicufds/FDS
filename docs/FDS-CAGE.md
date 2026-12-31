@@ -277,6 +277,7 @@ T 级智能体会读取网页、通知和文件，其中的文字可能诱导它
 ### 12.4 工具多效果分类
 `ToolEffects.of(toolId, arg): ToolEffect?`，null = 未知，必须拒绝。
 - 1.9.354 起，每个工具只在 `core/tool/ToolBook.kt` 登记一次：效果、能否记住、所属工具包、插件需申请的能力、谁能用、操作对象。ToolEffects、CageTarget、Remember、ToolConsent、ToolGroups、PluginManifest、RelayLogic 都从那里读；没登记的工具不能注册。ToolBookTest 与 1.9.353 的旧表逐条对照。
+- 记录新增 `off`（对这个智能体关掉的功能）和 `inside`（只能用的手机文件夹，null 为不限定）。旧开关由 `OldSwitches.convert` 换算，**尚未启用**：启用前还要让文件工具按智能体读取范围。LimitsTest 穷举开关、级别和来源，换算后没有一项变宽；变严的只有两类：从没设置过「读取通知」时不能再打开通知栏，关闭「读取屏幕」后插件也不能连续看屏幕。
 - 给出主类、全部类别、网络效果、结果可能包含的数据、是否委托、是否使用用户本人账号、所需 AI 账号服务、是否可能触及 FDS 自身。web.call、device.open_link、图片工具、screen.nav 按参数推导。
 - `ToolEffects.rules(level, effect)`：第 3 节级别表的合并结果，null = 整步拒绝。
 - `ToolEffects.delivery(...)`：结果交付前要追加检查的网络效果，见 12.5。`Recipient` 由 Core 按可信上下文判断。

@@ -32,7 +32,11 @@ internal data class CageRecord(
     /** 用户禁令，任何级别都不能越过。 */
     val bans: Set<Ban> = emptySet(),
     /** 用户点过一次的临时范围。 */
-    val temp: Temp? = null
+    val temp: Temp? = null,
+    /** 对这个智能体关掉的功能。空 = 都没关。 */
+    val off: Set<Feature> = emptySet(),
+    /** 只能用这些手机文件夹，以外一律禁止；null = 不限定，空 = 都不能用。按真实名字保存，首尾空格也算名字。 */
+    val inside: Set<String>? = null
 ) {
     /** 不合规的设置不能保存，也不能读出来使用。 */
     val valid: Boolean get() = when {
@@ -41,6 +45,7 @@ internal data class CageRecord(
         fallback == Level.DPM -> false
         deadline != null && (boot < 0 || deadline <= 0 || level == null) -> false
         e3Providers.size > 20 || e3Providers.any { Cage.provider(it) != it } -> false
+        inside != null && (inside.size > 200 || inside.any { !PhoneScope.valid(it) }) -> false
         !lists.valid || bans.size > 2 * MAX_BANS || bans.any { !it.valid } -> false
         temp != null && (temp.boot < 0 || temp.deadline <= 0 || !temp.lists.valid) -> false
         else -> e4.size <= 50 && e4.all { Cage.name(it.first) == it.first && Cage.name(it.second) == it.second }
@@ -52,6 +57,8 @@ internal const val MAX_BANS = 100
 
 internal object Cage {
     private const val VERSION = 2
+    /** 第 3 版多了关掉的功能和文件夹范围。只有用到时才写，没用到的记录和以前一样。 */
+    private const val LIMITED = 3
 
     /** 服务名、账号名：去空白，限长，不含控制字符；不合规返回 null。 */
     fun name(s: String): String? = s.trim().takeIf { it.length in 1..100 && it.none(Char::isISOControl) }
@@ -118,7 +125,8 @@ internal object Cage {
             // 没有时限时回落级别不起作用；只有限时级别和专用设备会用到它
             ((new.deadline != null || new.level == Level.DPM) && new.fallback > old.fallback) || (new.network && !old.network) || (new.readNotifications && !old.readNotifications) ||
             (old.suspended && !new.suspended) || (old.bans - new.bans).isNotEmpty() || Kind.values().any { (new.lists.of(it) - old.lists.of(it)).isNotEmpty() } ||
-            (new.e3 && !old.e3) || (new.e3Providers - old.e3Providers).isNotEmpty() || (new.e4 - old.e4).isNotEmpty()
+            (new.e3 && !old.e3) || (new.e3Providers - old.e3Providers).isNotEmpty() || (new.e4 - old.e4).isNotEmpty() ||
+            (old.off - new.off).isNotEmpty() || PhoneScope.widens(old.inside, new.inside)
     }
 
     /** 需要身份验证的放宽：T、DPM、E3、E4、解除禁令。 */
@@ -127,7 +135,8 @@ internal object Cage {
             new.fallback >= Level.T && new.fallback != old.fallback || (old.bans - new.bans).isNotEmpty() || (new.e3 && !old.e3) || (new.e3Providers - old.e3Providers).isNotEmpty() || (new.e4 - old.e4).isNotEmpty()
 
     fun encode(r: CageRecord): JsonObject = buildJsonObject {
-        put("v", VERSION)
+        val limited = r.off.isNotEmpty() || r.inside != null
+        put("v", if (limited) LIMITED else VERSION)
         r.level?.let { put("level", it.name) }
         put("boot", r.boot)
         r.deadline?.let { put("deadline", it) }
@@ -139,6 +148,10 @@ internal object Cage {
         put("bans", buildJsonArray { r.bans.sortedWith(compareBy({ it.scope }, { it.kind?.name.orEmpty() }, { it.value })).forEach { b ->
             add(buildJsonArray { add(b.scope); add(b.kind?.name.orEmpty()); add(b.value) }) } })
         r.temp?.let { t -> put("temp", buildJsonObject { put("boot", t.boot); put("deadline", t.deadline); put("lists", lists(t.lists)) }) }
+        if (limited) {
+            put("off", buildJsonArray { r.off.map { it.name }.sorted().forEach { add(it) } })
+            r.inside?.let { l -> put("inside", buildJsonArray { l.sorted().forEach { add(it) } }) }
+        }
     }
 
     private fun lists(l: Lists) = buildJsonObject { for (k in Kind.values()) put(k.name, buildJsonArray { l.of(k).sorted().forEach { add(it) } }) }
@@ -150,7 +163,7 @@ internal object Cage {
         fun b(k: String) = p(k).also { require(!it.isString) }.boolean
         // 第 1 版没有名单、禁令和临时范围，其余字段相同
         val v = p("v").int
-        require(v == 1 || v == VERSION)
+        require(v == 1 || v == VERSION || v == LIMITED)
         CageRecord(
             o["level"]?.jsonPrimitive?.content?.let { Level.valueOf(it) },
             p("boot").int, o["deadline"]?.jsonPrimitive?.long, Level.valueOf(p("fallback").content),
@@ -160,7 +173,9 @@ internal object Cage {
             if (v == 1) Lists() else lists(o.getValue("lists").jsonObject),
             if (v == 1) emptySet() else o.getValue("bans").jsonArray.map { it.jsonArray.let { a -> require(a.size == 3)
                 Ban(a[0].jsonPrimitive.content, a[1].jsonPrimitive.content.ifEmpty { null }?.let { k -> Kind.valueOf(k) }, a[2].jsonPrimitive.content) } }.toSet(),
-            o["temp"]?.jsonObject?.let { t -> Temp(t.getValue("boot").jsonPrimitive.int, t.getValue("deadline").jsonPrimitive.long, lists(t.getValue("lists").jsonObject)) }
+            o["temp"]?.jsonObject?.let { t -> Temp(t.getValue("boot").jsonPrimitive.int, t.getValue("deadline").jsonPrimitive.long, lists(t.getValue("lists").jsonObject)) },
+            if (v < LIMITED) emptySet() else o.getValue("off").jsonArray.map { Feature.valueOf(it.jsonPrimitive.content) }.toSet(),
+            if (v < LIMITED) null else o["inside"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet()
         ).takeIf { it.valid }
     } catch (_: Exception) { null }
 }
