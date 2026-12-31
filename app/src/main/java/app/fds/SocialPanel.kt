@@ -65,6 +65,43 @@ fun OwnAccountsPanel() {
     Text("默认情况下，本机社交应用均为您的账号：AI 可协助查看和撰写，由您点击发送。如已为 AI 注册独立账号，请在下方添加，AI 将以该身份活动。",
         style = MaterialTheme.typography.bodySmall)
 
+    var qqLabDialog by remember(c) { mutableStateOf<android.app.AlertDialog?>(null) }
+    androidx.compose.runtime.DisposableEffect(c) {
+        onDispose { qqLabDialog?.dismiss() }
+    }
+    TextButton(onClick = {
+        val fdsApp = c.applicationContext as FdsApp
+        val sdk = android.os.Build.VERSION.SDK_INT
+        val client = runCatching { pm.getPackageInfo("com.tencent.mobileqq", 0).versionName }.getOrNull()
+        val service = if (sdk >= 36) runCatching {
+            c.getSystemService(Context.APP_FUNCTION_SERVICE) != null
+        }.getOrNull() else null
+        val permit = if (service == true) runCatching {
+            c.checkSelfPermission("android.permission.EXECUTE_APP_FUNCTIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }.getOrNull() else null
+        val plugin = runCatching { app.fds.local.LocalLlm.installed(fdsApp) }.getOrNull()
+        val owner = Characters.activeId(p)
+        fun selected() = AgentModel.fileName(Characters.providerOf(fdsApp, owner))
+        val chosen = runCatching { selected() }.getOrNull()
+        val status = app.fds.qqarchive.QqReadiness.describe(client, sdk, service, permit, plugin, !chosen.isNullOrBlank())
+        qqLabDialog?.dismiss()
+        val dialog = app.fds.qqarchive.ReplyPlayground.show(c, status) { system, prompt ->
+            val name = requireNotNull(chosen)
+            check(app.fds.local.LocalLlm.installed(fdsApp))
+            val file = app.fds.local.LocalModels.list(fdsApp).first { it.name == name }
+            val model = fdsApp.core.localLlm
+            val result = synchronized(model) {
+                check(Characters.activeId(p) == owner && selected() == name)
+                model.ensureLoaded(file.absolutePath)
+                model.generate(system, prompt)
+            }
+            check(Characters.activeId(p) == owner && selected() == name)
+            result.trim()
+        }
+        qqLabDialog = dialog
+        dialog.setOnDismissListener { if (qqLabDialog === dialog) qqLabDialog = null }
+    }) { Text("个人 QQ · 接入检查与回复试跑") }
+
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("AI 的账号", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         if (accounts.isNotEmpty()) TextButton(onClick = { home = true }) { Text("查看主页 ›") }
