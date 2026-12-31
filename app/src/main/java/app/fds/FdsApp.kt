@@ -15,6 +15,7 @@ class FdsApp : Application() {
         registerActivityLifecycleCallbacks(OwnScreens)
         val prefs = getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
         prefs.edit().remove(app.fds.relay.DevTask.ENABLE).remove("touch_shield").apply()
+        SharedState.load()   // 要在下面开始的各个后台线程之前
         app.fds.modules.ModuleHost.init(this)
         app.fds.launcher.BuiltInShell.init(this)
         Thread { app.fds.relay.LinkKeeper.note(this) }.start()
