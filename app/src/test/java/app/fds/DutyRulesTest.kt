@@ -138,4 +138,20 @@ class DutyRulesTest {
         assertNotNull(DutyRules.conflict(emptyList(), mine.copy(reply = DutyReply.REPLY)))
         assertNotNull(DutyRules.conflict(listOf(mine), mine.copy(id = "other", role = "another")))
     }
+
+    /** 每日任务只约束自己的智能体，同时在跑的插件、其他智能体和外部 AI 不受影响。 */
+    @Test fun fenceOnlyGovernsItsOwnAgent() {
+        assertTrue(DutyFence.governs(t, Principals.localId("agent")))
+        for (other in listOf("local:plugin:demo", Principals.localId("other"), "ext:a", "device:b")) assertFalse(other, DutyFence.governs(t, other))
+    }
+
+    /** 底栏按钮：能点的是外层，文字在里层，外层还带着同名描述。 */
+    @Test fun labelInsideAButtonFindsThatButton() {
+        class N(val up: N?, val click: Boolean)
+        fun find(vararg l: N) = app.fds.tools.screen.TapTool.singleTarget(l.toList(), { it.up }, { it.click })?.second
+        val page = N(null, false); val tab = N(page, true); val text = N(N(tab, false), false); val title = N(page, false); val other = N(page, true)
+        assertSame(tab, find(text)); assertSame(tab, find(tab, text)); assertSame(tab, find(title, text))
+        assertNull(find(text, other)); assertNull(find(title)); assertNull(find())
+        assertNull(find(N(N(N(N(N(tab, false), false), false), false), false)))
+    }
 }

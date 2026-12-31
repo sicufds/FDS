@@ -275,14 +275,15 @@ class TapTool : Tool {
             if (!sameNodeWindow(n) || n.isPassword) return
             if (n.isVisibleToUser && labelMatches(n)) {
                 matches.add(n)
-                if (matches.size > 1) fail()
+                if (matches.size > 20) fail()
             }
             for (i in 0 until n.childCount) walk(n.getChild(i) ?: fail(), depth + 1)
         }
         walk(root, 0)
-        val node = matches.singleOrNull() ?: fail()
-        if (!node.refresh() || !sameNodeWindow(node) || !node.isVisibleToUser ||
-            !node.isEnabled || !node.isClickable || node.isPassword || !labelMatches(node) || !authorized()) fail()
+        // 按钮的文字常常写在里层，能点的是外面那一层
+        val (label, node) = singleTarget(matches, { it.parent }) { it.isClickable && it.isVisibleToUser && sameNodeWindow(it) } ?: fail()
+        if (!label.refresh() || !label.isVisibleToUser || !node.refresh() || !sameNodeWindow(node) || !node.isVisibleToUser ||
+            !node.isEnabled || !node.isClickable || node.isPassword || !labelMatches(label) || !authorized()) fail()
         if (!node.guardedAction(AccessibilityNodeInfo.ACTION_CLICK))
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "节点未确认接受点击；不会自动重试。")
         return buildJsonObject {
@@ -294,6 +295,16 @@ class TapTool : Tool {
     }
 
     internal companion object {
+        /** 这些文字按下去会落到哪个控件：自己能点就是自己，否则往外最多找四层。点了没反应的文字不算；落到不同控件时分不清，返回空。 */
+        internal fun <N> singleTarget(labels: List<N>, up: (N) -> N?, clickable: (N) -> Boolean): Pair<N, N>? {
+            val hits = labels.mapNotNull { l ->
+                var n: N? = l; var left = 4
+                while (n != null && !clickable(n)) n = if (left-- > 0) up(n) else null
+                n?.let { l to it }
+            }
+            return if (hits.map { it.second }.distinct().size == 1) hits.first() else null
+        }
+
         internal fun scopedText(arguments: JsonObject): String? {
             if (arguments.keys != setOf("text")) return null
             return (arguments["text"] as? JsonPrimitive)?.takeIf { it.isString }

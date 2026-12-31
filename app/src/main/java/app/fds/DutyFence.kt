@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.view.accessibility.AccessibilityNodeInfo
 import app.fds.core.execution.ScopedResourceContext
 import app.fds.tools.screen.FdsAccessibilityService
+import app.fds.tools.screen.guardedAction
 import kotlinx.serialization.json.*
 
 /** Lives for the admitted runner slot. Existing app, account and tool policies still apply. */
@@ -15,6 +16,8 @@ internal object DutyFence {
     @Volatile private var draft: String? = null
     fun matched(task: Duty) = active === task && seenProfile
     fun begin(t: Duty?) { seenProfile = false; draft = null; active = t }
+    /** 只约束做这项任务的那个智能体。同时在跑的插件、外部 AI 有各自的权限，照常工作。 */
+    fun governs(t: Duty, subject: String) = subject == Principals.localId(t.role)
     val tools = setOf("device.open_app", "screen.read", "screen.tap", "screen.scroll", "screen.back",
         "screen.wait", "screen.type_text", "playbook")
 
@@ -47,6 +50,27 @@ internal object DutyFence {
     private fun hasInput(): Boolean {
         val n = focused() ?: return false
         return n.isPassword || (n.isEditable && !n.isShowingHintText && !n.text.isNullOrBlank())
+    }
+
+    private fun await(ms: Long, ok: () -> Boolean): Boolean {
+        val end = android.os.SystemClock.uptimeMillis() + ms
+        while (!ok()) { if (android.os.SystemClock.uptimeMillis() > end) return false; Thread.sleep(150) }
+        return true
+    }
+
+    /** 聊天页的输入框要先获得焦点才能写。页面上只有一个输入框、而且是空的才代为聚焦；里面有字就不碰。 */
+    private fun focusInput(pkg: String): Boolean {
+        if (focused()?.isEditable == true) return true
+        val found = ArrayList<AccessibilityNodeInfo>()
+        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 40 || found.size > 1) return
+            if (n.isEditable && n.isVisibleToUser && n.isEnabled) found.add(n)
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
+        }
+        walk(root()?.takeIf { it.packageName?.toString() == pkg } ?: return false, 0)
+        val box = found.singleOrNull()?.takeIf { !it.isPassword && it.packageName?.toString() == pkg && (it.text.isNullOrBlank() || it.isShowingHintText) } ?: return false
+        if (!box.guardedAction(AccessibilityNodeInfo.ACTION_FOCUS)) box.guardedAction(AccessibilityNodeInfo.ACTION_CLICK)
+        return await(1_500) { focused()?.isEditable == true } && !hasInput()
     }
 
     private fun names(data: JsonObject, key: String) = (data[key] as? JsonArray).orEmpty().mapNotNull {
@@ -83,8 +107,7 @@ internal object DutyFence {
     }
 
     fun blocked(c: Context, subject: String, tool: String, args: JsonObject): String? {
-        val t = active ?: return null
-        if (Principals.remote(subject)) return null
+        val t = active?.takeIf { governs(it, subject) } ?: return null
         return try {
             val a = current(c,t,subject) ?: return "每日任务已暂停或账号、权限已变化"
             fun str(key: String) = (args[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
@@ -114,8 +137,7 @@ internal object DutyFence {
 
     /** Recheck after any approval. Taps and typing use exact, scoped controls with no fallback gestures. */
     fun <T> run(c: Context, subject: String, tool: String, block: () -> T): T {
-        val t = active ?: return block()
-        if (Principals.remote(subject)) return block()
+        val t = active?.takeIf { governs(it, subject) } ?: return block()
         val a = current(c,t,subject) ?: error("账号任务已失效")
         check(tool in tools)
         if (tool == "device.open_app") {
@@ -123,6 +145,8 @@ internal object DutyFence {
             draft = null
             val result = if (ScopedResourceContext.active()) block() else
                 ScopedResourceContext.withScope(screenAllowed = { pkg -> pkg == a.pkg && current(c,t,subject) != null }, block = block)
+            // 应用启动要几秒；没等到就读屏会被当成「不在指定应用」，整项任务白做
+            await(8_000) { here(a.pkg) }
             return filter(result,tool,a)
         }
         if (!tool.startsWith("screen.") || tool == "screen.wait") return block()
@@ -133,7 +157,7 @@ internal object DutyFence {
             return block()
         }
         val typing = tool == "screen.type_text"
-        if (typing) check(!a.personal && seenProfile && t.reply == DutyReply.REPLY && draft == null && !hasInput())
+        if (typing) check(!a.personal && seenProfile && t.reply == DutyReply.REPLY && draft == null && !hasInput() && focusInput(a.pkg))
         if (!typing && draft != null) {
             check(canSend()) { "输入内容已变化，未发送" }
             draft = null
