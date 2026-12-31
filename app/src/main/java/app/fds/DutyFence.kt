@@ -100,8 +100,9 @@ internal object DutyFence {
             "instance_requires_verification","needs_choice","verified","tapped","hint","method") }) as T
     }
 
+    /** 只在它自己的屏幕上做。那块屏幕没了就停，绝不落到用户的屏幕上。 */
     private fun current(c: Context, t: Duty, subject: String): DutyAccount? {
-        if (active !== t || subject != Principals.localId(t.role) || app.fds.side.SideScreen.current() != null ||
+        if (active !== t || subject != Principals.localId(t.role) || app.fds.side.SideScreen.current()?.subject != subject ||
             !SocialDuties.valid(c,t)) return null
         return SocialDuties.target(c,t)
     }
@@ -109,7 +110,7 @@ internal object DutyFence {
     fun blocked(c: Context, subject: String, tool: String, args: JsonObject): String? {
         val t = active?.takeIf { governs(it, subject) } ?: return null
         return try {
-            val a = current(c,t,subject) ?: return "每日任务已暂停或账号、权限已变化"
+            val a = current(c,t,subject) ?: return if (app.fds.side.SideScreen.current()?.subject != subject) "后台屏幕已关闭，本次任务停止。不要改用用户的屏幕。" else "每日任务已暂停或账号、权限已变化"
             fun str(key: String) = (args[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
             val label = str("text").trim()
             val reply = !a.personal && t.reply == DutyReply.REPLY && seenProfile

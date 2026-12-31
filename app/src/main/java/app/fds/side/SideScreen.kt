@@ -114,7 +114,7 @@ object SideScreen {
     // ---- 做 ----
 
     /** 用户正开着的应用不能抢过来：系统会把它从用户眼前整个搬走。 */
-    private fun userHas(pkg: String): Boolean = FdsAccessibilityService.instance?.let { s -> windows(s, 0).any { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName?.toString() == pkg } } == true
+    internal fun userHas(pkg: String): Boolean = FdsAccessibilityService.instance?.let { s -> windows(s, 0).any { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName?.toString() == pkg } } == true
 
     internal fun quote(s: String) = "'" + s.replace("'", "'\\''") + "'"
     /** 只搬得动这几样。带附加内容的不搬，返回空。 */

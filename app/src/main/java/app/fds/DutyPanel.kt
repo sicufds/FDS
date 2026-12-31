@@ -58,7 +58,7 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
         val state = if (draft.enabled) "启用" else "保留暂停"
         val detail = "「$owner」 · ${a.displayName(nick)}\n每天约 ${draft.clock()} · $state\n${draft.scopeText()} · ${draft.reply.label}" +
             (if (draft.note.isBlank()) "" else "\n${draft.note}") +
-            "\n执行时会操作已解锁的手机，所读内容可能发给该 AI 使用的模型。$mode"
+            "\n在后台屏幕上执行，不占用您的屏幕。所读内容可能发给该 AI 使用的模型。$mode"
         waiting = true
         SensitiveConfirm.request(c, "确认账号与任务", detail,
             action = { SocialDuties.save(c, draft.copy(nick = nick), original) ?: "任务已保存" },
@@ -178,7 +178,7 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
                     val warning = remember(revision, a, d.reply) { SocialDuties.warning(c, d.copy(nick = nick)) }
                     warning?.let { DutyHint(it, true) }
                 }
-                DutyHint("任务会使用已解锁的手机界面，内容可能发给所选模型。受限应用可能无法操作。锁屏或忙碌时约 10 分钟后再试，最长等 3 小时，当天有效。")
+                DutyHint("任务在后台屏幕上执行，您可照常使用手机，内容可能发给所选模型。需要安卓 12 或以上版本，并启动 FDS 自带的高级权限服务。手机锁屏、智能体忙碌或您正在使用该应用时，约 10 分钟后再试，最长等 3 小时，当天有效。部分应用可能不支持在后台屏幕上打开。")
             } },
             confirmButton = { TextButton(enabled = valid && !waiting, onClick = { verify(d, original) }) {
                 Text(if (d.enabled) "验证并启用" else "验证并保存")
@@ -199,7 +199,7 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
                 Text("安排每天查看消息、视频评论或私信")
                 DutyHint("每个账号只分配给一个智能体。默认仅汇总，不发送消息。")
             }
-            DutyHint("使用已解锁的手机界面查看。个人 QQ 后台收发尚未接通。")
+            DutyHint("在后台屏幕上查看，不占用您的屏幕。执行期间可从通知查看画面或关闭。个人 QQ 后台收发尚未接通。")
             if (available.isEmpty()) DutyHint(if (accounts.isEmpty()) "暂无可用的社交应用或 AI 账号" else "现有账号均已分配给其他智能体")
             TextButton(onClick = { manage = true }) { Text("管理 AI 账号") }
             for (t in mine) {

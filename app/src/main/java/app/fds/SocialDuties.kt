@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import app.fds.core.cage.CageNetworkPolicy.Level
+import app.fds.side.SideScreen
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -106,6 +107,7 @@ internal object SocialDuties {
     fun warning(c: Context, t: Duty): String? {
         val p = prefs(c)
         if (t.role !in Characters.ids(p)) return "智能体已删除"
+        if (!app.fds.launcher.BuiltInShell.supported) return "后台执行需要安卓 12 或以上版本"
         val a = target(c, t) ?: return "账号已变更，请重新选择"
         if (t.revision.isNotBlank() && !DutyRules.match(t, a.id, a.created, a.nick)) return "账号资料已变更，请重新核对并保存"
         if (a.nick.isBlank()) return "请先登记平台主页显示的昵称"
@@ -158,6 +160,15 @@ internal object SocialDuties {
     @Synchronized fun remove(c: Context, t: Duty) = stop(c,t,true)
     @Synchronized fun drop(c: Context, role: String) {
         for (t in list(c).filter { it.role == role }) remove(c,t)
+    }
+
+    /** 任务只在后台屏幕上做，用户的屏幕留给用户。返回现在开不了后台屏幕的原因。会查服务和窗口，不要在界面线程调用。 */
+    private fun stage(c: Context, t: Duty, pkg: String): String? = when {
+        !prefs(c).getBoolean("allow_shizuku", false) -> "未开启「使用高级权限」，无法在后台执行"
+        CageAccess.enforcementRecord(c, Principals.localId(t.role))?.bans?.any { it.kind == null && it.covers(app.fds.core.cage.Cls.C2) } != false -> "该智能体被禁止使用系统命令，无法在后台执行"
+        !app.fds.launcher.BuiltInShell.ready() -> "高级权限服务未运行，无法在后台执行"
+        SideScreen.userHas(pkg) -> "您正在使用该应用"
+        else -> null
     }
 
     private fun usable(c: Context) = try {
@@ -221,9 +232,17 @@ internal object SocialDuties {
             rearmOne(app,t,t.copy(next=DutyRules.next(t,now),last=now,status="应用分身归属不明确，已跳过"))
             return
         }
+        stage(app,t,acct.pkg)?.let { return postpone(app,t,now,it) }
+        val me = Principals.localId(t.role)
+        val side = try {
+            SideScreen.close(me)   // 上次留下的不接着用
+            SideScreen.open(app,me,Characters.nameOf(app,t.role))
+        } catch (_: Exception) { return postpone(app,t,now,"未能打开后台屏幕") }
+        // 只关这一次开的那块，不会误关后来新开的
+        fun leave() = Thread({ if (SideScreen.of(me) === side) SideScreen.close(me) }, "fds-duty-close").start()
         val back = Characters.activeId(p)
         val moved = t.role != back
-        if (moved && !Characters.switch(app,t.role)) return postpone(app,t,now,"智能体正在忙碌")
+        if (moved && !Characters.switch(app,t.role)) { leave(); return postpone(app,t,now,"智能体正在忙碌") }
         val claim = t.copy(day=DutyRules.day(now), last=now, status=RUNNING)
         val booked = claim.copy(next=DutyRules.next(claim,now))
         var sent = false
@@ -236,7 +255,7 @@ internal object SocialDuties {
                     if (current != null && DutyRules.same(booked,current) && current.last == now)
                         change(app,current,current.copy(status=result))
                 }
-            } finally { if (moved) restore(app,t.role,back) }
+            } finally { leave(); if (moved) restore(app,t.role,back) }
         }
         try {
             if (!change(app,t,booked)) return

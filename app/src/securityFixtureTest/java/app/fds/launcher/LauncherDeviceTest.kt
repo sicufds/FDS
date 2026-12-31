@@ -78,6 +78,12 @@ class LauncherDeviceTest {
             assertEquals(dialer, front()); assertFalse(own { app.fds.tools.screen.HandWatch.busy() })
             note("focused on the user's screen: " + sh("dumpsys window displays").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it || "mDisplayId" in it }.joinToString(" / ") { it.trim() }.take(700))
 
+            // 每日任务的点法：只按唯一的文字，不滑动、不用坐标。真实应用的按钮文字常在里层
+            val other = tabs.getOrNull(1)
+            if (other != null) { val scoped = own { app.fds.core.execution.ScopedResourceContext.withScope(screenAllowed = { it == pkg }) { app.fds.tools.screen.TapTool().execute(args("text" to other)) } }
+                note("scoped tap on $other: $scoped"); assertEquals("scoped_node", scoped["method"]!!.jsonPrimitive.content); assertEquals(dialer, front()) } else note("scoped tap: only tabs $tabs")
+            assertTrue(SideScreen.userHas(dialer)); assertFalse(SideScreen.userHas(pkg))
+
             val taken = runCatching { own { app.fds.tools.device.OpenAppTool(ctx).execute(args("package" to dialer)) } }.exceptionOrNull(); assertTrue("$taken", "用户正在使用" in taken?.message.orEmpty())
             assertTrue("$taken", runCatching { own { app.fds.tools.device.OpenAppTool(ctx).execute(args("package" to "com.android.settings")) } }.isFailure || dialer == front())
             // 设置不在名单里，FDS 会问用户；整套测试一起跑时弹得出整页。没人回答就拒绝，页面要自己收掉，用户的应用回到前面
