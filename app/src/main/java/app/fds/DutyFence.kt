@@ -5,8 +5,7 @@ import android.content.SharedPreferences
 import android.view.accessibility.AccessibilityNodeInfo
 import app.fds.core.execution.ScopedResourceContext
 import app.fds.tools.screen.FdsAccessibilityService
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.*
 
 /** Lives for the admitted runner slot. Existing app, account and tool policies still apply. */
 internal object DutyFence {
@@ -14,11 +13,12 @@ internal object DutyFence {
         private set
     @Volatile private var seenProfile = false
     @Volatile private var draft: String? = null
+    fun matched(task: Duty) = active === task && seenProfile
     fun begin(t: Duty?) { seenProfile = false; draft = null; active = t }
     val tools = setOf("device.open_app", "screen.read", "screen.tap", "screen.scroll", "screen.back",
         "screen.wait", "screen.type_text", "playbook")
 
-    fun goal(t: Duty, a: AiAccounts.Account): String {
+    fun goal(t: Duty, a: DutyAccount): String {
         val mode = when(t.reply) {
             DutyReply.SUMMARY -> "只汇总新内容和需要关注的事项，禁止输入或发送。"
             DutyReply.DRAFT -> "汇总并在本次回答中逐条拟回复，禁止在平台输入或发送。"
@@ -34,6 +34,7 @@ internal object DutyFence {
 
     fun prompt(p: SharedPreferences): String? {
         val t = active ?: return null
+        if (t.account.startsWith("self:")) return "\n本次为用户的个人账号查看任务，只在本次对话中汇总或拟稿。禁止输入或发送。\n"
         val a = AiAccounts.all(p).singleOrNull { DutyRules.match(t,it.id,it.created,it.nick) }
             ?: return "账号已变更，立即停止。"
         return "\n本次仅使用 AI 独立账号 ${a.title}，按${t.reply.label}处理。不得切换账号。\n" +
@@ -43,16 +44,39 @@ internal object DutyFence {
     private fun root() = FdsAccessibilityService.instance?.rootInActiveWindow
     private fun focused() = root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
     private fun here(pkg: String) = root()?.packageName?.toString() == pkg
-    private fun verifiedProfile(a: AiAccounts.Account): Boolean {
-        val root = root() ?: return false
-        if (root.packageName?.toString() != a.pkg || a.nick.isBlank()) return false
-        fun has(s: String) = root.findAccessibilityNodeInfosByText(s).any {
-            it.isVisibleToUser && !it.isPassword && !it.isEditable && it.packageName?.toString() == a.pkg &&
-                (it.text?.toString()?.trim() == s || it.contentDescription?.toString()?.trim() == s)
-        }
-        return has(a.nick) && listOf("编辑资料","编辑主页","个人资料","我的主页","编辑个人资料","Edit profile","Edit Profile").any { has(it) }
+    private fun hasInput(): Boolean {
+        val n = focused() ?: return false
+        return n.isPassword || (n.isEditable && !n.isShowingHintText && !n.text.isNullOrBlank())
     }
-    private fun current(c: Context, t: Duty, subject: String): AiAccounts.Account? {
+
+    private fun names(data: JsonObject, key: String) = (data[key] as? JsonArray).orEmpty().mapNotNull {
+        (it as? JsonPrimitive)?.contentOrNull?.trim()
+    }
+    private val proof = setOf("编辑资料","编辑主页","个人资料","我的主页","编辑个人资料","编辑个人信息","Edit profile","Edit Profile")
+    // Only inspect text returned by the permitted screen reader. Do not pass an unverified inbox to the model.
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> filter(result: T, tool: String, a: DutyAccount): T {
+        val data = result as? JsonObject ?: error("无法核对当前应用")
+        val pkg = (data["package"] as? JsonPrimitive)?.contentOrNull
+        if (tool == "screen.read") {
+            check(pkg == a.pkg && here(a.pkg)) { "当前应用已变化" }
+            val texts = names(data,"texts") + names(data,"tappable")
+            val profile = texts.any { it in proof && it != a.nick }
+            if (profile) seenProfile = a.nick.isNotBlank() && a.nick in texts
+            if (seenProfile) return result
+            return buildJsonObject {
+                put("package",a.pkg)
+                put("account_verified",false)
+                put("hint",if (profile) "主页昵称不符，请停止" else "先进入我的主页，核对昵称后才能查看")
+                put("tappable",buildJsonArray { for (v in texts.distinct()) if (v in DutyRules.profileLinks) add(v) })
+            } as T
+        }
+        if (seenProfile) return result
+        return JsonObject(data.filterKeys { it in setOf("package","launch_requested","account","instance_verified",
+            "instance_requires_verification","needs_choice","verified","tapped","hint","method") }) as T
+    }
+
+    private fun current(c: Context, t: Duty, subject: String): DutyAccount? {
         if (active !== t || subject != Principals.localId(t.role) || app.fds.side.SideScreen.current() != null ||
             !SocialDuties.valid(c,t)) return null
         return SocialDuties.target(c,t)
@@ -65,18 +89,18 @@ internal object DutyFence {
             val a = current(c,t,subject) ?: return "每日任务已暂停或账号、权限已变化"
             fun str(key: String) = (args[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
             val label = str("text").trim()
-            val reply = t.reply == DutyReply.REPLY && seenProfile
+            val reply = !a.personal && t.reply == DutyReply.REPLY && seenProfile
             val allowed = when {
                 tool == "playbook" -> str("action") == "get" && str("pkg") == a.pkg && args.keys.all { it in setOf("action","pkg") }
                 tool == "device.open_app" -> args.keys == setOf("package") && str("package") == a.pkg
                 tool == "screen.wait" -> true
                 !here(a.pkg) -> { seenProfile = false; draft = null; false }
-                tool == "screen.read" || tool == "screen.back" || tool == "screen.scroll" -> true
-                tool == "screen.tap" -> args.keys == setOf("text") && (DutyRules.tapAllowed(label,reply) ||
-                    (seenProfile && t.kinds.any { it != DutyKind.COMMENTS } && DutyRules.inboxRow(label))) &&
-                    (label !in setOf("发送","Send") || canSend())
+                tool == "screen.read" -> true
+                tool == "screen.back" || tool == "screen.scroll" -> seenProfile && draft == null
+                tool == "screen.tap" -> args.keys == setOf("text") &&
+                    DutyRules.canTap(t,label,seenProfile,hasInput(),canSend())
                 tool == "screen.type_text" -> reply && args.keys == setOf("text") && label.isNotEmpty() &&
-                    label.length <= 500 && draft == null
+                    label.length <= 500 && draft == null && !hasInput()
                 else -> false
             }
             if (allowed) null else "本次仅允许在指定账号按任务范围操作。请核对主页昵称、回复权限和当前输入，无法核对时停止。"
@@ -94,27 +118,31 @@ internal object DutyFence {
         if (Principals.remote(subject)) return block()
         val a = current(c,t,subject) ?: error("账号任务已失效")
         check(tool in tools)
-        if (tool == "device.open_app") { seenProfile = false; draft = null }
+        if (tool == "device.open_app") {
+            seenProfile = false
+            draft = null
+            val result = if (ScopedResourceContext.active()) block() else
+                ScopedResourceContext.withScope(screenAllowed = { pkg -> pkg == a.pkg && current(c,t,subject) != null }, block = block)
+            return filter(result,tool,a)
+        }
         if (!tool.startsWith("screen.") || tool == "screen.wait") return block()
         check(here(a.pkg)) { "已离开指定应用" }
-        if (tool == "screen.read") {
-            val result = block()
-            if (!seenProfile && verifiedProfile(a)) seenProfile = true
-            return result
-        }
+        if (tool == "screen.read") return filter(block(),tool,a)
         if (tool == "screen.back" || tool == "screen.scroll") {
             draft = null
             return block()
         }
-        check(!ScopedResourceContext.active())
         val typing = tool == "screen.type_text"
-        if (typing) check(seenProfile && t.reply == DutyReply.REPLY && draft == null)
+        if (typing) check(!a.personal && seenProfile && t.reply == DutyReply.REPLY && draft == null && !hasInput())
         if (!typing && draft != null) {
             check(canSend()) { "输入内容已变化，未发送" }
             draft = null
         }
         var initial = true
-        val result = ScopedResourceContext.withScope(
+        val result = if (ScopedResourceContext.active()) {
+            check(ScopedResourceContext.allowsScreen(a.pkg))
+            block()
+        } else ScopedResourceContext.withScope(
             screenAllowed = { pkg -> pkg == a.pkg && current(c,t,subject) != null && here(pkg) },
             inputAllowed = { node ->
                 val empty = node.text.isNullOrBlank() || node.isShowingHintText
@@ -124,6 +152,6 @@ internal object DutyFence {
             }, block = block)
         if (typing && (result as? JsonObject)?.get("verified") == JsonPrimitive(true))
             draft = focused()?.takeIf { !it.isPassword && it.isEditable }?.text?.toString()?.takeIf { it.isNotBlank() }
-        return result
+        return filter(result,tool,a)
     }
 }

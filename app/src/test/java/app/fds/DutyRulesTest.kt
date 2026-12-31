@@ -90,4 +90,52 @@ class DutyRulesTest {
         for (text in listOf("发红包，2条未读消息", "https://t，1条未读消息", "删除消息", "Alice"))
             assertFalse(DutyRules.inboxRow(text))
     }
+
+    @Test fun unverifiedIdentityOnlyAllowsProfileNavigation() {
+        val task = t.copy(kinds = DutyKind.values().toSet(), reply = DutyReply.REPLY)
+        for (label in listOf("我", "我的", "个人中心", "返回"))
+            assertTrue(label, DutyRules.canTap(task, label, false, false, false))
+        for (label in listOf("私信", "小明，2条未读消息", "评论", "回复", "发送"))
+            assertFalse(label, DutyRules.canTap(task, label, false, false, false))
+    }
+
+    @Test fun verifiedNavigationRespectsAssignedKinds() {
+        val comments = t.copy(kinds = setOf(DutyKind.COMMENTS))
+        assertTrue(DutyRules.canTap(comments, "评论", true, false, false))
+        for (kind in listOf(DutyKind.DM, DutyKind.MESSAGES)) {
+            val chat = t.copy(kinds = setOf(kind))
+            assertFalse(DutyRules.canTap(chat, "评论", true, false, false))
+            for (label in listOf("私信", "小明，2条未读消息")) {
+                assertTrue(label, DutyRules.canTap(chat, label, true, false, false))
+                assertFalse(label, DutyRules.canTap(comments, label, true, false, false))
+            }
+        }
+    }
+
+    @Test fun existingUnstagedDraftBlocksActionsInEveryMode() {
+        for (mode in DutyReply.values()) {
+            val task = t.copy(reply = mode, kinds = DutyKind.values().toSet())
+            for (label in listOf("评论", "回复", "发送"))
+                assertFalse(label, DutyRules.canTap(task, label, true, true, false))
+        }
+    }
+
+    @Test fun sendRequiresVerifiedNonPersonalReplyTaskWithStagedInput() {
+        for (mode in DutyReply.values()) {
+            val task = t.copy(reply = mode)
+            assertEquals(mode == DutyReply.REPLY, DutyRules.canTap(task, "发送", true, true, true))
+            assertFalse(DutyRules.canTap(task.copy(account = "self:qq"), "发送", true, true, true))
+            assertFalse(DutyRules.canTap(task, "发送", false, true, true))
+            assertFalse(DutyRules.canTap(task, "发送", true, false, true))
+            assertFalse(DutyRules.canTap(task, "发送", true, true, false))
+        }
+    }
+
+    @Test fun personalAssignmentNeverGrantsSendPermission() {
+        val mine = t.copy(account = "self:video")
+        assertNull(DutyRules.conflict(emptyList(), mine))
+        assertNull(DutyRules.conflict(emptyList(), mine.copy(reply = DutyReply.DRAFT)))
+        assertNotNull(DutyRules.conflict(emptyList(), mine.copy(reply = DutyReply.REPLY)))
+        assertNotNull(DutyRules.conflict(listOf(mine), mine.copy(id = "other", role = "another")))
+    }
 }

@@ -14,6 +14,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+/** A personal selection is task-local. It never writes an AI account or changes app ownership. */
+internal data class DutyAccount(
+    val pkg: String, val label: String, val created: Long, val nick: String, val canComment: Boolean,
+    val twin: Boolean, val personal: Boolean
+) {
+    val id get() = if (personal) "self:$pkg" else SocialAccounts.key(pkg,twin)
+    val title get() = label + (if (twin) "（分身）" else "") + (if (nick.isBlank()) "" else " · $nick")
+}
+
 /** An assignment is a schedule, never a permission grant. Only the verified settings UI can create one. */
 internal object SocialDuties {
     const val ACTION = "app.fds.SOCIAL_DUTY"
@@ -21,11 +30,35 @@ internal object SocialDuties {
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
     private fun uuid() = UUID.randomUUID().toString()
 
-    fun accounts(c: Context): List<AiAccounts.Account> {
+    private fun ai(c: Context): List<DutyAccount> {
         val p = prefs(c)
         val roles = SocialAccounts.roles(p)
         return AiAccounts.all(p).filter { it.created > 0 && roles[it.id] == SocialAccounts.AI &&
             SocialGuard.isSocial(it.pkg) && !app.fds.tools.screen.ScreenPrivacy.isMoneyApp(it.pkg) }
+            .map { DutyAccount(it.pkg,it.label,it.created,it.nick,it.canComment,it.twin,false) }
+    }
+
+    private fun personal(c: Context, pkg: String, nick: String): DutyAccount? {
+        val p = prefs(c)
+        if (!SocialGuard.isSocial(pkg) || app.fds.tools.screen.ScreenPrivacy.isMoneyApp(pkg) ||
+            OwnAccounts.isOwn(p,pkg) || AiAccounts.all(p).any { it.pkg == pkg }) return null
+        return try {
+            val pm = c.packageManager
+            val info = pm.getPackageInfo(pkg,0)
+            val label = pm.getApplicationLabel(pm.getApplicationInfo(pkg,0)).toString()
+            if (info.firstInstallTime <= 0L || pm.getLaunchIntentForPackage(pkg)?.component?.packageName != pkg) null
+            else DutyAccount(pkg,label,info.firstInstallTime,nick,false,false,true)
+        } catch (_: Exception) { null }
+    }
+
+    fun accounts(c: Context): List<DutyAccount> {
+        val own = ai(c)
+        val apps = try {
+            c.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
+                .map { it.activityInfo.packageName }.distinct().filter { it in SocialGuard.APPS }
+                .mapNotNull { personal(c,it,"") }.sortedBy { it.label }
+        } catch (_: Exception) { emptyList() }
+        return own + apps
     }
 
     private fun parse(c: Context): List<Duty> {
@@ -61,14 +94,24 @@ internal object SocialDuties {
         true
     } catch (_: Exception) { false }
 
-    fun target(c: Context, t: Duty) = accounts(c).singleOrNull { it.id == t.account && it.created == t.created }
+    fun target(c: Context, t: Duty): DutyAccount? {
+        if (t.account.startsWith("self:")) {
+            val pkg = t.account.removePrefix("self:")
+            if (pkg !in SocialGuard.APPS) return null
+            return personal(c,pkg,t.nick)?.takeIf { it.id == t.account && it.created == t.created }
+        }
+        return ai(c).singleOrNull { it.id == t.account && it.created == t.created }
+    }
 
     fun warning(c: Context, t: Duty): String? {
         val p = prefs(c)
         if (t.role !in Characters.ids(p)) return "智能体已删除"
         val a = target(c, t) ?: return "账号已变更，请重新选择"
         if (t.revision.isNotBlank() && !DutyRules.match(t, a.id, a.created, a.nick)) return "账号资料已变更，请重新核对并保存"
-        if (!OwnAccounts.isOwn(p,a.pkg) || a.twin || AppLaunch.hasTwin(c,a.pkg) || AiAccounts.all(p).count { it.pkg == a.pkg } != 1)
+        if (a.nick.isBlank()) return "请先登记平台主页显示的昵称"
+        if (a.personal && t.reply == DutyReply.REPLY) return "个人账号仅可汇总或拟回复"
+        if (OwnAccounts.isOwn(p,a.pkg) == a.personal || a.twin || AppLaunch.hasTwin(c,a.pkg) ||
+            (!a.personal && AiAccounts.all(p).count { it.pkg == a.pkg } != 1))
             return "无法确认原版与分身归属，暂不执行此账号的任务"
         if (t.reply == DutyReply.REPLY && (!a.canComment || a.nick.isBlank())) return "允许回复需要登记昵称并开启该账号的评论与回复权限"
         if (CageAccess.effective(c, Principals.localId(t.role)) == Level.CHAT) return "该智能体仅可对话，请先核对智能体权限"
@@ -83,6 +126,8 @@ internal object SocialDuties {
             return "任务已变化，请重新打开"
         if (original == null && draft.id.isNotBlank()) return "任务编号无效"
         val a = target(c, draft) ?: return "账号已变更，请重新选择"
+        if (a.nick.isBlank() || a.nick.length > 60 || a.nick.any { it.isISOControl() }) return "请核对平台昵称，限 60 字"
+        if (a.personal && draft.reply == DutyReply.REPLY) return "个人账号仅可汇总或拟回复"
         if (draft.nick != a.nick) return "账号昵称已变化，请重新确认"
         if (draft.reply == DutyReply.REPLY && (!a.canComment || a.nick.isBlank())) return "请先登记昵称并开启回复权限"
         DutyRules.conflict(items, draft)?.let { return it }
@@ -169,6 +214,13 @@ internal object SocialDuties {
         if (app.runner.taskBusy || GroupRun.busy != null || restoring || DutyFence.active != null)
             return postpone(app,t,now,"智能体正在忙碌")
         val acct = target(app,t) ?: return postpone(app,t,now,"账号不可用")
+        val ambiguous = runCatching {
+            AppLaunch.inventory(app, includeClones = true, pkg = acct.pkg) { it == acct.pkg }.any { it.twin }
+        }.getOrDefault(true)
+        if (ambiguous) {
+            rearmOne(app,t,t.copy(next=DutyRules.next(t,now),last=now,status="应用分身归属不明确，已跳过"))
+            return
+        }
         val back = Characters.activeId(p)
         val moved = t.role != back
         if (moved && !Characters.switch(app,t.role)) return postpone(app,t,now,"智能体正在忙碌")
@@ -198,6 +250,7 @@ internal object SocialDuties {
                 finish(when {
                     result.startsWith("已停止") -> "已停止"
                     result.isBlank() || WorkflowRuns.isFailureAnswer(result) -> "未完成，详情见该智能体的对话"
+                    !DutyFence.matched(booked) -> "未能核对主页昵称，详情见该智能体的对话"
                     else -> "本轮已结束，详情见该智能体的对话"
                 })
             }

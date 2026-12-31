@@ -19,6 +19,9 @@ import java.util.Locale
 private fun Duty.clock() = String.format(Locale.US, "%02d:%02d", hour, minute)
 private fun Duty.scopeText() = DutyKind.values().filter { it in kinds }.joinToString("、") { it.label }
 private fun dutyStamp(ms: Long) = SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(ms))
+private fun DutyAccount.displayName(nickname: String) =
+    listOf(if (personal) "我的账号" else "AI 独立账号", if (twin) "$label（分身）" else label, nickname.trim())
+        .filter { it.isNotBlank() }.joinToString(" · ")
 
 @Composable
 private fun DutyHint(text: String, warn: Boolean = false) {
@@ -35,7 +38,7 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
     val all = remember(role, revision) { SocialDuties.list(c) }
     val mine = all.filter { it.role == role }.sortedBy { it.hour * 60 + it.minute }
     fun account(t: Duty) = accounts.singleOrNull { it.id == t.account && it.created == t.created }
-    fun taken(a: AiAccounts.Account) = all.any { it.role != role && it.account == a.id && it.created == a.created }
+    fun taken(a: DutyAccount) = all.any { it.role != role && it.account == a.id && it.created == a.created }
     val available = accounts.filterNot { taken(it) }
     var manage by remember(role) { mutableStateOf(false) }
     var seed by remember(role) { mutableStateOf<Duty?>(null) }
@@ -47,14 +50,18 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
     fun verify(draft: Duty, original: Duty?) {
         val a = account(draft) ?: return refresh("账号已变更，请重新选择")
         if (waiting) return
+        val nick = if (a.personal) draft.nick.trim() else a.nick
+        if (nick.isBlank()) return refresh("请先填写账号主页昵称")
+        if (draft.reply == DutyReply.REPLY && (a.personal || !a.canComment))
+            return refresh("此账号仅可汇总或拟回复，请编辑任务")
         val mode = if (draft.reply == DutyReply.REPLY) "允许 AI 直接回复，仍须遵守账号权限和每日额度。" else "不发送消息。"
         val state = if (draft.enabled) "启用" else "保留暂停"
-        val detail = "「$owner」 · ${a.title}\n每天约 ${draft.clock()} · $state\n${draft.scopeText()} · ${draft.reply.label}" +
+        val detail = "「$owner」 · ${a.displayName(nick)}\n每天约 ${draft.clock()} · $state\n${draft.scopeText()} · ${draft.reply.label}" +
             (if (draft.note.isBlank()) "" else "\n${draft.note}") +
-            "\n执行时可能占用已解锁的手机，读取的内容会交给该智能体的模型处理。$mode"
+            "\n执行时会操作已解锁的手机，所读内容可能发给该 AI 使用的模型。$mode"
         waiting = true
         SensitiveConfirm.request(c, "确认账号与任务", detail,
-            action = { SocialDuties.save(c, draft.copy(nick = a.nick), original) ?: "任务已保存" },
+            action = { SocialDuties.save(c, draft.copy(nick = nick), original) ?: "任务已保存" },
             onResult = { result ->
                 waiting = false
                 if (result == "任务已保存") seed = null
@@ -73,7 +80,7 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
     val del = deleting
     if (del != null) {
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除每日任务？") },
-            text = { Text("${account(del)?.title ?: "原账号"} · ${del.clock()}\n${del.scopeText()}\n仅删除此时段，保留账号档案。") },
+            text = { Text("${account(del)?.displayName(del.nick) ?: "原账号"} · ${del.clock()}\n${del.scopeText()}\n仅删除此时段。") },
             confirmButton = { TextButton(onClick = {
                 deleting = null
                 refresh(SocialDuties.remove(c, del) ?: "任务已删除")
@@ -87,6 +94,7 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
         val original = initial.takeIf { it.id.isNotEmpty() }
         var d by remember(initial) { mutableStateOf(retained ?: initial) }
         val a = account(d)
+        var choosing by remember(initial) { mutableStateOf(a == null) }
         var picking by remember { mutableStateOf(false) }
         if (picking) DisposableEffect(c) {
             val picker = TimePickerDialog(c, { _, h, m -> d = d.copy(hour = h, minute = m) }, d.hour, d.minute, true)
@@ -95,7 +103,9 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
             onDispose { picker.dismiss() }
         }
         fun cancel() { if (!waiting) { seed = null; refresh() } }
-        val valid = a != null && !taken(a) && d.kinds.isNotEmpty() && (d.reply != DutyReply.REPLY || a.canComment)
+        val nick = if (a?.personal == true) d.nick.trim() else a?.nick.orEmpty()
+        val valid = a != null && nick.isNotBlank() && !taken(a) && d.kinds.isNotEmpty() &&
+            (d.reply != DutyReply.REPLY || (!a.personal && a.canComment))
         AlertDialog(properties = TypedDialog, onDismissRequest = { cancel() },
             title = { Column {
                 Text(if (original == null) "为 $owner 添加任务" else "编辑 $owner 的任务")
@@ -103,18 +113,37 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
             } },
             text = { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("AI 的独立账号", style = MaterialTheme.typography.titleSmall)
-                for (item in accounts) {
-                    val used = taken(item)
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !used) {
-                        if (item != a) d = d.copy(account = item.id, created = item.created, nick = item.nick, reply = DutyReply.SUMMARY)
-                    }.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = item == a, onClick = null, enabled = !used)
-                        Text(item.title + if (used) " · 已分配给其他智能体" else "", Modifier.padding(start = 10.dp))
+                if (a != null) OutlinedButton(onClick = { choosing = !choosing }, modifier = Modifier.fillMaxWidth()) {
+                    Text(a.displayName(if (a.personal) "" else a.nick) + if (choosing) "  ·  收起" else "  ·  更换")
+                }
+                if (choosing || a == null) {
+                    for (personal in listOf(true, false)) {
+                        val rows = accounts.filter { it.personal == personal }
+                        if (rows.isEmpty()) continue
+                        Text(if (personal) "我的账号 · 仅汇总或拟回复" else "AI 独立账号", style = MaterialTheme.typography.titleSmall)
+                        for (item in rows) {
+                            val used = taken(item)
+                            Row(Modifier.fillMaxWidth().clickable(enabled = !used) {
+                                if (item != a) d = d.copy(account = item.id, created = item.created,
+                                    nick = if (personal) "" else item.nick, reply = DutyReply.SUMMARY)
+                                choosing = false
+                            }.heightIn(min = 42.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = item == a, onClick = null, enabled = !used)
+                                Text((if (personal) item.label else item.title) +
+                                    if (used) " · 已分配给其他智能体" else "", Modifier.padding(start = 10.dp))
+                            }
+                        }
                     }
                 }
-                if (a == null) DutyHint("请选择已登记的 AI 账号")
-                TextButton(onClick = { retained = d; manage = true }) { Text("管理社交账号") }
+                when {
+                    a == null -> DutyHint("请选择已登录的应用和账号")
+                    a.personal -> OutlinedTextField(d.nick, { d = d.copy(nick = it.take(60)) },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("我的主页昵称（必填）") },
+                        supportingText = { Text("请与应用主页显示的昵称保持一致，无法核对时跳过。") })
+                    a.nick.isBlank() -> DutyHint("请在「管理 AI 账号」中填写主页昵称", true)
+                }
+                TextButton(onClick = { retained = d; manage = true }) { Text("管理 AI 账号") }
                 HorizontalDivider()
                 OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("每天约 ${d.clock()}  ·  更改时间")
@@ -133,19 +162,23 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
                 HorizontalDivider()
                 Text("处理方式", style = MaterialTheme.typography.titleSmall)
                 for (r in DutyReply.values()) {
-                    val allow = r != DutyReply.REPLY || a?.canComment == true
+                    val allow = r != DutyReply.REPLY || (a != null && !a.personal && a.canComment)
                     Row(Modifier.fillMaxWidth().clickable(enabled = allow) { d = d.copy(reply = r) }.heightIn(min = 40.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = d.reply == r, onClick = null, enabled = allow)
                         Text(r.label, Modifier.padding(start = 10.dp))
                     }
                 }
-                if (a != null && !a.canComment) DutyHint("账号未允许评论和回复")
+                if (a?.personal == true) DutyHint("个人账号的回复由你发送。AI 可汇总或在对话中写好草稿。")
+                else if (a != null && !a.canComment) DutyHint("账号未允许评论和回复")
                 if (d.reply == DutyReply.REPLY) DutyHint("只在主页能核实昵称、回复入口明确且权限允许时尝试发送。平台可能需要你确认。")
                 OutlinedTextField(d.note, { d = d.copy(note = it.take(140)) }, modifier = Modifier.fillMaxWidth(),
                     label = { Text("补充要求（选填）") }, placeholder = { Text("例如，只处理与最新视频有关的问题") }, maxLines = 4)
-                if (valid) SocialDuties.warning(c, d)?.let { DutyHint(it, true) }
-                DutyHint("任务会使用已解锁的手机界面，内容交给该 AI 的模型处理。锁屏或忙碌时约 10 分钟后再试，最长等 3 小时，当天有效。")
+                if (valid) {
+                    val warning = remember(revision, a, d.reply) { SocialDuties.warning(c, d.copy(nick = nick)) }
+                    warning?.let { DutyHint(it, true) }
+                }
+                DutyHint("任务会使用已解锁的手机界面，内容可能发给所选模型。受限应用可能无法操作。锁屏或忙碌时约 10 分钟后再试，最长等 3 小时，当天有效。")
             } },
             confirmButton = { TextButton(enabled = valid && !waiting, onClick = { verify(d, original) }) {
                 Text(if (d.enabled) "验证并启用" else "验证并保存")
@@ -164,16 +197,17 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (mine.isEmpty()) {
                 Text("安排每天查看消息、视频评论或私信")
-                DutyHint("每个独立账号只分配给一个智能体。默认仅汇总，不发送消息。个人 QQ 后台收发尚未接通。")
+                DutyHint("每个账号只分配给一个智能体。默认仅汇总，不发送消息。")
             }
-            if (available.isEmpty()) DutyHint(if (accounts.isEmpty()) "请先登记 AI 的独立账号" else "现有账号均已分配给其他智能体")
-            TextButton(onClick = { manage = true }) { Text("管理社交账号") }
+            DutyHint("使用已解锁的手机界面查看。个人 QQ 后台收发尚未接通。")
+            if (available.isEmpty()) DutyHint(if (accounts.isEmpty()) "暂无可用的社交应用或 AI 账号" else "现有账号均已分配给其他智能体")
+            TextButton(onClick = { manage = true }) { Text("管理 AI 账号") }
             for (t in mine) {
                 val a = account(t)
                 HorizontalDivider()
                 Text("每天 ${t.clock()} · " + if (t.enabled) "已启用" else "已暂停",
                     style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                Text(a?.title ?: "账号已变更，请重新选择")
+                Text(a?.displayName(t.nick) ?: "账号已变更，请重新选择")
                 DutyHint("${t.scopeText()} · ${t.reply.label}")
                 if (t.note.isNotBlank()) DutyHint(t.note)
                 if (t.enabled && t.next > 0) DutyHint("下次约 ${dutyStamp(t.next)}")
@@ -190,7 +224,7 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
             }
         } },
         confirmButton = { TextButton(onClick = {
-            val a = available.singleOrNull()
+            val a = available.singleOrNull()?.takeUnless { it.personal }
             message = ""
             seed = Duty("", role, a?.id.orEmpty(), a?.created ?: 0L, 9, 0,
                 setOf(DutyKind.MESSAGES), DutyReply.SUMMARY, "", true, nick = a?.nick.orEmpty())
