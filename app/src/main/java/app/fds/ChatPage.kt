@@ -101,11 +101,14 @@ object ChatView {
         else -> "上下文持续保留"
     }
 
-    /** 用户那一侧显示什么：系统交代的长任务只显示一句，附件显示成 📎，太长的截断。 */
-    fun userText(task: String): String {
+    /** 用户那一侧显示什么：系统交代的长任务只显示一句，附件显示成 📎，太长的截断。shown：已经直接显示出来的图片，不再写文件名。 */
+    fun userText(task: String, shown: Set<String> = emptySet()): String {
         if (handed(task)) return "（移交的任务：" + task.lineSequence().first().replace(Regex("【[^】]*】"), "").trim().take(40) + "…）"
         val m = ATTACH.find(task)
-        return if (m != null) task.substring(0, m.range.first) + "\n📎 " + m.groupValues[1].split("、").joinToString("、") { it.substringAfter('_') } else task
+        if (m == null) return task
+        val said = task.substring(0, m.range.first).let { if (shown.isNotEmpty() && it == PICTURES) "" else it }
+        val rest = m.groupValues[1].split("、").filter { it.trim() !in shown }
+        return listOf(said, if (rest.isEmpty()) "" else "📎 " + rest.joinToString("、") { it.substringAfter('_') }).filter { it.isNotEmpty() }.joinToString("\n")
     }
 
     /** FDS 自己交代的任务，开头都是固定的几种。用户自己写的「【设计要求】…」不算，要原样显示。 */
@@ -253,7 +256,7 @@ internal fun ChatPage(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val result = app.fds.plugin.PluginAi.isNote(t.task); val proactive = result || ChatView.isProactive(t.task)
-                        if (!proactive) UserBubble(ChatView.userText(t.task))
+                        if (!proactive) UserBubble(t.task)
                         AiBubble(name, if (result) "插件结果" else if (proactive) "主动发起" else "") {
                             // 1.9.15：最后一条回答上面留着时间线（她边做边汇报的话），点一下收起
                             val tl = if (i == turns.size - 1 && !running) (try { TaskConsole.thoughts(t.task) } catch (e: Throwable) { emptyList() }) else emptyList()
@@ -310,7 +313,7 @@ internal fun ChatPage(
                 }
                 if (pending) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        UserBubble(ChatView.userText(pendingText))
+                        UserBubble(pendingText)
                         AiBubble(name, "") {
                             // 1.9.10：边想边出字——AI 正在写的回答直接显示在气泡里
                             var live by remember { mutableStateOf("") }
@@ -347,7 +350,7 @@ internal fun ChatPage(
                 }
                 if (failed) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        UserBubble(ChatView.userText(lastTask))
+                        UserBubble(lastTask)
                         AiBubble(name, "") { Text(answer.take(300), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                     }
                 }
@@ -395,16 +398,19 @@ internal fun ChatPage(
 private const val FOLD = 400
 
 @Composable
-private fun UserBubble(text: String) {
+private fun UserBubble(task: String) {
+    val pictures = sentPictures(task)
+    val text = remember(task, pictures) { ChatView.userText(task, pictures.map { it.name }.toSet()) }
     var all by remember(text) { mutableStateOf(text.length <= FOLD) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(10.dp, 10.dp, 0.dp, 10.dp), modifier = Modifier.widthIn(max = 300.dp).padding(start = 40.dp)) {
-            SelectionContainer {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (pictures.isNotEmpty()) SentPictureRow(pictures)
+                if (text.isNotEmpty()) SelectionContainer { Column {
                     Text(if (all) text else text.take(FOLD) + "…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     if (text.length > FOLD) Text(if (all) "收起" else "展开全文（${text.length} 字）", Modifier.clickable { all = !all }.heightIn(min = 44.dp).wrapContentHeight(),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                }
+                } }
             }
         }
     }

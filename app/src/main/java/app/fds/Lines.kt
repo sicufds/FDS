@@ -47,7 +47,8 @@ object Lines {
         a.startsWith("连接 AI 失败：") -> {
             val reason = a.removePrefix("连接 AI 失败：")
             val net = reason.contains("网络")
-            pick(if (net) FAIL_NET else FAIL_GENERIC) + "\n（原因：" + reason + "）"
+            // 原因就是「网络不可用」时，上一句已经说了，不重复
+            if (reason == app.fds.core.ai.Retry.NO_NET) FAIL_NET[0] else pick(if (net) FAIL_NET else FAIL_GENERIC) + "\n（原因：" + reason + "）"
         }
         a.startsWith("任务跑了太久") -> pick(TIMEOUT)
         a.startsWith("未配置 API Key") -> pick(NO_KEY)
