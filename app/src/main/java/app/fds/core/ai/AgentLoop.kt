@@ -1362,7 +1362,7 @@ class AgentLoop(
     /** 只有“再试一次可能就好了”的错误才自动重试：超时、断网、限流、服务器繁忙。 */
     /** 把失败原因翻成人话；网络类的错误明确说是网络问题。 */
     private fun explainFailure(e: Exception?): String = when {
-        Retry.why(e) == Retry.Why.OFFLINE -> "网络不可用，请检查网络或 Wi-Fi 后重试。"
+        Retry.why(e) == Retry.Why.OFFLINE -> Retry.NO_NET
         e is java.net.SocketTimeoutException -> "AI 响应超时，网络可能较慢，请稍后重试。"
         else -> e?.message ?: "未知错误"
     }

@@ -37,6 +37,7 @@ class FdsApp : Application() {
             try {
                 getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit()
                     .putString("last_crash", CrashText.of(error, try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (x: Throwable) { "" }))
+                    .putString("crash_brief", CrashText.brief(error))
                     .putLong("last_crash_at", System.currentTimeMillis()).commit()
             } catch (e: Throwable) { }
             previous?.uncaughtException(thread, error)

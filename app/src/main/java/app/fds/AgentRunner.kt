@@ -795,13 +795,14 @@ class AgentRunner(
                 val currentId = if (webMode) "" else provider.id
                 val others = Providers.ALL.filter { it.id != currentId && it.id != Providers.CUSTOM && core.keyVault.hasKey(Providers.slot(it.id)) }
                 val cp = if (loop.notificationSensitive) null else Checkpoint.load(prefs)
-                if (others.isNotEmpty() && cp != null) {
+                // 手机没有网络：换哪家云端都连不上，不弹窗，直接说明；用户联网后点「重新发送」
+                if (others.isNotEmpty() && cp != null && !rawAnswer.endsWith(app.fds.core.ai.Retry.NO_NET)) {
                     val names = others.map { it.name } + (if (localUsable()) listOf("本地模型") else emptyList())
                     val pick = try {
                         core.asker.ask(
-                            (if (webMode) "网页 AI" else provider.name) + " 连接失败（" + rawAnswer.removePrefix("连接 AI 失败").trim(':', '：', ' ').take(60) +
-                                "）。是否切换至其他 AI 继续？已完成的步骤将一并移交，不会重复执行。",
-                            names + "暂不继续"
+                            (if (webMode) "网页 AI" else provider.name) + " 连接失败（" + rawAnswer.removePrefix("连接 AI 失败").trim(':', '：', ' ').take(60).trimEnd('。') +
+                                "）。是否切换至其他 AI 继续？" + (if (steps.isEmpty()) "" else "已完成的步骤将一并移交，不会重复执行。"),
+                            names
                         )
                     } catch (e: Throwable) { null }
                     if (pick != null && pick in names) {
@@ -825,7 +826,7 @@ class AgentRunner(
                 log.add("云端账号异常，未切换至本地模型：" + rawAnswer.take(160))
                 try { TaskConsole.setProblem("云端 AI 账号异常（" + (if (rawAnswer.contains("402") || rawAnswer.contains("余额")) "余额不足，需充值" else "密钥无效或无权限") + "）") } catch (e: Exception) { }
             }
-            if (rawAnswer.startsWith("连接 AI 失败") && !cancelRequested && !accountProblem && !bench && localUsable()) {
+            if (rawAnswer.startsWith("连接 AI 失败") && !cancelRequested && !accountProblem && !bench && ChatView.attachedImages(task).isEmpty() && localUsable()) {
                 // 云端实在连不上：自动改用本地模型（数据不出手机）
                 log.add("云端无法连接，自动改用本地模型：" + rawAnswer)
                 onEvent("云端连接失败（" + rawAnswer.removePrefix("连接 AI 失败：").take(80) + "），已自动改用本地模型")

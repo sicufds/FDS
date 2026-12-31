@@ -42,7 +42,12 @@ class RetryTest {
         val before = listOf(buildJsonObject { put("role", "user"); put("content", "我养了鹅") }, buildJsonObject { put("role", "assistant"); put("content", "记住啦") })
         assertEquals("嘎嘎", loop.run("咕咕嘎嘎", before)); val sent = seen.single().toString(); assertTrue(sent, "【你的身份】露米" in sent && "我养了鹅" in sent)
         fail = true; seen.clear(); events.clear(); val t = System.currentTimeMillis(); val r = loop.run("咕咕嘎嘎")
-        assertTrue(r, r.startsWith("连接 AI 失败：网络不可用")); assertEquals(3, seen.size); assertTrue(System.currentTimeMillis() - t < 8_000); assertTrue(events.any { "网络不可用" in it }); assertTrue(events.none { "繁忙" in it })
+        assertTrue(r, r.startsWith("连接 AI 失败：") && r.endsWith(Retry.NO_NET)); assertEquals(3, seen.size); assertTrue(System.currentTimeMillis() - t < 8_000); assertTrue(events.any { "网络不可用" in it }); assertTrue(events.none { "繁忙" in it })
+    }
+
+    @Test fun crashBriefHasNoUserText() {
+        val s = app.fds.CrashText.brief(IllegalStateException("我的秘密", IOException("Download/日记.txt")))
+        assertTrue(s, "IllegalStateException" in s && "IOException" in s && "RetryTest" in s); assertFalse(s, "秘密" in s || "日记" in s)
     }
 
     @Test fun oldCutAnswersCountAsFailed() {

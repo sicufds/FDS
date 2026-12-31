@@ -161,8 +161,12 @@ internal object StatusBook {
             } catch (_: InterruptedException) { return@Thread } catch (_: Exception) { } }
         }, "fds-status").apply { isDaemon = true; start() } }
 
+    /** 最近 7 天内 FDS 自己出错退出的原因。用户在页面上点过「确定」以后这里也还查得到。 */
+    private fun crash(c: Context): String { val p = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE); val at = p.getLong("last_crash_at", 0L); val why = p.getString("crash_brief", null)
+        return if (why.isNullOrEmpty() || System.currentTimeMillis() - at > 7L * 86_400_000) "" else "\n上次出错退出的原因（${time(at)}）：$why" }
+
     fun report(c: Context, history: Boolean): String { val who = CageRuntime.caller()?.subject
-        val head = "FDS ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · 现在 ${time(System.currentTimeMillis())} · 这次从 ${time(began)} 开始运行" + LinkKeeper.exits(c).let { if (it.isEmpty()) "" else "\n最近几次中断：" + it.joinToString("") { x -> "\n- $x" } } +
+        val head = "FDS ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · 现在 ${time(System.currentTimeMillis())} · 这次从 ${time(began)} 开始运行" + LinkKeeper.exits(c).let { if (it.isEmpty()) "" else "\n最近几次中断：" + it.joinToString("") { x -> "\n- $x" } } + crash(c) +
             "\n" + MemoryLook.now(c) +
             (who?.let { try { "\n您的权限级别：" + CageAccess.summary(c, it) } catch (_: Exception) { "" } }.orEmpty())
         app.fds.net.Downloads.init(c)

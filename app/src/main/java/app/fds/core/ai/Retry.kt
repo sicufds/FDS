@@ -9,6 +9,9 @@ import java.net.UnknownHostException
 internal object Retry {
     enum class Why(val label: String) { OFFLINE("网络不可用"), SLOW("AI 响应超时"), BUSY("服务商繁忙") }
 
+    /** 没有网络时的说明。换别家云端 AI 也一样连不上，见到它就不提换。 */
+    const val NO_NET = "网络不可用，请检查网络或 Wi-Fi 后重试。"
+
     fun why(e: Exception?): Why? = when {
         e is UnknownHostException || e is ConnectException || e is NoRouteToHostException -> Why.OFFLINE
         e is SocketTimeoutException -> Why.SLOW

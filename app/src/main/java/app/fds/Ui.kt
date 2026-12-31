@@ -715,6 +715,11 @@ fun MoonMark(size: androidx.compose.ui.unit.Dp = 26.dp) {
 
 /** 把一次闪退整理成能直接发给开发者的文字（纯逻辑，方便测试）。 */
 object CrashText {
+    /** 给 AI 看的简短原因：只有错误类型和出错的代码位置，不含错误里带的文字（可能有用户的内容）。 */
+    fun brief(e: Throwable): String = generateSequence(e) { it.cause }.take(3).joinToString("；原因：") { t ->
+        val at = t.stackTrace.filter { it.className.startsWith("app.fds.") }.take(4).ifEmpty { t.stackTrace.take(3) }
+        t.javaClass.name + at.joinToString("") { " @ " + it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber } }
+
     fun of(e: Throwable, version: String): String = buildString {
         append("FDS ").append(version).append(" 异常退出\n")
         var t: Throwable? = e
