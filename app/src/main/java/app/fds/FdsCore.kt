@@ -94,7 +94,7 @@ class FdsCore(context: Context) {
         // 1.9.125：备份改成执行前的强制条件（见下面 coordinator 的 guard），备份失败就不执行
         app.fds.core.execution.RequestCoordinator.beforeRun = null
     }
-    val registry = ToolRegistry().apply {
+    val registry = ToolRegistry(strict = true).apply {
         app.fds.core.ai.Unified.facades().forEach { register(it) }
         register(app.fds.tools.device.CodeSymbolTool(context))
         register(app.fds.core.ai.MethodsTool(context))
@@ -265,14 +265,14 @@ class FdsCore(context: Context) {
         register(TapPointTool())
         register(ScrollTool())
         register(BackTool())
-        registerForPlugins(app.fds.plugin.WatchTool(context))
-        registerForPlugins(app.fds.plugin.HoldTool())
-        registerForPlugins(app.fds.plugin.TouchTool(context))
-        registerForPlugins(app.fds.plugin.PictureReadTool(context))
-        registerForPlugins(app.fds.plugin.PictureWriteTool(context))
-        registerForPlugins(app.fds.plugin.DatasetOpenTool(context))
-        registerForPlugins(app.fds.plugin.ModelOpenTool(context))
-        app.fds.plugin.FilesTool.all(context).forEach(::registerForPlugins)
+        register(app.fds.plugin.WatchTool(context))
+        register(app.fds.plugin.HoldTool())
+        register(app.fds.plugin.TouchTool(context))
+        register(app.fds.plugin.PictureReadTool(context))
+        register(app.fds.plugin.PictureWriteTool(context))
+        register(app.fds.plugin.DatasetOpenTool(context))
+        register(app.fds.plugin.ModelOpenTool(context))
+        app.fds.plugin.FilesTool.all(context).forEach(::register)
         app.fds.plugin.PluginTool.all(context).forEach(::register)
         app.fds.plugin.PluginMaker.all(context).forEach(::register)
         register(app.fds.mcp.McpTool(context))

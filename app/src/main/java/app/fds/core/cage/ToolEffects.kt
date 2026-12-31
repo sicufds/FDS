@@ -35,173 +35,24 @@ internal data class ToolEffect(
     val touchesFds: Boolean = false
 )
 
+/** 每个工具的效果登记在 core/tool/ToolBook.kt，这里只负责按参数取出来，和各级别怎么处理。 */
 internal object ToolEffects {
     /** 不能当作隔离代码直接放行：Python 和 FDS 用同一个系统身份，code.run 还能指定手机里的文件。 */
     val UNISOLATED = setOf("code.run", "code.exec")
 
-    /** 不是工具参数：由 Core 按任务实际登记的输入算出来，见 [arg]。 */
-    private const val PHONE_INPUTS = "\u0000phone_inputs"
     /** 取一个参数给 [of] 用。 */
-    fun arg(id: String, a: JsonObject, k: String): String = if (k == PHONE_INPUTS) (if (app.fds.core.pytask.PyTasks.phoneSources(id, a).isEmpty()) "none" else "some") else (a[k] as? JsonPrimitive)?.let { if (it is kotlinx.serialization.json.JsonNull) "" else it.content }.orEmpty()
+    fun arg(id: String, a: JsonObject, k: String): String = if (k == app.fds.core.tool.ToolBook.PHONE_INPUTS) (if (app.fds.core.pytask.PyTasks.phoneSources(id, a).isEmpty()) "none" else "some") else (a[k] as? JsonPrimitive)?.let { if (it is kotlinx.serialization.json.JsonNull) "" else it.content }.orEmpty()
 
     /** 统一入口：执行前已改写成具体工具；以原名到达 Core 时按未知处理。 */
     val ROUTED = setOf("file.read", "file.write", "file.edit", "file.list", "file.op", "memory")
 
-    private val table = HashMap<String, ToolEffect>()
-    private fun put(ids: String, main: Cls, vararg more: Cls, net: Set<Effect> = emptySet(), holds: Set<Holds> = emptySet(),
-                    delegates: Boolean = false, userAccount: Boolean = false, account: String? = null, touchesFds: Boolean = false) {
-        for (id in ids.split(' ')) check(table.put(id, ToolEffect(main, setOf(main) + more, net, holds, delegates, userAccount, account, touchesFds)) == null) { id }
-    }
-
-    private val GET = setOf(Effect.NETWORK)
-    private val SEND = setOf(Effect.NETWORK, Effect.UPLOAD)
-
-    init {
-        // A 基础
-        put("calc.eval compute.python code.js code.lua code.run methods spec.list spec.read task.steps user.ask notes.write notes.read " +
-            "screen.wait diagram.draw device.get_info fds.status schedule.list schedule.remove debug.echo debug.needs_approval", Cls.A)
-        put("ui.preview", Cls.A, Cls.D1, holds = setOf(Holds.FILE))
-        put("perm.request workspace.request trust.request", Cls.REQUEST)
-        // D1 自己的工作区和 FDS 内部数据
-        put("code.read code.grep code.ls code.symbol code.check code.exec ws.zip", Cls.D1, holds = setOf(Holds.FILE))
-        // Python 后台任务：只能读写登记过的输入输出，没有网络和手机操作；登记了工作区以外的文件时才算手机文件
-        put("python.task_start python.task_resume", Cls.D2, Cls.D1, holds = setOf(Holds.FILE))
-        put("python.task_status python.task_logs python.task_list python.result", Cls.D1, holds = setOf(Holds.FILE))
-        put("python.info python.task_stop python.task_delete", Cls.D1)
-        put("code.write code.edit code.rm spec.save spec.delete webtool.create", Cls.D1)
-        put("memory.save memory.forget", Cls.D1)
-        put("memory.recall", Cls.D1, holds = setOf(Holds.PERSONAL))
-        // 用户分享进来的、和「我的文件」：不是智能体自己的工作区
-        put("inbox.list inbox.read files.read", Cls.D2, holds = setOf(Holds.FILE))
-        put("inbox.clear files.write", Cls.D2)
-        // D2 手机文件
-        put("fs.list fs.hash fs.read fs.search fs.picture_read fs.text_read doc.read file.inspect", Cls.D2, holds = setOf(Holds.FILE))
-        put("image.view", Cls.D2, Cls.D1, holds = setOf(Holds.FILE))
-        // 只给插件：把一个模型文件交给模型运行模块。插件拿不到文件内容，只拿到算出来的结果
-        put("model.open", Cls.D2, holds = setOf(Holds.FILE))
-        put("fs.write fs.edit fs.copy fs.move fs.mkdir fs.delete fs.restore fs.zip fs.picture_write fs.dataset_open fs.pack fs.unpack fs.keep", Cls.D2)
-        put("fs.open", Cls.D2, Cls.C1)
-        put("ws.import", Cls.D2, Cls.D1, holds = setOf(Holds.FILE))
-        put("ws.export undo files.undo_last image.edit", Cls.D2, Cls.D1)
-        // 游戏资源：读手机或工作区里的包和贴图，结果是新文件，不改原件
-        put(app.fds.tools.game.Game.IDS.joinToString(" "), Cls.D2, Cls.D1, holds = setOf(Holds.FILE))
-        put("media", Cls.D2, Cls.D1, Cls.C1, delegates = true)
-        // E 联网
-        put("web.fetch web.search video.understand", Cls.E1, net = GET, holds = setOf(Holds.WEB))
-        put("web.download", Cls.E1, Cls.D2, net = GET, holds = setOf(Holds.WEB))
-        // 内置浏览器：用的是用户在里面登录的账号，看也算；关掉自己的页面不算
-        put("browser.open browser.read browser.shot browser.click browser.type browser.go", Cls.E2, Cls.E1, net = SEND, holds = setOf(Holds.WEB), userAccount = true)
-        put("browser.upload", Cls.E2, Cls.E1, Cls.D2, net = SEND, holds = setOf(Holds.WEB), userAccount = true)
-        put("browser.download", Cls.E1, Cls.D2, net = GET, holds = setOf(Holds.WEB), userAccount = true)
-        put("browser.close", Cls.A)
-        put("web.ask_ai", Cls.E2, net = SEND, holds = setOf(Holds.WEB), userAccount = true)
-        put("web.ask_result", Cls.E1, net = GET, holds = setOf(Holds.WEB), userAccount = true)
-        put("ai_app.ask", Cls.E2, Cls.B, net = SEND, holds = setOf(Holds.WEB, Holds.SCREEN), delegates = true, userAccount = true)
-        put("image.gen", Cls.E2, Cls.D1, net = SEND)
-        put("vision.look vision.detect", Cls.E2, Cls.D1, Cls.D2, net = SEND, holds = setOf(Holds.FILE))
-        put("share.text", Cls.E2, Cls.C1, net = SEND)
-        put("fs.share", Cls.E2, Cls.D2, Cls.C1, net = SEND)
-        // 本人的另一台手机：命令和结果都会离开这台。结果里实际有什么看那台手机给的标记，见 RemoteMarks
-        put("remote.run", Cls.E2, net = SEND, holds = Holds.values().toSet(), delegates = true)
-        put("remote.list", Cls.A)
-        // 插件用自己的身份，每一步按它自己的级别再判断；能不能由智能体启动，看用户给这个插件的开关，见 plugin/PluginAi。输出里可能有它读到的任何东西
-        put("plugin.run plugin.result plugin.call", Cls.A, holds = Holds.values().toSet(), delegates = true)
-        put("plugin.list plugin.stop plugin.guide", Cls.A)
-        // 留下一个新插件并允许手机里的智能体用它：每次都要用户当场同意，见 Remember.ONCE
-        put("plugin.make", Cls.D1)
-        // 外部 MCP 服务：参数交给那个网站，用的可能是用户自己的令牌
-        put("mcp.call", Cls.E2, Cls.E1, Cls.D1, net = SEND, holds = setOf(Holds.WEB), userAccount = true)
-        // F 开发
-        put("gh.diff", Cls.F, Cls.D1, holds = setOf(Holds.FILE))
-        put("gh.whoami gh.runs gh.run_log", Cls.F, Cls.E1, net = GET, holds = setOf(Holds.WEB), userAccount = true)
-        put("gh.pull gh.artifact", Cls.F, Cls.E1, Cls.D1, net = GET, holds = setOf(Holds.WEB), userAccount = true)
-        put("gh.push", Cls.F, Cls.E2, Cls.D1, net = SEND, userAccount = true)
-        // 触发工作流可能发版、改更新源，对象是不是 FDS 自身要另查
-        put("gh.create_repo gh.dispatch", Cls.F, Cls.E2, net = SEND, userAccount = true, touchesFds = true)
-        put("dev.ship", Cls.F, Cls.E2, Cls.D1, Cls.C1, net = SEND, userAccount = true, touchesFds = true)
-        // C1 非 shell 命令
-        put("device.apk_resources", Cls.C1, holds = setOf(Holds.FILE))
-        // 取出来的只能放进工作区，由工具自己拦
-        // 别的应用在 Android/data 里的文件夹：既算这个应用，也算这个文件夹，两样都要用户同意过
-        put("appdata.read", Cls.D2, Cls.C1, Cls.D1, holds = setOf(Holds.FILE))
-        put("appdata.write appdata.delete", Cls.D2, Cls.C1, Cls.D1)
-        put("device.apk_asset", Cls.C1, Cls.D1, holds = setOf(Holds.FILE))
-        put("alarm.set timer.set flashlight.set media.control settings.set_volume settings.set_brightness settings.set_dnd " +
-            "display.font_scale display.rotate display.screen_timeout app.find device.list_apps device.open_app phone.dial", Cls.C1)
-        put("device.open_settings device.open_app_info fds.open", Cls.C1, touchesFds = true)
-        put("device.open_url maps.search store.search device.open_link", Cls.C1, Cls.E1, net = GET)
-        put("sms.compose calendar.add_event", Cls.C1, Cls.P2)
-        // C2 系统命令
-        put("shizuku.list_packages root.settings_get system.look", Cls.C2)
-        put("shizuku.force_stop shizuku.set_radio root.settings_put root.debloat root.restore_app display.color_mode system.run", Cls.C2, touchesFds = true)
-        // 只有打开要用高级权限；打开以后每一步仍按它看到的应用判断
-        put("display.own", Cls.C2)
-        put("root.shell", Cls.FORBIDDEN, touchesFds = true)
-        // B 操控。读屏可能读到通知栏
-        put("screen.read screen.elements screen.read_image screen.wait_for screen.wait_text", Cls.B, holds = setOf(Holds.SCREEN, Holds.NOTIFICATION))
-        put("screen.capture", Cls.B, Cls.D1, holds = setOf(Holds.SCREEN, Holds.NOTIFICATION))
-        put("screen.tap screen.tap_point screen.tap_keys screen.long_press screen.swipe screen.hold screen.type_text", Cls.B, holds = setOf(Holds.SCREEN), touchesFds = true)
-        // 只给插件：同意连续看某个应用。露出通知的画面在给出去之前就扣下，见 plugin/LiveDesk
-        // 圈出一个地方请用户自己动手；只带回「做了没有」
-        put("user.help", Cls.B)
-        put("screen.watch", Cls.B, holds = setOf(Holds.SCREEN))
-        put("screen.touch", Cls.B, holds = setOf(Holds.SCREEN))
-        put("screen.scroll screen.back screen.nav screen.label_icon playbook", Cls.B)
-        put("plan.run code.phone", Cls.B, holds = setOf(Holds.SCREEN, Holds.NOTIFICATION), delegates = true, touchesFds = true)
-        // P 个人信息
-        put("notifications.read", Cls.P1, net = setOf(Effect.READ_NOTIFICATION), holds = setOf(Holds.NOTIFICATION))
-        put("contacts.find calendar.query clipboard.read", Cls.P2, holds = setOf(Holds.PERSONAL))
-        put("clipboard.write", Cls.P2)
-        // 委托：每个后续步骤重新判断
-        put("agent.spawn fds.task schedule.add task.later workflow project", Cls.A, delegates = true)
-        put("fds.task_result", Cls.A, holds = Holds.values().toSet())
-        // AI 自有社交账号
-        put("social.me", Cls.D1, holds = setOf(Holds.PERSONAL))
-        put("social.open", Cls.C1, Cls.E1, net = GET)
-        put("social.inbox", Cls.E4, Cls.P1, net = setOf(Effect.READ_NOTIFICATION, Effect.NETWORK, Effect.USE_ACCOUNT), holds = setOf(Holds.NOTIFICATION), account = "social")
-        put("social.reply", Cls.E4, Cls.E3, Cls.E2, net = SEND + Effect.SEND_NOTIFICATION + Effect.USE_ACCOUNT, account = "social")
-        put("social.post", Cls.E4, Cls.E2, Cls.C1, net = SEND + Effect.USE_ACCOUNT, account = "social")
-        // 把某个账号标成「AI 的」会改变防护判断，等同调整权限
-        put("social.mark", Cls.FORBIDDEN, touchesFds = true)
-    }
-
-    val ids: Set<String> get() = table.keys + "web.call"
+    val ids: Set<String> get() = app.fds.core.tool.ToolBook.ids
 
     /**
-     * arg 只用于读取已解析的参数；类别由这里推导，不采用模型自报的类别。
-     * 未知工具、未归类的工具返回 null，调用方必须拒绝。
+     * arg 只用于读取已解析的参数；类别由登记的规则推导，不采用模型自报的类别。
+     * 没登记的工具返回 null，调用方必须拒绝。
      */
-    fun of(id: String, arg: (String) -> String): ToolEffect? {
-        if (id == "web.call") {
-            val sends = arg("json").isNotBlank() || arg("upload").isNotBlank() || arg("method").trim().uppercase().let { it.isNotEmpty() && it != "GET" }
-            val c = buildSet {
-                add(if (sends) Cls.E2 else Cls.E1)
-                if (arg("upload").isNotBlank() || arg("save_to").isNotBlank()) add(Cls.D1)
-            }
-            return ToolEffect(if (sends) Cls.E2 else Cls.E1, c, if (sends) SEND else GET,
-                buildSet { add(Holds.WEB); if (arg("upload").isNotBlank()) add(Holds.FILE) })
-        }
-        val e = table[id] ?: return null
-        return when (id) {
-            // 链接不是网页时不算联网（如地图、拨号），但仍会离开当前应用
-            "device.open_link" -> if (arg("url").trim().lowercase().let { it.startsWith("http://") || it.startsWith("https://") || it.isEmpty() }) e
-                else e.copy(classes = setOf(Cls.C1), network = emptySet())
-            // 工作区里的图片不涉及手机文件
-            "image.edit", "image.view", "vision.look", "vision.detect" ->
-                if (arg("path").let { it.startsWith("files/") && ".." !in it } && arg("out").let { it.isEmpty() || (it.startsWith("files/") && ".." !in it) })
-                    e.copy(main = if (id.startsWith("image.")) Cls.D1 else e.main, classes = e.classes - Cls.D2) else e
-            // 来源和去处都在工作区时不涉及手机文件；replace、like 只能写工作区路径，由工具自己拦
-            "archive.diff" -> if (arg("path").isEmpty() && arg("out").isEmpty()) e.copy(main = Cls.D1, classes = setOf(Cls.D1)) else e
-            in app.fds.tools.game.Game.IDS -> if (app.fds.tools.game.Game.inWorkspace(arg("path")) && arg("out").let { it.isEmpty() || app.fds.tools.game.Game.inWorkspace(it) })
-                e.copy(main = Cls.D1, classes = setOf(Cls.D1)) else e
-            "python.task_start", "python.task_resume" -> if (arg(PHONE_INPUTS) == "none") e.copy(main = Cls.D1, classes = setOf(Cls.D1)) else e
-            "display.own" -> if (arg("action") == "open") e else ToolEffect(Cls.A, setOf(Cls.A))
-            // 打开通知栏之后读屏就能看到通知
-            "screen.nav" -> if (arg("action").trim().lowercase() == "notifications")
-                e.copy(classes = e.classes + Cls.P1, network = setOf(Effect.READ_NOTIFICATION), holds = setOf(Holds.NOTIFICATION)) else e
-            else -> e
-        }
-    }
+    fun of(id: String, arg: (String) -> String): ToolEffect? = app.fds.core.tool.ToolBook[id]?.let { it.rule?.invoke(it.effect, arg) ?: it.effect }
 
     /** 只有画面里真的露出通知（通知栏、横幅、锁屏通知）时才含通知内容的工具。 */
     internal val ONLY_IF_VISIBLE = setOf("screen.read", "screen.elements", "screen.read_image", "screen.capture", "screen.wait_for", "screen.wait_text",

@@ -3,6 +3,10 @@ package app.fds.core.cage
 import app.fds.core.cage.CageNetworkPolicy.Account
 import app.fds.core.cage.CageNetworkPolicy.Effect
 import app.fds.core.cage.CageNetworkPolicy.Level
+import app.fds.core.tool.Target.App
+import app.fds.core.tool.Target.Folder
+import app.fds.core.tool.Target.Repo
+import app.fds.core.tool.Target.Site
 import app.fds.core.cage.ToolEffects.Rule
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -88,19 +92,13 @@ internal object CageTarget {
         Kind.FOLDER -> item.equals(rule, true) || item.startsWith("$rule/", true)
     }
 
-    /** 路径只经过通用参数名识别；没有路径参数的文件工具在这里写明。 */
-    private val NO_FOLDER = setOf("inbox.list", "inbox.read", "inbox.clear", "files.read", "files.write", "files.undo_last", "undo", "ws.export", "fs.restore")
+    /** 路径只经过通用参数名识别；没有路径参数的文件工具在登记时写明。 */
     private val PATHS = listOf("path", "from", "to", "out", "dir", "folder", "file", "src", "dst", "paths", "files", "folders", "save_to")
-    /** 会一并处理下级内容的工具：对象是被禁文件夹的上级时也算碰到。 */
-    private val DEEP = setOf("fs.search", "fs.dataset_open", "fs.copy", "fs.move", "fs.delete", "fs.zip", "fs.pack", "fs.unpack", "fs.share", "ws.import", "media", "archive.snapshot")
+    private fun target(id: String) = app.fds.core.tool.ToolBook[id]?.target
     /** 里面的每一步单独判断。 */
-    val STEPPED = setOf("plan.run", "code.phone", "playbook")
+    fun stepped(id: String) = target(id)?.app == App.EACH_STEP
     /** 离开当前应用：任何应用里都允许，免得困在禁用的应用里。 */
-    val LEAVE = setOf("screen.back", "screen.nav")
-    /** 会把另一个应用带到前面的非屏幕工具。 */
-    private val OPENS = setOf("device.open_app", "device.open_app_info", "device.open_link", "device.open_url", "maps.search", "store.search",
-        "social.open", "social.post", "social.reply", "share.text", "fs.open", "fs.share", "media", "sms.compose", "phone.dial",
-        "calendar.add_event", "ai_app.ask", "shizuku.force_stop", "root.debloat", "root.restore_app")
+    fun leaving(id: String) = target(id)?.app == App.LEAVING
 
     /** visible：正在显示的应用窗口（空 = 判断不了）。opens：链接最终会交给哪个应用（空 = 判断不了）。 */
     fun of(id: String, e: ToolEffect, args: JsonObject, visible: Set<String>?, opens: String?): Targets {
@@ -108,59 +106,58 @@ internal object CageTarget {
         fun s(k: String) = (args[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
         fun add(k: Kind, v: String?) { if (v == null) unknown.add(k) else known.getOrPut(k) { HashSet() }.add(v) }
 
-        if (id == "system.look" || id == "system.run") {
-            // 对不上写法的会被工具拒绝；这里先当成不知道对象
-            val op = try { app.fds.core.command.SystemCommand.parse(s("command")) } catch (_: app.fds.core.command.SystemCommand.No) { null }
-            if (op == null) unknown.add(Kind.APP) else op.app?.let { add(Kind.APP, normal(Kind.APP, it)) }
+        val on = target(id) ?: return Targets(known, Kind.values().toSet())
+        when (on.app) {
+            App.COMMAND -> {
+                // 对不上写法的会被工具拒绝；这里先当成不知道对象
+                val op = try { app.fds.core.command.SystemCommand.parse(s("command")) } catch (_: app.fds.core.command.SystemCommand.No) { null }
+                if (op == null) unknown.add(Kind.APP) else op.app?.let { add(Kind.APP, normal(Kind.APP, it)) }
+            }
+            App.DATA_FOLDER -> {
+                // 按应用算：同意读一个应用的文件夹，不等于能读别的应用的
+                val pkg = s("package"); add(Kind.APP, normal(Kind.APP, pkg)); add(Kind.FOLDER, if (pkg.isEmpty()) null else "Android/" + s("area").ifEmpty { "data" }.lowercase() + "/" + pkg)
+            }
+            // 目录和文本始终归于请求的包，不会启动应用，也没有链接解析目标
+            App.PACKAGE -> add(Kind.APP, normal(Kind.APP, s("package")))
+            App.OPENED -> add(Kind.APP, opens?.let { normal(Kind.APP, it) })
+            App.OPENED_OR_PACKAGE -> add(Kind.APP, opens?.let { normal(Kind.APP, it) } ?: normal(Kind.APP, s("package")))
+            App.VISIBLE -> if (visible.isNullOrEmpty()) unknown.add(Kind.APP) else visible.forEach { add(Kind.APP, normal(Kind.APP, it)) }
+            App.NONE, App.EACH_STEP, App.LEAVING -> {}
         }
-        else if (id in app.fds.tools.files.AppDataPath.IDS) {
-            // 按应用算：同意读一个应用的文件夹，不等于能读别的应用的
-            val pkg = s("package"); add(Kind.APP, normal(Kind.APP, pkg)); add(Kind.FOLDER, if (pkg.isEmpty()) null else "Android/" + s("area").ifEmpty { "data" }.lowercase() + "/" + pkg)
-            return Targets(known, unknown)
-        }
-        else if (id == "device.apk_resources" || id == "device.apk_asset") {
-            // 目录和文本始终归于请求的包。此工具不会启动应用，也没有链接解析目标。
-            add(Kind.APP, normal(Kind.APP, s("package")))
-        }
-        else if (id in OPENS) {
-            val explicit = if (id in setOf("device.open_app", "device.open_app_info", "shizuku.force_stop", "root.debloat", "root.restore_app"))
-                normal(Kind.APP, s("package")) else null
-            add(Kind.APP, opens?.let { normal(Kind.APP, it) } ?: explicit)
-        }
-        else if (Cls.B in e.classes && id !in STEPPED && id !in LEAVE) {
-            if (visible.isNullOrEmpty()) unknown.add(Kind.APP) else visible.forEach { add(Kind.APP, normal(Kind.APP, it)) }
-        }
-        if (Cls.D2 in e.classes && id !in NO_FOLDER) {
-            val raw = if (id.startsWith("python.")) app.fds.core.pytask.PyTasks.phoneSources(id, args) else PATHS.flatMap { k -> when (val v = args[k]) {
+        if (Cls.D2 in e.classes && on.folder != Folder.NONE) {
+            val raw = if (on.folder == Folder.PYTHON) app.fds.core.pytask.PyTasks.phoneSources(id, args) else PATHS.flatMap { k -> when (val v = args[k]) {
                 is JsonPrimitive -> listOfNotNull(v.takeIf { it.isString }?.content)
                 is JsonArray -> v.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: "\u0000" }
                 else -> emptyList()
-            } }.filter { it.isNotBlank() && !(id in app.fds.tools.game.Game.IDS && app.fds.tools.game.Game.inWorkspace(it)) }   // 一头在手机、一头在工作区时，只有手机那头算手机文件夹
+            } }.filter { it.isNotBlank() && !(on.folder == Folder.PHONE_SIDE && app.fds.tools.game.Game.inWorkspace(it)) }   // 一头在手机、一头在工作区时，只有手机那头算手机文件夹
             if (raw.isEmpty()) unknown.add(Kind.FOLDER) else raw.forEach { r -> add(Kind.FOLDER, folder(r)?.takeIf { f -> f.none { it.isISOControl() } }) }
         }
-        if (id.startsWith("gh.") || id == "dev.ship") {
-            if (Cls.F in e.classes && id != "gh.whoami") add(Kind.REPO, normal(Kind.REPO, s("repo")))
-        } else if (id.startsWith("code.")) s("path").split('/').let { if (it.size >= 2 && it[0] == "repos" && it[1].isNotBlank()) add(Kind.REPO, it[1]) }
-        // 目的地是用户自己配对的手机，不是网站
-        if (e.network.any { it == Effect.NETWORK } && id != "remote.run") when {
-            id.startsWith("gh.") || id == "dev.ship" -> add(Kind.SITE, "github.com")
-            id == "web.search" -> add(Kind.SITE, "cn.bing.com")
-            id == "mcp.call" -> add(Kind.SITE, app.fds.mcp.McpBook.host(s("server"))?.let { normal(Kind.SITE, it) })
-            args.containsKey("url") -> { val h = host(s("url")); if (h != null || Cls.E2 in e.classes || id.startsWith("web.")) add(Kind.SITE, h) }
-            else -> unknown.add(Kind.SITE)
+        when (on.repo) {
+            Repo.ARGUMENT -> add(Kind.REPO, normal(Kind.REPO, s("repo")))
+            Repo.PATH -> s("path").split('/').let { if (it.size >= 2 && it[0] == "repos" && it[1].isNotBlank()) add(Kind.REPO, it[1]) }
+            Repo.NONE -> {}
+        }
+        if (Effect.NETWORK in e.network) when (on.site) {
+            Site.GITHUB -> add(Kind.SITE, "github.com")
+            Site.SEARCH -> add(Kind.SITE, "cn.bing.com")
+            Site.SERVICE -> add(Kind.SITE, app.fds.mcp.McpBook.host(s("server"))?.let { normal(Kind.SITE, it) })
+            Site.URL, Site.URL_REQUIRED -> if (!args.containsKey("url")) unknown.add(Kind.SITE)
+                else { val h = host(s("url")); if (h != null || Cls.E2 in e.classes || on.site == Site.URL_REQUIRED) add(Kind.SITE, h) }
+            // 目的地是用户自己配对的手机，不是网站
+            Site.NONE -> {}
         }
         return Targets(known, unknown)
     }
 
     fun hits(id: String, k: Kind, item: String, rule: String): Boolean =
-        within(k, item, rule) || (k == Kind.REPO && !item.contains('/') && rule.substringAfter('/').equals(item, true)) || (k == Kind.FOLDER && id in DEEP && (item.isEmpty() || rule.startsWith("$item/", true)))
+        within(k, item, rule) || (k == Kind.REPO && !item.contains('/') && rule.substringAfter('/').equals(item, true)) || (k == Kind.FOLDER && target(id)?.deep == true && (item.isEmpty() || rule.startsWith("$item/", true)))
 
     /** 这一类操作的对象是哪一种；没有对象的返回 null。 */
     fun kindOf(c: Cls, id: String): Kind? = when (c) {
         Cls.B, Cls.C1, Cls.C2 -> Kind.APP
         Cls.D2 -> Kind.FOLDER
         Cls.F -> Kind.REPO
-        Cls.E1, Cls.E2 -> if (id.startsWith("gh.") || id == "dev.ship") Kind.REPO else Kind.SITE
+        Cls.E1, Cls.E2 -> if (target(id)?.repo == Repo.ARGUMENT || target(id)?.site == Site.GITHUB) Kind.REPO else Kind.SITE
         else -> null
     }
 }
@@ -229,7 +226,7 @@ internal object CageGate {
     /** 更新源和配对服务：改动会影响所有用户的安装包。 */
     private val CRITICAL_REPOS = setOf("sicufds/fds-releases", "sicufds/fds-relay")
     /** 本身不在应用里点或看：返回、切换页面、查操作路线。 */
-    private val FREE = CageTarget.LEAVE + "playbook"
+    private val FREE = setOf("screen.back", "screen.nav", "playbook")
     /** 只会发往用户在设置里配置的识图、生图服务。 */
     private val FIXED_SERVICE = setOf("vision.look", "vision.detect", "image.gen")
     /** 会读出用户安排的本机工具；对外部智能体不直接开放。 */
@@ -263,9 +260,12 @@ internal object CageGate {
         // 没有级别的记录不该走到这里：换算在 CageAccess.enforcementRecord 里完成
         if (r.level == null) return deny("该智能体暂无信任级别。请用户在权限管理中选择。")
         val e = q.effect ?: return deny("这个工具尚未归入权限类别，不能使用。")
-        if (q.id.startsWith("remote.") && !q.local) return deny("仅手机中的智能体可以控制另一台手机。")
-        if (q.id.startsWith("plugin.") && !q.local) return deny("只有手机中的智能体能运行插件。")
-        if (q.id == "mcp.call" && !q.local) return deny("只有手机中的智能体能用用户接进来的外部服务。")
+        if (!q.local && app.fds.core.tool.ToolBook[q.id]?.who == app.fds.core.tool.For.LOCAL) return deny(when {
+            q.id.startsWith("remote.") -> "仅手机中的智能体可以控制另一台手机。"
+            q.id.startsWith("plugin.") -> "只有手机中的智能体能运行插件。"
+            q.id == "mcp.call" -> "只有手机中的智能体能用用户接进来的外部服务。"
+            else -> "仅手机中的智能体可以使用这个工具。"
+        })
         if (Cls.FORBIDDEN in e.classes) return deny("任何级别都不提供这个操作。")
 
         banned(q.id, e, q.targets, r.bans)?.let { return deny(it) }
@@ -389,7 +389,7 @@ internal object CageGate {
         // 发往用户自己配置的固定服务，目的地不会变；其余不知道发往哪里的，逐次确认
         if (k in q.targets.unknown) return if (k == Kind.SITE && q.id in FIXED_SERVICE) listOf(Grant(c, null, q.id)) else null
         // 本来就没有对象的工具（手电筒、音量、闹钟、返回）只记这一个工具
-        if (items.isEmpty()) return if ((c == Cls.C1 || c == Cls.C2 || c == Cls.F) && q.id !in CageTarget.STEPPED || q.id in FREE) listOf(Grant(c, null, q.id)) else null
+        if (items.isEmpty()) return if ((c == Cls.C1 || c == Cls.C2 || c == Cls.F) && !CageTarget.stepped(q.id) || q.id in FREE) listOf(Grant(c, null, q.id)) else null
         val rest = if (k == Kind.APP) items.filterNot(q.infrastructure) else items.toList()
         if (rest.isEmpty()) return listOf(Grant(c, null, "桌面与系统界面"))
         if (k == Kind.FOLDER && q.id !in app.fds.tools.files.AppDataPath.IDS && rest.any { it.isEmpty() || !it.contains('/') && it.contains('.') }) return null

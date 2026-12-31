@@ -198,7 +198,7 @@ internal object CageRuntime {
         val all = bansOf(c, subject) ?: return Scope(emptySet()) { false }
         val declined = CageAccess.declined(c)
         val e = ToolEffects.of(d.id) { "" }
-        if (e == null || Cls.B !in e.classes || d.id in CageTarget.STEPPED || d.id in CageTarget.LEAVE) return null
+        if (e == null || Cls.B !in e.classes || CageTarget.stepped(d.id) || CageTarget.leaving(d.id)) return null
         val bans = all.filter { it.kind == Kind.APP && it.covers(Cls.B) }.map { it.value }.toSet()
         // 上网页版、派给别的应用这类工具会自己切换应用，只核对禁令
         // 判断时就读不出有哪些应用（部分机型、游戏）：没有应用禁令时按原有规则执行，否则会什么都点不了

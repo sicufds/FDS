@@ -19,7 +19,7 @@ class ToolGroupsTest {
         // 1.9.53：核心只有统一工具，旧的文件工具进隐藏的 legacy
         for (id in listOf("file.read", "file.write", "file.edit", "file.list", "file.op", "memory", "code.exec", "code.check"))
             assertNull(id, ToolGroups.groupOf(id))
-        for (id in listOf("fs.search", "code.read", "code.write", "code.edit", "code.run", "ws.export", "ws.zip", "inbox.read", "memory.save", "tex.edit"))
+        for (id in listOf("fs.search", "code.read", "code.write", "code.edit", "code.run", "ws.export", "ws.zip", "inbox.read", "memory.save"))
             assertEquals(id, ToolGroups.LEGACY, ToolGroups.groupOf(id)?.id)
         assertNull(ToolGroups.byId(ToolGroups.LEGACY))
         // 操作屏幕是技能包

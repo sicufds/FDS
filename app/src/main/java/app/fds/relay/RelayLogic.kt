@@ -26,7 +26,7 @@ object RelayLogic {
             val p = params(d)
             return d.id + (if (d.readOnly) " [只读]" else "") + " — " + d.name + "：" + desc + (if (p.isNotEmpty()) " 参数($p)" else "")
         }
-        val visible = all.filter { it.id != "debug.echo" && it.id !in LOCAL_ONLY && G.groupOf(it.id)?.id != G.LEGACY }
+        val visible = all.filter { it.id != "debug.echo" && app.fds.core.tool.ToolBook[it.id]?.who != app.fds.core.tool.For.LOCAL && G.groupOf(it.id)?.id != G.LEGACY }
         val sb = StringBuilder()
         sb.append("FDS：给 AI 用的安卓手机工具箱。用 fds_call 调用：{\"tool\": id, \"args\": {...}}。多数工具会先在手机上问用户，用户可以勾选本次连接不再询问；计算器直接可用。\n")
         sb.append("\n【最省事的用法：fds 命令】手机上的文件、应用、屏幕、撤回都用它，不用先看下方的工具。\n")
@@ -131,15 +131,6 @@ object RelayLogic {
         apps.firstOrNull { it.first.equals(n, ignoreCase = true) }?.let { return it.second }
         return apps.filter { it.first.contains(n, ignoreCase = true) }.minByOrNull { it.first.length }?.second
     }
-
-    /** 这些工具每次都问（创始人定的：跑代码、读文档、改图、问别的 AI、root、删文件、下载）。 */
-    val ALWAYS_ASK = setOf(
-        "code.run", "code.exec", "code.phone", "doc.read", "image.edit", "ai_app.ask",
-        "root.shell", "root.debloat", "fs.delete", "web.download", "browser.upload", "browser.download", "store.search", "inbox.clear"
-    )
-
-    /** 只给手机里的 AI 用的工具：外部 AI 调用一定被拒，就不列给它看。 */
-    private val LOCAL_ONLY = app.fds.plugin.PluginTool.IDS + "compute.python" + "mcp.call"
 
     /** 中转站一次最多等手机 110 秒：会等很久的工具（如 gh.runs 的 wait_seconds）压到 80 秒内，多看几次就行。 */
     fun fitTimeout(m: Mapped): Mapped {

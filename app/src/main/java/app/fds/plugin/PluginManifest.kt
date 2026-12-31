@@ -39,38 +39,24 @@ data class PluginManifest(val id: String, val title: String, val summary: String
      */
     fun refuse(tool: String, args: JsonObject): String? {
         fun need(p: PluginPermission) = if (p in permissions) null else "该插件未申请「${p.label}」权限。请由插件作者在「设置」中开启后运行。"
-        return when {
-            tool in OTHERS -> "这项能力会用其他智能体的身份做事，插件不能用。"
-            tool in ASKING -> "插件不能自行申请权限。级别由用户在插件页的「信任级别」中调整。"
-            tool == "display.own" -> "插件用的是用户的屏幕，不能另开一块。"
-            tool == "user.ask" -> null
-            tool.startsWith("screen.") || tool == "user.help" -> need(PluginPermission.SCREEN)
-            tool == "model.open" -> need(PluginPermission.MODEL)
-            tool == "device.apk_resources" || tool == "device.apk_asset" || tool in app.fds.tools.files.AppDataPath.IDS -> need(PluginPermission.APPS) ?: need(PluginPermission.FILES)
-            tool == "device.open_app" || tool == "device.list_apps" -> need(PluginPermission.APPS)
-            tool.startsWith("fs.") && tool != "fs.share" || tool in FILE_TOOLS || tool in app.fds.tools.game.Game.IDS -> need(PluginPermission.FILES)
-            tool == "web.fetch" && PluginPermission.TOOLS !in permissions -> {
-                val host = host((args["url"] as? JsonPrimitive)?.contentOrNull.orEmpty())
-                when {
-                    host == null -> "网址格式不对。"
-                    sites.any { host == it || host.endsWith(".$it") } -> null
-                    else -> "该插件未申请访问 $host。请由插件作者在「设置」的「可访问的网站」中添加后运行。"
-                }
+        val entry = app.fds.core.tool.ToolBook[tool] ?: return "FDS 没有名为 $tool 的工具。可用 await fds.tools(\"词\") 查询。"
+        entry.plugin.reason?.let { return it }
+        if (entry.plugin == app.fds.core.tool.Need.SITES && PluginPermission.TOOLS !in permissions) {
+            val host = host((args["url"] as? JsonPrimitive)?.contentOrNull.orEmpty())
+            return when {
+                host == null -> "网址格式不对。"
+                sites.any { host == it || host.endsWith(".$it") } -> null
+                else -> "该插件未申请访问 $host。请由插件作者在「设置」的「可访问的网站」中添加后运行。"
             }
-            tool !in app.fds.core.cage.ToolEffects.ids -> "FDS 没有名为 $tool 的工具。可用 await fds.tools(\"词\") 查询。"
-            else -> need(PluginPermission.TOOLS)
         }
+        return entry.plugin.permissions.firstNotNullOfOrNull(::need)
     }
 
     companion object {
         const val MAX_CODE = 200_000
         const val MAX_SITES = 20
-        /** 派活、约定以后的任务、指挥另一台手机、运行别的插件：后续步骤用的是手机里智能体的身份，不是插件自己的。 */
-        private val OTHERS = setOf("agent.spawn", "fds.task", "fds.task_result", "schedule.add", "schedule.remove", "task.later", "workflow", "project", "playbook", "remote.run", "remote.list", "mcp.call") + PluginTool.IDS
-        private val ASKING = setOf("perm.request", "trust.request", "workspace.request")
         /** 要和插件的画面、手指配合着用，有自己的写法。 */
         val PAIRED = mapOf("screen.watch" to "watch()", "screen.hold" to "hold()", "screen.touch" to "touch.observe()", "fs.picture_read" to "picture()", "fs.picture_write" to "save()", "fs.dataset_open" to "vision.dataset()", "fs.pack" to "file.zip()", "fs.unpack" to "file.unzip()", "fs.keep" to "file.pick()", "fs.text_read" to "file.text()", "model.open" to "model()")
-        private val FILE_TOOLS = setOf("doc.read", "file.inspect", "undo")
         private val SITE = Regex("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
 
         private fun host(url: String): String? = try {
