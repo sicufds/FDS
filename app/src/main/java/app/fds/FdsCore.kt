@@ -331,6 +331,9 @@ class FdsCore(context: Context) {
             (app.fds.side.SideScreen.lost(appContext, subject.id, tool.descriptor.id) ?: app.fds.side.SideScreen.unfit(tool.descriptor.id))?.let { return app.fds.core.cage.CageGate.Decision(app.fds.core.cage.CageGate.Verdict.DENY, it) }
             val d = CageRuntime.decide(appContext, subject.id, subject.holder, tool.descriptor, call.arguments)
             if (d.verdict == app.fds.core.cage.CageGate.Verdict.DENY) return d
+            DutyFence.blocked(appContext, subject.id, call.toolId, call.arguments)?.let {
+                return app.fds.core.cage.CageGate.Decision(app.fds.core.cage.CageGate.Verdict.DENY, it)
+            }
             // 用户本人的社交账号里点发送、发布：任何级别都不代点，不能因为「直接」就跳过
             val what = try { tool.describeAction(call.arguments) } catch (e: Throwable) { "" }
             return if (SocialGuard.blockedHere(appContext, call.toolId, what)) app.fds.core.cage.CageGate.Decision(app.fds.core.cage.CageGate.Verdict.DENY, SocialGuard.WHY) else d
@@ -341,7 +344,9 @@ class FdsCore(context: Context) {
         override fun <T> run(subject: RequestCoordinator.Subject, tool: app.fds.core.tool.Tool, apps: Set<String>, block: () -> T): T {
             if (!tool.descriptor.readOnly && app.fds.core.cage.ToolEffects.of(tool.descriptor.id) { "" }?.classes?.contains(app.fds.core.cage.Cls.B) == true) OnBehalf.touching(appContext, subject.id, apps)
             return within(subject) { CageRuntime.within(CageRuntime.scopeFor(appContext, subject.id, tool.descriptor, apps)) {
-                CageRuntime.withSources(appContext, subject.id) { CageRuntime.calledBy(subject.id, subject.holder, block) }
+                CageRuntime.withSources(appContext, subject.id) { CageRuntime.calledBy(subject.id, subject.holder) {
+                    DutyFence.run(appContext, subject.id, tool.descriptor.id, block)
+                } }
             } }
         }
         override fun <T> within(subject: RequestCoordinator.Subject, block: () -> T): T =

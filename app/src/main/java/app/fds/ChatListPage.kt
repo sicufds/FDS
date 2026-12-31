@@ -382,6 +382,9 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
         // 权限：和对话页顶部、AI 权限页是同一份设置
         val permission = remember(id, sheet) { CageAccess.summary(c, Principals.localId(id)) }
         SetRow("权限", permission) { sheet = "permission" }
+        val duties = remember(id, sheet) { SocialDuties.list(c).filter { it.role == id } }
+        SetRow("账号与任务", if (duties.isEmpty()) "分配账号 · 每日安排"
+            else "${duties.map { it.account }.distinct().size} 个账号 · ${duties.count { it.enabled }} 项已启用") { sheet = "duties" }
         if (sheet == "permission") PrincipalPage(Principals.Principal(Principals.localId(id), name, false)) { sheet = "" }
         SetRow("对话偏好", Options.TONES[tone] + " · " + Options.LENGTHS[len] + " · " + Options.INITIATIVES[init]) { sheet = "habit" }
         SetRow("人设", style.ifBlank { "设定身份与性格" }) { sheet = "style" }
@@ -407,6 +410,7 @@ fun AgentSettings(id: String, onDone: () -> Unit) {
         }
     }
     when (sheet) {
+        "duties" -> DutyPanel(id) { sheet = "" }
         "name" -> {
             var v by remember { mutableStateOf(name) }
             AlertDialog(properties = TypedDialog, onDismissRequest = { sheet = "" }, title = { Text("名称") },

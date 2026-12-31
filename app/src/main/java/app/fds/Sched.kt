@@ -171,6 +171,7 @@ object Sched {
     }
 
     fun rescheduleAll(c: Context) {
+        try { SocialDuties.rearm(c) } catch (_: Exception) { }
         val now = System.currentTimeMillis(); var before = emptyList<SchedTask>()
         val after = edit(c) { l -> before = l; l.map { if (it.id == live) it else afterRestart(it, now) } }
         for (t in after) if (t.id != live) {
@@ -240,6 +241,15 @@ object Sched {
 /** 闹钟到点。不导出：只有 FDS 自己能触发。 */
 class SchedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == SocialDuties.ACTION) {
+            val dutyId = intent.data?.schemeSpecificPart ?: return
+            val host = context.applicationContext as FdsApp
+            AwakeHold.go(context) {
+                try { SocialDuties.fire(host, dutyId) }
+                catch (e: Exception) { host.log.add("账号任务未能启动 " + e.javaClass.simpleName) }
+            }
+            return
+        }
         if (intent.action != Sched.ACTION_RUN) return
         val id = intent.getIntExtra("id", -1)
         if (id < 0) return

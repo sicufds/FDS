@@ -192,6 +192,7 @@ class AgentRunner(
 
     @Synchronized
     private fun checkpointBegin(goal: String, by: String) {
+        if (DutyFence.active != null) { cp = null; return }
         try { TaskConsole.setBy(by) } catch (e: Exception) { }
         val old = try { Checkpoint.load(prefs) } catch (e: Exception) { null }
         // “断点恢复”接着原来的记录记；别的新任务重新开始
@@ -202,6 +203,7 @@ class AgentRunner(
 
     @Synchronized
     private fun checkpointEnd(keep: Boolean, why: String = "") {
+        if (DutyFence.active != null) { cp = null; return }
         if (!keep) {
             cp = null
             try { Checkpoint.clear(prefs) } catch (e: Exception) { }
@@ -306,7 +308,10 @@ class AgentRunner(
     /** 智能体的任务和所有插件一起停。安装更新、悬浮球上的「全部停止」用。只停当前任务用 [cancel]。 */
     fun stopAll() { cancel(); plugins.stopAll() }
 
-    private fun admit(task: String, onEvent: (String) -> Unit, onDone: (String) -> Unit, from: Boolean = false): Boolean {
+    internal fun startDuty(duty: Duty, task: String, done: (String) -> Unit): Boolean =
+        admit(task, {}, done, false, duty)
+
+    private fun admit(task: String, onEvent: (String) -> Unit, onDone: (String) -> Unit, from: Boolean = false, duty: Duty? = null): Boolean {
         val once = java.util.concurrent.atomic.AtomicBoolean(false)
         // 1.9.142：可信入口只在新任务开始时签发句柄；结束/停止只收回当时那一个
         // 1.9.143：先原子拿到唯一运行槽，再签发这次任务的句柄。没拿到槽的请求（忙碌被拒等）
@@ -321,7 +326,9 @@ class AgentRunner(
         }
         if (owner) cancelRequested = false
         val role = if (owner) try { Principals.pinLocal(core.appContext) } catch (_: Exception) { null } else null
-        val handle = if (owner && role?.live() == true) try {
+        val handle = if (owner && role?.live() == true &&
+            (duty == null || (role.roleId == duty.role && !role.chatOnly &&
+                runCatching { SocialDuties.valid(core.appContext, duty) }.getOrDefault(false)))) try {
             app.fds.core.kernel.grant.Grants.beginTask(role.roleId) { preview ->
                 if (role.chatOnly) app.fds.core.kernel.grant.Scope.of("chat.respond:local")
                 else taskScope(preview)
@@ -338,6 +345,7 @@ class AgentRunner(
             far = from
             taskHandle = handle
             taskRole = role
+            DutyFence.begin(duty)
             OnBehalf.task = role?.let { Principals.localId(it.roleId) }
             role?.let { UpgradeHint.begin(Principals.localId(it.roleId)) }
         }
@@ -376,6 +384,7 @@ class AgentRunner(
                 running = false
                 lifetime = null
                 taskRole = null
+                DutyFence.begin(null)
                 OnBehalf.task = null
                 taskSlot.set(false)
                 app.fds.update.UpgradeGate.exit()
@@ -387,7 +396,7 @@ class AgentRunner(
             // 1.9.139：任务开始由可信入口签发任务租约（文件夹范围仍由文件适配器按用户设置收窄）
             stopHook = {
                 life.stop()
-                finish("已停止。已完成的步骤已保留，发送「继续」可从断点恢复。")
+                finish(if (duty != null) "已停止本次账号任务，不会重放。" else "已停止。已完成的步骤已保留，发送「继续」可从断点恢复。")
             }
             if (handle == null || handle.epoch != app.fds.core.kernel.grant.Grants.epoch()) {
                 life.stop()
@@ -447,7 +456,11 @@ class AgentRunner(
         taskApi = try { core.persona.apiParams() } catch (e: Throwable) { app.fds.core.ai.ApiParams.P() }
         if (forceWeb && relayTo == null) return startCloud(task, onEvent, onDone, false, h = runH)
         val charProv = charRaw?.takeIf { it != "web" && core.keyVault.hasKey(Providers.slot(it)) }
-        val relay = relayTo ?: charProv ?: Team.ai(prefs, core.keyVault, Team.ROLE_EXEC, localUsable())?.id
+        if (DutyFence.active != null && !charRaw.isNullOrBlank() && charProv == null) {
+            onDone("指定的模型不可用，请检查模型设置。")
+            return false
+        }
+        val relay = if (DutyFence.active != null) charProv else relayTo ?: charProv ?: Team.ai(prefs, core.keyVault, Team.ROLE_EXEC, localUsable())?.id
         relayTo = null
         if (relay != null) {
             if (relay == "local") return startLocal(task, onEvent, onDone)
@@ -608,6 +621,7 @@ class AgentRunner(
         // 1.9.10 聊天快车道：只是聊天/简单问答时，只给几个只读小工具（查网页、看时间、计算、回忆），少发几万字说明，回得快
         // 1.9.192：关掉聊天快车道。它靠正则猜「这句是闲聊」，猜错时只给 AI 几个小工具，AI 就说「我没有工具」。
         val chatOnly = taskRole?.chatOnly == true
+        val doingDuty = DutyFence.active != null
         val fastChat = chatOnly
         val brain = mk()
         val loop = AgentLoop(
@@ -629,12 +643,12 @@ class AgentRunner(
             maxSeconds = secondsLimit(),
             isCancelled = { cancelRequested },
             // 1.9.112：脚本优先（闲聊、断点续做、专注台、出门不用）
-            scriptFirst = !fastChat && !task.startsWith(Checkpoint.RESUME_TAG) && !task.contains("【专注台】"),
+            scriptFirst = !doingDuty && !fastChat && !task.startsWith(Checkpoint.RESUME_TAG) && !task.contains("【专注台】"),
             // 1.9.122：技能库（学会的带参数计划），存在本机
             skillsLoad = { prefs.getString("skills_v1", null) },
             skillsSave = { prefs.edit().putString("skills_v1", it).apply() },
             // 1.9.129：运行时 v3（问一次要完整方案，本地执行验收）——和脚本优先同样的场合才用，可在设置里关掉
-            v3 = prefs.getBoolean("runtime_v3", true) && !fastChat && !task.startsWith(Checkpoint.RESUME_TAG) && !task.contains("【专注台】"),
+            v3 = !doingDuty && prefs.getBoolean("runtime_v3", true) && !fastChat && !task.startsWith(Checkpoint.RESUME_TAG) && !task.contains("【专注台】"),
             voice = { if (Bench.isBench(task)) "" else Prompts.voice(core.persona) },
             workspaceRoot = { try { app.fds.tools.device.CodeWorkspace.root(core.appContext) } catch (e: Throwable) { null } },
             programHost = app.fds.core.kernel.fs.FsProgram(core.appContext, h),   // 1.9.143：绑定本次运行自己的句柄，不读全局当前任务
@@ -650,13 +664,13 @@ class AgentRunner(
             waitIfPaused = { waitWhilePaused() },
             isPaused = { paused },
             lastTalk = if (Bench.isBench(task)) null else try { conversation.lastTime() } catch (e: Throwable) { null },
-            agenda = { if (Bench.isBench(task) || chatOnly) emptyList() else TimeSense.agenda(core.appContext) },
+            agenda = { if (doingDuty || Bench.isBench(task) || chatOnly) emptyList() else TimeSense.agenda(core.appContext) },
             rolePin = taskRole,
             chatBox = if (chatOnly && ChatBox.ready) ChatBox.Runner { code, stopped -> ChatBox.run(core.appContext, code, stopped) } else null,
             // 别的手机派来的活不能用
-            own = { if (chatOnly || far || task.contains("【专注台】")) emptyList() else app.fds.plugin.OwnTools.now(core.appContext) }
+            own = { if (doingDuty || chatOnly || far || task.contains("【专注台】")) emptyList() else app.fds.plugin.OwnTools.now(core.appContext) }
         )
-        if (chatOnly) core.spawn.launcher = null else setupHelpers { mk() }
+        if (chatOnly || doingDuty) core.spawn.launcher = null else setupHelpers { mk() }
         supplements.clear()
         paused = false
         approver.reset()
@@ -669,7 +683,7 @@ class AgentRunner(
             val bench = Bench.isBench(task)
             // 1.9.114：干活的任务只有话里接着前面说（刚才、继续、把它…）时才带聊天历史和往事；否则一句不带（以前写个小程序也带着 4 轮闲聊 + 5 件往事）
         val keepHistory = fastChat || task.startsWith(Checkpoint.RESUME_TAG) || needsHistory(task) || chatty(task)
-        val carry = if (bench) TaskContext() else if (!keepHistory) contextFor(task, emptyList(), episodes = false)
+        val carry = if (bench || doingDuty) TaskContext() else if (!keepHistory) contextFor(task, emptyList(), episodes = false)
             else contextFor(task, try { condense(conversation.history(), condenseWithLocal) } catch (e: Throwable) { conversation.history().takeLast(4) }, episodes = true)
         val history = carry.messages
             val remembered = try { core.memory.facts().size.coerceAtMost(if (fastChat) 20 else 60) } catch (e: Throwable) { 0 }
@@ -677,7 +691,7 @@ class AgentRunner(
             // ---- 工作模式：先想清楚、给用户看方案，确认后才动手 ----
             // 开发模式：把一句话包成“读懂→确认→改→提交→盯构建→修→交付”的固定流程，并且一定先给用户看方案
             // AI 出门玩：用户在设置里已经同意过，不走开发模式、不再弹方案确认
-            val outingTask = bench
+            val outingTask = bench || doingDuty
             val devOn = !chatOnly && app.fds.tools.dev.DevMode.on(prefs) && !task.startsWith(Checkpoint.RESUME_TAG) && !outingTask
             val baseTask = if (devOn) app.fds.tools.dev.DevMode.wrap(task, app.fds.tools.dev.DevMode.repo(prefs)) else task
             if (devOn) log.add("开发模式：目标仓库 " + app.fds.tools.dev.DevMode.repo(prefs).ifEmpty { "（未填写，将先询问）" })
@@ -729,7 +743,7 @@ class AgentRunner(
             }
             var teamPlanned: app.fds.team.TaskBoardLogic.TeamPlan? = null
             val goalForCheckpoint = runTask // 断点里记的目标不带研究资料（资料另存在任务板上）
-            if (!cancelRequested) {
+            if (!doingDuty && !cancelRequested) {
                 val resuming = task.startsWith(Checkpoint.RESUME_TAG)
                 val saved = if (resuming) loadBoard() else null
                 if (!resuming) { try { prefs.edit().remove("task_board").remove(app.fds.tools.device.TaskStepsTool.KEY).apply() } catch (e: Exception) { } }
@@ -750,12 +764,12 @@ class AgentRunner(
                 }
             }
             // 团队协作·代码任务：主管先读规范和要改的文件，定好改动规格，执行照着写
-            val codeSpec = if (!cancelRequested && !bench && recipe == null && !chatMode) try { teamCodeSpec(task, onEvent) } catch (e: Throwable) { "" } else ""
+            val codeSpec = if (!doingDuty && !cancelRequested && !bench && recipe == null && !chatMode) try { teamCodeSpec(task, onEvent) } catch (e: Throwable) { "" } else ""
             if (codeSpec.isNotBlank()) {
                 runTask += "\n\n【团队主管定的改动规格：必须逐条照做。交付完整文件：code.write 写到工作区，code.check 或 code.exec 自检通过，再 ws.export 存到 Documents。做完主管会逐条审查】\n" + codeSpec
             }
             // 1.9.55 方法库：按任务挑 1~2 张方法卡给 AI；做事时同一个错连犯，就把这个坑记进卡里
-            if (!cancelRequested && recipe == null && !chatMode) try {
+            if (!doingDuty && !cancelRequested && recipe == null && !chatMode) try {
                 val (cards, text) = app.fds.core.ai.Methods.forTask(task, prefs)
                 if (cards.isNotEmpty()) {
                     runTask += text
@@ -789,7 +803,7 @@ class AgentRunner(
                 // 网页版这次没连上：把这个网站的“体检通过”记录作废，界面会重新标回“未验证”
                 try { prefs.edit().putLong("web_ok_" + webSite(""), 0L).apply() } catch (e: Exception) { }
             }
-            if (rawAnswer.startsWith("连接 AI 失败") && !cancelRequested) {
+            if (!doingDuty && rawAnswer.startsWith("连接 AI 失败") && !cancelRequested) {
                 // 自动接力：还有别的云端 AI 能用时，问你要不要换一个接着做（交接单是 FDS 自己记的进度，不依赖出问题的这个 AI）
                 // 连不上的是网页版时，默认那家用钥匙的照样能接手
                 val currentId = if (webMode) "" else provider.id
@@ -826,7 +840,7 @@ class AgentRunner(
                 log.add("云端账号异常，未切换至本地模型：" + rawAnswer.take(160))
                 try { TaskConsole.setProblem("云端 AI 账号异常（" + (if (rawAnswer.contains("402") || rawAnswer.contains("余额")) "余额不足，需充值" else "密钥无效或无权限") + "）") } catch (e: Exception) { }
             }
-            if (rawAnswer.startsWith("连接 AI 失败") && !cancelRequested && !accountProblem && !bench && ChatView.attachedImages(task).isEmpty() && localUsable()) {
+            if (!doingDuty && rawAnswer.startsWith("连接 AI 失败") && !cancelRequested && !accountProblem && !bench && ChatView.attachedImages(task).isEmpty() && localUsable()) {
                 // 云端实在连不上：自动改用本地模型（数据不出手机）
                 log.add("云端无法连接，自动改用本地模型：" + rawAnswer)
                 onEvent("云端连接失败（" + rawAnswer.removePrefix("连接 AI 失败：").take(80) + "），已自动改用本地模型")
@@ -838,7 +852,7 @@ class AgentRunner(
                 return@launch
             }
             // ---- 团队协作：执行做完后，由另一个 AI 当“润色”整理并核对最终回复（用户开启了才会走） ----
-            val polishedRaw = if (loop.notificationSensitive || rawAnswer.startsWith("连接 AI 失败") || cancelRequested || bench || recipe != null || chatMode) rawAnswer
+            val polishedRaw = if (doingDuty || loop.notificationSensitive || rawAnswer.startsWith("连接 AI 失败") || cancelRequested || bench || recipe != null || chatMode) rawAnswer
             else try { teamPolish(task, steps.toList(), rawAnswer, if (webMode) "网页 AI" else provider.name, teamPlanned, onEvent) } catch (e: Throwable) { rawAnswer }
             val parsed = Emotions.parse(polishedRaw)
             val tagged = MemoryTags.parse(parsed.first)
@@ -1486,6 +1500,7 @@ class AgentRunner(
 
     /** 没开启的功能对应的工具，这次不发给 AI（工具说明占不少 token）。 */
     private fun unusedTools(): Set<String> {
+        if (DutyFence.active != null) return core.registry.descriptors().map { it.id }.filterNot { it in DutyFence.tools }.toSet()
         val hide = HashSet<String>()
         fun hidePrefix(prefix: String) { for (d in core.registry.descriptors()) if (d.id.startsWith(prefix)) hide.add(d.id) }
         // 1.9.192：权限没开不再把工具藏起来——藏起来 AI 就以为「没有这个工具」。
@@ -1686,7 +1701,8 @@ class AgentRunner(
             maxSteps = stepLimit(),
             maxSeconds = secondsLimit(),
             isCancelled = { cancelRequested },
-            systemPrompt = Prompts.buildLocal(core.persona) +
+            hiddenTools = if (DutyFence.active != null) unusedTools() else emptySet(),
+            systemPrompt = Prompts.buildLocal(core.persona) + DutyFence.prompt(prefs).orEmpty() +
                 app.fds.local.StyleProfile(core.appContext, agentId, file.name).hint(task),
             onStep = { steps.add(it); checkpointStep(it) },
             // 以前没接这三个：悬浮球上显示「已暂停」「已收到补充」，本地模型却照旧往下做
@@ -1710,7 +1726,7 @@ class AgentRunner(
                 val examples = Examples.pick(task, Examples.all(core.appContext, agentId), 1)
                 // 范例在前、近期对话在后：放不下时先舍弃范例
                 val history = examples.flatMap { listOf(msg("user", it.q.take(240)), msg("assistant", it.a.take(480))) } +
-                    if (bench) emptyList() else try { conversation.history() } catch (_: Exception) { emptyList() }
+                    if (bench || DutyFence.active != null) emptyList() else try { conversation.history() } catch (_: Exception) { emptyList() }
                 val raw = loop.run(task, history)
                 val parsed = Emotions.parse(raw.ifBlank { "……" })
                 lastEmotion = parsed.second

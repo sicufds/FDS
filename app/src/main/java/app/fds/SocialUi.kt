@@ -190,6 +190,7 @@ object OwnAccounts {
 
     /** 给 AI 的说明（没开就是空）。 */
     fun prompt(p: SharedPreferences): String {
+        DutyFence.prompt(p)?.let { return it }
         if (!enabled(p)) return ""
         val accounts = AiAccounts.all(p)
         if (accounts.isNotEmpty() && !whole(p)) {
