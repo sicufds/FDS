@@ -12,7 +12,7 @@ public final class QqReadiness {
             !permission?"FDS 未获跨应用调用权限":"已检测到基础权限，尚未验证系统允许名单或 QQ 支持";
         String model=plugin==null?"插件状态未知":!plugin?"本地插件不可用或签名不匹配":
             !selected?"当前角色未选本地模型":"已选本地模型，下方可试跑";
-        return "个人 QQ · 未接通\n实时收件、历史查询和代发均未启用。\n\n"+
+        return "QQ 直接接入 · 未接通\n此页的实时收件、历史查询和代发均未启用。授权服务状态见「个人 QQ · 后台收发与记录」。\n\n"+
             "QQ 版本  "+qq+"\nAndroid API  "+api+"\n"+system+"\n本地模型  "+model+
             "\n\n下方仅使用虚构对话，不读取聊天，不会发送。";
     }

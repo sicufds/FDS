@@ -199,7 +199,8 @@ internal fun DutyPanel(role: String, onClose: () -> Unit) {
                 Text("安排每天查看消息、视频评论或私信")
                 DutyHint("每个账号只分配给一个智能体。默认仅汇总，不发送消息。")
             }
-            DutyHint("在后台屏幕上查看，不占用您的屏幕。执行期间可从通知查看画面或关闭。个人 QQ 后台收发尚未接通。")
+            DutyHint("每日任务使用后台屏幕，可在通知中查看或停止。下方个人 QQ 收发独立运行，仅限本人授权的本机消息服务。")
+            app.fds.qqarchive.PersonalEntry()
             if (available.isEmpty()) DutyHint(if (accounts.isEmpty()) "暂无可用的社交应用或 AI 账号" else "现有账号均已分配给其他智能体")
             TextButton(onClick = { manage = true }) { Text("管理 AI 账号") }
             for (t in mine) {

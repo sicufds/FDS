@@ -65,6 +65,7 @@ fun OwnAccountsPanel() {
     Text("默认情况下，本机社交应用均为您的账号：AI 可协助查看和撰写，由您点击发送。如已为 AI 注册独立账号，请在下方添加，AI 将以该身份活动。",
         style = MaterialTheme.typography.bodySmall)
 
+    app.fds.qqarchive.PersonalEntry()
     var qqLabDialog by remember(c) { mutableStateOf<android.app.AlertDialog?>(null) }
     androidx.compose.runtime.DisposableEffect(c) {
         onDispose { qqLabDialog?.dismiss() }
