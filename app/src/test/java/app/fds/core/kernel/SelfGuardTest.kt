@@ -21,5 +21,5 @@ class SelfGuardTest {
         assertFalse(SelfGuard.active())
     }
 
-    @Test fun markingAnAccountAsTheAisIsNeverRemembered() = assertNull(Remember.key("social.mark"))
+    @Test fun markingAnAccountAsTheAisIsNeverRemembered() = assertTrue("social.mark" in Remember.ONCE)
 }

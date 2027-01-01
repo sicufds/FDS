@@ -20,7 +20,7 @@ class FourPagesDeviceTest {
         sh("wm size 1080x2340"); sh("wm density 440"); sh("wm dismiss-keyguard"); sh("mkdir -p /data/local/tmp/fds-shots") }
     @After fun clean() { if (::page.isInitialized) inst.runOnMainSync { page.finish() }; sh("settings put system font_scale 1.0"); sh("wm size reset"); sh("wm density reset"); inst.runOnMainSync { Look.set(ctx, "paper") } }
 
-    private fun roots(): List<AccessibilityNodeInfo> { if (android.os.Build.VERSION.SDK_INT >= 34) ui.clearCache(); return ui.windows.mapNotNull { it.root }.filter { it.packageName == ctx.packageName }.ifEmpty { listOfNotNull(ui.rootInActiveWindow) } }
+    private fun roots(): List<AccessibilityNodeInfo> { if (android.os.Build.VERSION.SDK_INT >= 34) ui.clearCache() else ui.serviceInfo = ui.serviceInfo; return ui.windows.mapNotNull { it.root }.filter { it.packageName == ctx.packageName }.ifEmpty { listOfNotNull(ui.rootInActiveWindow) } }
     private fun find(t: String, n: AccessibilityNodeInfo?): AccessibilityNodeInfo? { if (n == null) return null; if (n.text?.toString() == t || n.contentDescription?.toString() == t) return n; for (i in 0 until n.childCount) find(t, n.getChild(i))?.let { return it }; return null }
     private fun find(t: String) = roots().firstNotNullOfOrNull { find(t, it) }
     private fun texts(n: AccessibilityNodeInfo?, to: MutableList<String>) { if (n == null) return; n.text?.let { to.add(it.toString().take(24)) }; for (i in 0 until n.childCount) texts(n.getChild(i), to) }

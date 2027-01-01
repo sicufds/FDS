@@ -136,7 +136,6 @@ class RelayService : Service() {
         }
         running = this
         app.fds.relay.pair.PairingHost.resume(this); LinkKeeper.arm(this, app.fds.relay.pair.PairingHost.state == "已连接")
-        try { app.fds.AgentGrants.adopt(this, ExternalPairing.current.connections().associate { it.id to it.createdAt }) } catch (e: Exception) { }
         return START_STICKY
     }
 
@@ -306,7 +305,6 @@ class RelayService : Service() {
         val carry = after == NotificationDelivery.After.ASK
         val fdsTool = core.registry.get(mapped.toolId)?.takeIf { !core.registry.pluginOnly(mapped.toolId) }
             ?: return false to "没有该工具：${mapped.toolId}（可用 fds_tools 查询）"
-        try { ScreenPrivacy.load(prefs) } catch (e: Exception) { }
         val d = fdsTool.descriptor
         val described = try { CageRuntime.calledBy(principal, lease) { fdsTool.describeAction(mapped.args) } } catch (e: Exception) { mapped.toolId }
         // 参数里可能带着通知内容时，日志和通知栏只写工具名；确认弹窗里仍显示完整内容

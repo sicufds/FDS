@@ -102,13 +102,6 @@ internal object CageRuntime {
         return if (list.size == 1) list.first() else list.firstOrNull { it !in allowed } ?: list.firstOrNull()
     }
 
-    private fun remembered(c: Context, subject: String, id: String, a: JsonObject): Boolean {
-        fun s(k: String) = (a[k] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        val key = app.fds.relay.Remember.key(id, s("url"), s("upload").isNotBlank()) ?: return false
-        if (!Principals.remote(subject)) return false
-        return AgentGrants.has(c, subject, key)
-    }
-
     /** 外部 AI 可能正替另一个智能体办事时，按两者中更严的判断，见 [OnBehalf]。 */
     fun decide(c: Context, subject: String, holder: Any?, d: ToolDescriptor, a: JsonObject): CageGate.Decision {
         val own = alone(c, subject, holder, d, a)
@@ -148,7 +141,7 @@ internal object CageRuntime {
             sharedWorkspace = !local && Workspaces.assigned(c, Workspaces.REMOTE) == null,
             jsIsolated = d.id == "code.js" && app.fds.core.isolation.JsBox.supported,
             infrastructure = infra, granted = granted(subject, holder, snap.effectiveLevel),
-            remembered = remembered(c, subject, d.id, a), account = account(c, subject, e, a, snap.e4), shared = CageAccess.commonBans(c).orEmpty(), declined = CageAccess.declined(c), needs = Feature.of(d),
+            account = account(c, subject, e, a, snap.e4), shared = CageAccess.commonBans(c).orEmpty(), declined = CageAccess.declined(c), needs = Feature.of(d),
             lends = !local && e?.delegates == true && CageAccess.lends(c, subject)
         )).copy(apps = targets.known[Kind.APP].orEmpty(), level = snap.effectiveLevel, generation = generation)
             .let { app.fds.tools.files.FsScope.on(subject) { RemotePictures.careful(c, e, raw, it) } }

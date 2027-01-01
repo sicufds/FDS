@@ -10,7 +10,7 @@ import app.fds.relay.link.Devices
 
 /**
  * 配对登录：开关 [KEY] 打开时连中转站的 v3 通道。外部 AI 只有这一种接入方式。
- * 收回某个配对时，它的「以后都允许」一并删除。
+ * 收回某个配对时，它的权限一并删除。
  */
 object PairingHost {
     const val KEY = "relay_v3_test"
@@ -70,7 +70,7 @@ object PairingHost {
                     if (launch !== mine) return@Thread
                     launch = null
                     if (!wanted(app)) return@Thread
-                    if (bridge != null) ExternalPairing.current = Revoking(app, bridge)
+                    if (bridge != null) ExternalPairing.current = bridge
                     transport = t
                     t.start()
                 }
@@ -100,19 +100,5 @@ object PairingHost {
         transport?.stop(); transport = null
         ExternalPairing.current = ExternalPairing.Off
         state = "未开启"
-    }
-
-    /** 收回配对时顺手清掉这个连接的「以后都允许」。 */
-    private class Revoking(val c: Context, val p: ExternalPairing) : ExternalPairing by p {
-        override fun revoke(id: String) {
-            p.revoke(id)
-            app.fds.AgentGrants.all(c).filter { it.agent == "ext:$id" || it.agent.endsWith(" #" + id.take(4)) }
-                .forEach { app.fds.AgentGrants.remove(c, it.agent, it.tool) }
-        }
-        override fun revokeAll() {
-            p.revokeAll()
-            app.fds.AgentGrants.all(c).filter { it.agent.startsWith("ext:") || it.agent.contains(" #") && it.agent != app.fds.relay.AGENT_EXTERNAL }
-                .forEach { app.fds.AgentGrants.remove(c, it.agent, it.tool) }
-        }
     }
 }

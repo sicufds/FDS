@@ -56,13 +56,13 @@ class ConfirmationGateTest {
         assertTrue(gate.reserve("prompt"))
     }
 
-    @Test fun whitelistAndReadOnlyExemptionsCannotOverrideConfirmation() {
+    @Test fun readOnlyExemptionsCannotOverrideConfirmation() {
         assertTrue(confirmationGate.reserve("test"))
         try {
             for (pkg in listOf("app.fds.android", "com.android.systemui", "com.android.settings", "android")) {
                 assertTrue(ScreenPrivacy.isProtected(pkg))
                 assertTrue(ScreenPrivacy.isReadProtected(pkg))
-                assertFalse(ScreenPrivacy.blockedOnlyByWhitelist(pkg))
+                assertFalse(ScreenPrivacy.askable(pkg))
                 assertFalse(ScreenPrivacy.requestIfNeeded(pkg))
                 assertFalse(ScreenPrivacy.requestReadIfNeeded(pkg))
             }

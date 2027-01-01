@@ -64,7 +64,7 @@ class RemoteMarksTest {
 
     @Test fun sendingAPrivatePictureIsAlwaysAsked() {
         val o = origin(ByteArray(1), setOf(Holds.NOTIFICATION)); val e = ToolEffects.of("vision.look") { "" }
-        val d = RemotePictures.ask(Decision(Verdict.DIRECT), e, o); assertEquals(Verdict.ASK, d.verdict); assertTrue(d.grants.isEmpty()); assertFalse(d.rememberable); assertTrue(d.note, "备用机" in d.note)
+        val d = RemotePictures.ask(Decision(Verdict.DIRECT), e, o); assertEquals(Verdict.ASK, d.verdict); assertTrue(d.grants.isEmpty()); assertTrue(d.note, "备用机" in d.note)
         assertTrue("再判断一次仍在同意的范围里", d.stillCovers(RemotePictures.ask(Decision(Verdict.DIRECT), e, o)))
         for (id in listOf("vision.look", "fs.share", "browser.upload", "social.post")) assertTrue(id, RemotePictures.sends(ToolEffects.of(id) { "" }))
         for (id in listOf("image.view", "image.edit", "fs.copy", "screen.read")) assertFalse(id, RemotePictures.sends(ToolEffects.of(id) { "" }))

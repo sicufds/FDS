@@ -52,14 +52,13 @@ class ToolBookTest {
                 out.append("\n  T=").append(Kind.values().joinToString { k -> "$k:" + set(t.known[k].orEmpty()) }).append(" ?").append(set(t.unknown))
                 for (r in records) for (local in listOf(true, false)) for (more in listOf(false, true)) {
                     val s = Cage.snapshot(if (local) "local:a" else "ext:a", true, r, Level.Z, now, r.level == Level.DPM, true, true, false, false)
-                    val d = CageGate.decide(CageGate.Query(id, e, t, local, r, s, now, strict = more, sharedWorkspace = more, remembered = more))
-                    out.append(" ").append(d.verdict).append(set(d.asks)).append(set(d.grants.map { g -> "${g.cls}${g.kind}${g.value}" })).append(d.rememberable).append(d.reason.take(20))
+                    val d = CageGate.decide(CageGate.Query(id, e, t, local, r, s, now, strict = more, sharedWorkspace = more))
+                    out.append(" ").append(d.verdict).append(set(d.asks)).append(set(d.grants.map { g -> "${g.cls}${g.kind}${g.value}" })).append(d.reason.take(20))
                 }
             }
         }
         for (k in Kind.values()) out.append("\n").append(CageTarget.hits(id, k, "Download", "Download/FDS"))
         for (c in Cls.values()) out.append(" ").append(CageTarget.kindOf(c, id))
-        for (h in listOf("https://ok.com/a", "http://ok.com")) out.append("\n").append(Remember.key(id, h)).append(Remember.key(id, h, true))
         return out.toString()
     }
 

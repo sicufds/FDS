@@ -370,7 +370,7 @@ class FdsCore(context: Context) {
                 }
             } catch (e: Throwable) { }
         }
-        // 1.9.135：按任务申请应用——AI 要用不在白名单里的应用时，FDS 替它问用户，用户不用事先猜要开哪些
+        // 1.9.135：按任务申请应用——AI 要用需要另外同意的应用时，FDS 替它问用户
         val appCtx2 = context.applicationContext
         app.fds.tools.screen.ScreenPrivacy.requester = { pkg ->
             val pm = appCtx2.packageManager
@@ -379,12 +379,6 @@ class FdsCore(context: Context) {
                 "仅这次任务" -> app.fds.tools.screen.ScreenPrivacy.GRANT_TASK
                 else -> null
             }
-        }
-        app.fds.tools.screen.ScreenPrivacy.persistWhite = { pkg ->
-            val prefs = appCtx2.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-            val set = HashSet(prefs.getStringSet("app_white", emptySet()) ?: emptySet())
-            set.add(pkg)
-            prefs.edit().putStringSet("app_white", set).apply()
         }
     }
 }

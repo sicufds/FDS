@@ -99,7 +99,7 @@ import java.util.Locale
 internal fun SettingsPage(
     a11yOn: Boolean, overlayGranted: Boolean, refreshTick: Int, ballOn: Boolean, voiceOn: Boolean,
     memoryCount: () -> Int, onOpen: (String) -> Unit, onClearMemory: () -> Unit,
-    onCompanion: (Boolean) -> Unit, onBall: (Boolean) -> Unit, onVoice: (Boolean) -> Unit,
+    onBall: (Boolean) -> Unit, onVoice: (Boolean) -> Unit,
     view: String = "device", onBack: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -137,7 +137,7 @@ internal fun SettingsPage(
     // 1.9.156：AI 做出来的文件放到显眼的地方（以前藏在工具箱里，找不到）
     var showFiles by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
-    var showOpt by remember { mutableStateOf(false) }
+    var showRecipes by remember { mutableStateOf(false) }
     var showMods by remember { mutableStateOf(false) }
     var showDevices by remember { mutableStateOf(false) }
     var showBans by remember { mutableStateOf(false) }
@@ -156,7 +156,7 @@ internal fun SettingsPage(
     PopPanel(visible = showEdit, onDismiss = { showEdit = false }) { PhoneEditPanel() }
     if (showMods) app.fds.plugin.PluginsPage { showMods = false }
     if (showDevices) DevicesPage { showDevices = false }
-    PopPanel(visible = showOpt, onDismiss = { showOpt = false }) { OptionalFeaturesPanel { id, on -> if (id == "companion") onCompanion(on) } }
+    PopPanel(visible = showRecipes, onDismiss = { showRecipes = false }) { RecipesPanel() }
     // 1.9.165：存储与数据——占了多少、在哪、上限多少，都由用户看和定
     PopPanel(visible = showStorage, onDismiss = { showStorage = false }) { StorageCard() }
     collectSection("智能体", listOf(
@@ -189,7 +189,8 @@ internal fun SettingsPage(
     ), old = "手机控制 工具与扩展 资料扩展 外部服务 MCP 本地推理")
     collectSection("制作", listOf(
         Entry(Glyph.tools, "我的工具", "AI 为您制作的小工具") { onOpen("webtools") },
-        Entry(Glyph.copy, "专注台", "添加文件，与 AI 逐项修改") { onOpen("focus") }
+        Entry(Glyph.copy, "专注台", "添加文件，与 AI 逐项修改") { onOpen("focus") },
+        Entry(Glyph.calendar, "操作配方", "AI 完成手机操作后记录的步骤，可停用或删除") { showRecipes = true }
     ), old = "自动化与开发")
     collectSection("开发", listOf(
         Entry(I.Share, "GitHub", remember { if (app.fds.core.ai.KeyVault(context).hasKey(app.fds.tools.dev.GitHub.SLOT)) "已连接" else "未连接" } + " · 无电脑构建应用") { onOpen("gh") },
@@ -281,7 +282,6 @@ internal fun SettingsPage(
     if (look) LookPicker()
     if (common) FdsCard {
         Text("常用", style = MaterialTheme.typography.titleMedium)
-        // 1.9.193：陪伴移出常用设置，只在「可选功能」里开关；之后整个做成可下载模块
         SwitchRow("悬浮球（可在其他应用中唤起${PersonaStore.shown}）", ballOn) { onBall(it) }
         if (ballOn) SwitchRow("长按${PersonaStore.shown}进行语音输入", voiceOn) { onVoice(it) }
     }

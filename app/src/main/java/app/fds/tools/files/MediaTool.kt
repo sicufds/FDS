@@ -189,7 +189,7 @@ class MediaTool(private val context: Context) : Tool {
         val pkg = a.str("package")
         if (pkg.isEmpty()) throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "缺少 package（用 device.list_apps 查包名）")
         if (ScreenPrivacy.isProtected(pkg)) {
-            throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "用户不允许 AI 使用这个应用（黑名单/白名单），不要绕过，告诉用户。")
+            throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "用户不允许 AI 使用这个应用，不要绕过，告诉用户。")
         }
         val file: File = if (a.str("project").isNotEmpty() && a.str("name").isNotEmpty()) {
             val p = Projects.find(context, a.str("project"))

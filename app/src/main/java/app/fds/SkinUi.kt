@@ -297,7 +297,7 @@ internal fun SkinSearch(value: String, hint: String, onChange: (String) -> Unit)
 internal fun PlainField(value: String, hint: String, modifier: Modifier, style: TextStyle, color: Color, hintColor: Color, maxLines: Int, onChange: (String) -> Unit) {
     androidx.compose.foundation.text.BasicTextField(value, onChange, modifier, singleLine = maxLines == 1, maxLines = maxLines,
         textStyle = style.copy(color = color), cursorBrush = androidx.compose.ui.graphics.SolidColor(color)) { field ->
-        Box { if (value.isEmpty()) Text(hint, style = style, color = hintColor); field() }
+        Box { if (value.isEmpty()) Text(hint, style = style, color = hintColor, maxLines = if (maxLines == 1) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis); field() }
     }
 }
 
@@ -321,14 +321,19 @@ internal fun <T> SkinTabs(items: List<Pair<T, String>>, current: T, pick: (T) ->
 internal fun SkinLink(name: String, note: String = "", value: String = "", icon: androidx.compose.ui.graphics.vector.ImageVector? = null, first: Boolean = false, arrow: Boolean = true, waiting: Boolean = false, onClick: () -> Unit) {
     val s = LocalSkin.current
     if (!first) SkinLine()
+    // 一行放不下名称和右侧说明时，说明换到名称下面，两边都不截断
+    val m = androidx.compose.ui.text.rememberTextMeasurer(); val d = LocalDensity.current; val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val below = value.isNotEmpty() && remember(name, value, d, wide, icon, waiting, note) { fun w(t: String, st: TextStyle) = with(d) { m.measure(t, st, maxLines = 1).size.width.toDp().value }
+        w(name, if (note.isEmpty()) Type.body else Type.bodyStrong) + w(value, Type.small) + 12 > wide - 40 - 32 - (if (icon != null) 34 else 0) - (if (arrow) 24 else 0) - (if (waiting) 20 else 0) }
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (waiting) { Box(Modifier.size(10.dp).background(Color(s.flag.wait))); Spacer(Modifier.width(10.dp)) }
         if (icon != null) { GlyphIcon(icon, s.primary, 22); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
             Text(name, style = if (note.isEmpty()) Type.body else Type.bodyStrong, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (note.isNotEmpty()) Text(note, style = Type.small, color = Color(s.muted), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (below) Text(value, style = Type.small, color = Color(s.muted), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = if (LocalDensity.current.fontScale > 1.2f) 120.dp else 170.dp).padding(start = 10.dp), style = Type.small, color = Color(s.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (value.isNotEmpty() && !below) Text(value, Modifier.padding(start = 10.dp), style = Type.small, color = Color(s.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         if (arrow) { Spacer(Modifier.width(8.dp)); GlyphIcon(Glyph.next, s.muted, 16) }
     }
 }

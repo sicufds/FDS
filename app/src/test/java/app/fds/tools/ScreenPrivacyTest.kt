@@ -14,24 +14,24 @@ class ScreenPrivacyTest {
             assertTrue(guard.sensitive(text))
         assertFalse(guard.sensitive("Display brightness 60%"))
         val pkg = "com.android.settings"
-        ScreenPrivacy.configure(ScreenPrivacy.MODE_BLACK, setOf(pkg), emptySet())
+        ScreenPrivacy.configure(setOf(pkg))
         try {
             assertTrue(ScreenPrivacy.isReadProtected(pkg))
         } finally {
-            ScreenPrivacy.configure(ScreenPrivacy.MODE_WHITE, emptySet(), emptySet())
+            ScreenPrivacy.configure(emptySet())
         }
     }
 
     @After fun reset() {
-        ScreenPrivacy.configure("black", emptySet(), emptySet())
-        ScreenPrivacy.endTask(); ScreenPrivacy.requester = null; ScreenPrivacy.persistWhite = null
+        ScreenPrivacy.configure(emptySet())
+        ScreenPrivacy.endTask(); ScreenPrivacy.requester = null;
         ScreenPrivacy.now = { System.currentTimeMillis() }
     }
 
-    /** 选过级别的智能体不再被旧白名单问第二遍；钱、黑名单、能改权限的系统页面照旧。 */
+    /** 由权限判断过的不再问第二遍；金融应用、旧黑名单、能改权限的系统页面照旧。 */
     @Test
-    fun cageReplacesOnlyTheOldWhitelist() {
-        ScreenPrivacy.configure("white", setOf("com.bad"), setOf("com.ok"))
+    fun cageLeavesOnlyTheLastGuards() {
+        ScreenPrivacy.configure(setOf("com.bad"))
         var asked = 0
         ScreenPrivacy.requester = { asked++; null }
         val control = listOf("com.android.settings", "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.hihonor.systemmanager")
@@ -42,15 +42,15 @@ class ScreenPrivacyTest {
         assertEquals(0, asked)
         ScreenPrivacy.underCage(false) { assertTrue(ScreenPrivacy.isProtected("com.new")) }
         assertTrue("must not leak", ScreenPrivacy.isProtected("com.new"))
-        // 黑名单模式下，选过级别的智能体也不能在这些页面里点
-        ScreenPrivacy.configure("black", emptySet(), emptySet())
+        // 系统页面仍不能直接点
+        ScreenPrivacy.configure(emptySet())
         ScreenPrivacy.underCage(true) { for (p in control) assertTrue(p, ScreenPrivacy.isProtected(p)) }
     }
 
-    /** 1.9.135：AI 要用不在白名单里的应用，向用户申请；仅这次任务的授权会收回。 */
+    /** 1.9.135：AI 要用需要另外同意的应用，向用户申请；仅这次任务的授权会收回。 */
     @Test
     fun requestPerTaskAndRevoke() {
-        ScreenPrivacy.configure("white", emptySet(), emptySet())
+        ScreenPrivacy.configure(emptySet())
         var asked = 0
         ScreenPrivacy.requester = { asked++; ScreenPrivacy.GRANT_TASK }
         assertTrue(ScreenPrivacy.requestIfNeeded("com.android.calculator2"))
@@ -65,7 +65,7 @@ class ScreenPrivacyTest {
     fun taskGrantExpires() {
         var t = 0L
         ScreenPrivacy.now = { t }
-        ScreenPrivacy.configure("white", emptySet(), emptySet())
+        ScreenPrivacy.configure(emptySet())
         ScreenPrivacy.requester = { ScreenPrivacy.GRANT_TASK }
         assertTrue(ScreenPrivacy.requestIfNeeded("com.x"))
         t = ScreenPrivacy.TASK_GRANT_MS + 1
@@ -74,51 +74,34 @@ class ScreenPrivacyTest {
 
     @Test
     fun neverAskForMoneyOrBlacklist() {
-        ScreenPrivacy.configure("white", setOf("com.bad"), emptySet())
+        ScreenPrivacy.configure(setOf("com.bad"))
         var asked = 0
-        ScreenPrivacy.requester = { asked++; ScreenPrivacy.GRANT_ALWAYS }
+        ScreenPrivacy.requester = { asked++; ScreenPrivacy.GRANT_TASK }
         assertFalse(ScreenPrivacy.requestIfNeeded("com.eg.android.AlipayGphone"))
         assertFalse(ScreenPrivacy.requestIfNeeded("com.bad"))
         assertEquals(0, asked)
     }
 
     @Test
-    fun alwaysPersistsAndRefusalBlocks() {
-        ScreenPrivacy.configure("white", emptySet(), emptySet())
-        val saved = ArrayList<String>()
-        ScreenPrivacy.persistWhite = { saved.add(it) }
-        ScreenPrivacy.requester = { if (it == "com.yes") ScreenPrivacy.GRANT_ALWAYS else null }
-        assertTrue(ScreenPrivacy.requestIfNeeded("com.yes"))
-        assertEquals(listOf("com.yes"), saved)
-        ScreenPrivacy.endTask()
-        assertFalse(ScreenPrivacy.isProtected("com.yes"))
-        assertFalse(ScreenPrivacy.requestIfNeeded("com.no"))
+    fun refusalBlocks() {
+        ScreenPrivacy.configure(emptySet()); ScreenPrivacy.requester = { null }
+        assertFalse(ScreenPrivacy.requestIfNeeded("com.no")); assertTrue(ScreenPrivacy.isProtected("com.no"))
     }
 
     @Test
     fun moneyAppsAreProtected() {
-        ScreenPrivacy.configure("black", emptySet(), emptySet())
+        ScreenPrivacy.configure(emptySet())
         assertTrue(ScreenPrivacy.isProtected("com.eg.android.AlipayGphone"))
         assertTrue(ScreenPrivacy.isProtected("com.example.mybank.app"))
         assertTrue(ScreenPrivacy.isProtected("com.paypal.android.p2pmobile"))
     }
 
+    /** 不知道是哪个智能体在用时，只能碰 FDS、桌面和系统界面。 */
     @Test
-    fun ordinaryAppsAreNotProtectedInBlacklistMode() {
-        ScreenPrivacy.configure("black", emptySet(), emptySet())
-        assertFalse(ScreenPrivacy.isProtected("com.android.calculator2"))
-        assertFalse(ScreenPrivacy.isProtected("com.android.settings"))
-    }
-
-    /** 1.9.134：默认最小授权——没设置或设置读不懂时是白名单，聊天等应用默认碰不到。 */
-    @Test
-    fun defaultIsWhitelist() {
-        ScreenPrivacy.configure("", emptySet(), emptySet())
-        assertEquals(ScreenPrivacy.MODE_WHITE, ScreenPrivacy.currentMode())
-        assertTrue(ScreenPrivacy.isProtected("com.tencent.mm"))
-        assertTrue(ScreenPrivacy.isProtected("com.android.calculator2"))
-        assertFalse(ScreenPrivacy.isProtected("app.fds.android"))
-        assertFalse(ScreenPrivacy.isProtected("com.hihonor.android.launcher"))
+    fun unknownCallersReachOnlyTheBasics() {
+        ScreenPrivacy.configure(emptySet())
+        for (x in listOf("com.tencent.mm", "com.android.calculator2")) assertTrue(x, ScreenPrivacy.isProtected(x))
+        for (x in listOf("app.fds", "app.fds.android", "com.android.systemui", "com.hihonor.android.launcher")) assertFalse(x, ScreenPrivacy.isProtected(x))
         assertFalse(ScreenPrivacy.isReadProtected("com.android.settings"))
     }
 }

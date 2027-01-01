@@ -28,10 +28,10 @@ class OnBehalfTest {
 
     @Test fun theStricterOfTheTwoAlwaysWins() {
         val g = setOf(Grant(Cls.D2, null, "")); val yes = Decision(Verdict.DIRECT, level = Level.T, generation = 7, apps = setOf("a"))
-        val ask = Decision(Verdict.ASK, asks = setOf(Cls.C1), grants = g, rememberable = true, level = Level.T, generation = 7); val no = Decision(Verdict.DENY, "用户禁止")
+        val ask = Decision(Verdict.ASK, asks = setOf(Cls.C1), grants = g, level = Level.T, generation = 7); val no = Decision(Verdict.DENY, "用户禁止")
         assertEquals(yes, CageGate.both(yes, yes.copy(level = Level.Z), "因为"))
         CageGate.both(yes, no, "因为").let { assertEquals(Verdict.DENY, it.verdict); assertEquals("因为用户禁止", it.reason) }
-        CageGate.both(yes, ask, "因为").let { assertEquals(Verdict.ASK, it.verdict); assertEquals("因为", it.note); assertTrue(it.grants.isEmpty()); assertFalse(it.rememberable); assertEquals(7L, it.generation); assertEquals(Level.T, it.level); assertEquals(setOf("a"), it.apps) }
+        CageGate.both(yes, ask, "因为").let { assertEquals(Verdict.ASK, it.verdict); assertEquals("因为", it.note); assertTrue(it.grants.isEmpty()); assertEquals(7L, it.generation); assertEquals(Level.T, it.level); assertEquals(setOf("a"), it.apps) }
         CageGate.both(ask, ask, "因为").let { assertTrue("替别人办的事不能换来长期放行", it.grants.isEmpty()) }
         assertEquals(no, CageGate.both(no, yes, "因为")); assertEquals(ask, CageGate.both(ask, yes, "因为"))
         // 同意之后对方又被加了禁令，之前的同意不算数

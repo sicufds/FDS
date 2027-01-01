@@ -20,7 +20,7 @@ internal class VerifiedTools(
     fun dispatch(lease: PairingCore.Lease, resource: String, gen: Int, id: String,
                  tool: String, input: JSONObject, respond: (app.fds.relay.RelayReply) -> Unit) {
         fun denied() = respond(app.fds.relay.RelayReply(false, "这次请求未获授权或已失效"))
-        // 已配对的连接：整套工具走与老连接相同的审批路径（铁律、白名单、以后都允许），身份 = 这个通行证
+        // 已配对的连接：整套工具走与老连接相同的审批路径（铁律、权限判断、弹窗），身份 = 这个通行证
         PairedTools.host?.let { h ->
             if (!lease.live()) return denied()
             val args = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(input.toString()) as JsonObject }

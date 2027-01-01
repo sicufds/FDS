@@ -12,7 +12,7 @@ import app.fds.core.tool.Target.Site
 import app.fds.plugin.PluginPermission
 import app.fds.tools.game.Game
 
-/** 能不能勾「以后都允许」：每次都问；按工具记；按网站记；按应用问，只能勾「本次任务」。付款、密码、银行由执行层拦截，不靠这里。 */
+/** 需要询问时怎么问：每次都问；按工具；按网站；按应用。长期放行只在权限页按能力设置。付款、密码、银行由执行层拦截，不靠这里。 */
 internal enum class Ask { EVERY_TIME, TOOL, SITE, APP }
 
 /** 谁能用。LOCAL：只给手机里的智能体；PLUGIN：只给插件，不出现在任何智能体的工具清单里，外部 AI 也调不到。 */

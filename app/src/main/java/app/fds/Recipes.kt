@@ -200,14 +200,14 @@ object Recipes {
     }
 }
 
-/** 工具箱 → 配方：看存了哪些、删掉不要的、总开关。 */
+/** 工具 → 操作配方：看存了哪些、删掉不要的、总开关。 */
 @Composable
 fun RecipesPanel() {
     val c = LocalContext.current
     val p = remember { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
     var on by remember { mutableStateOf(Recipes.on(c)) }
     var list by remember { mutableStateOf(Recipes.all(c)) }
-    PanelTitle("配方")
+    PanelTitle("操作配方")
     Text("手机操作成功后，FDS 会记录每一步。再次执行相同任务时直接按记录操作，几乎不消耗 token；无法匹配时由 AI 从该步继续。每一步仍需授权，发送操作照常拦截。",
         style = MaterialTheme.typography.bodySmall)
     SwitchRow("启用配方", on) {

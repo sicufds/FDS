@@ -161,20 +161,6 @@ class CageCoreDeviceTest {
         assertEquals(Level.CHAT, app.fds.CageAccess.draft(ctx, id)!!.level); assertEquals(Level.CHAT, app.fds.CageAccess.effective(ctx, id))
     }
 
-    @Test fun rememberedGrantsMoveOnlyToTheOneMatchingPairing() {
-        val before = prefs.getStringSet("agent_grants", null)?.toSet()
-        try {
-            app.fds.AgentGrants.clear(ctx)
-            app.fds.AgentGrants.add(ctx, "Claude #abcd", "screen.tap"); app.fds.AgentGrants.add(ctx, "GPT #wxyz", "screen.tap")
-            app.fds.AgentGrants.adopt(ctx, mapOf("abcd1111" to 0L, "wxyz1" to 0L, "wxyz2" to 0L))
-            assertTrue(app.fds.AgentGrants.has(ctx, "ext:abcd1111", "screen.tap"))
-            assertFalse(app.fds.AgentGrants.has(ctx, "ext:wxyz1", "screen.tap")); assertFalse(app.fds.AgentGrants.has(ctx, "ext:wxyz2", "screen.tap"))
-            app.fds.AgentGrants.clear(ctx); app.fds.AgentGrants.add(ctx, "Claude #abcd", "screen.tap")
-            app.fds.AgentGrants.adopt(ctx, mapOf("abcd2222" to System.currentTimeMillis() + 60_000)) // 授权早于这次配对
-            assertFalse(app.fds.AgentGrants.has(ctx, "ext:abcd2222", "screen.tap"))
-        } finally { prefs.edit().apply { if (before == null) remove("agent_grants") else putStringSet("agent_grants", before) }.commit() }
-    }
-
     @Test fun redirectsObeySiteBansAndUnreadableScreensStayUsable() {
         set(CageRecord(Level.T, bans = setOf(Ban("ALL", Kind.SITE, "bad.example"))))
         val id = "local:" + Principals.pinLocal(ctx).roleId

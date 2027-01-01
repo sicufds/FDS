@@ -40,5 +40,5 @@ class AppDataPathTest {
     /** 同意一个应用的文件夹，只算这一个应用；写法不同也归到同一处。 */
     @Test fun eachAppIsAskedOnItsOwn() { for (id in AppDataPath.IDS) { val e = ToolEffects.of(id) { "" }!!
         val t = CageTarget.of(id, e, j("""{"package":"com.a.b","path":"files/x.dat"}"""), null, null); assertEquals(setOf("Android/data/com.a.b"), t.known[Kind.FOLDER]); assertEquals(setOf("com.a.b"), t.known[Kind.APP]); assertTrue(t.unknown.isEmpty())
-        assertTrue(Kind.FOLDER in CageTarget.of(id, e, j("""{"path":"x"}"""), null, null).unknown); assertNull(app.fds.relay.Remember.key(id)) } }
+        assertTrue(Kind.FOLDER in CageTarget.of(id, e, j("""{"path":"x"}"""), null, null).unknown); assertTrue(id in app.fds.relay.Remember.ONCE + app.fds.relay.Remember.APP) } }
 }

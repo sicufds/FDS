@@ -235,11 +235,9 @@ internal fun ChatPage(
                     Spacer(Modifier.height(14.dp))
                     Text("您好，我是 $name", style = Type.block)
                     Spacer(Modifier.height(6.dp))
-                    // 1.9.190：去掉预设快捷句（和行动页一致：能说的都在输入框里说）；陪伴关着时不用聊天口吻
-                    val compOn = remember { OptionalFeatures.isOn(c, "companion") }
+                    // 1.9.190：去掉预设快捷句（和行动页一致：能说的都在输入框里说）
                     val chatOnly = level == app.fds.core.cage.CageNetworkPolicy.Level.CHAT
                     Text(if (chatOnly) "当前为 C 级「仅对话」：可对话，并在隔离环境中运行代码，无法访问手机和文件。\n如需查询资料或操作手机，请先调整权限。"
-                        else if (compOn) "可在此对话或处理简单事项，较复杂的任务请前往「行动」页。"
                         else "可直接说明任务：修改手机文件、查询资料、整理表格、操作手机等。\n执行过程全程可见，文件改动可撤回。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)

@@ -98,7 +98,7 @@ class LimitsTest {
                     val v = old(id, before.verdict, on, remote, files, a, e); compared++
                     val at = "$id $subject ${base.level} $files $c $a"
                     assertTrue("变宽了：$at 原来 $v 现在 $final", rank.indexOf(final) >= rank.indexOf(v))
-                    if (v == ASK && after.verdict == ASK) { assertTrue(at, before.grants.containsAll(after.grants)); assertTrue(at, before.rememberable || !after.rememberable) }
+                    if (v == ASK && after.verdict == ASK) { assertTrue(at, before.grants.containsAll(after.grants)) }
                     if (final != v) stricter.getOrPut(id) { sortedSetOf() }.add("$v→$final " + c.entries.filter { it.value != true }.joinToString { (k, x) -> "$k=${x ?: "未设置"}" } + (if (files == "all") "" else " files=$files") + " $a")
                 }
             }
@@ -126,10 +126,10 @@ class LimitsTest {
         }
     }
 
-    private fun verdict(id: String, r: CageRecord, a: JsonObject, subject: String = "local:a", at: CageClock = now, apps: Set<String> = setOf("a.app"), remembered: Boolean = false, lends: Boolean = false): Verdict {
+    private fun verdict(id: String, r: CageRecord, a: JsonObject, subject: String = "local:a", at: CageClock = now, apps: Set<String> = setOf("a.app"), lends: Boolean = false): Verdict {
         val e = ToolEffects.of(id) { ToolEffects.arg(id, a, it) }!!
         return CageGate.decide(CageGate.Query(id, e, CageTarget.of(id, e, a, apps, null), subject.startsWith("local:"), r, Cage.snapshot(subject, true, r, Level.Z, at, true, true, true, false, false), at,
-            sharedWorkspace = false, remembered = remembered, lends = lends, needs = Feature.of(id, needs[id].orEmpty()))).verdict
+            sharedWorkspace = false, lends = lends, needs = Feature.of(id, needs[id].orEmpty()))).verdict
     }
     private val file = args("path" to "Pictures/a.txt")
 
@@ -143,9 +143,9 @@ class LimitsTest {
         assertEquals(ASK, verdict("screen.tap", m(z, Cls.D2, ToolEffects.Rule.DIRECT), tap))
         // 谨慎级默认没有系统命令，单独放开后每次询问
         val stop = args("package" to "com.a.b"); assertEquals(DENY, verdict("shizuku.force_stop", z, stop)); assertEquals(ASK, verdict("shizuku.force_stop", m(z, Cls.C2, ToolEffects.Rule.ASK), stop))
-        // 删除始终询问；外部 AI 记住过的工具，改为询问后重新询问
+        // 删除始终询问；名单以外的文件，日常级也询问
         assertEquals(ASK, verdict("fs.delete", m(z, Cls.D2, ToolEffects.Rule.DIRECT), args("path" to "Pictures/a.txt")))
-        val g = CageRecord(Level.G); assertEquals(DIRECT, verdict("fs.read", g, file, "ext:a", remembered = true)); assertEquals(ASK, verdict("fs.read", m(g, Cls.D2, ToolEffects.Rule.ASK), file, "ext:a", remembered = true))
+        val g = CageRecord(Level.G); assertEquals(ASK, verdict("fs.read", g, file, "ext:a")); assertEquals(DIRECT, verdict("fs.read", m(g, Cls.D2, ToolEffects.Rule.DIRECT), file, "ext:a"))
         // 禁令和范围在前
         assertEquals(DENY, verdict("fs.read", m(t, Cls.D2, ToolEffects.Rule.DIRECT).copy(bans = setOf(Ban("D2", null, ""))), file)); assertEquals(DENY, verdict("fs.read", m(t, Cls.D2, ToolEffects.Rule.DIRECT).copy(inside = setOf("Download")), file))
     }

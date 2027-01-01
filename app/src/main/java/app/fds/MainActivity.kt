@@ -289,9 +289,6 @@ fun HomeScreen(
                 context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         )
     }
-    var showAdvanced by remember { mutableStateOf(false) }
-    var humanTouch by remember { mutableStateOf(prefs.getBoolean("human_touch", true)) }
-    var workGlow by remember { mutableStateOf(prefs.getBoolean(WorkingGlow.KEY, true)) }
     var showPerms by remember { mutableStateOf(false) }
     val writeSettingsOk = remember(refreshTick) { Settings.System.canWrite(context) }
     val dndOk = remember(refreshTick) {
@@ -619,7 +616,6 @@ fun HomeScreen(
     }
     // 旧开关换算后的结果，更新后看一次
     if (report) SwitchReport { CageAccess.reportSeen(context); report = false; permTick++ }
-    var companionOn by remember { mutableStateOf(prefs.getBoolean("companion_on", false)) }
     if (tab == 2) tab = Tab.ACT
     Scaffold(
         containerColor = Color.Transparent,
@@ -918,7 +914,7 @@ fun HomeScreen(
                     SettingsPage(a11yOn, overlayGranted, refreshTick, ballOn, voiceOn,
                         memoryCount = { runner.memoryCount() }, onOpen = { openPage(it) },
                         onClearMemory = { runner.clearAllMemory(); lastTask = ""; aiAnswer = "" },
-                        onCompanion = { companionOn = it }, onBall = { setBall(it) },
+                        onBall = { setBall(it) },
                         onVoice = { on -> if (on) micLauncher.launch(Manifest.permission.RECORD_AUDIO) else { voiceOn = false; prefs.edit().putBoolean("voice", false).apply() } },
                         view = when (shownTab) { Tab.TOOLS -> "tools"; Tab.SUB -> deviceSub; else -> "device" }, onBack = { up() })
                 }

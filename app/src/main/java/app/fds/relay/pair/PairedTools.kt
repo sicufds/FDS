@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonObject
 internal object PairedTools {
     @Volatile var host: ((PairingCore.Lease, String, JsonObject, (app.fds.relay.RelayReply) -> Unit) -> Unit)? = null
 
-    /** 弹窗和「以后都允许」用的名字：对方自称的名字 + 连接编号，同名也分得开。 */
+    /** 弹窗用的名字：对方自称的名字 + 连接编号，同名也分得开。 */
     fun agentName(lease: PairingCore.Lease): String =
         lease.name.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.take(24).ifBlank { "已配对 AI" } +
             " #" + lease.connectionId.take(4)

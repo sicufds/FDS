@@ -77,7 +77,6 @@ class ApkPageTest {
         assertTrue(effect.network.isEmpty())
         assertTrue(ToolConsent.each(id))
         assertTrue(id in Remember.ONCE)
-        assertNull(Remember.key(id))
         assertEquals("screen", ToolGroups.groupOf(id)?.id)
         assertTrue(id in app.fds.Principals.appScopedTools)
     }

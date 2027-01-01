@@ -65,14 +65,19 @@ internal object CageAccess {
     @Synchronized fun record(c: Context, subject: String): CageRecord? {
         val root = all(c) ?: return null
         val r = when (val v = root[subject]) { null -> start(c, subject); is JsonObject -> Cage.decode(v); else -> null } ?: return null
-        return if (switched(c)) r else OldSwitches.convert(r, oldSwitches(c), Principals.remote(subject))
+        return if (switched(c)) r else converted(c, r, subject, oldSwitches(c))
     }
 
-    // ---- 旧的全局开关：换算成每个智能体自己的设置，只做一次。旧值留着不删，只供回退；换算后不再读取 ----
+    // ---- 旧的全局开关：换算成每个智能体自己的设置，只做一次，换算完就删掉旧值。换算本身要一直留着：从旧版本直接更新、恢复旧备份时都用得到 ----
 
     internal const val SWITCHED = "cage_switched_v1"
     private const val START = "cage_start_v1"
     private const val REPORT = "cage_switch_report_v1"
+    /** 从这一刻起新添加的外部 AI 和设备，默认不能读取通知。以前已有的不变。 */
+    private const val SINCE = "cage_since_v1"
+    /** 换算后不再有用的旧设置。「应用黑名单」另外处理，见 [OLD_BLACK]。agent_grants 是按工具记的「不再询问」，已改为按能力设置。 */
+    private val OLD_KEYS = listOf("allow_read", "allow_touch", "allow_type", "allow_ocr", "allow_settings", "allow_clipboard", "allow_shizuku", "allow_web", "allow_notif",
+        "files_mode", "files_dirs", "files_dirs_exact", "app_list_mode", "app_white", "agent_grants", "companion_on")
     /** 旧黑名单太长、放不进全局禁令时仍按旧名单拦。 */
     internal const val OLD_BLACK = "cage_old_black_v1"
 
@@ -85,34 +90,64 @@ internal object CageAccess {
             p.getStringSet("app_black", emptySet()).orEmpty()) { k -> if (p.contains(k)) p.getBoolean(k, false) else null } }
 
     private fun kind(subject: String) = if (Principals.remote(subject)) "remote" else "local"
+
+    /** 以前换算过的手机，旧值已经删了（恢复旧备份时会走到这里）：没有旧值按关闭算，当初定下的限制也一起加上，只会更严。 */
+    private fun converted(c: Context, r: CageRecord, subject: String, old: OldSwitches.Old): CageRecord? {
+        val now = OldSwitches.convert(r, old, Principals.remote(subject))
+        if (prefs(c).getString(START, null) == null) return now
+        val begin = begin(c, subject) ?: return null
+        return now.copy(off = now.off + begin.off, network = now.network && begin.network, readNotifications = now.readNotifications && begin.readNotifications, inside = PhoneScope.both(now.inside, begin.inside))
+    }
     /** 还没有记录的智能体从哪里开始：换算时定下。读不出来按损坏处理。 */
-    private fun start(c: Context, subject: String): CageRecord? {
+    private fun start(c: Context, subject: String): CageRecord? = begin(c, subject)?.let { if (it.readNotifications && late(c, subject)) it.copy(readNotifications = false) else it }
+
+    /** 是不是 [SINCE] 之后才添加的。查不到添加时间按是。 */
+    private fun late(c: Context, subject: String): Boolean {
+        val since = prefs(c).getLong(SINCE, 0L); if (since == 0L || !Principals.remote(subject)) return false
+        return try { val id = subject.substringAfter(':')
+            (if (subject.startsWith("device:")) app.fds.relay.link.Devices.controllers(c).firstOrNull { it.id == id }?.created
+            else app.fds.relay.ExternalPairing.current.connections().firstOrNull { it.id == id }?.createdAt)?.let { it >= since } ?: true } catch (_: Exception) { true }
+    }
+
+    /** 新添加的插件：和新的外部 AI 一样，读取通知要由用户打开。 */
+    @Synchronized fun startPlugin(c: Context, subject: String): Boolean { remove(c, subject); val r = record(c, subject) ?: return false; return put(c, subject, r, r.copy(readNotifications = false)) }
+
+    private fun begin(c: Context, subject: String): CageRecord? {
         val raw = prefs(c).getString(START, null) ?: return CageRecord()
         return try { ((Json.parseToJsonElement(raw) as JsonObject)[kind(subject)] as? JsonObject)?.let { Cage.decode(it) } } catch (_: Exception) { null }
     }
 
     /** FDS 启动时调用，要在任何任务入口之前。全部内容一次提交：中途退出就等于没做，下次重来。 */
     @Synchronized fun switchOver(c: Context) {
-        val p = prefs(c); if (switched(c)) return
+        val p = prefs(c); if (!switched(c) && !convertAll(c, p)) return
+        // 换算结果已经存好，才删旧值；没存好就留着下次重来
+        val black = !p.getBoolean(OLD_BLACK, false); val gone = OLD_KEYS.filter(p::contains) + listOf("app_black").filter { black && p.contains(it) }
+        if (gone.isNotEmpty() || !p.contains(SINCE)) p.edit().apply { gone.forEach(::remove); if (!p.contains(SINCE)) putLong(SINCE, System.currentTimeMillis()) }.commit()
+    }
+
+    private fun convertAll(c: Context, p: android.content.SharedPreferences): Boolean {
         val root = all(c); val old = oldSwitches(c)
         // 新安装的手机从没有过旧开关，不把「没设置过」当成用户关掉的
         val fresh = root?.isEmpty() == true && p.all.keys.none { it.startsWith("allow_") || it == "files_mode" } && try { c.packageManager.getPackageInfo(c.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime } } catch (_: Exception) { false }
-        fun conv(r: CageRecord, remote: Boolean) = if (fresh) r else OldSwitches.convert(r, old, remote)
-        val begin = JsonObject(mapOf("local" to conv(CageRecord(), false), "remote" to conv(CageRecord(), true)).mapValues { Cage.encode(it.value) })
-        val e = p.edit().putString(START, begin.toString()).putBoolean(SWITCHED, true)
+        val had = p.getString(START, null)
+        // 当初定下的起点读不出来：不换算，所有智能体保持停用
+        if (had != null && (begin(c, "local:") == null || begin(c, "ext:") == null)) return false
+        fun conv(r: CageRecord, subject: String) = if (fresh) r else converted(c, r, subject, old)!!
+        val begin = had ?: JsonObject(mapOf("local" to conv(CageRecord(), "local:"), "remote" to conv(CageRecord(), "ext:")).mapValues { Cage.encode(it.value) }).toString()
+        val e = p.edit().putString(START, begin).putBoolean(SWITCHED, true)
         // 整份损坏时不动：继续全部停用，由用户重置。单条损坏的同样原样留下
         if (root != null) {
             val now = HashMap<String, kotlinx.serialization.json.JsonElement>(root)
             for ((s, v) in root) {
                 val r = (v as? JsonObject)?.let { Cage.decode(it) } ?: continue
-                now[s] = Cage.encode(conv(r, Principals.remote(s)))
+                now[s] = Cage.encode(conv(r, s))
             }
             e.putString(KEY, JsonObject(now).toString())
         }
         val black = OldSwitches.common(old); val have = commonBans(c)
         if (black.isNotEmpty()) { if (have != null && (have + black).size <= MAX_BANS) e.putString(COMMON, Cage.encode(CageRecord(bans = have + black)).toString()) else e.putBoolean(OLD_BLACK, true) }
         if (!fresh) e.putBoolean(REPORT, true)
-        e.commit()
+        return e.commit()
     }
 
     /** 现有的全部智能体，给页面列出来用。 */

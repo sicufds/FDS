@@ -124,7 +124,7 @@ class GameFilesTest {
     }
 
     @Test fun assetsOfAnAppAreJudgedByTheApp() {
-        assertEquals(setOf(Cls.C1, Cls.D1), ToolEffects.of("device.apk_asset") { "" }!!.classes); assertNull(app.fds.relay.Remember.key("device.apk_asset"))
+        assertEquals(setOf(Cls.C1, Cls.D1), ToolEffects.of("device.apk_asset") { "" }!!.classes); assertTrue("device.apk_asset" in app.fds.relay.Remember.ONCE)
         for (ok in listOf("assets/a.npk", "res/raw/x", "assets/a/b c.ktx")) assertTrue(ok, app.fds.tools.device.ApkAssetTool.open(ok)); for (no in listOf("classes.dex", "assets/../classes.dex", "assets/", "/assets/a", "assets//a", "AndroidManifest.xml", "res/layout/a.xml", "")) assertFalse(no, app.fds.tools.device.ApkAssetTool.open(no))
     }
 

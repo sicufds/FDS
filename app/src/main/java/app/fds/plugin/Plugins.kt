@@ -63,7 +63,7 @@ internal object Plugins {
     }
 
     /** 新插件从 Z 级开始：什么都能申请，每一步都要用户同意。 */
-    private fun fresh(c: Context, subject: String) { CageAccess.remove(c, subject); Principals.put(c, subject, Principals.Policy(level = Principals.Level.ASK)) }
+    private fun fresh(c: Context, subject: String) { check(CageAccess.startPlugin(c, subject)) { "权限记录无法读取，未保存" }; Principals.put(c, subject, Principals.Policy(level = Principals.Level.ASK)) }
 
     @Synchronized fun create(c: Context, title: String): Plugin {
         require(all(c).size < MAX) { "最多 $MAX 个插件，先删除不用的" }

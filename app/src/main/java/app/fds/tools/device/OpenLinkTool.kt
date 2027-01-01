@@ -16,7 +16,7 @@ import kotlinx.serialization.json.put
 /**
  * 1.9.260 device.open_link：直达应用里的某个页面（地图导航、应用商店详情、邮件草稿、应用自己的链接等），
  * 比打开应用再一步步点快得多。只是“打开页面”，不带任何附加数据。
- * 和点屏幕同一套边界：接管链接的应用是钱相关、在黑名单或不在白名单里，就不打开。
+ * 和点屏幕同一套边界：接管链接的应用是钱相关的或用户不允许的，就不打开。
  */
 class OpenLinkTool(context: Context) : Tool {
     private val appContext = context.applicationContext

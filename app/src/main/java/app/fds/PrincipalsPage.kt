@@ -37,7 +37,6 @@ fun PrincipalsSection() {
             Principals.Principal(Principals.externalId(it.id), it.name.ifBlank { "外部智能体" } + " #" + it.id.take(4), true)
         } }.getOrDefault(emptyList())
     }
-    val grants = remember(tick) { AgentGrants.all(c) }
     FdsCard {
         Text("按智能体分别设置信任级别、名单和禁令。全局禁令对所有智能体生效。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -47,11 +46,7 @@ fun PrincipalsSection() {
             if (list.isEmpty()) Text(empty, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             for (p in list) Row(Modifier.fillMaxWidth().clickable { open = p }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(p.name, style = MaterialTheme.typography.bodyLarge)
-                    val free = if (p.external) grants.count { it.agent == p.id } else 0
-                    if (free > 0) Text("$free 个工具不再询问", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text(p.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Text(remember(tick, p.id) { CageAccess.summary(c, p.id) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("  ›", color = MaterialTheme.colorScheme.primary)
             }
@@ -67,12 +62,6 @@ fun PrincipalsSection() {
         Group("外部智能体", external, "未配对。请在「外部 AI 连接」中开启配对登录。")
         val phones = remember(tick) { app.fds.relay.link.Devices.controllers(c).map { Principals.Principal(Principals.deviceId(it.id), it.name, true) } }
         if (phones.isNotEmpty()) Group("我的设备", phones, "")
-        // 连接已经不在了，记录还留着：不起作用，但要能看见、能清掉
-        val stale = grants.filter { g -> (external + phones).none { it.id == g.agent } }
-        if (stale.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("已断开的连接遗留 ${stale.size} 项「不再询问」授权，已失效。", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            androidx.compose.material3.TextButton(onClick = { stale.forEach { AgentGrants.remove(c, it.agent, it.tool) }; tick++ }) { Text("清除") }
-        }
     }
     open?.let { p -> PrincipalPage(p) { open = null; tick++ } }
     if (common) SkinPage("全局禁令", { common = false; tick++ }) { CommonBans() }
@@ -158,30 +147,10 @@ internal fun PrincipalPage(p: Principals.Principal, onClose: () -> Unit) {
 private fun PrincipalDetail(p: Principals.Principal, edit: CageEdit, onClose: () -> Unit) = SkinTheme {
     val c = LocalContext.current; val skin = LocalSkin.current
     ProtectSelf()
-    var grantTick by remember { mutableStateOf(0) }; val confirm = rememberConfirm()
+    val confirm = rememberConfirm()
 
     Column(Modifier.fillMaxWidth()) {
         CageSection(p.id, p.name, edit)
-
-        SkinSection("不再询问的工具", if (p.external) "该智能体使用以下工具时不再请求确认。删除等操作始终逐次确认。" else "本地智能体按级别和名单授权，不按单个工具授权。") {
-            if (p.external) {
-                val grants = remember(grantTick, p.id) { AgentGrants.all(c).filter { it.agent == p.id } }
-                var adding by remember { mutableStateOf(false) }
-                var msg by remember { mutableStateOf("") }
-                SkinCard {
-                    grants.forEachIndexed { n, g -> SkinItem(toolName(c, g.tool), "", "撤销", n == 0) { AgentGrants.remove(c, g.agent, g.tool); grantTick++ } }
-                    if (grants.isNotEmpty() && !adding) SkinLine()
-                    if (!adding) SkinText("添加工具") { adding = true; msg = "" }
-                    if (grants.size > 1 && !adding) { SkinLine(); SkinText("全部撤销", skin.blocked) { confirm.ask("撤销全部 ${grants.size} 个？", "撤销后，「${p.name}」使用以上工具时每次均需确认。") { grants.forEach { AgentGrants.remove(c, it.agent, it.tool) }; grantTick++ } } }
-                }
-                if (adding) ToolPicker(grants.map { it.tool }.toSet(), { adding = false }) { id ->
-                    app.fds.update.SensitiveConfirm.request(app.fds.update.SensitivePolicy.OPTIONAL, c, "放宽「${p.name}」的权限",
-                        "后续使用「${toolName(c, id)}」时不再询问，可随时撤销。付款、密码、FDS 自身设置仍不可用。",
-                        { if (!CageAccess.known(c, p.id)) "该智能体已不存在，未保存。" else { AgentGrants.add(c, p.id, id); "已添加" } }) { msg = it; adding = false; grantTick++ }
-                }
-                if (msg.isNotEmpty()) Text(msg, style = Type.small, color = Color(skin.muted), modifier = Modifier.padding(top = 6.dp))
-            }
-        }
 
         if (p.external) {
             val conn = remember(p.id) { runCatching { app.fds.relay.ExternalPairing.current.connections()
@@ -199,22 +168,4 @@ private fun PrincipalDetail(p: Principals.Principal, edit: CageEdit, onClose: ()
         Text("所有级别均不提供：支付、密码与验证码、金融类应用、修改 FDS 自身权限、在您本人的社交账号中发送。删除操作始终逐次确认。",
             style = Type.small, color = Color(skin.muted), modifier = Modifier.padding(top = 20.dp))
     }
-}
-
-private fun toolName(c: Context, id: String): String {
-    val n = try { (c.applicationContext as FdsApp).core.registry.get(id)?.descriptor?.name } catch (_: Exception) { null }
-    return if (n.isNullOrBlank() || n == id) id else "$n（$id）"
-}
-
-/** 只列出可以长期允许的工具；删除、系统级改动、联系他人不在内。 */
-@Composable
-private fun ToolPicker(have: Set<String>, onCancel: () -> Unit, onPick: (String) -> Unit) {
-    val c = LocalContext.current
-    var q by remember { mutableStateOf("") }
-    val all = remember { try { (c.applicationContext as FdsApp).core.registry.descriptors().filter { it.id in app.fds.relay.Remember.TOOL && !it.id.endsWith(".request") }
-        .map { it.id to it.name }.sortedBy { it.first } } catch (_: Exception) { emptyList() } }
-    OutlinedTextField(q, { q = it }, singleLine = true, label = { Text("输入工具名称搜索，例如 读屏 或 fs.read") }, modifier = Modifier.fillMaxWidth())
-    if (q.isNotBlank()) for ((id, name) in all.filter { it.first !in have && (it.first.contains(q.trim(), true) || it.second.contains(q.trim(), true)) }.take(6))
-        SkinText("$name（$id）") { onPick(id) }
-    SkinText("取消", LocalSkin.current.muted, onCancel)
 }

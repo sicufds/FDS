@@ -28,7 +28,7 @@ class SwitchOverDeviceTest {
     @After fun clean() { other.delete(); mine.delete(); val e = p.edit().clear()
         for ((k, v) in before) when (v) { is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is Long -> e.putLong(k, v); is Float -> e.putFloat(k, v); is String -> e.putString(k, v); is Set<*> -> e.putStringSet(k, v.map { it.toString() }.toSet()) }; e.commit() }
 
-    private fun old() { val e = p.edit().remove(CageAccess.SWITCHED).remove("cage_start_v1").remove("cage_ban_all_v1")
+    private fun old() { val e = p.edit().remove(CageAccess.SWITCHED).remove("cage_start_v1").remove("cage_ban_all_v1").remove("cage_since_v1")
         e.putBoolean("allow_read", true).putBoolean("allow_touch", false).putBoolean("allow_type", true).putBoolean("allow_ocr", true).putBoolean("allow_settings", true).putBoolean("allow_clipboard", false).remove("allow_notif").putBoolean("allow_shizuku", true).putBoolean("allow_web", true)
         e.putString("files_mode", "folders").putStringSet("files_dirs", setOf("Download")).putBoolean("files_dirs_exact", true).putStringSet("app_black", setOf("com.a.b"))
         assertTrue(e.putString("cage_records_v1", all(me to CageRecord(Level.T), "ext:old" to CageRecord(Level.G))).commit()) }
@@ -42,9 +42,32 @@ class SwitchOverDeviceTest {
         // 之后新建的智能体从同样的限制开始
         assertEquals(earlyNew, CageAccess.record(ctx, "local:later")); assertEquals(setOf("Download"), CageAccess.record(ctx, "local:later")!!.inside)
         assertEquals(setOf(Ban(Ban.ALL, Kind.APP, "com.a.b")), CageAccess.commonBans(ctx))
+        // 旧值换算完就删掉
+        for (k in listOf("allow_read", "allow_touch", "allow_web", "files_mode", "files_dirs", "app_black")) assertFalse(k, p.contains(k))
         // 用户之后放宽的，重新启动不会被旧开关改回去；旧开关再变也不起作用
         assertTrue(p.edit().putString("cage_records_v1", all(me to r.copy(off = emptySet(), inside = null))).putString("files_mode", "off").commit()); CageAccess.switchOver(ctx)
         assertTrue(CageAccess.record(ctx, me)!!.off.isEmpty()); assertNull(CageAccess.record(ctx, me)!!.inside)
+    }
+
+    /** 删掉旧值以后恢复旧版备份：备份里没有开关，按关闭算，当初的限制也不丢。 */
+    @Test fun restoringAnOldBackupIsNeverWider() {
+        old(); assertTrue(p.edit().putBoolean("allow_web", false).commit()); CageAccess.switchOver(ctx); assertFalse(CageAccess.record(ctx, me)!!.network)
+        assertTrue(p.edit().remove(CageAccess.SWITCHED).putString("cage_records_v1", all(me to CageRecord(Level.T))).commit())
+        val early = CageAccess.record(ctx, me)!!; assertFalse(early.network); assertFalse(early.readNotifications); assertEquals(emptySet<String>(), early.inside); assertTrue(Feature.TOUCH in early.off)
+        CageAccess.switchOver(ctx); assertEquals(early, CageAccess.record(ctx, me))
+        // 当初的起点读不出来：不换算，也不放行
+        assertTrue(p.edit().remove(CageAccess.SWITCHED).putString("cage_start_v1", "坏").commit()); CageAccess.switchOver(ctx); assertFalse(CageAccess.switched(ctx)); assertNull(CageAccess.record(ctx, me))
+    }
+
+    /** 之后新添加的外部 AI 和插件默认不能读取通知；以前已有的不变。 */
+    @Test fun newcomersCannotReadNotifications() {
+        val was = app.fds.relay.ExternalPairing.current
+        try {
+            assertTrue(p.edit().remove("cage_records_v1").remove("cage_start_v1").remove("cage_since_v1").putBoolean(CageAccess.SWITCHED, true).commit()); CageAccess.switchOver(ctx); val now = System.currentTimeMillis()
+            app.fds.relay.ExternalPairing.current = object : app.fds.relay.ExternalPairing by was { override fun connections() = listOf(app.fds.relay.ExternalPairing.Conn("old", "a", now - 86_400_000, now), app.fds.relay.ExternalPairing.Conn("new", "b", now + 1_000, now)) }
+            assertTrue(CageAccess.record(ctx, "ext:old")!!.readNotifications); assertFalse(CageAccess.record(ctx, "ext:new")!!.readNotifications); assertTrue(CageAccess.record(ctx, me)!!.readNotifications)
+            val plugin = app.fds.plugin.Plugins.create(ctx, "试"); try { assertFalse(CageAccess.record(ctx, plugin.subject)!!.readNotifications); assertEquals(Level.Z, CageAccess.effective(ctx, plugin.subject)) } finally { app.fds.plugin.Plugins.remove(ctx, plugin.id) }
+        } finally { app.fds.relay.ExternalPairing.current = was }
     }
 
     @Test fun eachAgentHasItsOwnFolders() {

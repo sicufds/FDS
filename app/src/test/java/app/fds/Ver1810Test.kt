@@ -16,6 +16,6 @@ class Ver1810Test {
         assertFalse(TaskShape.isChat("1. 打开微信\n2. 发消息给妈妈"))
         assertFalse(TaskShape.isChat("【AI 出门玩】现在是你自己的自由时间"))
         assertFalse(TaskShape.isChat("啊".repeat(200)))
-        assertTrue(Prompts.CHAT_NOTE.contains("不是任务"))
+        assertTrue(Prompts.CHAT_NOTE_PLAIN.contains("不是任务"))
     }
 }

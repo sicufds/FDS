@@ -175,8 +175,6 @@ internal object CageGate {
                         val grants: Set<Grant> = emptySet(),
                         /** 判断时看到的应用（不含桌面和系统界面），用来核对批准之后有没有换了应用。 */
                         val apps: Set<String> = emptySet(), val level: Level? = null, val generation: Long = 0L,
-                        /** 能不能提供「以后都允许」。不能兑现的不给用户看这个选项。 */
-                        val rememberable: Boolean = false,
                         /** 弹窗里要多告诉用户的一句：这一步可能是替谁做的。 */
                         val note: String = "") {
         /**
@@ -210,8 +208,6 @@ internal object CageGate {
         /** 桌面、系统界面、输入法、FDS 自己：操作应用时必然经过。 */
         val infrastructure: (String) -> Boolean = { false },
         val granted: Set<Grant> = emptySet(),
-        /** 用户勾过「以后都允许」。 */
-        val remembered: Boolean = false,
         val account: Account? = null,
         /** 全局禁令，已经并在 record 里；对谁都一样，委托给别的角色也照样有效。 */
         val shared: Set<Ban> = emptySet(),
@@ -296,14 +292,12 @@ internal object CageGate {
             })
         }
 
-        // Delegates run under another local principal. No remembered or temporary grant
+        // Delegates run under another local principal. No temporary grant
         // can authorize borrowing that principal across a restriction.
         if (!q.local && e.delegates && ((r.bans - q.shared).isNotEmpty() || !s.network || !s.readNotifications || q.lends))
             return deny("当前限制不能传递给受托角色，已拒绝委托。")
         if (!q.local && e.delegates && level < Level.T)
             return Decision(Verdict.ASK, asks = setOf(e.main))
-        // 用户在弹窗里明确勾过「以后都允许」的工具照办；Remember 清单已排除删除等高风险工具，委托不在内
-        val rememberable = !(e.delegates && !q.local)
 
         if (q.id == "code.phone" && (!s.network || !s.readNotifications || r.bans.isNotEmpty()))
             return deny("旧脚本环境不能落实当前限制，请使用逐步检查的计划。")
@@ -324,10 +318,10 @@ internal object CageGate {
             if (!ok) asks.add(c)
         }
         if (once) return Decision(Verdict.ASK, asks = asks + e.main)
-        if (asks.isEmpty() || (q.remembered && rememberable && asks.none { r.modes[it] == Rule.ASK })) return Decision(Verdict.DIRECT)
+        if (asks.isEmpty()) return Decision(Verdict.DIRECT)
         val grants = asks.map { grantsFor(q, it) }
         if (grants.all { g -> g != null && g.all { x -> has(x, q.granted) } }) return Decision(Verdict.DIRECT)
-        return Decision(Verdict.ASK, asks = asks, grants = if (grants.any { it == null }) emptySet() else grants.flatMap { it!! }.toSet(), rememberable = rememberable)
+        return Decision(Verdict.ASK, asks = asks, grants = if (grants.any { it == null }) emptySet() else grants.flatMap { it!! }.toSet())
     }
 
     /**
@@ -336,8 +330,8 @@ internal object CageGate {
      */
     fun both(own: Decision, asker: Decision, why: String): Decision = when {
         own.verdict == Verdict.DENY -> own
-        asker.verdict == Verdict.DENY -> own.copy(verdict = Verdict.DENY, reason = why + asker.reason, asks = emptySet(), grants = emptySet(), rememberable = false, note = "")
-        asker.verdict == Verdict.ASK -> own.copy(verdict = Verdict.ASK, asks = own.asks + asker.asks, grants = emptySet(), rememberable = false, note = listOf(own.note, why).filter { it.isNotEmpty() }.joinToString("\n"))
+        asker.verdict == Verdict.DENY -> own.copy(verdict = Verdict.DENY, reason = why + asker.reason, asks = emptySet(), grants = emptySet(), note = "")
+        asker.verdict == Verdict.ASK -> own.copy(verdict = Verdict.ASK, asks = own.asks + asker.asks, grants = emptySet(), note = listOf(own.note, why).filter { it.isNotEmpty() }.joinToString("\n"))
         else -> own
     }
 

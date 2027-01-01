@@ -13,12 +13,12 @@ class CageGateTest {
     private fun args(vararg a: Pair<String, String>) = JsonObject(a.associate { it.first to JsonPrimitive(it.second) })
 
     private fun decide(id: String, r: CageRecord, args: JsonObject = JsonObject(emptyMap()), local: Boolean = true, visible: Set<String>? = setOf("a.app"),
-                       opens: String? = null, strict: Boolean = false, shared: Boolean = true, granted: Set<Grant> = emptySet(), remembered: Boolean = false,
+                       opens: String? = null, strict: Boolean = false, shared: Boolean = true, granted: Set<Grant> = emptySet(),
                        account: Account? = null, legacy: Level = Level.Z, owner: Boolean = false, declined: Set<String> = emptySet(), jsIsolated: Boolean = true): CageGate.Decision {
         val e = ToolEffects.of(id) { (args[it] as? JsonPrimitive)?.contentOrNull.orEmpty() }
         val t = e?.let { CageTarget.of(id, it, args, visible, opens) } ?: Targets()
         val s = Cage.snapshot(me, true, r, legacy, now, owner, true, true, false, false)
-        return CageGate.decide(CageGate.Query(id, e, t, local, r, s, now, strict, shared, { it == "home.app" }, granted, remembered, account, declined = declined, jsIsolated = jsIsolated))
+        return CageGate.decide(CageGate.Query(id, e, t, local, r, s, now, strict, shared, { it == "home.app" }, granted, account, declined = declined, jsIsolated = jsIsolated))
     }
     private fun v(id: String, r: CageRecord, vararg a: Pair<String, String>) = decide(id, r, args(*a)).verdict
     private val z = CageRecord(Level.Z, fallback = Level.CHAT)
@@ -43,7 +43,7 @@ class CageGateTest {
             assertEquals("$id ${r.level}", DENY, d.verdict); assertTrue(d.reason, "微信" in d.reason && "全局禁令" in d.reason)
         }
         // 用户点过「本次允许」「以后都允许」也不能越过
-        assertEquals(DENY, decide("screen.tap", z, visible = off, granted = setOf(Grant(Cls.B, Kind.APP, wx)), remembered = true, declined = off).verdict)
+        assertEquals(DENY, decide("screen.tap", z, visible = off, granted = setOf(Grant(Cls.B, Kind.APP, wx)), declined = off).verdict)
         // 分屏里有一个就算
         assertEquals(DENY, decide("screen.tap", t, visible = setOf("a.app", wx), declined = off).verdict)
         // 离开、打开、别的应用、认不出来的画面都照常
@@ -80,7 +80,7 @@ class CageGateTest {
         for (id in listOf("screen.tap", "clipboard.read", "shizuku.list_packages", "code.phone")) assertEquals(id, DIRECT, v(id, t))
         assertEquals(DIRECT, v("fs.write", t, "path" to "DCIM/a"))
         for (id in app.fds.relay.Remember.ONCE - setOf("root.shell", "social.mark")) {
-            assertEquals(id, ASK, v(id, t)); assertEquals(id, ASK, decide(id, t, remembered = true).verdict); assertTrue(id, decide(id, t).grants.isEmpty()) }
+            assertEquals(id, ASK, v(id, t)); assertTrue(id, decide(id, t).grants.isEmpty()) }
         assertEquals(ASK, v("gh.push", t, "repo" to "sicufds/fds-releases")); assertEquals(DIRECT, v("gh.push", t, "repo" to "me/x"))
         val acc = Account(me, "social", "qq#1")
         assertEquals(DENY, v("social.reply", t)); assertEquals(DENY, decide("social.reply", t, account = acc).verdict)
@@ -104,13 +104,13 @@ class CageGateTest {
         val app = Ban("ALL", Kind.APP, "b.app")
         for (r in listOf(z, g, t, CageRecord(Level.DPM))) {
             val b = r.copy(bans = setOf(app))
-            fun x(id: String, vis: Set<String>?, vararg a: Pair<String, String>) = decide(id, b, args(*a), visible = vis, owner = true, remembered = true).verdict
+            fun x(id: String, vis: Set<String>?, vararg a: Pair<String, String>) = decide(id, b, args(*a), visible = vis, owner = true).verdict
             assertEquals(DENY, x("screen.tap", setOf("b.app"))); assertEquals(DENY, x("screen.read", setOf("a.app", "b.app")))
             assertEquals(DENY, x("screen.tap", null)); assertEquals(DENY, x("device.open_app", setOf("a.app"), "package" to "B.App"))
             assertEquals(DENY, x("device.open_url", setOf("a.app"), "url" to "https://a.com")); assertEquals(DENY, x("share.text", setOf("a.app"), "text" to "x"))
             assertEquals(DENY, x("shizuku.force_stop", setOf("a.app"), "package" to "b.app"))
             assertEquals(DENY, decide("device.apk_resources", b, args("package" to "B.App"),
-                opens = "a.app", visible = setOf("a.app"), owner = true, remembered = true).verdict)
+                opens = "a.app", visible = setOf("a.app"), owner = true).verdict)
             assertEquals(DENY, x("device.apk_resources", setOf("a.app")))
             assertNotEquals(DENY, x("screen.back", setOf("b.app"))); assertNotEquals(DENY, x("screen.tap", setOf("a.app"))); assertNotEquals(DENY, x("calc.eval", null))
         }
@@ -208,8 +208,8 @@ class CageGateTest {
             Lists(folders = setOf("Docs"))))
         assertTrue(CageGate.acceptsTemp(t, temp.lists))
         assertFalse(CageGate.acceptsTemp(t.copy(suspended = true), temp.lists))
-        assertEquals(ASK, decide("fds.task", g.copy(temp = temp), local = false, remembered = true).verdict)
-        assertEquals(DENY, decide("fds.task", t.copy(network = false), local = false, remembered = true).verdict)
+        assertEquals(ASK, decide("fds.task", g.copy(temp = temp), local = false).verdict)
+        assertEquals(DENY, decide("fds.task", t.copy(network = false), local = false).verdict)
         assertEquals(DENY, decide("code.phone", t.copy(network = false)).verdict)
         assertEquals(DENY, decide("code.phone", t.copy(readNotifications = false)).verdict)
         assertEquals(DENY, v("web.search", t.copy(bans = setOf(Ban("ALL", Kind.SITE, "bing.com")))))
@@ -226,18 +226,6 @@ class CageGateTest {
         for (next in listOf("/more", "https://www.a.example/", "https://cdn.other.example/file")) assertTrue(next, ok(next))
         for (next in listOf("http://a.example", "https://user@other.example", "ftp://a.example/x")) assertFalse(next, ok(next))
         assertTrue(ok("https://a.example/", java.net.URL("http://a.example/")))
-    }
-
-    @Test fun rememberedIsHonouredExactlyWhenOffered() {
-        // 用户明确勾过的必须生效；不能兑现的不提供这个选项
-        for (r in listOf(z, g)) for (id in app.fds.relay.Remember.TOOL + "web.call") {
-            val a = if (id == "web.call") args("url" to "https://x.com/", "json" to "{}") else args("path" to "Docs/a/b.txt", "repo" to "me/other", "package" to "q.app")
-            val first = decide(id, r, a, local = false, strict = true, visible = setOf("q.app"))
-            if (first.verdict != ASK) continue
-            assertEquals(id, first.rememberable, decide(id, r, a, local = false, strict = true, visible = setOf("q.app"), remembered = true).verdict == DIRECT)
-        }
-        assertTrue(decide("screen.tap", z, local = false, strict = true).rememberable); assertFalse(decide("fds.task", z, local = false).rememberable)
-        assertFalse(decide("fs.delete", t, args("path" to "a/b")).rememberable)
     }
 
     @Test fun simpleToolsOfferATaskChoiceButOpaqueOnesDoNot() {

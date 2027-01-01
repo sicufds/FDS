@@ -700,12 +700,11 @@ class AgentRunner(
             val plainTask = !bench && !outingTask && !task.startsWith(Checkpoint.RESUME_TAG) && !devOn
             val recipe = if (plainTask && !chatOnly) try { if (ToolGroups.road(task) == ToolGroups.Road.WEB) null else Recipes.find(prefs, task) } catch (e: Throwable) { null } else null
             if (recipe != null) log.add("配方：这句话以前做成过，跳过方案和议会，先照着做 " + recipe.steps.size + " 步")
-            // 陪伴开着、用户只是在聊天/说心情：不当任务办，不走方案、议会、团队和润色
+            // 用户只是在聊天：不当任务办，不走方案、议会、团队和润色
             val chatMode = chatOnly || (plainTask && recipe == null && fastChat)
             if (chatMode) {
-                val companion = prefs.getBoolean("companion_on", false)
                 log.add("仅对话：不当任务办，只能聊天和在隔离环境里跑 Python")
-                runTask = baseTask + (if (companion) Prompts.CHAT_NOTE else Prompts.CHAT_NOTE_PLAIN)
+                runTask = baseTask + Prompts.CHAT_NOTE_PLAIN
             }
             // 你自己已经写好了步骤：不再开方案和议会，直接照着做
             val stepsGiven = !devOn && plainTask && recipe == null && TaskShape.stepsGiven(task)

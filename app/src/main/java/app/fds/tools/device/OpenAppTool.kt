@@ -88,7 +88,7 @@ class OpenAppTool(context: Context) : Tool {
             }
         }
         if (!app.fds.tools.screen.ScreenPrivacy.requestIfNeeded(pkg)) {
-            throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "the user does not allow the AI to use this app (whitelist by default). Do not try to work around it; tell the user: 这个应用不在白名单里，要让 AI 用它，请在 FDS「智能体 → 权限管理」中调整。")
+            throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "the user does not allow the AI to use this app. Do not try to work around it; tell the user: 这个应用未获允许，没有打开。")
         }
         if (app.fds.side.SideScreen.current() != null) {
             if (twin) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "分身应用不能在独立屏幕上打开")

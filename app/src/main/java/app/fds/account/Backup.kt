@@ -36,7 +36,7 @@ object Backup {
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private val SKIP_PREFIX = listOf("allow_", "root_", "files_", "trust_taps", "local_", "care_next", "lock_", "ball", "ai_source",
         // 哪些插件能由 AI 运行、能直接看屏幕，能不能被别的手机控制：也是权限，换手机后重新开
-        "plugin_ai", "plugin_share", "mcp_", "last_exit", "link_host", "app_white", "launcher_", "undo_")
+        "plugin_ai", "plugin_share", "mcp_", "last_exit", "link_host", "app_white", "cage_since", "launcher_", "undo_")
 
     fun newCode(): String {
         val r = SecureRandom()
@@ -74,7 +74,7 @@ object Backup {
 
     private fun applyPrefs(context: Context, name: String, obj: JsonObject) {
         val ed = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
-        // 旧版备份里的权限记录没有各自的限制：恢复后按本机的旧开关重新换算，只会更严
+        // 旧版备份里的权限记录没有各自的限制：恢复后按「没有旧开关」重新换算，本机当初定下的限制也会加上，只会更严
         if (name == "fds_prefs" && "cage_records_v1" in obj && app.fds.CageAccess.SWITCHED !in obj) ed.remove(app.fds.CageAccess.SWITCHED)
         for ((k, e) in obj) {
             if (name == "fds_prefs" && SKIP_PREFIX.any { k.startsWith(it) }) continue

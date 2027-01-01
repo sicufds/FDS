@@ -39,7 +39,7 @@ class PermissionPageDeviceTest {
     }
 
     /** 系统会缓存界面内容。页面滚动后缓存可能是旧的，按旧位置点会一直失败，所以每次重新读。 */
-    private fun fresh() { if (android.os.Build.VERSION.SDK_INT >= 34) inst.uiAutomation.clearCache() }
+    private fun fresh() { if (android.os.Build.VERSION.SDK_INT >= 34) inst.uiAutomation.clearCache() else inst.uiAutomation.let { it.serviceInfo = it.serviceInfo } }
     private fun find(text: String, exact: Boolean = false): AccessibilityNodeInfo? {
         fresh()
         fun visit(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {

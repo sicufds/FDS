@@ -88,103 +88,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// 工具箱里的弹窗面板：应用黑白名单、工作流、图标标签库（从 MainActivity.kt 搬出来，功能不变）
-
-/** 应用黑白名单：黑名单里的应用 AI 永远不能用；开了白名单则只能用名单里的应用。 */
-@Composable
-internal fun AppAccessCard(prefs: android.content.SharedPreferences) {
-    val context = LocalContext.current
-    var mode by remember { mutableStateOf(prefs.getString("app_list_mode", "white") ?: "white") }
-    var black by remember { mutableStateOf(prefs.getStringSet("app_black", emptySet()) ?: emptySet()) }
-    var white by remember { mutableStateOf(prefs.getStringSet("app_white", emptySet()) ?: emptySet()) }
-    var picking by remember { mutableStateOf(false) }
-    val isWhite = mode == "white"
-    val current = if (isWhite) white else black
-
-    fun save() {
-        prefs.edit().putString("app_list_mode", mode).putStringSet("app_black", black).putStringSet("app_white", white).apply()
-        app.fds.tools.screen.ScreenPrivacy.load(prefs)
-    }
-
-    FdsCard {
-        TitleHint("应用黑白名单", if (isWhite) "白名单模式：AI 仅可使用名单中的应用（FDS、桌面、系统界面、输入法不受限制）。"
-            else "黑名单模式：AI 不能打开、读取或操作名单中的应用，其他应用不受影响。")
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { mode = "black"; save() }) { Text(if (!isWhite) "✓ 黑名单" else "黑名单") }
-            TextButton(onClick = { mode = "white"; save() }) { Text(if (isWhite) "✓ 白名单" else "白名单") }
-        }
-        if (isWhite && white.isEmpty()) {
-            Text("白名单为空，AI 当前仅可使用 FDS 和桌面，请先添加应用。", style = MaterialTheme.typography.bodySmall)
-        }
-        val pm = context.packageManager
-        val names = current.map { p ->
-            try { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() } catch (e: Exception) { p }
-        }.sorted()
-        Text(
-            if (names.isEmpty()) "名单为空" else "名单（" + names.size + "）：" + names.joinToString("、"),
-            style = MaterialTheme.typography.bodySmall
-        )
-        TextButton(onClick = { picking = true }) { Text("选择应用") }
-    }
-
-    if (picking) {
-        val apps = remember {
-            val intent = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER)
-            @Suppress("DEPRECATION")
-            context.packageManager.queryIntentActivities(intent, 0)
-                .map { it.activityInfo.packageName to it.loadLabel(context.packageManager).toString() }
-                .filter { it.first != context.packageName }
-                .distinctBy { it.first }
-                .sortedBy { it.second.lowercase() }
-        }
-        var query by remember { mutableStateOf("") }
-        val shown = apps.filter { query.isBlank() || it.second.contains(query, true) || it.first.contains(query, true) }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { picking = false },
-            title = { Text(if (isWhite) "白名单：选择允许 AI 使用的应用" else "黑名单：选择禁止 AI 使用的应用") },
-            text = {
-                Column {
-                    OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("搜索应用") }, singleLine = true)
-                    androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.height(380.dp)) {
-                        items(shown.size) { i ->
-                            val (pkg, label) = shown[i]
-                            val on = pkg in current
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    val next = if (on) current - pkg else current + pkg
-                                    if (isWhite) white = next else black = next
-                                    save()
-                                },
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                androidx.compose.material3.Checkbox(checked = on, onCheckedChange = null)
-                                Text(label, modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { picking = false }) { Text("完成") } }
-        )
-    }
-}
-
-
-/** 可展开区域的标题：点一下，箭头转向下方，下面的内容渐显并展开。 */
-@Composable
-fun ExpandHeader(expanded: Boolean, text: String, onClick: () -> Unit) {
-    val angle by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (expanded) 90f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(250),
-        label = "arrow"
-    )
-    TextButton(onClick = onClick) {
-        Text("▶", modifier = Modifier.rotate(angle))
-        Spacer(Modifier.width(6.dp))
-        Text(text)
-    }
-}
-
+// 工作流的编辑和进度面板
 
 /** 卡片标题加说明：说明默认收起，点标题，箭头转向下方，说明渐显并展开。 */
 @Composable
@@ -219,7 +123,6 @@ fun TitleHint(title: String, hint: String) {
 }
 
 
-/** 图标标签库：记着“没有文字的图标叫什么”，只存在本机。 */
 @Composable
 internal fun WorkflowCard(onRun: (String) -> Unit) {
     val context = LocalContext.current
@@ -379,21 +282,5 @@ private fun WorkflowRunPanel(r: app.fds.WfRun, interrupted: Boolean, notifyOn: B
             TextButton(onClick = onToggleSave) { Text(if (saveOn) "保存为文件：开" else "保存为文件：关") }
             if (r.finished || interrupted) TextButton(onClick = onClear) { Text("清除记录") }
         }
-    }
-}
-
-@Composable
-internal fun IconLabelCard() {
-    val context = LocalContext.current
-    val store = remember { app.fds.tools.screen.IconLabels.get(context) }
-    var count by remember { mutableStateOf(store.count()) }
-    FdsCard {
-        TitleHint(
-            "图标标签库",
-            "对于没有文字的图标，AI 识别后会记录名称，之后在同一应用中可直接识别。" +
-                "通过图像特征识别，不受深色模式和亮度影响。仅保存在本机，不上传；需先开启「截图识别」。"
-        )
-        Text("已记录 $count 个图标", style = MaterialTheme.typography.bodyMedium)
-        TextButton(enabled = count > 0, onClick = { store.clear(); count = 0 }) { Text("清空标签库") }
     }
 }

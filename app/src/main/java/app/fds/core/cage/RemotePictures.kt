@@ -90,6 +90,6 @@ internal object RemotePictures {
         val o = named(c, args) ?: return d
         return ask(d, e, o)
     }
-    internal fun ask(d: CageGate.Decision, e: ToolEffect?, o: PictureLedger.Origin) = d.copy(verdict = CageGate.Verdict.ASK, asks = d.asks + setOfNotNull(e?.main), grants = emptySet(), rememberable = false,
+    internal fun ask(d: CageGate.Decision, e: ToolEffect?, o: PictureLedger.Origin) = d.copy(verdict = CageGate.Verdict.ASK, asks = d.asks + setOfNotNull(e?.main), grants = emptySet(),
         note = listOf(d.note, "要送出去的图片来自「${o.name}」，里面可能有通知或个人信息。").filter { it.isNotEmpty() }.joinToString("\n"))
 }

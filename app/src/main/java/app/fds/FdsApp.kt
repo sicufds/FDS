@@ -67,8 +67,6 @@ class FdsApp : Application() {
         try { Sched.rescheduleAll(this) } catch (e: Throwable) { }
         try { Later.rearm(this) } catch (e: Throwable) { }
         try { Workspaces.activeAgent = Workspaces.agentOfCharacter(Characters.activeId(getSharedPreferences("fds_prefs", Context.MODE_PRIVATE))) } catch (e: Throwable) { }
-        // 1.9.193：陪伴去掉了，顺手取消以前定下的「主动找你」闹钟、关掉开关
-        try { getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit().putBoolean("companion_on", false).apply() } catch (e: Throwable) { }
         // 更新时下载的旧安装包装完就没用了，每次启动在后台清掉（以前不会删，更新越多越占地方）
         Thread { StorageUsage.cleanOldApks(this); StorageUsage.purgeRecycle(this); try { UndoLog.cleanOrphans(this); UndoLog.enforceNow(this) } catch (e: Throwable) { } }.start()
         // 没下完的文件：上次被中断的接着下

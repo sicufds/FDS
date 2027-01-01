@@ -5,7 +5,6 @@ import android.os.Build
 import android.provider.Settings
 import android.util.AtomicFile
 import app.fds.core.cage.Cage
-import app.fds.AgentGrants
 import app.fds.BuildConfig
 import app.fds.CageAccess
 import app.fds.Principals
@@ -86,7 +85,7 @@ internal object Devices {
         override fun text(type: String, build: JsonObjectBuilder.() -> Unit) = say(buildJsonObject { put("type", type); put("gen", gen); build() }.toString())
         override fun bytes(b: ByteArray) = push(b)
     }
-    private fun cleared(c: Context, id: String) { val s = Principals.deviceId(id); Principals.remove(c, s); AgentGrants.all(c).filter { it.agent == s }.forEach { AgentGrants.remove(c, it.agent, it.tool) }; AtomicFile(File(dir(c), "steps-$id.json")).delete() }
+    private fun cleared(c: Context, id: String) { val s = Principals.deviceId(id); Principals.remove(c, s); AtomicFile(File(dir(c), "steps-$id.json")).delete() }
     /** 撤销一台控制端：不依赖网络，立刻生效。 */
     fun revoke(c: Context, id: String) { val h = made; if (h != null) h.revoke(id) else { hosts(c)?.remove(id); cleared(c, id) } }
     fun allow(c: Context, on: Boolean) { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).edit().putBoolean(KEY, on).commit(); if (!on) made?.cancelOffer(); PairingHost.sync(c) }

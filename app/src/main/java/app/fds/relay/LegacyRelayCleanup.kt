@@ -1,7 +1,6 @@
 package app.fds.relay
 
 import android.content.Context
-import app.fds.AgentGrants
 import app.fds.Principals
 
 /**
@@ -19,7 +18,6 @@ internal object LegacyRelayCleanup {
             val old = secure.all.keys.filter { it.contains("_relay_device_") }
             if (old.isNotEmpty()) secure.edit().apply { old.forEach { remove(it) } }.apply()
             if (Principals.has(c, Principals.DEFAULT)) Principals.remove(c, Principals.DEFAULT)
-            AgentGrants.all(c).filter { it.agent == AGENT_EXTERNAL }.forEach { AgentGrants.remove(c, it.agent, it.tool) }
         } catch (_: Exception) { }
     }
 }
