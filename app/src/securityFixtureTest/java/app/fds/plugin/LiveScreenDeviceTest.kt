@@ -329,8 +329,10 @@ class LiveScreenDeviceTest {
             inst.runOnMainSync { pad.set(android.widget.ScrollView(ctx).apply { addView(face.view(ctx, face.now!!)) }) }; show(pad.get(), 200); at[1] = 0; until("panel placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
             /** 安卓 17 起，测试进程自己注入的触摸进不了悬浮窗，改由系统的 input 命令来按。 */ fun touch(act: Int, y: Int) { sh("input motionevent ${listOf("DOWN", "UP", "MOVE")[act]} ${at[0] + 140} ${at[1] + y}"); Thread.sleep(60) }
             touch(0, 20); touch(1, 20); try { until("a click", 10_000) { told.toList() == listOf("fire true") } } catch (e: AssertionError) {
-                val d = sh("dumpsys input").lines(); fun part(head: String, n: Int) = d.indexOfFirst { head in it }.let { i -> if (i < 0) listOf("no $head") else d.subList(i, minOf(d.size, i + n)) }
-                for (l in listOf("at ${at[0]},${at[1]} told ${told.toList()}") + part("TouchStates", 30) + part("RecentQueue", 14) + d.filter { ctx.packageName in it && "frame=" in it }.take(8)) android.util.Log.i("FdsLive", "why: " + l.trim().take(400)); throw e }; told.clear()
+                fun clicks(how: String) { told.clear(); touch(0, 20); touch(1, 20); Thread.sleep(500); android.util.Log.i("FdsLive", "why: $how -> ${told.toList()}") }
+                clicks("nothing"); for (how in listOf("cancel0", "cancel", "up")) { val said = sh("app_process -Djava.class.path=${inst.context.packageCodePath}:${ctx.packageCodePath} / app.fds.launcher.Unstick $how 0:${at[0] + 60}:${at[1] + 60} 1:${at[0] + 200}:${at[1] + 60}"); clicks("$how ${said.replace("\n", " | ").take(300)}") }
+                sh("dumpsys input").lines().dropWhile { "TouchStates" !in it }.take(8).forEach { android.util.Log.i("FdsLive", "why: " + it.trim().take(300)) }
+                throw e }; told.clear()
             face.set(kotlinx.serialization.json.Json.parseToJsonElement("{\"id\":\"fire\",\"press\":true}") as JsonObject)
             touch(0, 20); assertEquals(listOf("fire down"), told.toList()); for (y in 22..28 step 2) touch(2, y); assertEquals("手指轻微移动不算松开", listOf("fire down"), told.toList()); touch(2, 180); assertEquals("移出按钮就是松开", listOf("fire down", "fire up"), told.toList()); touch(1, 180); assertEquals(2, told.size); told.clear()
             // 按着的时候界面没了，也算松开
