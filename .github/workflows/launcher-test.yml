@@ -73,7 +73,7 @@ jobs:
           adb -s emulator-5554 logcat -b main,system,crash -v time > out/device.log &
           code=0
           gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$CLASSES" || code=$?
-          adb -s emulator-5554 pull /sdcard/fds-shots out/shots > /dev/null 2>&1 || true
+          adb -s emulator-5554 pull /data/local/tmp/fds-shots out/shots 2>&1 | tail -3 || true
           sleep 2
           grep -h 'NOTICE ' out/device.log | sed 's/.*NOTICE /::notice::/' | cut -c1-220 || true
           python3 scripts/device-test-results.py app/src/securityFixtureTest/java app/build/outputs/androidTest-results/connected "$CLASSES" || code=1

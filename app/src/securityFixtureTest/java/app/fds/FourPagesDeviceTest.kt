@@ -17,7 +17,7 @@ class FourPagesDeviceTest {
     private fun sh(c: String) = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(c)).use { String(it.readBytes()) }
 
     @Before fun setUp() { check(ctx.packageName == "app.fds.android.securitytest"); p.edit().putBoolean("terms_ok", true).putBoolean("onboarded", true).remove("cage_switch_report_v1").commit(); Changelog.markSeen(ctx)
-        sh("wm size 1080x2340"); sh("wm density 440"); sh("wm dismiss-keyguard"); sh("mkdir -p /sdcard/fds-shots") }
+        sh("wm size 1080x2340"); sh("wm density 440"); sh("wm dismiss-keyguard"); sh("mkdir -p /data/local/tmp/fds-shots") }
     @After fun clean() { if (::page.isInitialized) inst.runOnMainSync { page.finish() }; sh("settings put system font_scale 1.0"); sh("wm size reset"); sh("wm density reset"); inst.runOnMainSync { Look.set(ctx, "paper") } }
 
     private fun roots(): List<AccessibilityNodeInfo> { if (android.os.Build.VERSION.SDK_INT >= 34) ui.clearCache(); return ui.windows.mapNotNull { it.root }.filter { it.packageName == ctx.packageName }.ifEmpty { listOfNotNull(ui.rootInActiveWindow) } }
@@ -45,11 +45,11 @@ class FourPagesDeviceTest {
         tab("行动"); tap("记录"); for (x in listOf("实时终端", "任务日记", "收集箱", "回收站", "文件改动", "已拦截")) see(x)
         // 子页返回后，仍在原来那一页
         tab("本机"); tap("外观与通用"); see("拟人化点击滑动"); back(); see("帮助与关于"); tap("帮助与关于"); see("新手引导"); back(); see("全局禁令")
-        tab("智能体"); tap("权限管理"); see("全局禁令", 20_000); back(); see("AI 团队")
+        tab("智能体"); tap("权限管理"); see("BAN · 全局禁令", 20_000); back(); see("AI 团队")
     }
 
     @Test fun oldAddressesStillOpen() {
-        start(); val shows = mapOf("act" to "行动", "chat" to "智能体", "records" to "实时终端", "me" to "本机", "tools" to "插件与扩展", "toolbox" to "权限管理", "system" to "所有文件访问", "shizuku" to "高级权限", "term" to "实时终端", "gh" to "GitHub", "wf" to "定时任务", "webtools" to "我的工具", "team" to "AI 团队", "memory" to "记忆")
+        start(); val shows = mapOf("act" to "行动", "chat" to "智能体", "records" to "实时终端", "me" to "本机", "tools" to "插件与扩展", "toolbox" to "权限管理", "system" to "所有文件访问", "shizuku" to "高级权限", "term" to "实时终端", "gh" to "前往 GitHub 获取令牌", "wf" to "定时任务", "webtools" to "我的工具", "team" to "AI 团队", "memory" to "记忆")
         for (id in FdsNav.PAGES.keys) { inst.runOnMainSync { FdsNav.open(ctx, id) }; Thread.sleep(1_500); shows[id]?.let { see(it) }
             assertEquals("$id: front", ctx.packageName, roots().firstOrNull()?.packageName?.toString()); android.util.Log.i("FdsLive", "NOTICE nav $id ok") }
     }
@@ -58,7 +58,7 @@ class FourPagesDeviceTest {
     @Test fun pictures() {
         for ((name, mode, scale) in listOf(Triple("light", "paper", "1.0"), Triple("dark", "night", "1.0"), Triple("big", "paper", "1.3"))) {
             sh("settings put system font_scale $scale"); inst.runOnMainSync { Look.set(ctx, mode) }; start()
-            fun shot(n: String) { inst.waitForIdleSync(); Thread.sleep(600); sh("screencap -p /sdcard/fds-shots/$name-$n.png") }
+            fun shot(n: String) { inst.waitForIdleSync(); Thread.sleep(600); val f = "/data/local/tmp/fds-shots/$name-$n.png"; sh("screencap -p $f"); android.util.Log.i("FdsLive", "NOTICE shot $name-$n " + sh("stat -c %s $f").trim()) }
             for ((k, t) in inside.keys.withIndex()) { tab(t); top(); shot("$k"); if (roots().any { scroll(it, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) }) shot("$k-more"); top() }
             tab("行动"); tap("记录"); shot("1-records"); tab("智能体"); tap("权限管理"); shot("0-rights"); back(); tab("本机"); tap("系统授权"); shot("3-system"); back()
             inst.runOnMainSync { page.finish() }

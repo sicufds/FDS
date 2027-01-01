@@ -879,7 +879,7 @@ fun HomeScreen(
                     if (!aiRunning) {
                         RecentTaskSection(activityLog, aiRunning, limit = 3, onOpenAll = { openLog() },
                             onOpenTask = { start, title -> openLog(start, title) })
-                        SkinCard { SkinLink("定时任务", value = remember(refreshTick, showSched) { schedSummary(context) }.let { if (it.length > 18) "" else it }, icon = Glyph.calendar, first = true) { showSched = true } }
+                        SkinCard { SkinLink("定时任务", value = remember(refreshTick, showSched) { schedSummary(context, "未设置") }, icon = Glyph.calendar, first = true) { showSched = true } }
                         TodayStatus(aiRunning, onUndo = { showUndo = true }, onRelay = { conn = "relay" })
                     }
                     WorkflowRunHost()

@@ -26,8 +26,8 @@ import app.fds.update.SensitivePolicy
 import kotlinx.coroutines.delay
 
 /** 入口上的一句话。 */
-internal fun devicesSummary(c: android.content.Context): String { val a = Devices.targets(c).size; val b = if (PairingHost.devices(c)) Devices.controllers(c).size else 0
-    return listOfNotNull(if (a > 0) "可控制 $a 台" else null, if (b > 0) "被 $b 台控制" else null).joinToString(" · ").ifEmpty { "通过一台手机控制另一台手机" } }
+internal fun devicesSummary(c: android.content.Context, none: String = "通过一台手机控制另一台手机"): String { val a = Devices.targets(c).size; val b = if (PairingHost.devices(c)) Devices.controllers(c).size else 0
+    return listOfNotNull(if (a > 0) "可控制 $a 台" else null, if (b > 0) "被 $b 台控制" else null).joinToString(" · ").ifEmpty { none } }
 
 /** 我的设备：配对两台都装了 FDS 的手机。整页受保护，AI 看不到也点不了。 */
 @Composable

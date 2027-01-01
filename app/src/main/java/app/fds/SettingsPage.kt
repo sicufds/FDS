@@ -372,8 +372,8 @@ internal fun agentLevels(c: Context, prefs: android.content.SharedPreferences): 
     (try { app.fds.relay.ExternalPairing.current.connections().map { CageAccess.effective(c, Principals.externalId(it.id)) } } catch (e: Exception) { emptyList() })
 
 /** 定时任务和工作流现在有几个。 */
-internal fun schedSummary(c: Context): String { val flows = app.fds.Workflows.load(c); val own = flows.map { it.schedId }.toSet(); val n = Sched.load(c).count { it.id !in own }
-    return if (n + flows.size == 0) "定时执行任务；常用任务可保存为工作流" else "定时 $n 个 · 工作流 ${flows.size} 个" }
+internal fun schedSummary(c: Context, none: String = "定时执行任务；常用任务可保存为工作流"): String { val flows = app.fds.Workflows.load(c); val own = flows.map { it.schedId }.toSet(); val n = Sched.load(c).count { it.id !in own }
+    return if (n + flows.size == 0) none else "定时 $n 个 · 工作流 ${flows.size} 个" }
 
 /** 定时任务和工作流在同一页：到点做的、一键做的、上一次做得怎样。 */
 @Composable
@@ -390,7 +390,7 @@ internal fun AgentLinks(refreshTick: Int, onOpen: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("管理", style = Type.bodyStrong); SkinCard {
         SkinLink("权限管理", value = levels.groupingBy { it }.eachCount().toSortedMap(compareByDescending { it }).entries.joinToString(" · ") { (l, n) -> CageAccess.code(l) + " $n 个" }, icon = Glyph.shield, first = true) { onOpen("toolbox") }
         SkinLink("外部 AI 连接", value = app.fds.relay.relaySummaryState(c).let { if (it.length > 14) it.substringBefore(" · ") else it }, icon = Glyph.plug) { onOpen("relay") }
-        SkinLink("我的设备", value = remember(refreshTick, devices) { devicesSummary(c) }.let { if (it.length > 14) it.substringBefore(" · ") else it }, icon = Glyph.phone) { devices = true }
+        SkinLink("我的设备", value = remember(refreshTick, devices) { devicesSummary(c, "未配对") }.let { if (it.length > 14) it.substringBefore(" · ") else it }, icon = Glyph.phone) { devices = true }
         SkinLink("AI 团队", value = remember(refreshTick) { teamLabel(c) }.let { if (it.length > 14) it.substringBefore(" · ") else it }, icon = Glyph.people) { onOpen("team") }
         SkinLink("记忆", "人设、固定规则、AI 记录的信息", icon = Glyph.me) { onOpen("memory") }
     } }
