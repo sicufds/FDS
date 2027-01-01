@@ -72,7 +72,7 @@ jobs:
           adb -s emulator-5554 shell settings put global hide_error_dialogs 1
           adb -s emulator-5554 logcat -b main,system,crash -v time > out/device.log &
           code=0
-          gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$CLASSES" || code=$?
+          timeout 28m gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$CLASSES" || code=$?
           adb -s emulator-5554 pull /data/local/tmp/fds-shots out/shots 2>&1 | tail -3 || true
           sleep 2
           grep -h 'NOTICE ' out/device.log | sed 's/.*NOTICE /::notice::/' | cut -c1-220 || true

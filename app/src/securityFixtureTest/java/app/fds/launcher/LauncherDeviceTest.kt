@@ -35,7 +35,7 @@ class LauncherDeviceTest {
         inst.runOnMainSync { PortFinder(ctx.getSystemService(NsdManager::class.java), pairing, 20_000) { got.set(it); done.countDown() }.start() }; done.await(25, TimeUnit.SECONDS); return got.get() }
 
     /** 系统无线调试接口的编号，各版本不同（安卓 17 就变了）。问不到时用安卓 11–16 的。 */
-    private val codes by lazy { val out = sh("CLASSPATH=${inst.context.packageCodePath}:${ctx.packageCodePath} app_process / app.fds.launcher.AdbCodes"); note("adb codes: ${out.replace("\n", " ").take(600)}")
+    private val codes by lazy { val out = sh("app_process -Djava.class.path=${inst.context.packageCodePath}:${ctx.packageCodePath} / app.fds.launcher.AdbCodes"); note("adb codes: ${out.replace("\n", " ").take(600)}")
         out.lines().mapNotNull { l -> l.split(' ').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: return@mapNotNull null) } }.toMap() }
     private fun adb(name: String, old: Int, args: String = "") = sh("service call adb ${codes[name] ?: old} $args")
 
