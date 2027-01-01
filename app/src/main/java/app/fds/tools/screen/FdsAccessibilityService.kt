@@ -187,6 +187,8 @@ class FdsAccessibilityService : AccessibilityService() {
         starts(gesture).let { p -> if (sight?.fresh == true) sight.covered(p) else app.fds.CageRuntime.covered(this, p) }?.let {
             throw app.fds.core.tool.ToolException(app.fds.core.tool.ErrorCodes.TARGET_NOT_ALLOWED, "没有点下去：$it。先重新看屏幕再决定。") }
         val side = app.fds.side.SideScreen.display
+        if (side == 0) StuckFingers.settle()
+        val count = StuckFingers.together(gesture); val ids = HeldFingers.ids()
         val ticket = confirmationGate.beginInput() ?: return false
         var accepted = false
         // 屏蔽人手触摸开着时，FDS 自己的手势临时放行
@@ -199,7 +201,7 @@ class FdsAccessibilityService : AccessibilityService() {
                     callback.onCompleted(g)
                 }
                 override fun onCancelled(g: GestureDescription?) {
-                    if (side == 0) HandWatch.interrupted()
+                    if (side == 0) { HandWatch.interrupted(); StuckFingers.cancelled(this@FdsAccessibilityService, count, ids) }
                     if (shield) TouchShield.endPass(this@FdsAccessibilityService, ticket)
                     confirmationGate.endInput(ticket)
                     callback.onCancelled(g)

@@ -21,6 +21,7 @@ import app.fds.core.cage.Kind
 import app.fds.core.tool.ToolException
 import app.fds.tools.screen.FdsAccessibilityService
 import app.fds.tools.screen.HeldFingers
+import app.fds.tools.screen.StuckFingers
 import app.fds.tools.screen.ScreenPrivacy
 import app.fds.tools.screen.Strokes
 import app.fds.tools.screen.SwipeTool
@@ -299,6 +300,7 @@ class LiveScreenDeviceTest {
         fun p(x: Int, y: Int) = Strokes.P(at[0] + x, at[1] + y)
         fun press(x: Int, y: Int) = HeldFingers.press(s, listOf(p(x, y)), null) { null }
         try {
+            StuckFingers.shell = { sh(it) }
             show(View(ctx).apply { setBackgroundColor(Color.GRAY); setOnTouchListener { _, e -> seen.add(Seen(e.actionMasked, (0 until e.pointerCount).associate { e.getPointerId(it) to (e.getX(it).toInt() to e.getY(it).toInt()) })); true } }, 200)
             until("pad placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
             // 第一根正在走时按下第二根，两根同时走
@@ -321,6 +323,8 @@ class LiveScreenDeviceTest {
             many.release(); Thread.sleep(200); val d = press(60, 60); val e = press(200, 60)
             s.dispatchGesture(android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(android.graphics.Path().apply { moveTo(at[0] + 200f, at[1] + 150f) }, 0, 20)).build(), null, null)
             Thread.sleep(200); assertTrue(runCatching { d.go(listOf(listOf(p(100, 60))), 100) }.isFailure); until("both let go", 3_000) { d.over != null && e.over != null && HeldFingers.now == null }
+            // 安卓 17 会把这两根手指卡在按下：补发取消以后，马上还能再按，应用也真的收到
+            seen.clear(); val f = press(120, 100); f.release(); until("pressed after an interruption: ${acts()}", 5_000) { acts().takeLast(2) == listOf(0, 1) }
             hide()
 
             // 按钮：外面套着能滚动的一层，按住时手动一动也不会断
@@ -328,16 +332,12 @@ class LiveScreenDeviceTest {
             val face = PluginPanel(); face.open(kotlinx.serialization.json.Json.parseToJsonElement("[{\"type\":\"button\",\"id\":\"fire\",\"text\":\"按住\"},{\"type\":\"text\",\"text\":\"${"很长 ".repeat(120)}\"}]") as kotlinx.serialization.json.JsonArray) { id, v -> told.add("$id ${v.content}") }
             inst.runOnMainSync { pad.set(android.widget.ScrollView(ctx).apply { addView(face.view(ctx, face.now!!)) }) }; show(pad.get(), 200); at[1] = 0; until("panel placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
             /** 安卓 17 起，测试进程自己注入的触摸进不了悬浮窗，改由系统的 input 命令来按。 */ fun touch(act: Int, y: Int) { sh("input motionevent ${listOf("DOWN", "UP", "MOVE")[act]} ${at[0] + 140} ${at[1] + y}"); Thread.sleep(60) }
-            touch(0, 20); touch(1, 20); try { until("a click", 10_000) { told.toList() == listOf("fire true") } } catch (e: AssertionError) {
-                fun clicks(how: String) { told.clear(); touch(0, 20); touch(1, 20); Thread.sleep(500); android.util.Log.i("FdsLive", "why: $how -> ${told.toList()}") }
-                clicks("nothing"); for (how in listOf("cancel0", "cancel", "up")) { val said = sh("app_process -Djava.class.path=${inst.context.packageCodePath}:${ctx.packageCodePath} / app.fds.launcher.Unstick $how 0:${at[0] + 60}:${at[1] + 60} 1:${at[0] + 200}:${at[1] + 60}"); clicks("$how ${said.replace("\n", " | ").take(300)}") }
-                sh("dumpsys input").lines().dropWhile { "TouchStates" !in it }.take(8).forEach { android.util.Log.i("FdsLive", "why: " + it.trim().take(300)) }
-                throw e }; told.clear()
+            touch(0, 20); touch(1, 20); until("a click") { told.toList() == listOf("fire true") }; told.clear()
             face.set(kotlinx.serialization.json.Json.parseToJsonElement("{\"id\":\"fire\",\"press\":true}") as JsonObject)
             touch(0, 20); assertEquals(listOf("fire down"), told.toList()); for (y in 22..28 step 2) touch(2, y); assertEquals("手指轻微移动不算松开", listOf("fire down"), told.toList()); touch(2, 180); assertEquals("移出按钮就是松开", listOf("fire down", "fire up"), told.toList()); touch(1, 180); assertEquals(2, told.size); told.clear()
             // 按着的时候界面没了，也算松开
             touch(0, 20); hide(); until("up when it goes away") { told.toList() == listOf("fire down", "fire up") }; touch(1, 20)
-        } finally { HeldFingers.letGo("测试结束"); hide() }
+        } finally { HeldFingers.letGo("测试结束"); StuckFingers.shell = null; hide() }
     }
 
     /** glide 的验收：收下就返回；每 40 毫秒换一条路线，连续 10 秒，应用只收到一次按下和一次松开，轨迹不跳；中途停下马上松开。 */

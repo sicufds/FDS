@@ -125,7 +125,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
         } } catch (e: ToolException) { e.message ?: "这里不能按" }
         if (sent != null) { leg = null; return sent }
         done.await(piece.ms + 1_500L, TimeUnit.MILLISECONDS)
-        if (!ok) { leg = null; strokes = emptyList(); down = false; dead = CANCELLED; return CANCELLED }
+        if (!ok) { leg = null; strokes = emptyList(); down = false; return (CANCELLED + StuckFingers.hint).also { dead = it } }
         strokes = next; down = true; at = piece.paths.map { it.last() }; leg = null; last = System.nanoTime()
         pieces++; checking += t1 - t0; sending += t2 - t1; waiting += t3 - t2 - piece.ms * 1_000_000L; if (ended > 0 && t0 - ended < 100_000_000L) between += t0 - ended; ended = System.nanoTime(); return null
     }
@@ -172,7 +172,7 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
                 if (!ok) { o.h.strokes = emptyList(); o.h.down = false; continue }
                 o.h.strokes = next[n]; o.h.at = o.paths.map { it.last() }; o.h.down = true
                 if (o.w != null) { o.w.k = o.k; o.h.last = now; o.h.pieces++; if (o.k >= 1) o.w.end(null) } }
-            if (ok) null else all to CANCELLED
+            if (ok) null else all to CANCELLED + StuckFingers.hint
         } } catch (e: ToolException) { listOf(this) to (e.message ?: "这里不能按") }
         sent?.let { (all, why) -> for (h in all) h.lose(why) }
     }
@@ -292,17 +292,17 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
         stage.withLock { if (strokes.isNotEmpty()) {
             // 别的组还按着：写进同一个手势里，它们不动、不松开
             val stay = others().filter { it.strokes.isNotEmpty() }; var ok = false
-            val done = CountDownLatch(1)
+            val done = CountDownLatch(1); val ids = ids(); val count = strokes.size + stay.sumOf { it.strokes.size }
             try {
-                val up = strokes.mapIndexed { i, x -> x.continueStroke(path(listOf(at[i])), 0, 1, false) }
+                StuckFingers.settle(); val up = strokes.mapIndexed { i, x -> x.continueStroke(path(listOf(at[i])), 0, 1, false) }
                 val rest = stay.map { h -> h.strokes.mapIndexed { i, x -> x.continueStroke(path(listOf(h.at[i])), 0, 1, true) } }
                 if (s.dispatchGesture(build(up + rest.flatten()), object : AccessibilityService.GestureResultCallback() {
                         override fun onCompleted(g: GestureDescription?) { ok = true; done.countDown() }
-                        override fun onCancelled(g: GestureDescription?) { done.countDown() }
+                        override fun onCancelled(g: GestureDescription?) { StuckFingers.cancelled(s, count, ids); done.countDown() }
                     }, hand)) done.await(500, TimeUnit.MILLISECONDS)
                 if (ok) stay.zip(rest).forEach { (h, l) -> h.strokes = l }
             } catch (_: Exception) { }
-            if (!ok) for (h in stay) { h.strokes = emptyList(); h.down = false; h.lose(CANCELLED) }
+            if (!ok) for (h in stay) { h.strokes = emptyList(); h.down = false; h.lose(CANCELLED + StuckFingers.hint) }
             strokes = emptyList()
         }; held.remove(this) }
         pass?.let { TouchShield.endPass(s, it) }; pass = null
@@ -334,6 +334,8 @@ internal class HeldFingers private constructor(private val s: FdsAccessibilitySe
         private val held = java.util.concurrent.CopyOnWriteArrayList<HeldFingers>()
         /** 还按着的，没有就是空。 */
         val now: HeldFingers? get() = held.lastOrNull()
+        /** 走系统手势通道的手指各自的编号，和系统分配的一样：总是用最小的空号。 */
+        fun ids(): List<Int> = held.filter { !it.joined }.flatMap { it.slots }.sorted()
         /** 同一时间只能有一个手势在路上。先拿 turn 再拿它，不能反过来。 */
         private val stage = ReentrantLock(true)
         /** 手势的回执走单独的线程，界面忙的时候也不耽误。 */
