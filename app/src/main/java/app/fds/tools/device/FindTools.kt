@@ -28,13 +28,6 @@ private fun oneStr(max: Int, desc: String) = buildJsonObject {
     put("type", "string"); put("maxLength", max); put("description", desc)
 }
 
-private fun fmtSize(n: Long): String = when {
-    n < 0 -> "大小未知"
-    n >= 1L shl 30 -> String.format("%.2f GB", n / 1073741824.0)
-    n >= 1L shl 20 -> String.format("%.1f MB", n / 1048576.0)
-    else -> "${n / 1024 + 1} KB"
-}
-
 /** app.find: find installed apps by PURPOSE (e.g. "AI助手", "云游戏", "视频剪辑"), not only by name. */
 class AppFindTool(context: Context) : Tool {
     private val ctx = context.applicationContext

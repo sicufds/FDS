@@ -321,6 +321,7 @@ internal fun <T> SkinTabs(items: List<Pair<T, String>>, current: T, pick: (T) ->
 internal fun SkinLink(name: String, note: String = "", value: String = "", icon: androidx.compose.ui.graphics.vector.ImageVector? = null, first: Boolean = false, arrow: Boolean = true, waiting: Boolean = false, onClick: () -> Unit) {
     val s = LocalSkin.current
     if (!first) SkinLine()
+    val lines = if (LocalDensity.current.fontScale > 1.2f) 4 else 2
     // 一行放不下名称和右侧说明时，说明换到名称下面，两边都不截断
     val m = androidx.compose.ui.text.rememberTextMeasurer(); val d = LocalDensity.current; val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val below = value.isNotEmpty() && remember(name, value, d, wide, icon, waiting, note) { fun w(t: String, st: TextStyle) = with(d) { m.measure(t, st, maxLines = 1).size.width.toDp().value }
@@ -329,9 +330,9 @@ internal fun SkinLink(name: String, note: String = "", value: String = "", icon:
         if (waiting) { Box(Modifier.size(10.dp).background(Color(s.flag.wait))); Spacer(Modifier.width(10.dp)) }
         if (icon != null) { GlyphIcon(icon, s.primary, 22); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
-            Text(name, style = if (note.isEmpty()) Type.body else Type.bodyStrong, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (note.isNotEmpty()) Text(note, style = Type.small, color = Color(s.muted), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (below) Text(value, style = Type.small, color = Color(s.muted), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(name, style = if (note.isEmpty()) Type.body else Type.bodyStrong, maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (note.isNotEmpty()) Text(note, style = Type.small, color = Color(s.muted), maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (below) Text(value, style = Type.small, color = Color(s.muted), maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
         if (value.isNotEmpty() && !below) Text(value, Modifier.padding(start = 10.dp), style = Type.small, color = Color(s.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         if (arrow) { Spacer(Modifier.width(8.dp)); GlyphIcon(Glyph.next, s.muted, 16) }

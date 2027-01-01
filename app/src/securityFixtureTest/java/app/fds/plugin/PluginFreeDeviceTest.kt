@@ -1,5 +1,6 @@
 package app.fds.plugin
 
+import app.fds.tools.screen.HeldFingers
 import android.app.UiAutomation
 import android.content.Context
 import android.os.ParcelFileDescriptor
@@ -103,11 +104,11 @@ class PluginFreeDeviceTest {
 
     /** 两个插件都要点屏幕：排队轮流，谁也不会插进另一个的动作里。 */
     @Test fun fingersAreTakenInTurns() {
-        val m = ctx.resources.displayMetrics; val had = prefs.getBoolean("allow_touch", false); prefs.edit().putBoolean("allow_touch", true).commit(); sh("am start -W -a android.intent.action.DIAL"); Thread.sleep(1_500)
+        val m = ctx.resources.displayMetrics; sh("am start -W -a android.intent.action.DIAL"); Thread.sleep(1_500)
         fun code(k: Int) = "for (let i = 0; i < 3; i++) { const a = Date.now(); await swipe(${m.widthPixels / 2 - 60}, ${m.heightPixels / 2 + k}, ${m.widthPixels / 2 + 60}, ${m.heightPixels / 2 + k}, 400); print('s ' + a + ' ' + Date.now()); await sleep(0.3) }"
         try { val a = titled("手一", code(0), Level.T, PluginPermission.SCREEN); val b = titled("手二", code(40), Level.T, PluginPermission.SCREEN); begin(a); begin(b); until("both done", 60_000) { !out(a).running && !out(b).running }
             assertTrue("${out(a).result} ${out(b).result}", out(a).result!!.ok && out(b).result!!.ok); assertEquals(3, out(a).lines.size); assertEquals(3, out(b).lines.size)
-        } finally { prefs.edit().putBoolean("allow_touch", had).commit() }
+        } finally { HeldFingers.letGo("测试结束") }
     }
 
     @Test fun moreToolsAreJudgedByTheCage() {

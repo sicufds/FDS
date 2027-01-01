@@ -68,9 +68,10 @@ internal class PairingCore(
 
     private fun tick(): Long {
         check(!broken)
-        val now = wall()
         val n = elapsed()
-        if (now < lastTime || n < lastTick || now !in 1..Long.MAX_VALUE - FAMILY ||
+        // 自动校时会把系统时间往回拨。配对的时间只往前走：拨回去时按开机计时接着算，不停用服务，期限也不会因此变长
+        val now = maxOf(wall(), if (n >= lastTick && lastTick > 0) lastTime + (n - lastTick) else lastTime)
+        if (n < lastTick || now !in 1..Long.MAX_VALUE - FAMILY ||
             n > Long.MAX_VALUE - FAMILY) {
             broken = true
             error("配对时钟异常")

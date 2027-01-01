@@ -34,6 +34,11 @@ class LauncherDeviceTest {
     private fun find(pairing: Boolean): Int? { val got = java.util.concurrent.atomic.AtomicReference<Int?>(); val done = CountDownLatch(1)
         inst.runOnMainSync { PortFinder(ctx.getSystemService(NsdManager::class.java), pairing, 20_000) { got.set(it); done.countDown() }.start() }; done.await(25, TimeUnit.SECONDS); return got.get() }
 
+    /** 系统无线调试接口的编号，各版本不同（安卓 17 就变了）。问不到时用安卓 11–16 的。 */
+    private val codes by lazy { val out = sh("CLASSPATH=${inst.context.packageCodePath}:${ctx.packageCodePath} app_process / app.fds.launcher.AdbCodes"); note("adb codes: ${out.replace("\n", " ").take(600)}")
+        out.lines().mapNotNull { l -> l.split(' ').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: return@mapNotNull null) } }.toMap() }
+    private fun adb(name: String, old: Int, args: String = "") = sh("service call adb ${codes[name] ?: old} $args")
+
     /** 让系统打开配对，拿到它显示的六位码和端口。 */
     private fun window(): Pair<String, Int> {
         var code = ""; var port = 0; val both = CountDownLatch(2)
@@ -42,7 +47,7 @@ class LauncherDeviceTest {
             i.getIntExtra("adb_port", 0).takeIf { it > 0 && port == 0 }?.let { port = it; both.countDown() } } }
         ui.adoptShellPermissionIdentity()
         ctx.registerReceiver(r, IntentFilter("com.android.server.adb.WIRELESS_DEBUG_PAIRING_RESULT"), null, null, Context.RECEIVER_EXPORTED)
-        try { note("pairing window: " + sh("service call adb 8").take(60)); assertTrue("code=${code.length} port=$port", both.await(20, TimeUnit.SECONDS)) } finally { ctx.unregisterReceiver(r); ui.dropShellPermissionIdentity() }
+        try { note("pairing window: " + adb("enablePairingByPairingCode", 8).take(60)); assertTrue("code=${code.length} port=$port", both.await(20, TimeUnit.SECONDS)) } finally { ctx.unregisterReceiver(r); ui.dropShellPermissionIdentity() }
         return code to port
     }
 
@@ -185,7 +190,8 @@ class LauncherDeviceTest {
             // 手还按着：先不接，等它离开
             hand(Triple(0, 60, 60)); until("felt", 5_000) { hands.any { it.kind == 0 && kotlin.math.abs(it.x - 60 - at[0]) <= 2 } }; TouchLink.join(true); Thread.sleep(400); assertFalse(TouchLink.joined); hand(); until("joined: ${TouchLink.why}", 5_000) { TouchLink.joined }; Thread.sleep(200); seen.clear(); hands.clear()
 
-            val x1 = w / 6; val x2 = w / 3; val x3 = w * 3 / 5; val x4 = w * 4 / 5; fun near(a: Pair<Int, Int>?, x: Int, y: Int) = a != null && kotlin.math.abs(a.first - x) <= 2 && kotlin.math.abs(a.second - y) <= 2
+            // 移动中的位置，安卓会按时间插算，差几个像素
+            val x1 = w / 6; val x2 = w / 3; val x3 = w * 3 / 5; val x4 = w * 4 / 5; fun near(a: Pair<Int, Int>?, x: Int, y: Int) = a != null && kotlin.math.abs(a.first - x) <= 5 && kotlin.math.abs(a.second - y) <= 5
             hand(Triple(0, x1, 100)); val f = app.fds.tools.screen.HeldFingers.press(s(), listOf(P(x3 + at[0], 100 + at[1]), P(x4 + at[0], 100 + at[1])), null) { null }; hand(Triple(0, x1, 100), Triple(1, x2, 100)); until("four fingers", 3_000) { seen.lastOrNull()?.at?.size == 4 }
             val first = seen.last().at; val a = first.entries.single { near(it.value, x1, 100) }.key; val b = first.entries.single { near(it.value, x2, 100) }.key; val mine = first.keys - a - b
             // 插件的两根往下走，真人的两根同时交叉
@@ -219,10 +225,10 @@ class LauncherDeviceTest {
         assumeTrue(BuiltInShell.supported); BuiltInShell.init(ctx); BuiltInShell.forget(); assertEquals(BuiltInShell.State.UNPAIRED, BuiltInShell.state())
         sh("svc wifi enable"); until("wifi", 40_000) { "is connected to" in sh("cmd wifi status") }
         val bssid = Regex("BSSID: ([0-9a-f:]{17})").find(sh("cmd wifi status"))?.groupValues?.get(1); note("wifi $bssid")
-        sh("settings put global adb_wifi_enabled 1"); Thread.sleep(1_500); sh("service call adb 4 i32 1 s16 $bssid"); Thread.sleep(500); sh("settings put global adb_wifi_enabled 1")
-        var wifi = 0; note("supported ${sh("service call adb 12")} enabled ${sh("settings get global adb_wifi_enabled")} server '${sh("getprop persist.adb.tls_server.enable")}' port '${sh("getprop service.adb.tls.port")}' asked ${sh("service call adb 10")}")
+        sh("settings put global adb_wifi_enabled 1"); Thread.sleep(1_500); adb("allowWirelessDebugging", 4, "i32 1 s16 $bssid"); Thread.sleep(500); sh("settings put global adb_wifi_enabled 1")
+        var wifi = 0; note("supported ${adb("isAdbWifiSupported", 12)} enabled ${sh("settings get global adb_wifi_enabled")} server '${sh("getprop persist.adb.tls_server.enable")}' port '${sh("getprop service.adb.tls.port")}' asked ${adb("getAdbWirelessPort", 10)}")
         // 端口属性不一定让 shell 读，问系统服务
-        until("wireless debugging is on", 60_000) { wifi = Regex("Parcel\\(00000000 ([0-9a-f]{8})").find(sh("service call adb 10"))?.groupValues?.get(1)?.toLong(16)?.toInt() ?: 0; if (wifi !in 1024..65535) wifi = find(false) ?: 0; wifi in 1024..65535 }
+        until("wireless debugging is on", 60_000) { wifi = Regex("Parcel\\(00000000 ([0-9a-f]{8})").find(adb("getAdbWirelessPort", 10))?.groupValues?.get(1)?.toLong(16)?.toInt() ?: 0; if (wifi !in 1024..65535) wifi = find(false) ?: 0; wifi in 1024..65535 }
         note("connect port ok, found by broadcast: ${find(false) == wifi}")
 
         // 没配对过：系统不认；码不对：配不上
@@ -231,7 +237,7 @@ class LauncherDeviceTest {
         val stranger = runCatching { AdbLink.run(AdbIdentity.create(), wifi, "id", ByteArray(0)) }.exceptionOrNull(); if (strict) assertTrue("$stranger", stranger is AdbLink.NotPaired) else assertEquals(null, stranger)
         val (one, p1) = window(); val wrong = (if (one[0] == '9') "1" else "9") + one.drop(1)
         val bad = runCatching { BuiltInShell.pair(p1, wrong.toCharArray()) }.exceptionOrNull(); assertTrue("$bad", bad is AdbLink.WrongCode); assertEquals(BuiltInShell.State.UNPAIRED, BuiltInShell.state())
-        sh("service call adb 11"); Thread.sleep(1_000)
+        adb("disablePairing", 11); Thread.sleep(1_000)
 
         val (code, p2) = window(); note("pairing port found by broadcast: ${find(true) == p2}")
         val chars = code.toCharArray(); BuiltInShell.pair(p2, chars); assertTrue(chars.all { it == '\u0000' }); assertEquals(BuiltInShell.State.OFF, BuiltInShell.state()); note("paired")

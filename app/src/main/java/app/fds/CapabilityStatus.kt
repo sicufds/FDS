@@ -75,9 +75,9 @@ internal fun CapabilityStatusSection(onOpen: (String) -> Unit) {
             }
             when (r.fix) {
                 CapabilityStatus.Fix.NONE -> {}
-                CapabilityStatus.Fix.PERMISSIONS -> TextButton(onClick = { onOpen("toolbox") }) { Text("去开启") }
-                CapabilityStatus.Fix.ACCESSIBILITY -> TextButton(onClick = { try { app.fds.tools.screen.A11yHealth.openSettings(c) } catch (_: Throwable) { } }) { Text("去授权") }
-                CapabilityStatus.Fix.NOTIFICATIONS -> TextButton(onClick = { go(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }) { Text("去授权") }
+                CapabilityStatus.Fix.PERMISSIONS -> TextButton(onClick = { onOpen("toolbox") }) { Text("前往开启") }
+                CapabilityStatus.Fix.ACCESSIBILITY -> TextButton(onClick = { try { app.fds.tools.screen.A11yHealth.openSettings(c) } catch (_: Throwable) { } }) { Text("前往授权") }
+                CapabilityStatus.Fix.NOTIFICATIONS -> TextButton(onClick = { go(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }) { Text("前往授权") }
                 CapabilityStatus.Fix.ADVANCED -> TextButton(onClick = { onOpen("shizuku") }) { Text("查看") }
             }
         }

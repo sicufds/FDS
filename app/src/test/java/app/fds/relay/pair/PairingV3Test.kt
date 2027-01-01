@@ -203,11 +203,23 @@ class PairingV3Test {
         assertThrows(IllegalStateException::class.java) { load() }
     }
 
-    @Test fun clockRollbackLocksService() {
-        val t = login()
-        now--
-        assertThrows(IllegalStateException::class.java) { core.verify(s, t.access, resource) }
-        assertThrows(IllegalStateException::class.java) { load() }
+    /** 系统时间被校时往回拨：连接照常，期限不变长；开机计时倒退才是真的不对。 */
+    @Test fun clockRollbackKeepsTheServiceAndNeverExtendsIt() {
+        var wall = 1_000_000_000_000L; var up = 50_000L; val kept = mutableListOf<PairingCore.Connection>()
+        val store = object : PairingCore.Store {
+            override fun load() = kept.toList()
+            override fun save(rows: List<PairingCore.Connection>) { kept.clear(); kept.addAll(rows) }
+        }
+        fun make() = PairingCore(resource, store, { wall }, { up })
+        var c = make(); var g = c.open(1)
+        val id = c.register(g, "a", listOf(redirect))!!; val p = c.submit(g, c.newCode(g), PairingCore.Txn(id, redirect, PairingCore.sha(verifier), resource, "s", PairingCore.SCOPE))!!
+        var t = c.exchange(g, c.decide(g, p, true)!!.code!!, id, redirect, verifier, resource)!!
+        wall -= 3_600_000; up += 1_000; assertNotNull(c.verify(g, t.access, resource)); t = c.refresh(g, t.refresh, id, resource)!!; assertEquals(1, c.connections().size)
+        // 重启后系统时间仍然落后，也能启动
+        c = make(); g = c.open(2); assertEquals(1, c.connections().size)
+        // 时间一直停在过去，7 天没用照样到期
+        up += 7L * 86_400_000 + 1_000; assertEquals(0, c.connections().size); assertNull(c.refresh(g, t.refresh, id, resource))
+        up -= 10; assertThrows(IllegalStateException::class.java) { c.connections() }
     }
 
     @Test fun wireRegistrationSubmissionAndDenialPreserveState() {

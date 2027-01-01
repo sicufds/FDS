@@ -295,7 +295,7 @@ internal object CageGate {
         // Delegates run under another local principal. No temporary grant
         // can authorize borrowing that principal across a restriction.
         if (!q.local && e.delegates && ((r.bans - q.shared).isNotEmpty() || !s.network || !s.readNotifications || q.lends))
-            return deny("当前限制不能传递给受托角色，已拒绝委托。")
+            return deny("该智能体的限制（禁令、联网、读取通知等）无法约束受托角色，因此不能委托。请告诉用户：如需委托，可在「智能体 → 权限管理」中放宽该智能体的相应限制。")
         if (!q.local && e.delegates && level < Level.T)
             return Decision(Verdict.ASK, asks = setOf(e.main))
 

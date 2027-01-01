@@ -142,7 +142,7 @@ class LiveScreenDeviceTest {
             assertEquals("${lines()}", "插件运行完成", end()); android.util.Log.i("FdsLive", "NOTICE direct: ${lines()}"); assertTrue("${lines()}", lines().last().substringAfter("frames ").toInt() >= 4)
             // 没开的插件：系统照样弹窗，等着用户
             val q = plugin(PluginPermission.SCREEN); level(q, CageRecord(Level.T)); assertFalse(LiveShare.on(ctx, q.id)); asked.clear(); val wait = start(q, "await watch()\nprint('started')")
-            until("the system asks", 20_000) { LiveScreen.ask != null && ui.windows.isNotEmpty() && ui.rootInActiveWindow?.packageName?.toString() == "com.android.systemui" }; assertTrue("$asked", true !in asked); assertTrue(lines().isEmpty()); app.runner.stopAll(); wait(); sh("input keyevent 4")
+            until("the system asks", 20_000) { LiveScreen.ask != null && CageRuntime.visibleApps().orEmpty().any { it == "com.android.systemui" } }; assertTrue("$asked", true !in asked); assertTrue(lines().isEmpty()); app.runner.stopAll(); wait(); sh("input keyevent 4")
             Plugins.remove(ctx, p.id); assertFalse(LiveShare.on(ctx, p.id))
         } finally { LiveShare.turn = turn; LiveShare.can = can; sh("cmd window user-rotation free"); sh("appops set " + ctx.packageName + " PROJECT_MEDIA allow") }
     }
@@ -327,7 +327,7 @@ class LiveScreenDeviceTest {
             val told = java.util.Collections.synchronizedList(ArrayList<String>())
             val face = PluginPanel(); face.open(kotlinx.serialization.json.Json.parseToJsonElement("[{\"type\":\"button\",\"id\":\"fire\",\"text\":\"按住\"},{\"type\":\"text\",\"text\":\"${"很长 ".repeat(120)}\"}]") as kotlinx.serialization.json.JsonArray) { id, v -> told.add("$id ${v.content}") }
             inst.runOnMainSync { pad.set(android.widget.ScrollView(ctx).apply { addView(face.view(ctx, face.now!!)) }) }; show(pad.get(), 200); at[1] = 0; until("panel placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
-            val t0 = android.os.SystemClock.uptimeMillis(); fun touch(act: Int, y: Int, sure: Boolean = true) { val m = android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), act, at[0] + 140f, at[1] + y.toFloat(), 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }; val ok = ui.injectInputEvent(m, true); assertTrue("touch $act", ok || !sure); m.recycle(); Thread.sleep(60) }
+            val t0 = android.os.SystemClock.uptimeMillis(); fun touch(act: Int, y: Int, sure: Boolean = true) { val m = android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), act, at[0] + 140f, at[1] + y.toFloat(), 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }; var ok = ui.injectInputEvent(m, true); var more = 10; while (!ok && sure && act == 0 && more-- > 0) { Thread.sleep(300); val again = android.view.MotionEvent.obtain(android.os.SystemClock.uptimeMillis(), android.os.SystemClock.uptimeMillis(), act, m.x, m.y, 0).apply { source = m.source }; ok = ui.injectInputEvent(again, true); again.recycle() }; if (more < 10) android.util.Log.i("FdsLive", "NOTICE touch took ${10 - more} more tries"); assertTrue("touch $act", ok || !sure); m.recycle(); Thread.sleep(60) }
             touch(0, 20); touch(1, 20); until("a click") { told.toList() == listOf("fire true") }; told.clear()
             face.set(kotlinx.serialization.json.Json.parseToJsonElement("{\"id\":\"fire\",\"press\":true}") as JsonObject)
             touch(0, 20); assertEquals(listOf("fire down"), told.toList()); for (y in 22..28 step 2) touch(2, y); assertEquals("手指轻微移动不算松开", listOf("fire down"), told.toList()); touch(2, 180); assertEquals("移出按钮就是松开", listOf("fire down", "fire up"), told.toList()); touch(1, 180); assertEquals(2, told.size); told.clear()
@@ -373,22 +373,22 @@ class LiveScreenDeviceTest {
 
     /** 插件里：收下路线后照样拿得到画面；换应用就松开。 */
     @Test fun aPluginKeepsSeeingTheScreenWhileItsFingerGlides() {
-        val (w, h) = LiveScreen.size(ctx); val had = prefs.getBoolean("allow_touch", false); val p = plugin(PluginPermission.SCREEN)
+        val (w, h) = LiveScreen.size(ctx); val p = plugin(PluginPermission.SCREEN)
         try {
-            prefs.edit().putBoolean("allow_touch", true).commit(); level(p, CageRecord(Level.T)); paint(Color.RED)
+            level(p, CageRecord(Level.T)); paint(Color.RED)
             val code = "const cam = await watch()\nawait cam.next()\nconst h = await hold(${w / 2}, ${h * 2 / 3})\nlet worst = 0, sum = 0, n = 0, frames = 0\nconst t0 = Date.now()\nwhile (Date.now() - t0 < 3000) {\n  const a = Date.now()\n  const at = await h.glide([[${w / 2} + 40 * (n % 2), ${h * 2 / 3}, 100], [${w / 2}, ${h * 2 / 3}, 1000]])\n  const ms = Date.now() - a; sum += ms; n++; worst = Math.max(worst, ms)\n  if (!(at.x >= ${w / 2 - 2} && at.x <= ${w / 2 + 42})) throw new Error('at ' + JSON.stringify(at))\n  await cam.next(); frames++\n}\nprint(JSON.stringify({ n, average: sum / n, worst, frames }))\nprint(JSON.stringify(await h.cost()))\nfor (const bad of [[[1, 1]], [[1, 1, 50], [2, 2, 50]], [[1, 1, 2001]]]) try { await h.glide(bad); print('no error') } catch (e) { print('error') }\nprint('gliding')\ntry { while (true) { await h.glide([[${w / 2} + 30, ${h * 2 / 3}, 500], [${w / 2}, ${h * 2 / 3}, 1000]]); await sleep(0.05) } } catch (e) { print(e.message) }"
             val end = start(p, code); until("gliding", 60_000) { "gliding" in lines() || con().result != null }; val out = lines(); android.util.Log.i("FdsLive", "NOTICE glide in a plugin: ${out.filter { it.startsWith("{") }}")
-            assertEquals("$out", 3, out.count { it == "error" }); assertTrue("$out", Regex("\"frames\":(\\d+)").find(out.first { it.startsWith("{") })!!.groupValues[1].toInt() > 5)
+            assertEquals("$out ${con().result}", 3, out.count { it == "error" }); assertTrue("$out", Regex("\"frames\":(\\d+)").find(out.first { it.startsWith("{") })!!.groupValues[1].toInt() > 5)
             sh("am start -W -a android.settings.SETTINGS"); assertEquals("插件运行完成", end()); assertTrue("${lines()}", lines().last().contains("手指已松开")); assertNull(HeldFingers.now)
-        } finally { prefs.edit().putBoolean("allow_touch", had).commit() }
+        } finally { HeldFingers.letGo("测试结束") }
     }
 
     /** 验收 2、3：插件在别的应用里按住；点停止、换应用都会松开，之后的移动报错。权限不够时按不下去。 */
     @Test fun aPluginHoldsOnlyWhereItMay() {
-        val (w, h) = LiveScreen.size(ctx); val had = prefs.getBoolean("allow_touch", false); val p = plugin(PluginPermission.SCREEN); val dialer = other()!!
+        val (w, h) = LiveScreen.size(ctx); val p = plugin(PluginPermission.SCREEN); val dialer = other()!!
         val move = "const h = await hold(${w / 2}, ${h / 3})\nprint('down')\n"
         try {
-            prefs.edit().putBoolean("allow_touch", true).commit(); level(p, CageRecord(Level.T))
+            level(p, CageRecord(Level.T))
             assertEquals("插件运行完成", start(p, move + "const t = Date.now()\nfor (let i = 0; i < 60; i++) await h.move(${w / 2} + i % 30, ${h / 3}, 25)\nconst ms = (Date.now() - t) / 60 - 25\nawait h.up()\nawait h.up()\nprint(ms)\ntry { await h.move(9, 9) } catch (e) { print(e.message) }")())
             android.util.Log.i("FdsLive", "NOTICE hold in a plugin: extra per move ${lines()[1]} ms"); assertTrue("${lines()}", lines()[1].toDouble() < 120 && lines()[2].contains("手指已松开")); assertNull(HeldFingers.now)
             // 每一种现成的动作都能走完
@@ -402,7 +402,7 @@ class LiveScreenDeviceTest {
             // 禁止的应用、没申请权限
             dial(); level(p, CageRecord(Level.T, bans = setOf(Ban(Ban.ALL, Kind.APP, dialer)))); start(p, move)().let { assertFalse("banned $dialer, in front ${CageRuntime.visibleApps()}: $it ${lines()}", it == "插件运行完成" || "down" in lines()) }
             assertTrue(start(plugin(), move)().contains("未申请「屏幕」权限"))
-        } finally { prefs.edit().putBoolean("allow_touch", had).commit() }
+        } finally { HeldFingers.letGo("测试结束") }
     }
 
     /** 两个插件一起看：系统只有一路画面，各要各的清晰度，一个不看了另一个接着看。 */
@@ -424,7 +424,7 @@ class LiveScreenDeviceTest {
 
     /** 浮窗：在别的应用里用手指启动、停止；智能体的点击启动不了；开着也不影响插件操作下面的应用。 */
     @Test fun aPluginStartsAndStopsFromTheFloatingButtonOverAnotherApp() {
-        val (w, h) = LiveScreen.size(ctx); val had = prefs.getBoolean("allow_touch", false)
+        val (w, h) = LiveScreen.size(ctx)
         val p = plugin(PluginPermission.SCREEN); level(p, CageRecord(Level.T))
         Plugins.saveCode(ctx, p.id, "print('go')\nawait swipe(${w / 2 - 40}, ${h * 3 / 4}, ${w / 2 + 40}, ${h * 3 / 4}, 60)\nprint('swiped')\nwhile (true) await sleep(0.2)")
         fun float() = PluginFloatService.now
@@ -433,7 +433,6 @@ class LiveScreenDeviceTest {
         fun tapText(t: String) { until(t) { views(float()?.root()).any { it is android.widget.TextView && it.text.toString() == t && it.isLaidOut } }; val v = views(float()!!.root()).last { it is android.widget.TextView && it.text.toString() == t }; val at = IntArray(2); v.getLocationOnScreen(at); touch(at[0] + v.width / 2f, at[1] + v.height / 2f) }
         fun dot() = float()!!.bounds()!!.let { it.exactCenterX() to it.exactCenterY() }
         try {
-            prefs.edit().putBoolean("allow_touch", true).commit()
             cur = p.id; inst.runOnMainSync { con().lines.clear(); assertNull(PluginFloatService.open(ctx, p.id)) }
             until("float shown") { (float()?.bounds()?.height() ?: 0) > 0 }; Thread.sleep(800)
             // 小窗浮在上面，前面的应用仍然是拨号
@@ -453,7 +452,7 @@ class LiveScreenDeviceTest {
             // 圆钮拖到屏幕下面就关，不用打开 FDS
             Thread.sleep(500); dot().let { (x, y) -> sh("input swipe ${x.toInt()} ${y.toInt()} ${w / 2} ${h - 60} 900") }
             until("closed") { float() == null && !con().running && !app.runner.plugins.busy }
-        } finally { ctx.stopService(android.content.Intent(ctx, PluginFloatService::class.java)); prefs.edit().putBoolean("allow_touch", had).commit() }
+        } finally { ctx.stopService(android.content.Intent(ctx, PluginFloatService::class.java)) }
     }
 
     @Test fun nothingIsGivenOnPagesThatAreNotAllowed() {
