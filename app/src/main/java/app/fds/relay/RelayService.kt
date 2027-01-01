@@ -1,5 +1,6 @@
 package app.fds.relay
 
+import app.fds.side.SideScreen
 import app.fds.tools.files.AppDataPath
 import app.fds.tools.screen.Pictures
 import app.fds.CageAccess
@@ -250,7 +251,12 @@ class RelayService : Service() {
 
     /** 真正干活：（需要时）问你 → 走 FDS 原来的工具。返回 (成功没, 给 Claude 的文字)。 */
     private fun handle(tool: String, args: JsonObject, lease: LegacyRelaySession,
-                       agent: String, principal: String, picture: (Pair<String, String>) -> Unit): Pair<Boolean, String> {
+                       agent: String, principal: String, picture: (Pair<String, String>) -> Unit): Pair<Boolean, String> =
+        // 它有自己的屏幕时，从第一道判断起看的就是那块屏幕上的应用，不是用户正在用的。每一步重新取：上一步可能刚打开或关掉
+        SideScreen.within(principal) { handleHere(tool, args, lease, agent, principal, picture) }
+
+    private fun handleHere(tool: String, args: JsonObject, lease: LegacyRelaySession,
+                           agent: String, principal: String, picture: (Pair<String, String>) -> Unit): Pair<Boolean, String> {
         if (!lease.live()) return false to "连接已失效"
         val entered = android.os.SystemClock.elapsedRealtime()
         val app = application as FdsApp
@@ -267,7 +273,7 @@ class RelayService : Service() {
             cmd.readOnly = tool == RelayLogic.READ_ONLY; cmd.exact = tool == SCRIPT
             cmd.peek = FdsCommand.Port { id, a ->
                 val t = core.registry.get(id)
-                if (t == null || CageRuntime.decide(this, principal, lease, t.descriptor, a).verdict != Verdict.DIRECT) false to ""
+                if (t == null || SideScreen.within(principal) { CageRuntime.decide(this, principal, lease, t.descriptor, a) }.verdict != Verdict.DIRECT) false to ""
                 else handle("fds_call", buildJsonObject { put("tool", id); put("args", a) }, lease, agent, principal, picture)
             }
             cmd.apps = { name -> RelayLogic.matchApps(launcherApps(), name, ScreenPrivacy::isProtected) }
@@ -402,14 +408,14 @@ class RelayService : Service() {
             if (!lease.live()) return false to "连接已失效"
             if (c == ApprovalCard.UNANSWERED) {
                 val item = if (seen == null || !active() || !HeldApprovals.canShow(this)) null else
-                    held.add(principal, key, card("\n于 $askedAt 提出，当时未响应。"), { active() }) { choice -> RemoteCaller.run(agent) {
+                    held.add(principal, key, card("\n于 $askedAt 提出，当时未响应。"), { active() }) { choice -> RemoteCaller.run(agent) { SideScreen.within(principal) {
                         // 等的时间长，看到的内容和要执行的必须还是同一份
                         val same = (try { CageRuntime.calledBy(principal, lease) { fdsTool.describeAction(mapped.args) } } catch (e: Exception) { mapped.toolId }) == described &&
                             FsScope.on(principal) { HeldStamp.of(this, mapped.toolId, mapped.args) } == seen
                         val why = if (!active()) "授权已失效" else if (!same) "等待期间内容有变化" else changed()
                         if (why != null) { log("同意后未执行：$why"); false to "用户已同意，但未执行：$why。请核对后重新提交。" }
                         else perform(choice == ApprovalCard.ALLOW_CHECKED) { }.let { (ok, text) -> ok to RelayLogic.deliver(text) }
-                    } }
+                    } } }
                 if (item == null) { log("用户未回应，未执行：$summary"); return false to HeldRequests.SILENT }
                 HeldApprovals.post(this, item)
                 log("用户未回应，已保留在通知栏（#${item.id}）：$summary")
