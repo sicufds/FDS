@@ -328,7 +328,9 @@ class LiveScreenDeviceTest {
             val face = PluginPanel(); face.open(kotlinx.serialization.json.Json.parseToJsonElement("[{\"type\":\"button\",\"id\":\"fire\",\"text\":\"按住\"},{\"type\":\"text\",\"text\":\"${"很长 ".repeat(120)}\"}]") as kotlinx.serialization.json.JsonArray) { id, v -> told.add("$id ${v.content}") }
             inst.runOnMainSync { pad.set(android.widget.ScrollView(ctx).apply { addView(face.view(ctx, face.now!!)) }) }; show(pad.get(), 200); at[1] = 0; until("panel placed") { pad.get().getLocationOnScreen(at); pad.get().isLaidOut && at[1] > 0 }; Thread.sleep(500)
             /** 安卓 17 起，测试进程自己注入的触摸进不了悬浮窗，改由系统的 input 命令来按。 */ fun touch(act: Int, y: Int) { sh("input motionevent ${listOf("DOWN", "UP", "MOVE")[act]} ${at[0] + 140} ${at[1] + y}"); Thread.sleep(60) }
-            touch(0, 20); touch(1, 20); until("a click") { told.toList() == listOf("fire true") }; told.clear()
+            touch(0, 20); touch(1, 20); try { until("a click", 10_000) { told.toList() == listOf("fire true") } } catch (e: AssertionError) {
+                val d = sh("dumpsys input").lines(); fun part(head: String, n: Int) = d.indexOfFirst { head in it }.let { i -> if (i < 0) listOf("no $head") else d.subList(i, minOf(d.size, i + n)) }
+                for (l in listOf("at ${at[0]},${at[1]} told ${told.toList()}") + part("TouchStates", 30) + part("RecentQueue", 14) + d.filter { ctx.packageName in it && "frame=" in it }.take(8)) android.util.Log.i("FdsLive", "why: " + l.trim().take(400)); throw e }; told.clear()
             face.set(kotlinx.serialization.json.Json.parseToJsonElement("{\"id\":\"fire\",\"press\":true}") as JsonObject)
             touch(0, 20); assertEquals(listOf("fire down"), told.toList()); for (y in 22..28 step 2) touch(2, y); assertEquals("手指轻微移动不算松开", listOf("fire down"), told.toList()); touch(2, 180); assertEquals("移出按钮就是松开", listOf("fire down", "fire up"), told.toList()); touch(1, 180); assertEquals(2, told.size); told.clear()
             // 按着的时候界面没了，也算松开

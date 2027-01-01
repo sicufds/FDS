@@ -35,7 +35,7 @@ class LauncherDeviceTest {
         inst.runOnMainSync { PortFinder(ctx.getSystemService(NsdManager::class.java), pairing, 20_000) { got.set(it); done.countDown() }.start() }; done.await(25, TimeUnit.SECONDS); return got.get() }
 
     /** 系统无线调试接口的编号，各版本不同（安卓 17 就变了）。问不到时用安卓 11–16 的。 */
-    private val codes by lazy { val out = sh("app_process -Djava.class.path=${inst.context.packageCodePath}:${ctx.packageCodePath} / app.fds.launcher.AdbCodes"); note("adb codes: ${out.replace("\n", " ").take(600)}")
+    private val codes by lazy { val out = sh("app_process -Djava.class.path=${inst.context.packageCodePath}:${ctx.packageCodePath} / app.fds.launcher.AdbCodes"); out.lines().filter { it.startsWith("sig:") }.chunked(4).forEach { note("adb $it") }
         out.lines().mapNotNull { l -> l.split(' ').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: return@mapNotNull null) } }.toMap() }
     private fun adb(name: String, old: Int, args: String = "") = sh("service call adb ${codes[name] ?: old} $args")
 
@@ -225,7 +225,7 @@ class LauncherDeviceTest {
         assumeTrue(BuiltInShell.supported); BuiltInShell.init(ctx); BuiltInShell.forget(); assertEquals(BuiltInShell.State.UNPAIRED, BuiltInShell.state())
         sh("svc wifi enable"); until("wifi", 40_000) { "is connected to" in sh("cmd wifi status") }
         val bssid = Regex("BSSID: ([0-9a-f:]{17})").find(sh("cmd wifi status"))?.groupValues?.get(1); note("wifi $bssid")
-        sh("settings put global adb_wifi_enabled 1"); Thread.sleep(1_500); adb("allowWirelessDebugging", 4, "i32 1 s16 $bssid"); Thread.sleep(500); sh("settings put global adb_wifi_enabled 1")
+        sh("settings put global adb_wifi_enabled 1"); Thread.sleep(1_500); note("allow: " + adb("allowWirelessDebugging", 4, "i32 1 s16 $bssid")); Thread.sleep(500); sh("settings put global adb_wifi_enabled 1")
         var wifi = 0; note("supported ${adb("isAdbWifiSupported", 12)} enabled ${sh("settings get global adb_wifi_enabled")} server '${sh("getprop persist.adb.tls_server.enable")}' port '${sh("getprop service.adb.tls.port")}' asked ${adb("getAdbWirelessPort", 10)}")
         // 端口属性不一定让 shell 读，问系统服务
         until("wireless debugging is on", 60_000) { wifi = Regex("Parcel\\(00000000 ([0-9a-f]{8})").find(adb("getAdbWirelessPort", 10))?.groupValues?.get(1)?.toLong(16)?.toInt() ?: 0; if (wifi !in 1024..65535) wifi = find(false) ?: 0; wifi in 1024..65535 }
