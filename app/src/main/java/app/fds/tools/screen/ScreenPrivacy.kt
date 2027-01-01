@@ -30,7 +30,8 @@ object ScreenPrivacy {
     fun load(prefs: SharedPreferences) {
         configure(
             prefs.getString("app_list_mode", MODE_WHITE) ?: MODE_WHITE,
-            prefs.getStringSet("app_black", emptySet()) ?: emptySet(),
+            // 已并入全局禁令，在那里解除
+            if (prefs.getBoolean(app.fds.CageAccess.SWITCHED, false) && !prefs.getBoolean(app.fds.CageAccess.OLD_BLACK, false)) emptySet() else prefs.getStringSet("app_black", emptySet()) ?: emptySet(),
             prefs.getStringSet("app_white", emptySet()) ?: emptySet()
         )
     }

@@ -137,9 +137,6 @@ internal object StatusBook {
         may("overlay", "悬浮窗") { Settings.canDrawOverlays(c) }; may("files", "所有文件访问") { app.fds.tools.files.FsGuard.hasAllFilesPermission() }; may("write", "修改系统设置") { Settings.System.canWrite(c) }
         may("battery", "后台不受省电限制") { LinkKeeper.unlimited(c) }; if (Build.VERSION.SDK_INT >= 33) may("post", "发送通知") { has(Manifest.permission.POST_NOTIFICATIONS) }
         may("contacts", "通讯录") { has(Manifest.permission.READ_CONTACTS) }; may("calendar", "日历") { has(Manifest.permission.READ_CALENDAR) }
-        fun sw(k: String, name: String, on: Boolean) = l.add(Item(SWITCH + k, "开关·$name", on, if (on) "开" else "关"))
-        for ((k, n) in listOf("allow_read" to "读取屏幕", "allow_touch" to "点击与滑动", "allow_type" to "输入文字", "allow_ocr" to "截图识字", "allow_settings" to "调整系统设置", "allow_clipboard" to "剪贴板", "allow_notif" to "读取通知", "allow_shizuku" to "使用高级权限")) sw(k, n, p.getBoolean(k, false))
-        sw("allow_web", "联网", p.getBoolean("allow_web", true)); sw("files_mode", "文件管理", (p.getString("files_mode", "off") ?: "off") != "off")
         return l }
 
     @Volatile private var book = Book()
@@ -168,7 +165,7 @@ internal object StatusBook {
     fun report(c: Context, history: Boolean): String { val who = CageRuntime.caller()?.subject
         val head = "FDS ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · 现在 ${time(System.currentTimeMillis())} · 这次从 ${time(began)} 开始运行" + LinkKeeper.exits(c).let { if (it.isEmpty()) "" else "\n最近几次中断：" + it.joinToString("") { x -> "\n- $x" } } + crash(c) +
             "\n" + MemoryLook.now(c) +
-            (who?.let { try { "\n您的权限级别：" + CageAccess.summary(c, it) } catch (_: Exception) { "" } }.orEmpty())
+            (who?.let { try { "\n您的权限级别：" + CageAccess.summary(c, it) + (CageAccess.enforcementRecord(c, it)?.let { r -> (Ability.changes(r) + listOfNotNull("联网：关闭".takeIf { !r.network }, "读取通知：关闭".takeIf { !r.readNotifications })).joinToString("；") }?.takeIf { x -> x.isNotEmpty() }?.let { x -> "\n用户单独设置的限制：$x" }.orEmpty()) } catch (_: Exception) { "" } }.orEmpty())
         app.fds.net.Downloads.init(c)
         val got = app.fds.net.Downloads.items.takeLast(8).joinToString("") { i -> "\n- ${i.title}：" + when (i.phase) { app.fds.net.Downloads.Phase.RUN -> "正在下载"; app.fds.net.Downloads.Phase.PAUSED -> "用户已暂停"; app.fds.net.Downloads.Phase.FAILED -> "没有下完"; app.fds.net.Downloads.Phase.DONE -> "下载完成" + if (i.kind == app.fds.net.Downloads.Kind.PHONE) "，在「下载/FDS」，名字是 ${i.saved}" else "" } + (if (i.phase != app.fds.net.Downloads.Phase.DONE) " ${i.sized}" else "") + if (i.note.isEmpty()) "" else "（${i.note}）" }
         return text(book, look(c), head, history) + if (got.isEmpty()) "" else "\n\n【下载】$got" }

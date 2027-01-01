@@ -49,18 +49,7 @@ internal object CapabilityStatus {
     }
 
     fun rows(c: Context): List<Row> {
-        val p = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-        fun on(k: String) = p.getBoolean(k, false)
-        val check = DeviceCapabilityChecker({ on("allow_read") }, { on("allow_type") }, { on("allow_touch") }, { cap ->
-            when (cap) {
-                Capability.SYSTEM_SETTINGS -> on("allow_settings")
-                Capability.CLIPBOARD -> on("allow_clipboard")
-                Capability.NOTIFICATIONS -> on("allow_notif")
-                Capability.SCREEN_IMAGE -> on("allow_ocr")
-                Capability.SHIZUKU -> on("allow_shizuku")
-                else -> false
-            }
-        }, { app.fds.tools.screen.A11yHealth.state(c) == app.fds.tools.screen.A11yHealth.BROKEN })
+        val check = DeviceCapabilityChecker({ true }, { app.fds.tools.screen.A11yHealth.state(c) == app.fds.tools.screen.A11yHealth.BROKEN })
         return Capability.values().map {
             val s = check.snapshot(it)
             Row(name(it), s.available, check.explain(it) ?: "可用", fix(it, s.provider, s.status))

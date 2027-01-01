@@ -84,6 +84,7 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
                     else -> "长期有效"
                 }
                 Text(time, style = small, color = Color(Skin.ON_BLOCK_MUTED))
+                Ability.changes(saved).takeIf { it.isNotEmpty() && live != Level.CHAT }?.let { Text("已调整 · " + it.joinToString("；"), style = small, color = Color(Skin.ON_BLOCK_MUTED)) }
             }
         }
         remaining?.takeIf { it <= 300_000L }?.let {
@@ -104,7 +105,8 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
                 if (draft.level != l) {
                     val same = !migrating && l == stored.level
                     hours = if (same) -1 else if (l > Level.Z) 24 else null
-                    draft = draft.copy(level = l, boot = if (same) stored.boot else -1, deadline = if (same) stored.deadline else null,
+                    // 单独放宽过的不带到另一个级别，收紧的保留
+                    draft = draft.copy(level = l, modes = draft.modesAt(l), boot = if (same) stored.boot else -1, deadline = if (same) stored.deadline else null,
                         fallback = if (l == Level.CHAT) Level.CHAT else if (draft.fallback < l && draft.fallback != Level.CHAT) draft.fallback else if (l > Level.Z) Level.Z else Level.CHAT)
                 }
             }.heightIn(min = 66.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -144,6 +146,7 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
     }
 
     if (lv != Level.CHAT) {
+        AbilitySection(draft) { draft = it }
         SkinSection("禁令", "仅对该智能体生效，优先于所有级别，AI 不能申请解除。" + (remember { CageAccess.commonCount(c) } ?: 0).let { if (it > 0) "另有 $it 项全局禁令同时生效。" else "" }) {
             var adding by remember { mutableStateOf(false) }
             SkinCard {
@@ -181,7 +184,6 @@ internal fun CageSection(subject: String, title: String, edit: CageEdit) {
                 }
                 for (p in (draft.e3Providers - setOfNotNull(provider)).sorted()) SkinItem("已授予其他服务商：" + CageAccess.providerLabel(p), "", "移除") { draft = draft.copy(e3Providers = draft.e3Providers - p) }
             }
-            if (!CageAccess.notificationsSwitchedOn(c)) Text("「读取通知」总开关已关闭，请先在 AI 权限页开启。", style = small, color = Color(skin.blocked), modifier = Modifier.padding(top = 6.dp))
         }
 
         SkinSection("特别授予") {

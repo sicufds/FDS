@@ -36,8 +36,21 @@ internal data class CageRecord(
     /** 对这个智能体关掉的功能。空 = 都没关。 */
     val off: Set<Feature> = emptySet(),
     /** 只能用这些手机文件夹，以外一律禁止；null = 不限定，空 = 都不能用。按真实名字保存，首尾空格也算名字。 */
-    val inside: Set<String>? = null
+    val inside: Set<String>? = null,
+    /** 单独改过处理方式的能力，只有 [ABILITIES] 里的六类；没写的按级别。 */
+    val modes: Map<Cls, ToolEffects.Rule> = emptyMap()
 ) {
+    /**
+     * 有效级别为 level 时，这一类怎么处理。级别已经到期回落时，当初放宽的设置一起失效，收紧的照旧。
+     */
+    fun mode(level: Level, c: Cls): ToolEffects.Rule {
+        val base = ToolEffects.rule(level, c); val own = modes[c] ?: return base
+        return if (level == Level.CHAT || level != this.level && own < base) base else own
+    }
+
+    /** 换到 level 之后仍可保留的单独设置：只留比那个级别更严的。 */
+    fun modesAt(level: Level): Map<Cls, ToolEffects.Rule> = if (level == this.level) modes else modes.filter { (c, m) -> m > ToolEffects.rule(level, c) }
+
     /** 不合规的设置不能保存，也不能读出来使用。 */
     val valid: Boolean get() = when {
         level == Level.CHAT && deadline != null -> false
@@ -46,11 +59,15 @@ internal data class CageRecord(
         deadline != null && (boot < 0 || deadline <= 0 || level == null) -> false
         e3Providers.size > 20 || e3Providers.any { Cage.provider(it) != it } -> false
         inside != null && (inside.size > 200 || inside.any { !PhoneScope.valid(it) }) -> false
+        modes.any { (c, m) -> c !in ABILITIES || m != ToolEffects.Rule.DIRECT && m != ToolEffects.Rule.ASK && m != ToolEffects.Rule.DENY } -> false
         !lists.valid || bans.size > 2 * MAX_BANS || bans.any { !it.valid } -> false
         temp != null && (temp.boot < 0 || temp.deadline <= 0 || !temp.lists.valid) -> false
         else -> e4.size <= 50 && e4.all { Cage.name(it.first) == it.first && Cage.name(it.second) == it.second }
     }
 }
+
+/** 可以单独设置「直接、询问、禁止」的六项能力：操作应用、手机文件、发送与上传、个人信息、系统命令、代码仓库。 */
+internal val ABILITIES = listOf(Cls.B, Cls.D2, Cls.E2, Cls.P2, Cls.C2, Cls.F)
 
 /** 每个智能体自己的禁令、全局禁令，各自最多这么多条；执行时两份合在一起。 */
 internal const val MAX_BANS = 100
@@ -59,6 +76,8 @@ internal object Cage {
     private const val VERSION = 2
     /** 第 3 版多了关掉的功能和文件夹范围。只有用到时才写，没用到的记录和以前一样。 */
     private const val LIMITED = 3
+    /** 第 4 版多了单独设置的能力。旧版读不懂就停用，不会当成没有设置。 */
+    private const val MODES = 4
 
     /** 服务名、账号名：去空白，限长，不含控制字符；不合规返回 null。 */
     fun name(s: String): String? = s.trim().takeIf { it.length in 1..100 && it.none(Char::isISOControl) }
@@ -126,17 +145,18 @@ internal object Cage {
             ((new.deadline != null || new.level == Level.DPM) && new.fallback > old.fallback) || (new.network && !old.network) || (new.readNotifications && !old.readNotifications) ||
             (old.suspended && !new.suspended) || (old.bans - new.bans).isNotEmpty() || Kind.values().any { (new.lists.of(it) - old.lists.of(it)).isNotEmpty() } ||
             (new.e3 && !old.e3) || (new.e3Providers - old.e3Providers).isNotEmpty() || (new.e4 - old.e4).isNotEmpty() ||
-            (old.off - new.off).isNotEmpty() || PhoneScope.widens(old.inside, new.inside)
+            ABILITIES.any { new.mode(chosenB, it) < old.mode(chosenA, it) } || (old.off - new.off).isNotEmpty() || PhoneScope.widens(old.inside, new.inside)
     }
 
     /** 需要身份验证的放宽：T、DPM、E3、E4、解除禁令。 */
     fun needsIdentity(old: CageRecord, new: CageRecord): Boolean =
         ((new.level ?: Level.CHAT) >= Level.T && (new.level != old.level || new.deadline != old.deadline)) ||
+            new.modes.any { (c, m) -> m == ToolEffects.Rule.DIRECT && old.modes[c] != m && ToolEffects.rule(new.level ?: Level.CHAT, c) != m } ||
             new.fallback >= Level.T && new.fallback != old.fallback || (old.bans - new.bans).isNotEmpty() || (new.e3 && !old.e3) || (new.e3Providers - old.e3Providers).isNotEmpty() || (new.e4 - old.e4).isNotEmpty()
 
     fun encode(r: CageRecord): JsonObject = buildJsonObject {
         val limited = r.off.isNotEmpty() || r.inside != null
-        put("v", if (limited) LIMITED else VERSION)
+        put("v", if (r.modes.isNotEmpty()) MODES else if (limited) LIMITED else VERSION)
         r.level?.let { put("level", it.name) }
         put("boot", r.boot)
         r.deadline?.let { put("deadline", it) }
@@ -148,7 +168,8 @@ internal object Cage {
         put("bans", buildJsonArray { r.bans.sortedWith(compareBy({ it.scope }, { it.kind?.name.orEmpty() }, { it.value })).forEach { b ->
             add(buildJsonArray { add(b.scope); add(b.kind?.name.orEmpty()); add(b.value) }) } })
         r.temp?.let { t -> put("temp", buildJsonObject { put("boot", t.boot); put("deadline", t.deadline); put("lists", lists(t.lists)) }) }
-        if (limited) {
+        if (r.modes.isNotEmpty()) put("modes", buildJsonObject { for (c in ABILITIES) r.modes[c]?.let { put(c.name, it.name) } })
+        if (limited || r.modes.isNotEmpty()) {
             put("off", buildJsonArray { r.off.map { it.name }.sorted().forEach { add(it) } })
             r.inside?.let { l -> put("inside", buildJsonArray { l.sorted().forEach { add(it) } }) }
         }
@@ -163,7 +184,7 @@ internal object Cage {
         fun b(k: String) = p(k).also { require(!it.isString) }.boolean
         // 第 1 版没有名单、禁令和临时范围，其余字段相同
         val v = p("v").int
-        require(v == 1 || v == VERSION || v == LIMITED)
+        require(v == 1 || v == VERSION || v == LIMITED || v == MODES)
         CageRecord(
             o["level"]?.jsonPrimitive?.content?.let { Level.valueOf(it) },
             p("boot").int, o["deadline"]?.jsonPrimitive?.long, Level.valueOf(p("fallback").content),
@@ -175,7 +196,8 @@ internal object Cage {
                 Ban(a[0].jsonPrimitive.content, a[1].jsonPrimitive.content.ifEmpty { null }?.let { k -> Kind.valueOf(k) }, a[2].jsonPrimitive.content) } }.toSet(),
             o["temp"]?.jsonObject?.let { t -> Temp(t.getValue("boot").jsonPrimitive.int, t.getValue("deadline").jsonPrimitive.long, lists(t.getValue("lists").jsonObject)) },
             if (v < LIMITED) emptySet() else o.getValue("off").jsonArray.map { Feature.valueOf(it.jsonPrimitive.content) }.toSet(),
-            if (v < LIMITED) null else o["inside"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet()
+            if (v < LIMITED) null else o["inside"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet(),
+            if (v < MODES) emptyMap() else o.getValue("modes").jsonObject.entries.associate { Cls.valueOf(it.key) to ToolEffects.Rule.valueOf(it.value.jsonPrimitive.content) }
         ).takeIf { it.valid }
     } catch (_: Exception) { null }
 }

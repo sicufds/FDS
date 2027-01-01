@@ -48,9 +48,9 @@ fun PhoneEditPanel(initialPath: String = "") {
     fun io(work: () -> Unit) {
         if (busy) return
         busy = true
-        Thread { try { work() } catch (e: Throwable) { ui.post { msg = "操作失败：" + (e.message ?: e.javaClass.simpleName) } } finally { ui.post { busy = false } } }.start()
+        Thread { try { app.fds.tools.files.FsScope.asUser(work) } catch (e: Throwable) { ui.post { msg = "操作失败：" + (e.message ?: e.javaClass.simpleName) } } finally { ui.post { busy = false } } }.start()
     }
-    LaunchedEffect(tick) { Thread { val h = try { PhoneDirect.history(c) } catch (e: Throwable) { emptyList() }; ui.post { history = h } }.start() }
+    LaunchedEffect(tick) { Thread { val h = try { app.fds.tools.files.FsScope.asUser { PhoneDirect.history(c) } } catch (e: Throwable) { emptyList() }; ui.post { history = h } }.start() }
 
     PanelTitle("直接编辑手机文件")
     Text("无需复制到工作区。保存前显示改动内容，并验证指纹或锁屏密码；仅备份该文件，可随时撤回。支持 1 MB 以内的文本文件。",

@@ -34,9 +34,9 @@ class ModelDeviceTest {
 
     @Before fun setUp() {
         check(ctx.packageName == "app.fds.android.securitytest")
-        saved = listOf("cage_records_v1", "principal_policies", "files_mode").associateWith { prefs.getString(it, null) }
+        saved = listOf("cage_records_v1", "principal_policies").associateWith { prefs.getString(it, null) }
         Plugins.all(ctx).forEach { Plugins.remove(ctx, it.id) }
-        sh("appops set --uid " + ctx.packageName + " MANAGE_EXTERNAL_STORAGE allow"); prefs.edit().putString("files_mode", "all").commit()
+        sh("appops set --uid " + ctx.packageName + " MANAGE_EXTERNAL_STORAGE allow")
         val end = System.currentTimeMillis() + 10_000; while (!android.os.Environment.isExternalStorageManager() && System.currentTimeMillis() < end) Thread.sleep(100)
         dir.deleteRecursively(); assertTrue("folder", dir.mkdirs())
         File(dir, "mean.onnx").writeBytes(java.util.Base64.getDecoder().decode(MODEL)); File(dir, "find.onnx").writeBytes(java.util.Base64.getDecoder().decode(FIND)); File(dir, "bad.onnx").writeText("这不是模型")

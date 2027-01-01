@@ -38,6 +38,9 @@ interface ProgramHost {
  */
 class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.TaskHandle? = null) : ProgramHost {
     private val ctx = context.applicationContext
+    /** 替哪个智能体做：用它自己的文件范围。程序在别的线程里回来问，也不会变。 */
+    private val who = (task?.subject as? app.fds.core.kernel.grant.Subject.LocalAgent)?.runtimeId?.takeIf { it.startsWith("role:") }?.let { app.fds.Principals.localId(it.removePrefix("role:")) } ?: app.fds.tools.files.FsScope.now
+    private fun <T> mine(block: () -> T): T = app.fds.tools.files.FsScope.on(who, block)
 
     companion object {
         const val TIMEOUT_MS = 120_000L
@@ -57,10 +60,11 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
      * 用户授权的文件范围（A01）：「部分文件夹」模式下只能碰允许的顶层文件夹。
      * 预演读、验证、提交、撤回都用同一个检查。
      */
-    private fun scope(rel: String): String? {
+    private fun scope(rel: String): String? = mine { within(rel) }
+    private fun within(rel: String): String? {
         val r = FsTx.norm(rel)
         val mode = FsGuard.mode(ctx)
-        if (mode !in setOf("all", "folders")) return "用户未打开「文件管理」权限"
+        if (mode !in setOf("all", "folders")) return "用户未允许该智能体使用手机文件"
         if (r.isNotEmpty()) try {
             app.fds.tools.files.PhonePaths.resolve(root(), r, mode,
                 if (mode == "folders") FsGuard.folders(ctx) else emptySet())
@@ -73,7 +77,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
     /** 只读系统调用：路径必须在手机存储里、不碰禁区、在授权范围内。列根目录只给名字。 */
     private fun file(rel: String, preview: Boolean = false, allowRoot: Boolean = false): File {
         val r = FsTx.norm(rel)
-        FsGuard.requireOn(ctx)
+        mine { FsGuard.requireOn(ctx) }
         if (r.isEmpty()) {
             // 独立 worker 预演：根目录只能列出（子项再逐个过滤），不能 stat/读
             if (preview && !allowRoot) throw IllegalArgumentException("预演不能直接读取根目录")
@@ -239,7 +243,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
     }
 
     private fun applyAdmitted(m: FsTx.Manifest, permit: app.fds.core.kernel.grant.CommitPermit, isCancelled: () -> Boolean): FsTx.Result {
-        FsGuard.requireOn(ctx)
+        mine { FsGuard.requireOn(ctx) }
         // 有「结果不明」且涉及同一顶层文件夹的旧操作没核对，就不动手（普通聊天不受影响）
         val paths = m.ops.flatMap { listOf(it.path, it.to) }.filter { it.isNotEmpty() }
         val blocking = try { app.fds.update.JournalScan.unresolved(txDir(ctx)).filter { app.fds.update.JournalScan.conflicts(it, paths) } } catch (e: Exception) { null }
@@ -260,7 +264,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
 
     /** 撤回最近一次执行的清单。 */
     override fun undoLast(): Pair<Int, List<String>>? {
-        FsGuard.requireOn(ctx)
+        mine { FsGuard.requireOn(ctx) }
         if (!app.fds.update.UpgradeGate.tryEnter()) return 0 to listOf("当前不能撤回")
         try {
             synchronized(app.fds.update.JournalScan) {

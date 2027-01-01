@@ -9,7 +9,12 @@ import app.fds.core.cage.CageClock
 import app.fds.core.cage.CageNetworkPolicy
 import app.fds.core.cage.CageNetworkPolicy.Level
 import app.fds.core.cage.CageRecord
+import app.fds.core.cage.ABILITIES
 import app.fds.core.cage.Ban
+import app.fds.core.cage.Feature
+import app.fds.core.cage.OldSwitches
+import app.fds.core.cage.PhoneScope
+import app.fds.core.cage.ToolEffects
 import app.fds.core.cage.CageTarget
 import app.fds.core.cage.CageGate
 import app.fds.core.cage.Declined
@@ -59,9 +64,82 @@ internal object CageAccess {
     /** 没设置过返回默认记录；损坏返回 null。 */
     @Synchronized fun record(c: Context, subject: String): CageRecord? {
         val root = all(c) ?: return null
-        val v = root[subject] ?: return CageRecord()
-        return (v as? JsonObject)?.let { Cage.decode(it) }
+        val r = when (val v = root[subject]) { null -> start(c, subject); is JsonObject -> Cage.decode(v); else -> null } ?: return null
+        return if (switched(c)) r else OldSwitches.convert(r, oldSwitches(c), Principals.remote(subject))
     }
+
+    // ---- 旧的全局开关：换算成每个智能体自己的设置，只做一次。旧值留着不删，只供回退；换算后不再读取 ----
+
+    internal const val SWITCHED = "cage_switched_v1"
+    private const val START = "cage_start_v1"
+    private const val REPORT = "cage_switch_report_v1"
+    /** 旧黑名单太长、放不进全局禁令时仍按旧名单拦。 */
+    internal const val OLD_BLACK = "cage_old_black_v1"
+
+    /** 还没换算完时，每次读取都当场换算，结果相同，不会有一刻按更宽的算。 */
+    internal fun switched(c: Context) = prefs(c).getBoolean(SWITCHED, false)
+
+    private fun oldSwitches(c: Context): OldSwitches.Old { val p = prefs(c); val mode = p.getString("files_mode", "off") ?: "off"
+        return OldSwitches.Old(mode, if (mode != "folders") emptySet() else app.fds.tools.files.PhonePaths.allowed(p.getStringSet("files_dirs", setOf("Download")).orEmpty(),
+            app.fds.tools.files.PhonePaths.directories(app.fds.tools.files.FsGuard.root()), p.getBoolean("files_dirs_exact", false)),
+            p.getStringSet("app_black", emptySet()).orEmpty()) { k -> if (p.contains(k)) p.getBoolean(k, false) else null } }
+
+    private fun kind(subject: String) = if (Principals.remote(subject)) "remote" else "local"
+    /** 还没有记录的智能体从哪里开始：换算时定下。读不出来按损坏处理。 */
+    private fun start(c: Context, subject: String): CageRecord? {
+        val raw = prefs(c).getString(START, null) ?: return CageRecord()
+        return try { ((Json.parseToJsonElement(raw) as JsonObject)[kind(subject)] as? JsonObject)?.let { Cage.decode(it) } } catch (_: Exception) { null }
+    }
+
+    /** FDS 启动时调用，要在任何任务入口之前。全部内容一次提交：中途退出就等于没做，下次重来。 */
+    @Synchronized fun switchOver(c: Context) {
+        val p = prefs(c); if (switched(c)) return
+        val root = all(c); val old = oldSwitches(c)
+        // 新安装的手机从没有过旧开关，不把「没设置过」当成用户关掉的
+        val fresh = root?.isEmpty() == true && p.all.keys.none { it.startsWith("allow_") || it == "files_mode" } && try { c.packageManager.getPackageInfo(c.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime } } catch (_: Exception) { false }
+        fun conv(r: CageRecord, remote: Boolean) = if (fresh) r else OldSwitches.convert(r, old, remote)
+        val begin = JsonObject(mapOf("local" to conv(CageRecord(), false), "remote" to conv(CageRecord(), true)).mapValues { Cage.encode(it.value) })
+        val e = p.edit().putString(START, begin.toString()).putBoolean(SWITCHED, true)
+        // 整份损坏时不动：继续全部停用，由用户重置。单条损坏的同样原样留下
+        if (root != null) {
+            val now = HashMap<String, kotlinx.serialization.json.JsonElement>(root)
+            for ((s, v) in root) {
+                val r = (v as? JsonObject)?.let { Cage.decode(it) } ?: continue
+                now[s] = Cage.encode(conv(r, Principals.remote(s)))
+            }
+            e.putString(KEY, JsonObject(now).toString())
+        }
+        val black = OldSwitches.common(old); val have = commonBans(c)
+        if (black.isNotEmpty()) { if (have != null && (have + black).size <= MAX_BANS) e.putString(COMMON, Cage.encode(CageRecord(bans = have + black)).toString()) else e.putBoolean(OLD_BLACK, true) }
+        if (!fresh) e.putBoolean(REPORT, true)
+        e.commit()
+    }
+
+    /** 现有的全部智能体，给页面列出来用。 */
+    fun everyone(c: Context, p: android.content.SharedPreferences): List<Principals.Principal> =
+        (try { Characters.ids(p).map { Principals.Principal(Principals.localId(it), Characters.nameOf(c, it), false) } } catch (_: Exception) { emptyList() }) +
+        (try { app.fds.plugin.Plugins.all(c).map { Principals.Principal(it.subject, it.manifest.title, false) } } catch (_: Exception) { emptyList() }) +
+        (try { app.fds.relay.ExternalPairing.current.connections().map { Principals.Principal(Principals.externalId(it.id), it.name.ifBlank { "外部智能体" } + " #" + it.id.take(4), true) } } catch (_: Exception) { emptyList() }) +
+        (try { app.fds.relay.link.Devices.controllers(c).map { Principals.Principal(Principals.deviceId(it.id), it.name, true) } } catch (_: Exception) { emptyList() })
+
+    /** 换算结果页还没看过。 */
+    fun reportPending(c: Context) = prefs(c).getBoolean(REPORT, false)
+    fun reportSeen(c: Context) = prefs(c).edit().remove(REPORT).apply()
+
+    /** 这个智能体能不能用某项功能。不知道是谁在用时按不能。 */
+    fun has(c: Context, subject: String?, f: Feature): Boolean = subject != null && try { enforcementRecord(c, subject)?.let { f !in it.off } == true } catch (_: Exception) { false }
+
+    /** 手机文件的范围：null = 不限定，空 = 都不能用。插件不超出启动它的智能体，外部 AI 不超出它可能在代办的智能体。 */
+    fun inside(c: Context, subject: String): Set<String>? = try {
+        val others = listOfNotNull(app.fds.plugin.PluginLanes.starter(subject)) + if (subject.startsWith("ext:")) OnBehalf.askers(c, subject) else emptySet()
+        (others + subject).map { s -> val r = enforcementRecord(c, s); if (r == null) emptySet() else r.inside }.reduce { a, b -> PhoneScope.both(a, b) }
+    } catch (_: Exception) { emptySet() }
+
+    /** 委托给手机里当前的角色去做时，那个角色有没有 asker 没有的能力。 */
+    fun lends(c: Context, asker: String): Boolean = try {
+        val a = enforcementRecord(c, asker)!!; val b = enforcementRecord(c, Principals.localId(Characters.activeId(prefs(c))))!!
+        (a.off - b.off).isNotEmpty() || PhoneScope.widens(a.inside, b.inside) || ABILITIES.any { a.modes[it] == ToolEffects.Rule.DENY && b.modes[it] != ToolEffects.Rule.DENY }
+    } catch (_: Exception) { true }
 
     /**
      * 执行时用的记录。还没在新权限页保存过级别的，按旧权限换算出的级别、名单和禁令执行，和页面显示的完全一致；
@@ -141,15 +219,10 @@ internal object CageAccess {
         if (!known(c, subject)) Level.CHAT
         else record(c, subject)?.let { Cage.effective(it, legacy(c, subject), clock(c), deviceOwner(c)) } ?: Level.CHAT
 
-    /** 旧开关里明确保存过「关闭」才算拒绝；从没设置过按新默认（开启）。 */
-    private fun notDenied(c: Context, key: String) = prefs(c).let { !it.contains(key) || it.getBoolean(key, false) }
-
-    fun notificationsSwitchedOn(c: Context) = notDenied(c, "allow_notif")
-
     fun snapshot(c: Context, subject: String, targetDenied: Boolean = false, uploadApproved: Boolean = false,
                  provider: String? = null): CageNetworkPolicy.Snapshot = try {
         Cage.snapshot(subject, known(c, subject), record(c, subject), legacy(c, subject), clock(c), deviceOwner(c),
-            notDenied(c, "allow_web"), notDenied(c, "allow_notif"), targetDenied, uploadApproved, provider)
+            true, true, targetDenied, uploadApproved, provider)
     } catch (_: Exception) { Cage.closed(subject) }
 
     /** 用户每保存一次就加一。外部连接执行期间对不上，说明权限已被改动，结果不再交付。 */
@@ -342,13 +415,18 @@ internal object CageAccess {
             Cage.expired(r, now) -> " · 已到期"
             r.deadline != null -> " · 剩余 " + left(r.deadline - now.elapsed)
             else -> ""
-        }
+        } + if (effective(c, subject) != Level.CHAT && Ability.changes(r).isNotEmpty()) " · 已调整" else ""
     }
     fun left(ms: Long): String = (ms / 60000).coerceAtLeast(0).let { if (it >= 60) "${it / 60} 小时 ${it % 60} 分" else "$it 分钟" }
 
     fun label(l: Level) = when (l) {
-        Level.CHAT -> "C · 仅对话"; Level.Z -> "Z · 零信任"; Level.G -> "G · 一般信任"; Level.T -> "T · 绝对信任"; Level.DPM -> "DPM · 专用设备"
+        Level.CHAT -> "C · 仅对话"; Level.Z -> "Z · 谨慎"; Level.G -> "G · 日常"; Level.T -> "T · 信任"; Level.DPM -> "DPM · 专用设备"
     }
+
+    fun abilityLabel(c: app.fds.core.cage.Cls) = when (c) {
+        app.fds.core.cage.Cls.B -> "操作应用"; app.fds.core.cage.Cls.D2 -> "手机文件"; app.fds.core.cage.Cls.E2 -> "发送与上传"; app.fds.core.cage.Cls.P2 -> "个人信息"
+        app.fds.core.cage.Cls.C2 -> "系统命令"; app.fds.core.cage.Cls.F -> "代码仓库"; else -> CageGate.label(c) }
+    fun modeLabel(m: ToolEffects.Rule) = when (m) { ToolEffects.Rule.DIRECT -> "直接执行"; ToolEffects.Rule.LISTED -> "名单内直接执行"; ToolEffects.Rule.DENY -> "禁止"; else -> "每次询问" }
 
     /** 级别代号：Chat、Zero、General、Trust、Device Policy Manager 的首字母。 */
     fun code(l: Level) = if (l == Level.CHAT) "C" else l.name
@@ -364,6 +442,10 @@ internal object CageAccess {
         else if (a.fallback != b.fallback) add("到期降为：" + label(b.fallback))
         for (k in Kind.values()) (b.lists.of(k) - a.lists.of(k)).takeIf { it.isNotEmpty() }?.let { add("${k.label}名单增加：" + it.joinToString("、")) }
         (a.bans - b.bans).forEach { add("解除禁令：" + banLabel(it)) }
+        for (c in ABILITIES) { val m = b.modes[c] ?: continue; if (a.modes[c] != m && m != ToolEffects.Rule.DENY) add("「${abilityLabel(c)}」改为" + modeLabel(m)) }
+        (a.modes.keys - b.modes.keys).forEach { add("「${abilityLabel(it)}」恢复为级别默认") }
+        if ((a.off - b.off).isNotEmpty()) add("重新开启：" + (a.off - b.off).joinToString("、") { it.label })
+        if (PhoneScope.widens(a.inside, b.inside)) add("手机文件范围：" + (b.inside?.sorted()?.joinToString("、") ?: "所有文件夹"))
         if (b.network && !a.network) add("允许联网")
         if (b.readNotifications && !a.readNotifications) add("允许读取通知")
         if (a.suspended && !b.suspended) add("恢复使用")

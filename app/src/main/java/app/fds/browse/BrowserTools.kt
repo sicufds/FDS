@@ -26,7 +26,6 @@ class BrowserTool private constructor(private val context: Context, private val 
     override fun execute(arguments: JsonObject): JsonObject {
         val who = CageRuntime.caller()?.subject ?: throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "不知道是谁在用，不能打开")
         if (act == "close") { val had = Browser.of(who) != null; Browser.close(who); return buildJsonObject { put("closed", had); put("note", "登录还在，下次打开不用重新登录") } }
-        if (!context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getBoolean("allow_web", true)) no("用户未打开「联网查资料」开关")
         val bans = CageRuntime.sitesNow(); val rule: (String) -> String? = { h -> if (bans.any { app.fds.core.cage.CageTarget.within(app.fds.core.cage.Kind.SITE, h, it) }) "用户禁止你访问这个网站，不要换其他方式" else null }
 
         if (act == "open") {

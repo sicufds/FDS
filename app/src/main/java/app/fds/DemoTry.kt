@@ -113,7 +113,7 @@ fun DemoPanel(onRunAi: () -> Unit) {
                 Text(result, style = MaterialTheme.typography.bodySmall)
                 Text("整理前 FDS 已自动备份，点击下方可恢复原状：", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = {
-                    result = try { UndoLog.undoTask(c) } catch (e: Throwable) { "撤回失败：" + (e.message ?: "") }
+                    result = try { app.fds.tools.files.FsScope.asUser { UndoLog.undoTask(c) } } catch (e: Throwable) { "撤回失败：" + (e.message ?: "") }
                     // 整理时建的空文件夹也收掉，恢复成一模一样
                     try { app.fds.tools.device.CodeWorkspace.resolve(c, DemoTry.DIR).listFiles().orEmpty().filter { it.isDirectory && it.listFiles().isNullOrEmpty() }.forEach { it.delete() } } catch (e: Throwable) { }
                     stage = 2

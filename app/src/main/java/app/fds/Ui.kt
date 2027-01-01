@@ -388,7 +388,7 @@ object TaskOutputs {
             val f = try {
                 when (t.kind) {
                     "my" -> File(File(ctx.applicationContext.filesDir, "userfiles"), t.path)
-                    else -> app.fds.tools.files.FsGuard.resolve(ctx, t.path)
+                    else -> app.fds.tools.files.FsScope.asUser { app.fds.tools.files.FsGuard.resolve(ctx, t.path) }   // 已经做成的，只是显示给用户看
                 }
             } catch (e: Exception) { null } ?: continue
             if (!f.isFile) continue

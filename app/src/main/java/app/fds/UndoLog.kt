@@ -635,7 +635,7 @@ fun UndoPanel() {
                 else TextButton(onClick = {
                     val count = list.count { it.group == e.group && !it.undone }
                     confirm.ask("撤回这组改动？", "共 $count 处，将恢复旧内容或删除新建文件。\n" + UndoLog.describe(e)) {
-                        msg = try { UndoLog.undo(context, e.id) } catch (x: Exception) { "撤回失败：" + (x.message ?: "") }
+                        msg = try { app.fds.tools.files.FsScope.asUser { UndoLog.undo(context, e.id) } } catch (x: Exception) { "撤回失败：" + (x.message ?: "") }
                         tick++
                     }
                 }) { Text("撤回") }

@@ -57,7 +57,7 @@ class StorageDeviceTest {
     @Test fun phoneMovesAndEditsAreUndoneFromOneList() = isolated { c, _ ->
         android.os.ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation
             .executeShellCommand("appops set --uid " + c.packageName + " MANAGE_EXTERNAL_STORAGE allow")).use { it.readBytes() }
-        c.getSharedPreferences("fds_prefs", 0).edit().putString("files_mode", "all").commit()
+        app.fds.tools.files.FsScope.asUser {
         val top = File(FsGuard.root().canonicalFile, "Download/fds-" + UUID.randomUUID())
         try {
             check(File(top, "a").mkdirs()); val f = File(top, "a/x.txt").apply { writeText("old") }
@@ -79,7 +79,7 @@ class StorageDeviceTest {
             // 原处又有了同名文件，不覆盖
             val y = File(top, "y.txt").apply { writeText("y") }; move(y, File(top, "z.txt")); y.writeText("other")
             assertTrue(UndoLog.undo(c, UndoLog.load(c).last().id).startsWith("未撤回")); assertEquals("other", y.readText())
-        } finally { top.deleteRecursively() }
+        } finally { top.deleteRecursively() } }
     }
 
     @Test fun exportUndoesNewAndExistingTogether() = isolated { c, root ->

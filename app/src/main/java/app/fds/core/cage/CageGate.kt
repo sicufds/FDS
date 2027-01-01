@@ -220,7 +220,9 @@ internal object CageGate {
         /** 这台手机有没有 JavaScript 隔离环境。没有时 code.js 跑在网页内核里，不算隔离。 */
         val jsIsolated: Boolean = false,
         /** 这个工具要用到哪些功能，由工具的登记换算，见 [Feature.of]。 */
-        val needs: Set<Feature> = emptySet()
+        val needs: Set<Feature> = emptySet(),
+        /** 接手委托的那个角色，有本主体没有的能力：委托会绕过本主体的限制。 */
+        val lends: Boolean = false
     )
 
     /** 任何级别都逐次确认：删除、系统级改动、联系他人。 */
@@ -236,6 +238,9 @@ internal object CageGate {
 
     fun acceptsTemp(record: CageRecord, add: Lists): Boolean {
         if (record.suspended || !record.valid || !add.valid || add.empty) return false
+        fun shut(c: Cls) = record.modes[c] == Rule.DENY
+        if (add.apps.isNotEmpty() && shut(Cls.B) || add.folders.isNotEmpty() && shut(Cls.D2) || add.repos.isNotEmpty() && shut(Cls.F) || add.sites.isNotEmpty() && shut(Cls.E2)) return false
+        record.inside?.mapNotNull { CageTarget.folder(it) }?.let { rules -> if (add.folders.any { f -> rules.none { CageTarget.within(Kind.FOLDER, f, it) } }) return false }
         return record.bans.none { ban ->
             val kind = ban.kind
             if (kind == null) when {
@@ -272,6 +277,7 @@ internal object CageGate {
 
         banned(q.id, e, q.targets, r.bans)?.let { return deny(it) }
         q.needs.firstOrNull { it in r.off }?.let { return deny("用户已对该智能体关闭「${it.label}」。不要换其他方式，也不要申请重新开启。") }
+        e.classes.firstOrNull { r.modes[it] == Rule.DENY }?.let { return deny("用户已禁止该智能体进行「${label(it)}」操作。不要换其他方式，也不要申请重新开启。") }
         r.inside?.let { PhoneScope.refuse(q.id, e, q.targets, it) }?.let { return deny(it) }
         if (Cls.B in e.classes) q.targets.known[Kind.APP].orEmpty().firstOrNull { it in q.declined }?.let { return deny(Declined.why(it, q.id)) }
 
@@ -292,7 +298,7 @@ internal object CageGate {
 
         // Delegates run under another local principal. No remembered or temporary grant
         // can authorize borrowing that principal across a restriction.
-        if (!q.local && e.delegates && ((r.bans - q.shared).isNotEmpty() || !s.network || !s.readNotifications))
+        if (!q.local && e.delegates && ((r.bans - q.shared).isNotEmpty() || !s.network || !s.readNotifications || q.lends))
             return deny("当前限制不能传递给受托角色，已拒绝委托。")
         if (!q.local && e.delegates && level < Level.T)
             return Decision(Verdict.ASK, asks = setOf(e.main))
@@ -303,11 +309,12 @@ internal object CageGate {
             return deny("旧脚本环境不能落实当前限制，请使用逐步检查的计划。")
         // 专用设备上的系统命令不逐次问（创始人 2026-12-24）；删文件、发短信、打电话照旧
         val once = alwaysAsk(q.id, q.targets) && !(level == Level.DPM && e.main == Cls.C2)
-        val rules = ToolEffects.rules(level, e) ?: return deny("当前级别（${level.name}）不提供系统命令。")
+        val rules = e.classes.associateWith { r.mode(level, it) }
+        if (Rule.DENY in rules.values) return deny("当前级别（${level.name}）不提供系统命令。")
         val asks = HashSet<Cls>()
         for ((c, rule) in rules) {
             val ok = when (rule) {
-                Rule.DIRECT -> c != e.main || quiet(q, e, level)
+                Rule.DIRECT -> c != e.main || quiet(q, e, if (r.modes[c] == Rule.DIRECT && r.level == level) Level.T else level)
                 Rule.LISTED -> listed(q, c, r.lists) || tempCovers(q, c)
                 // 用户已同意操控某个应用时，离开它不再问
                 Rule.ASK -> tempCovers(q, c) || (c == Cls.B && q.id in FREE && q.granted.any { it.cls == Cls.B })
@@ -317,7 +324,7 @@ internal object CageGate {
             if (!ok) asks.add(c)
         }
         if (once) return Decision(Verdict.ASK, asks = asks + e.main)
-        if (asks.isEmpty() || (q.remembered && rememberable)) return Decision(Verdict.DIRECT)
+        if (asks.isEmpty() || (q.remembered && rememberable && asks.none { r.modes[it] == Rule.ASK })) return Decision(Verdict.DIRECT)
         val grants = asks.map { grantsFor(q, it) }
         if (grants.all { g -> g != null && g.all { x -> has(x, q.granted) } }) return Decision(Verdict.DIRECT)
         return Decision(Verdict.ASK, asks = asks, grants = if (grants.any { it == null }) emptySet() else grants.flatMap { it!! }.toSet(), rememberable = rememberable)

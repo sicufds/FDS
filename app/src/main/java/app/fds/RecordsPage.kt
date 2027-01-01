@@ -128,7 +128,7 @@ fun RecordsPage(activityLog: ActivityLog, running: Boolean, onOpenLog: () -> Uni
         Text(name, style = Type.bodyStrong)
         SkinCard { Column(Modifier.padding(vertical = 6.dp)) { items.forEachIndexed { i, x -> FeedRow(x, i == 0, i == items.lastIndex, { onOpenTask(x.start, x.title) }) {
             confirm.ask("撤回这组改动？", "将恢复旧内容或删除新建的文件。\n" + x.note) {
-                msg = try { UndoLog.undo(c, x.entry) } catch (e: Exception) { "撤回失败：" + (e.message ?: "") }
+                msg = try { app.fds.tools.files.FsScope.asUser { UndoLog.undo(c, x.entry) } } catch (e: Exception) { "撤回失败：" + (e.message ?: "") }
                 tick++
             }
         } } } }

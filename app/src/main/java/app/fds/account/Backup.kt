@@ -74,6 +74,8 @@ object Backup {
 
     private fun applyPrefs(context: Context, name: String, obj: JsonObject) {
         val ed = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
+        // 旧版备份里的权限记录没有各自的限制：恢复后按本机的旧开关重新换算，只会更严
+        if (name == "fds_prefs" && "cage_records_v1" in obj && app.fds.CageAccess.SWITCHED !in obj) ed.remove(app.fds.CageAccess.SWITCHED)
         for ((k, e) in obj) {
             if (name == "fds_prefs" && SKIP_PREFIX.any { k.startsWith(it) }) continue
             val o = e as? JsonObject ?: continue

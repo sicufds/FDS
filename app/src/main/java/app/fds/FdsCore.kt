@@ -41,16 +41,10 @@ import app.fds.tools.screen.TapPointTool
 import app.fds.tools.screen.TapTool
 import app.fds.tools.screen.TypeTextTool
 
-/** 一个开关对谁算开着。纯逻辑，有测试。 */
+/** 手机里的智能体做后台任务时不操作手机。能不能用由各自的权限决定，这里只管这一条。纯逻辑，有测试。 */
 internal object Switches {
-    /** 外部 AI 的读屏、点击、打字不看这几个开关：它的每一步由信任级别和弹窗管。 */
-    private val REMOTE = setOf("allow_read", "allow_touch", "allow_type")
-    fun on(key: String, remote: Boolean, plugin: Boolean, background: Boolean, saved: (String) -> Boolean): Boolean = when {
-        remote -> key in REMOTE || saved(key)
-        plugin -> saved(key)
-        background -> false
-        else -> saved(key)
-    }
+    /** 同时在跑的插件和外部 AI 不受影响。 */
+    fun on(remote: Boolean, plugin: Boolean, background: Boolean): Boolean = remote || plugin || !background
 }
 
 /** Wires the core pieces together. Later steps will add more tools and connectors here. */
@@ -79,11 +73,9 @@ class FdsCore(context: Context) {
     var background = false
 
     /**
-     * 用户的开关，每次用的时候按「谁在用」现读。以前几方共用一份：定时任务一开始，正在跑的插件就跟着没了权限；
-     * 外部 AI 一连上，手机里智能体关着的读屏和点击又被打开。
+     * 每次用的时候按「谁在用」现算：定时任务一开始，正在跑的插件不能跟着没了权限。
      */
-    private fun switch(key: String): Boolean = Switches.on(key, RemoteCaller.active, app.fds.plugin.Plugins.caller != null, background) {
-        appContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE).getBoolean(it, false) }
+    private fun usable(): Boolean = Switches.on(RemoteCaller.active, app.fds.plugin.Plugins.caller != null, background)
 
     val audit = InMemoryAuditSink()
     val spawn = app.fds.tools.device.SpawnTool()
@@ -283,19 +275,7 @@ class FdsCore(context: Context) {
     // Launching apps needs no special permission. Screen reading needs the accessibility service
     // AND the user's switch ([switch]).
     val policy = PolicyEngine(DeviceCapabilityChecker(
-            { switch("allow_read") },
-            { switch("allow_type") },
-            { switch("allow_touch") },
-            { cap ->
-                when (cap) {
-                    app.fds.core.tool.Capability.SYSTEM_SETTINGS -> switch("allow_settings")
-                    app.fds.core.tool.Capability.CLIPBOARD -> switch("allow_clipboard")
-                    app.fds.core.tool.Capability.NOTIFICATIONS -> switch("allow_notif")
-                    app.fds.core.tool.Capability.SCREEN_IMAGE -> switch("allow_ocr")
-                    app.fds.core.tool.Capability.SHIZUKU -> switch("allow_shizuku")
-                    else -> false
-                }
-            },
+            { usable() },
             { app.fds.tools.screen.A11yHealth.state(appContext) == app.fds.tools.screen.A11yHealth.BROKEN }
         ))
     /** 1.9.125：操作记录落盘（不记参数和内容）。 */

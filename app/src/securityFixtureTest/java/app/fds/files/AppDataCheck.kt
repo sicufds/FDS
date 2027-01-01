@@ -17,8 +17,8 @@ import java.io.File
 /** 高级权限开着时，真的在系统里读写另一个应用的文件夹。由 LauncherDeviceTest 在服务启动后调用。 */
 internal object AppDataCheck {
     private const val PKG = "com.example.fakegame"
-    fun run(c: Context, sh: (String) -> String, note: (String) -> Unit) {
-        val prefs = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE); val old = prefs.getString("files_mode", null); prefs.edit().putString("files_mode", "all").commit()
+    fun run(c: Context, sh: (String) -> String, note: (String) -> Unit) = app.fds.tools.files.FsScope.asUser { check(c, sh, note) }
+    private fun check(c: Context, sh: (String) -> String, note: (String) -> Unit) {
         sh("appops set --uid ${c.packageName} MANAGE_EXTERNAL_STORAGE allow"); val home = "${FsGuard.root().path}/Android/data/$PKG"; sh("mkdir -p $home/files/sub"); val made = listOf("files/appdata", "files/appdata_backup").map { CodeWorkspace.resolve(c, it) }
         val read = AppDataReadTool(c); val write = AppDataWriteTool(c); val delete = AppDataDeleteTool(c)
         fun a(vararg p: Pair<String, String>) = JsonObject((p.toList() + ("package" to PKG)).associate { it.first to JsonPrimitive(it.second) })
@@ -37,6 +37,6 @@ internal object AppDataCheck {
             delete.execute(a("path" to "files/sub")).let { assertEquals("换了", CodeWorkspace.resolve(c, (it["backup"] as JsonPrimitive).content + "/moved.bin").readText()) }; assertEquals("", sh("ls $home/files/sub"))
             assertTrue("整个" in why { delete.execute(a("path" to "")) }); assertTrue(why { read.execute(JsonObject(mapOf("action" to JsonPrimitive("list"), "package" to JsonPrimitive(c.packageName)))) }.contains("FDS 自身")); assertTrue("银行" in why { read.execute(JsonObject(mapOf("action" to JsonPrimitive("list"), "package" to JsonPrimitive("com.eg.android.AlipayGphone")))) })
             assertTrue("交接用的文件夹都删了", File(FsGuard.root(), "Download").list().orEmpty().none { it.startsWith(".fds-swap") }); note("appdata: ok")
-        } finally { sh("rm -r $home"); made.forEach { it.deleteRecursively() }; prefs.edit().apply { if (old == null) remove("files_mode") else putString("files_mode", old) }.commit() }
+        } finally { sh("rm -r $home"); made.forEach { it.deleteRecursively() } }
     }
 }

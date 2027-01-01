@@ -261,7 +261,7 @@ T 级智能体会读取网页、通知和文件，其中的文字可能诱导它
 - 主体：`local:<角色 ID>`、`ext:<完整配对编号>`。角色已删除、配对已撤销、记录损坏或版本不明，返回全部拒绝的快照（blocked = true，CHAT）。
 - 不缓存。执行前与结果离机前各取一次；两次不相等即策略已变，按变更处理（data class，直接比较）。
 - `targetDenied` 由 Core 填入：本次对象命中用户禁令。`uploadApproved` 由 Core 填入：E2 已判定通过。两者默认 false。
-- 旧全局开关 allow_web、allow_notif **明确保存为关闭**时对所有主体保留；从未设置按新默认开启。只作否决，不作授权。
+- 旧全局开关已换算为各智能体自己的「联网」和「读取通知」（1.9.358）。
 
 ### 12.2 有效级别
 `CageAccess.effective(context, subject)`，纯逻辑在 `Cage.effective`。
@@ -277,7 +277,10 @@ T 级智能体会读取网页、通知和文件，其中的文字可能诱导它
 ### 12.4 工具多效果分类
 `ToolEffects.of(toolId, arg): ToolEffect?`，null = 未知，必须拒绝。
 - 1.9.354 起，每个工具只在 `core/tool/ToolBook.kt` 登记一次：效果、能否记住、所属工具包、插件需申请的能力、谁能用、操作对象。ToolEffects、CageTarget、Remember、ToolConsent、ToolGroups、PluginManifest、RelayLogic 都从那里读；没登记的工具不能注册。ToolBookTest 与 1.9.353 的旧表逐条对照。
-- 记录新增 `off`（对这个智能体关掉的功能）和 `inside`（只能用的手机文件夹，null 为不限定）。旧开关由 `OldSwitches.convert` 换算，**尚未启用**：启用前还要让文件工具按智能体读取范围。LimitsTest 穷举开关、级别和来源，换算后没有一项变宽；变严的只有两类：从没设置过「读取通知」时不能再打开通知栏，关闭「读取屏幕」后插件也不能连续看屏幕。
+- 记录新增 `off`（对这个智能体关掉的功能）、`inside`（只能用的手机文件夹，null 为不限定）和 `modes`（六项能力单独设的直接、询问、禁止；级别到期回落时只有更严的继续有效）。
+- **旧开关 1.9.358 起已换算，不再读取**：`CageAccess.switchOver` 在启动时一次提交，没完成前每次读取当场换算，结果相同。没有记录的智能体从 `cage_start_v1` 开始。旧值留着只供回退，第三步再删。判断对照见 `LimitsTest`，真机流程见 `SwitchOverDeviceTest`。
+- 手机文件范围看「正在使用的智能体」：Core 用 `FsScope` 挂在线程上，没有设置过的一律不给用；用户在页面上操作用 `FsScope.asUser`，只能由界面调用。换线程要自己带上。
+- 外部 AI 委托给手机里的角色时，那个角色不能有外部 AI 没有的能力（`CageAccess.lends`）；插件的文件范围不超出启动它的智能体。
 - 给出主类、全部类别、网络效果、结果可能包含的数据、是否委托、是否使用用户本人账号、所需 AI 账号服务、是否可能触及 FDS 自身。web.call、device.open_link、图片工具、screen.nav 按参数推导。
 - `ToolEffects.rules(level, effect)`：第 3 节级别表的合并结果，null = 整步拒绝。
 - `ToolEffects.delivery(...)`：结果交付前要追加检查的网络效果，见 12.5。`Recipient` 由 Core 按可信上下文判断。

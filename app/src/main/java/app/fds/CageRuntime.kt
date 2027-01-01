@@ -42,7 +42,7 @@ internal object CageRuntime {
     fun <T> calledBy(subject: String, holder: Any?, block: () -> T): T {
         val old = calling.get()
         if (holder == null) calling.remove() else calling.set(Caller(subject, holder))
-        return try { block() } finally { if (old == null) calling.remove() else calling.set(old) }
+        return try { app.fds.tools.files.FsScope.on(subject, block) } finally { if (old == null) calling.remove() else calling.set(old) }
     }
 
     private fun granted(subject: String, holder: Any?, level: Level): Set<Grant> = if (holder == null) emptySet() else
@@ -148,9 +148,10 @@ internal object CageRuntime {
             sharedWorkspace = !local && Workspaces.assigned(c, Workspaces.REMOTE) == null,
             jsIsolated = d.id == "code.js" && app.fds.core.isolation.JsBox.supported,
             infrastructure = infra, granted = granted(subject, holder, snap.effectiveLevel),
-            remembered = remembered(c, subject, d.id, a), account = account(c, subject, e, a, snap.e4), shared = CageAccess.commonBans(c).orEmpty(), declined = CageAccess.declined(c), needs = Feature.of(d)
+            remembered = remembered(c, subject, d.id, a), account = account(c, subject, e, a, snap.e4), shared = CageAccess.commonBans(c).orEmpty(), declined = CageAccess.declined(c), needs = Feature.of(d),
+            lends = !local && e?.delegates == true && CageAccess.lends(c, subject)
         )).copy(apps = targets.known[Kind.APP].orEmpty(), level = snap.effectiveLevel, generation = generation)
-            .let { RemotePictures.careful(c, e, raw, it) }
+            .let { app.fds.tools.files.FsScope.on(subject) { RemotePictures.careful(c, e, raw, it) } }
             .takeIf { generation == CageAccess.generation(subject) } ?: CageGate.Decision(CageGate.Verdict.DENY, "权限已变化")
     } catch (_: Exception) { CageGate.Decision(CageGate.Verdict.DENY, "权限判断出错，为了安全先不执行。") }
 

@@ -261,13 +261,7 @@ fun HomeScreen(
             onOpenTools = { tab = 3; FdsNav.sub.value = "wf"; app.fds.WorkflowRuns.pendingOpen.value = false }
         )
     }
-    var tierTick by remember { mutableStateOf(0) }
-    val tierNow = if (tierTick >= 0) Tiers.current(prefs) else ""
     var chatRoute by remember { mutableStateOf(prefs.getString("chat_route", "cloud") ?: "cloud") }
-    val allFilesOk = remember(refreshTick) { app.fds.tools.files.FsGuard.hasAllFilesPermission() }
-    var filesMode by remember { mutableStateOf(prefs.getString("files_mode", "off") ?: "off") }
-    var filesDirs by remember { mutableStateOf(prefs.getStringSet("files_dirs", setOf("Download")) ?: setOf("Download")) }
-    var allowWeb by remember { mutableStateOf(prefs.getBoolean("allow_web", true)) }
     var aiSource by remember { mutableStateOf(prefs.getString("ai_source", "cloud") ?: "cloud") }
     var modelName by remember {
         val p = Providers.byId(providerId)
@@ -278,9 +272,14 @@ fun HomeScreen(
         "web" -> (prefs.getString("web_site", "") ?: "").isNotBlank()
         else -> hasKey && modelName.isNotBlank()
     }
-    var allowRead by remember { mutableStateOf(prefs.getBoolean("allow_read", false)) }
-    var allowType by remember { mutableStateOf(prefs.getBoolean("allow_type", false)) }
-    var allowTouch by remember { mutableStateOf(prefs.getBoolean("allow_touch", false)) }
+    // 当前智能体能不能用这些功能：在它的权限页改，这里只读
+    var permTick by remember { mutableStateOf(0) }
+    val mine = Principals.localId(Characters.activeId(prefs))
+    val off = remember(refreshTick, permTick, tab, mine) { CageAccess.draft(context, mine)?.off ?: app.fds.core.cage.Feature.values().toSet() }
+    val allowRead = app.fds.core.cage.Feature.READ !in off; val allowTouch = app.fds.core.cage.Feature.TOUCH !in off
+    val screenAll = listOf(app.fds.core.cage.Feature.READ, app.fds.core.cage.Feature.TOUCH, app.fds.core.cage.Feature.TYPE, app.fds.core.cage.Feature.IMAGE).none { it in off }
+    val allowSettings = app.fds.core.cage.Feature.SETTINGS !in off
+    var report by remember { mutableStateOf(CageAccess.reportPending(context)) }
     var ballOn by remember { mutableStateOf(prefs.getBoolean("ball", false)) }
     var voiceOn by remember {
         mutableStateOf(
@@ -288,38 +287,10 @@ fun HomeScreen(
                 context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         )
     }
-    var allowOcr by remember { mutableStateOf(prefs.getBoolean("allow_ocr", false)) }
     var showAdvanced by remember { mutableStateOf(false) }
-    var showCustom by remember { mutableStateOf(false) }
-    var confirmAll by remember { mutableStateOf(false) }
     var humanTouch by remember { mutableStateOf(prefs.getBoolean("human_touch", true)) }
     var workGlow by remember { mutableStateOf(prefs.getBoolean(WorkingGlow.KEY, true)) }
     var showPerms by remember { mutableStateOf(false) }
-    var allowSettings by remember { mutableStateOf(prefs.getBoolean("allow_settings", false)) }
-    var allowClipboard by remember { mutableStateOf(prefs.getBoolean("allow_clipboard", false)) }
-    var allowNotif by remember { mutableStateOf(prefs.getBoolean("allow_notif", false)) }
-    fun applyTier(id: String) {
-        if (id.isNotEmpty()) Tiers.apply(prefs, id)
-        tierTick++
-        allowRead = prefs.getBoolean("allow_read", false)
-        allowType = prefs.getBoolean("allow_type", false)
-        allowTouch = prefs.getBoolean("allow_touch", false)
-        allowOcr = prefs.getBoolean("allow_ocr", false)
-        allowSettings = prefs.getBoolean("allow_settings", false)
-        allowClipboard = prefs.getBoolean("allow_clipboard", false)
-        allowNotif = prefs.getBoolean("allow_notif", false)
-        allowWeb = prefs.getBoolean("allow_web", true)
-        filesMode = prefs.getString("files_mode", "off") ?: "off"
-        if (id.isNotEmpty() && (id == Tiers.FULL || id == Tiers.ALL) && !app.fds.tools.files.FsGuard.hasAllFilesPermission()) {
-            try {
-                context.startActivity(
-                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
-                )
-            } catch (e: Exception) {
-                context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-            }
-        }
-    }
     val writeSettingsOk = remember(refreshTick) { Settings.System.canWrite(context) }
     val dndOk = remember(refreshTick) {
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
@@ -621,19 +592,10 @@ fun HomeScreen(
             modelReady = modelReady,
             a11yOn = a11yOn,
             overlayGranted = overlayGranted,
-            screenOn = allowRead && allowType && allowTouch && allowOcr,
-            onScreenSwitch = { on ->
-                allowRead = on
-                allowType = on
-                allowTouch = on
-                allowOcr = on
-                prefs.edit()
-                    .putBoolean("allow_read", on)
-                    .putBoolean("allow_type", on)
-                    .putBoolean("allow_touch", on)
-                    .putBoolean("allow_ocr", on)
-                    .apply()
-            },
+            screenOn = screenAll,
+            onScreenSwitch = { on -> CageAccess.draft(context, mine)?.let { r ->
+                val all = setOf(app.fds.core.cage.Feature.READ, app.fds.core.cage.Feature.TOUCH, app.fds.core.cage.Feature.TYPE, app.fds.core.cage.Feature.IMAGE)
+                CageAccess.saveFromUser(context, mine, Characters.nameOf(context, mine.removePrefix("local:")), r.copy(off = if (on) r.off - all else r.off + all), null, true) { permTick++ } } },
             canAiHelp = modelReady && a11yOn && overlayGranted && allowRead && allowTouch,
             aiRunning = aiRunning,
             onOpenModel = { showModel = true },
@@ -653,6 +615,8 @@ fun HomeScreen(
         )
         return
     }
+    // 旧开关换算后的结果，更新后看一次
+    if (report) SwitchReport { CageAccess.reportSeen(context); report = false; permTick++ }
     var companionOn by remember { mutableStateOf(prefs.getBoolean("companion_on", false)) }
     if (!companionOn && tab == 2) tab = 0
     Scaffold(
@@ -822,11 +786,11 @@ fun HomeScreen(
                         } }
                     }
         // ---- 还需要的系统权限（只列出你开的功能用得上、但还没给的） ----
-        val needA11y = (allowRead || allowType || allowTouch || allowOcr) && !a11yOn
+        val needA11y = (allowRead || allowTouch) && !a11yOn
         val needOverlay = (ballOn || allowTouch || aiSource == "web") && !overlayGranted
         val needWrite = allowSettings && !writeSettingsOk
         val needDnd = allowSettings && !dndOk
-        val needNotif = allowNotif && !notifOk
+        val needNotif = remember(refreshTick, permTick, tab) { CageAccess.draft(context, mine)?.readNotifications == true } && !notifOk
         if (needA11y || needOverlay || needWrite || needDnd || needNotif) {
             val count = listOf(needA11y, needOverlay, needWrite, needDnd, needNotif).count { it }
             fun open(i: Intent) = context.startActivity(i)
@@ -942,8 +906,7 @@ fun HomeScreen(
                     ToolboxPage(refreshTick, overlayGranted, personalTick, { up() },
                         onShowFiles = { showFiles = true },
                         onAskPersonal = { personalLauncher.launch(arrayOf(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.READ_CALENDAR)) },
-                        onRun = { t -> runAi(t) },
-                        onPermsChanged = { applyTier("") })
+                        onRun = { t -> runAi(t) })
                 }
 
                 else -> {

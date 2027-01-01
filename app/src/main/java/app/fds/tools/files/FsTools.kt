@@ -23,7 +23,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
- * 文件权限的唯一入口。三档：关闭 / 部分文件夹 / 所有文件。
+ * 文件权限的唯一入口。能用哪些文件夹，看正在使用的智能体，见 [FsScope]。
  * 护栏：只碰手机共享存储（/sdcard），不碰别的应用的数据；删除只是移进 FDS 回收站（30 天内可恢复）。
  */
 object FsGuard {
@@ -31,12 +31,10 @@ object FsGuard {
 
     fun prefs(context: Context) = context.applicationContext.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
 
-    fun mode(context: Context): String = prefs(context).getString("files_mode", "off") ?: "off"
+    fun mode(context: Context): String = FsScope.inside(context).let { if (it == null) "all" else if (it.isEmpty()) "off" else "folders" }
 
     fun folders(context: Context): Set<String> {
-        val prefs = prefs(context)
-        return PhonePaths.allowed(prefs.getStringSet("files_dirs", setOf("Download")).orEmpty(),
-            PhonePaths.directories(root()), prefs.getBoolean("files_dirs_exact", false))
+        return PhonePaths.allowed(FsScope.inside(context).orEmpty(), PhonePaths.directories(root()), true)
     }
 
     fun hasAllFilesPermission(): Boolean =
@@ -49,8 +47,8 @@ object FsGuard {
     fun recycleCount(context: Context): Int = app.fds.Recycle.list(recycleDir(context)).size
 
     fun requireOn(context: Context) {
-        if (mode(context) !in setOf("folders", "all")) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户未打开「文件管理」权限")
-        if (!hasAllFilesPermission()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "尚未授予「所有文件访问」，请让用户在工具页的文件管理里授予")
+        if (mode(context) !in setOf("folders", "all")) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户未允许该智能体使用手机文件")
+        if (!hasAllFilesPermission()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "尚未授予「所有文件访问」，请用户在「AI 权限」页的「系统授权」中开启")
     }
 
     /** 把 AI 给的路径（相对 /sdcard 或绝对）变成真实文件，并检查在允许范围内。 */

@@ -185,7 +185,7 @@ class AgentLoop(
 
     fun run(goal: String, history: List<JsonElement> = emptyList(), recipe: List<Pair<String, JsonObject>>? = null, focus: String? = null): String =
         // 这一趟里做的事都记在这个智能体头上
-        app.fds.Doer.run(rolePin?.let { app.fds.Principals.localId(it.roleId) }) { runHere(goal, history, recipe, focus) }
+        app.fds.Doer.run(rolePin?.let { app.fds.Principals.localId(it.roleId) }) { app.fds.tools.files.FsScope.on(app.fds.Doer.now) { runHere(goal, history, recipe, focus) } }
 
     private fun runHere(goal: String, history: List<JsonElement>, recipe: List<Pair<String, JsonObject>>?, focus: String?): String {
         actions.clear()

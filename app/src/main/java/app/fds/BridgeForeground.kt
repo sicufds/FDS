@@ -85,8 +85,8 @@ internal object BridgeForeground {
 
     private fun allowed(service: FdsAccessibilityService, pkg: String): Boolean {
         if (ScopedResourceContext.active() || ScreenPrivacy.isReadProtected(pkg)) return false
-        val prefs = service.getSharedPreferences("fds_prefs", android.content.Context.MODE_PRIVATE)
-        return prefs.getBoolean("allow_read", false) && prefs.getBoolean("allow_shizuku", false)
+        val who = CageRuntime.caller()?.subject ?: Doer.now
+        return CageAccess.has(service, who, app.fds.core.cage.Feature.READ) && CageAccess.has(service, who, app.fds.core.cage.Feature.ADVANCED)
     }
 
     /**

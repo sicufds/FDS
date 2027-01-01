@@ -15,6 +15,7 @@ class FdsApp : Application() {
         registerActivityLifecycleCallbacks(OwnScreens)
         val prefs = getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
         prefs.edit().remove(app.fds.relay.DevTask.ENABLE).remove("touch_shield").apply()
+        CageAccess.switchOver(this)   // 旧开关换算成各智能体自己的设置，先于任何任务入口
         SharedState.load()   // 要在下面开始的各个后台线程之前
         app.fds.modules.ModuleHost.init(this)
         app.fds.launcher.BuiltInShell.init(this)

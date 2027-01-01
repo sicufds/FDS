@@ -5,27 +5,15 @@ import app.fds.core.policy.BridgeCapabilityReadiness
 import app.fds.core.tool.Capability
 import app.fds.tools.screen.FdsAccessibilityService
 
-/**
- * Reading the screen needs BOTH the accessibility service switched on in system settings
- * AND the user's own switch (read screen / type text) on the main screen.
- */
+/** 系统条件是否具备：无障碍、通知读取、高级权限服务在不在。智能体能不能用由 CageGate 决定，不在这里。 */
 class DeviceCapabilityChecker(
-    private val screenReadAllowed: () -> Boolean,
-    private val typingAllowed: () -> Boolean,
-    private val touchAllowed: () -> Boolean,
-    private val otherAllowed: (Capability) -> Boolean = { false },
+    private val usable: () -> Boolean,
     /** 系统里开关开着、服务却停了（“此服务出现故障”）。 */
     private val a11yBroken: () -> Boolean = { false }
 ) : CapabilityChecker {
     private val readiness = BridgeCapabilityReadiness(
         userEnabled = { capability ->
-            when (capability) {
-                Capability.LAUNCH_APPS -> true
-                Capability.ACCESSIBILITY_SERVICE -> screenReadAllowed()
-                Capability.ACCESSIBILITY_TOUCH -> touchAllowed()
-                Capability.ACCESSIBILITY_INPUT -> typingAllowed()
-                else -> otherAllowed(capability)
-            }
+            capability == Capability.LAUNCH_APPS || usable()
         },
         providerOnline = { provider ->
             when (provider) {
@@ -45,7 +33,7 @@ class DeviceCapabilityChecker(
         val snapshot = readiness.snapshot(capability)
         return when (snapshot.status) {
             BridgeCapabilityReadiness.Status.READY -> null
-            BridgeCapabilityReadiness.Status.USER_DISABLED -> "该能力尚未在 FDS 中开启；请由用户决定是否开启。"
+            BridgeCapabilityReadiness.Status.USER_DISABLED -> "后台任务不能操作手机。"
             BridgeCapabilityReadiness.Status.CHECK_FAILED -> "能力状态检测失败，暂不可用。"
             BridgeCapabilityReadiness.Status.PROVIDER_OFFLINE -> when (snapshot.provider) {
                 BridgeCapabilityReadiness.Provider.ACCESSIBILITY ->

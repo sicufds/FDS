@@ -90,54 +90,18 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** 「工具箱」页（从 MainActivity 的 HomeScreen 拆出来）。开关都直接读写 fds_prefs；改完通过 onPermsChanged 让主界面重新读一遍。 */
+/** 「工具箱」页（从 MainActivity 的 HomeScreen 拆出来）。能做什么由各智能体的权限页决定，这里列出入口和系统授权。 */
 @Composable
 internal fun ToolboxPage(
     refreshTick: Int, overlayGranted: Boolean, personalTick: Int, onBack: () -> Unit,
-    onShowFiles: () -> Unit, onAskPersonal: () -> Unit, onRun: (String) -> Unit, onPermsChanged: () -> Unit
+    onShowFiles: () -> Unit, onAskPersonal: () -> Unit, onRun: (String) -> Unit
 ) {
     app.fds.ProtectSelf()
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
-    var tierTick by remember { mutableStateOf(0) }
-    val tierNow = if (tierTick >= 0) Tiers.current(prefs) else ""
     val allFilesOk = remember(refreshTick) { app.fds.tools.files.FsGuard.hasAllFilesPermission() }
-    var filesMode by remember { mutableStateOf(prefs.getString("files_mode", "off") ?: "off") }
-    var allowWeb by remember { mutableStateOf(prefs.getBoolean("allow_web", true)) }
-    var allowRead by remember { mutableStateOf(prefs.getBoolean("allow_read", false)) }
-    var allowType by remember { mutableStateOf(prefs.getBoolean("allow_type", false)) }
-    var allowTouch by remember { mutableStateOf(prefs.getBoolean("allow_touch", false)) }
-    var allowOcr by remember { mutableStateOf(prefs.getBoolean("allow_ocr", false)) }
-    var allowSettings by remember { mutableStateOf(prefs.getBoolean("allow_settings", false)) }
-    var allowClipboard by remember { mutableStateOf(prefs.getBoolean("allow_clipboard", false)) }
-    var allowNotif by remember { mutableStateOf(prefs.getBoolean("allow_notif", false)) }
     var humanTouch by remember { mutableStateOf(prefs.getBoolean("human_touch", true)) }
     var workGlow by remember { mutableStateOf(prefs.getBoolean(WorkingGlow.KEY, true)) }
-    var showAdvanced by remember { mutableStateOf(false) }
-    var showCustom by remember { mutableStateOf(false) }
-    var confirmAll by remember { mutableStateOf(false) }
-    // 这页改了哪个开关，主界面（工作台上的提示、新手引导）跟着更新
-    androidx.compose.runtime.LaunchedEffect(allowRead, allowType, allowTouch, allowOcr, allowSettings, allowClipboard, allowNotif, allowWeb, filesMode) { onPermsChanged() }
-    fun applyTier(id: String) {
-        Tiers.apply(prefs, id)
-        tierTick++
-        allowRead = prefs.getBoolean("allow_read", false)
-        allowType = prefs.getBoolean("allow_type", false)
-        allowTouch = prefs.getBoolean("allow_touch", false)
-        allowOcr = prefs.getBoolean("allow_ocr", false)
-        allowSettings = prefs.getBoolean("allow_settings", false)
-        allowClipboard = prefs.getBoolean("allow_clipboard", false)
-        allowNotif = prefs.getBoolean("allow_notif", false)
-        allowWeb = prefs.getBoolean("allow_web", true)
-        filesMode = prefs.getString("files_mode", "off") ?: "off"
-        if ((id == Tiers.FULL || id == Tiers.ALL) && !app.fds.tools.files.FsGuard.hasAllFilesPermission()) {
-            try {
-                context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName)))
-            } catch (e: Exception) {
-                context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-            }
-        }
-    }
     androidx.activity.compose.BackHandler { onBack() }
     SkinHead("AI 权限", onBack)
     PrincipalsSection()
@@ -150,31 +114,11 @@ internal fun ToolboxPage(
         ))
     }
     ProtectCard()
-    TextButton(onClick = { showCustom = !showCustom }) {
-        Text(if (showCustom) "收起逐项设置" else "逐项设置（高级）" + if (tierNow == Tiers.CUSTOM) "，正在使用" else "", style = MaterialTheme.typography.bodySmall)
-    }
-    if (confirmAll) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmAll = false },
-            title = { Text("开启「完全控制」？") },
-            text = {
-                Text(
-                    "将开放：读取屏幕、点击、输入、修改系统设置、剪贴板、通知、文件管理、联网；仅返回和滚动可跳过操作确认。\n\n" +
-                        "保持不变：AI 不代为输入密码；付款、发送由您操作；银行和支付页面拦截；删除的文件进入回收站；核心系统文件和输入法等受保护；" +
-                        "含「删除」「支付」等字样的操作、root 命令、卸载应用仍需确认。\n\n" +
-                        "Root 和 Shizuku 需在高级权限页单独开启。可随时在此更改。"
-                )
-            },
-            confirmButton = { TextButton(onClick = { applyTier(Tiers.ALL); confirmAll = false }) { Text("确认开启") } },
-            dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("取消") } }
-        )
-    }
     val contactsOk = remember(personalTick) { app.fds.tools.device.PersonalPerms.contacts(context) }
     val calendarOk = remember(personalTick) { app.fds.tools.device.PersonalPerms.calendar(context) }
     PopPanel(visible = toolSel.isNotEmpty(), onDismiss = { toolSel = "" }) {
         when (toolSel) {
             "own" -> OwnAccountsPanel()
-            "apps" -> AppAccessCard(prefs)
             "icons" -> IconLabelCard()
             "recipes" -> RecipesPanel()
             "myfiles" -> MyFilesPanel()
@@ -191,161 +135,16 @@ internal fun ToolboxPage(
             }
         }
     }
-    if (showCustom) {
-    FdsCard {
-        TitleHint("文件管理", "允许 AI 整理、复制、移动文件，或协助分享（由您发送）。删除的文件进入回收站，30 天内可恢复。读取、写入、移动、删除均需确认。")
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            val modes = listOf("off" to "关闭", "folders" to "部分文件夹", "all" to "所有文件")
-            for ((id, label) in modes) {
-                TextButton(onClick = {
-                    filesMode = id
-                    prefs.edit().putString("files_mode", id).apply()
-                    if (id != "off" && !app.fds.tools.files.FsGuard.hasAllFilesPermission()) {
-                        try {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                    Uri.parse("package:" + context.packageName)
-                                )
-                            )
-                        } catch (e: Exception) {
-                            context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                        }
-                    }
-                }) { Text(if (filesMode == id) "✓ $label" else label) }
-            }
-        }
-        if (filesMode != "off" && !allFilesOk) {
-            Text("未授予系统的「所有文件访问」权限。选择任意档位将跳转至系统页面，开启 FDS 的开关即可，返回后自动刷新。", style = MaterialTheme.typography.bodySmall)
-        }
-        if (filesMode == "folders") {
-            // 1.9.175：以前只能从 6 个固定名字里选，MyDocuments 这类自己建的文件夹根本选不了。现在列出手机存储里真实的文件夹。
-            val realDirs = remember(refreshTick, allFilesOk) {
-                if (allFilesOk) app.fds.tools.files.PhonePaths.directories(app.fds.tools.files.FsGuard.root()).sortedBy { it.lowercase() }
-                else emptyList()
-            }
-            var filesDirs by remember(realDirs) {
-                mutableStateOf(app.fds.tools.files.PhonePaths.allowed(
-                    prefs.getStringSet("files_dirs", setOf("Download")).orEmpty(), realDirs,
-                    prefs.getBoolean("files_dirs_exact", false)))
-            }
-            fun label(name: String): String {
-                val left = name.length - name.trimStart().length
-                val right = name.length - name.trimEnd().length
-                return if (left + right == 0) name else "「$name」（开头空白 $left，末尾空白 $right）"
-            }
-            if (realDirs.any { it != it.trim() })
-                Text("首尾空格属于文件夹名称。旧授权存在歧义时，请重新选择。")
-            Text(if (filesDirs.isEmpty()) "未选择文件夹，点击名称进行授权：" else "已授权：" + filesDirs.sorted().joinToString("、") { label(it) } + "（再次点击取消）",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            for (rowNames in (realDirs + filesDirs).distinct().chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (name in rowNames) {
-                    TextButton(onClick = {
-                        filesDirs = if (name in filesDirs) filesDirs - name else filesDirs + name
-                        prefs.edit().putStringSet("files_dirs", filesDirs).putBoolean("files_dirs_exact", true).apply()
-                        android.widget.Toast.makeText(context, (if (name in filesDirs) "已授权 " else "已取消 ") + label(name), android.widget.Toast.LENGTH_SHORT).show()
-                    }) { Text(if (name in filesDirs) "✓ ${label(name)}" else label(name)) }
-                }
-            }
-        }
-        if (filesMode == "all") {
-            Text("「所有文件」指手机存储（/sdcard）中的全部内容，不含 Android 文件夹（其他应用的数据）。", style = MaterialTheme.typography.bodySmall)
-        }
-        var recycleTick by remember { mutableStateOf(0) }; var showBin by remember { mutableStateOf(false) }
-        if (showBin) RecyclePage { showBin = false; recycleTick++ }
-        val recycleN = remember(recycleTick, refreshTick) { app.fds.tools.files.FsGuard.recycleCount(context) }
-        if (recycleN > 0) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("回收站里有 $recycleN 项", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { showBin = true }) { Text("查看并恢复") }
-            }
-        }
+    SkinSection("系统授权", "仅表示手机是否允许 FDS 使用，不决定智能体能做什么。") {
+        SkinCard { Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { CapabilityStatusSection { FdsNav.open(context, it) } } }
+        if (!allFilesOk) { Spacer(Modifier.height(10.dp)); SkinCard { SkinLink("所有文件访问", "使用手机文件时需要", value = "前往授权", first = true, waiting = true) { openAllFiles(context) } } }
     }
-    FdsCard {
-        Text("联网查询", style = MaterialTheme.typography.titleMedium)
-        SwitchRow("允许 AI 读取公开网页（天气、新闻、资料）。仅读取公开网页，不携带登录信息，不访问局域网；读取的网址均记入日志，读取的文字将发送至您选择的云端 AI。", allowWeb) {
-            allowWeb = it
-            prefs.edit().putBoolean("allow_web", it).apply()
-        }
-    }
-    FdsCard {
-    // ---- AI 能做什么 ----
-    Text("AI 操作范围", style = MaterialTheme.typography.titleMedium)
-    val screenAll = allowRead && allowType && allowTouch && allowOcr
-    val deviceAll = allowSettings && allowClipboard && allowNotif
-    SwitchRow("操作屏幕（读取、输入、点击滑动、截图识别）", screenAll) { on ->
-    allowRead = on
-    allowType = on
-    allowTouch = on
-    allowOcr = on
-    prefs.edit()
-    .putBoolean("allow_read", on)
-    .putBoolean("allow_type", on)
-    .putBoolean("allow_touch", on)
-    .putBoolean("allow_ocr", on)
-    .apply()
-    }
-    SwitchRow("使用手机功能（系统设置、剪贴板、通知栏）", deviceAll) { on ->
-    allowSettings = on
-    allowClipboard = on
-    allowNotif = on
-    prefs.edit()
-    .putBoolean("allow_settings", on)
-    .putBoolean("allow_clipboard", on)
-    .putBoolean("allow_notif", on)
-    .apply()
-    }
-    Text(
-    "点击屏幕和读取剪贴板每次均需确认。不读取或点击银行、支付类应用。",
-    style = MaterialTheme.typography.bodySmall
-    )
-    ExpandHeader(showAdvanced, if (showAdvanced) "收起高级设置" else "高级：逐项设置") { showAdvanced = !showAdvanced }
-    androidx.compose.animation.AnimatedVisibility(
-    visible = showAdvanced,
-    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(300)) + androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(300)),
-    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)) + androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(200))
-    ) {
-    Column {
-    SwitchRow("拟人化点击滑动（位置和速度带随机偏差）", humanTouch) {
-    humanTouch = it
-    prefs.edit().putBoolean("human_touch", it).apply()
-    }
-    SwitchRow("AI 操作手机时显示屏幕边缘光效和顶部提示，完成后通知", workGlow) {
-    workGlow = it
-    prefs.edit().putBoolean(WorkingGlow.KEY, it).apply()
-    }
-    SwitchRow("读取屏幕文字", allowRead) {
-    allowRead = it
-    prefs.edit().putBoolean("allow_read", it).apply()
-    }
-    SwitchRow("在输入框中输入文字", allowType) {
-    allowType = it
-    prefs.edit().putBoolean("allow_type", it).apply()
-    }
-    SwitchRow("点击、滑动屏幕", allowTouch) {
-    allowTouch = it
-    prefs.edit().putBoolean("allow_touch", it).apply()
-    }
-    SwitchRow("截图识别屏幕（用于无法读取文字的界面；在本机识别，结果将发送至云端 AI）", allowOcr) {
-    allowOcr = it
-    prefs.edit().putBoolean("allow_ocr", it).apply()
-    }
-    SwitchRow("调整系统设置（音量、亮度、勿扰）", allowSettings) {
-    allowSettings = it
-    prefs.edit().putBoolean("allow_settings", it).apply()
-    }
-    SwitchRow("读写剪贴板", allowClipboard) {
-    allowClipboard = it
-    prefs.edit().putBoolean("allow_clipboard", it).apply()
-    }
-    SwitchRow("读取通知栏", allowNotif) {
-    allowNotif = it
-    prefs.edit().putBoolean("allow_notif", it).apply()
-    }
-    }
-    }
-
-
-    }
-    }
+    SkinSection("操作提示") { SkinCard {
+        SkinSwitch("拟人化点击滑动", "位置和速度带随机偏差", humanTouch, true) { humanTouch = it; prefs.edit().putBoolean("human_touch", it).apply() }
+        SkinSwitch("显示操作提示", "AI 操作手机时显示屏幕边缘光效和顶部提示，完成后通知", workGlow) { workGlow = it; prefs.edit().putBoolean(WorkingGlow.KEY, it).apply() }
+    } }
+    var recycleTick by remember { mutableStateOf(0) }; var showBin by remember { mutableStateOf(false) }
+    if (showBin) RecyclePage { showBin = false; recycleTick++ }
+    val recycleN = remember(recycleTick, refreshTick) { app.fds.tools.files.FsGuard.recycleCount(context) }
+    if (recycleN > 0) { Spacer(Modifier.height(20.dp)); SkinCard { SkinLink("回收站", "删除的文件保留 30 天", value = "$recycleN 项", first = true) { showBin = true } } }
 }

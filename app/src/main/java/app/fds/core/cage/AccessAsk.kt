@@ -40,13 +40,13 @@ internal data class AccessAsk(
         val lists = if (target == Level.G) base.lists + lists else base.lists
         if (target == current) return base.copy(lists = lists)
         val back = if (limited) minOf(old.fallback, Level.Z) else current
-        return base.copy(level = target, lists = lists, boot = -1, deadline = null,
+        return base.copy(level = target, modes = base.modesAt(target), lists = lists, boot = -1, deadline = null,
             fallback = if (back < target && back != Level.CHAT) back else Level.Z)
     }
 
     /** 记录里写的级别已经到期时，先换成现在真正生效的级别，再在它上面改；否则加一个名单就把到期的级别带了回来。 */
     private fun settled(old: CageRecord, current: Level): CageRecord = if (old.level == current) old else
-        old.copy(level = current, boot = -1, deadline = null, fallback = if (current > Level.Z) Level.Z else Level.CHAT)
+        old.copy(level = current, modes = old.modesAt(current), boot = -1, deadline = null, fallback = if (current > Level.Z) Level.Z else Level.CHAT)
 
     /** 这次申请是不是升级。看现在生效的级别，不看记录里可能已经到期的级别。 */
     fun raises(current: Level): Boolean = level != null && level > current

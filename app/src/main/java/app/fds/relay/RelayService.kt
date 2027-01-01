@@ -18,6 +18,7 @@ import app.fds.core.cage.RemoteMarks
 import app.fds.core.cage.ToolEffects
 import app.fds.Doer
 import app.fds.RemoteCaller
+import app.fds.tools.files.FsScope
 import app.fds.tools.screen.ScreenPrivacy
 import app.fds.tools.screen.FdsAccessibilityService
 
@@ -38,7 +39,6 @@ import app.fds.ApprovalCard
 import app.fds.FdsApp
 import app.fds.HeldApprovals
 import app.fds.SocialGuard
-import app.fds.Tiers
 import app.fds.core.command.FdsCommand
 import app.fds.core.tool.ApprovalMode
 import app.fds.core.tool.ErrorCodes
@@ -397,7 +397,7 @@ class RelayService : Service() {
                 if (decision.grants.isEmpty()) "" else "本次连接不再询问",
                 if (decision.grants.isEmpty()) "" else "勾选后放行：" + CageGate.describe(decision.grants, mapped.toolId) { CageRuntime.appName(this, it) })
             val keep = !carry && HeldRequests.allowed(ToolEffects.of(mapped.toolId) { ToolEffects.arg(mapped.toolId, mapped.args, it) })
-            val seen = if (keep) HeldStamp.of(this, mapped.toolId, mapped.args) else null
+            val seen = if (keep) FsScope.on(principal) { HeldStamp.of(this, mapped.toolId, mapped.args) } else null
             val askedAt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
             val c = app.approver.askRelay(card())
             setStatus(READY)
@@ -407,7 +407,7 @@ class RelayService : Service() {
                     held.add(principal, key, card("\n于 $askedAt 提出，当时未响应。"), { active() }) { choice -> RemoteCaller.run(agent) {
                         // 等的时间长，看到的内容和要执行的必须还是同一份
                         val same = (try { CageRuntime.calledBy(principal, lease) { fdsTool.describeAction(mapped.args) } } catch (e: Exception) { mapped.toolId }) == described &&
-                            HeldStamp.of(this, mapped.toolId, mapped.args) == seen
+                            FsScope.on(principal) { HeldStamp.of(this, mapped.toolId, mapped.args) } == seen
                         val why = if (!active()) "授权已失效" else if (!same) "等待期间内容有变化" else changed()
                         if (why != null) { log("同意后未执行：$why"); false to "用户已同意，但未执行：$why。请核对后重新提交。" }
                         else perform(choice == ApprovalCard.ALLOW_CHECKED) { }.let { (ok, text) -> ok to RelayLogic.deliver(text) }

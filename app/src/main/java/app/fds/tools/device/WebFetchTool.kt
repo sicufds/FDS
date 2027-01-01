@@ -64,10 +64,6 @@ class WebFetchTool(private val context: Context) : Tool {
         "读取网页：" + ((arguments["url"] as? JsonPrimitive)?.contentOrNull ?: "")
 
     override fun execute(arguments: JsonObject): JsonObject {
-        val prefs = context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("allow_web", true)) {
-            throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户未打开「联网查资料」开关")
-        }
         var url = (arguments["url"] as? JsonPrimitive)?.contentOrNull?.trim()
             ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "缺少 url")
         val offset = (arguments["offset"] as? JsonPrimitive)?.intOrNull ?: 0

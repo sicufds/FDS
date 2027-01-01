@@ -64,41 +64,41 @@ class FsProgramIsolationTest {
             instrumentation.uiAutomation.executeShellCommand(command)
         ).bufferedReader().use { it.readText() }
 
+    private val ME = "local:default"
+    private fun folders(x: Set<String>) { assertTrue(FsGuard.prefs(context).edit().putString("cage_records_v1", kotlinx.serialization.json.JsonObject(mapOf(ME to
+        app.fds.core.cage.Cage.encode(app.fds.core.cage.CageRecord(inside = x)))).toString()).commit()) }
+
     @Test fun folderPermissionDoesNotCrossWhitespaceOrFollowMissingNames() {
         assertEquals("app.fds.android.securitytest", context.packageName)
         if (!FsGuard.hasAllFilesPermission())
             shell("appops set --uid app.fds.android.securitytest MANAGE_EXTERNAL_STORAGE allow")
         assertTrue(FsGuard.hasAllFilesPermission())
         val prefs = FsGuard.prefs(context)
-        val oldMode = prefs.getString("files_mode", null)
-        val oldFolders = prefs.getStringSet("files_dirs", null)?.toSet()
-        val oldExact = prefs.all["files_dirs_exact"] as? Boolean
+        val old = prefs.getString("cage_records_v1", null)
         val dir = File(FsGuard.root(), "Download")
         val f = File(dir, "fds-scope-" + UUID.randomUUID() + ".txt")
         try {
             assertTrue(dir.isDirectory || dir.mkdirs())
             assertTrue(f.createNewFile())
-            assertTrue(prefs.edit().putString("files_mode", "folders")
-                .putBoolean("files_dirs_exact", true).putStringSet("files_dirs", setOf("Download")).commit())
-            assertEquals(f.canonicalFile, FsGuard.resolve(context, "Download/" + f.name))
-            for (p in listOf("/ Download/" + f.name, "/Download /new.txt", "Download/.private/note")) {
-                assertTrue(p, runCatching { FsGuard.resolve(context, p) }.isFailure)
-            }
-            assertTrue(prefs.edit().putStringSet("files_dirs", emptySet()).commit())
+            // 不知道是谁在用时，什么也不给
             assertTrue(runCatching { FsGuard.resolve(context, "Download/" + f.name) }.isFailure)
+            folders(setOf("Download")); fun <T> mine(block: () -> T) = app.fds.tools.files.FsScope.on(ME, block)
+            assertEquals(f.canonicalFile, mine { FsGuard.resolve(context, "Download/" + f.name) })
+            for (p in listOf("/ Download/" + f.name, "/Download /new.txt", "Download/.private/note")) {
+                assertTrue(p, runCatching { mine { FsGuard.resolve(context, p) } }.isFailure)
+            }
+            folders(emptySet())
+            assertTrue(runCatching { mine { FsGuard.resolve(context, "Download/" + f.name) } }.isFailure)
         } finally {
             f.delete()
-            val edit = prefs.edit().putString("files_mode", oldMode).putStringSet("files_dirs", oldFolders)
-            if (oldExact == null) edit.remove("files_dirs_exact") else edit.putBoolean("files_dirs_exact", oldExact)
-            edit.commit()
+            prefs.edit().putString("cage_records_v1", old).commit()
         }
     }
 
     @Test fun existingFileProgramReadsAndProposesButNeverCommits() {
         assertEquals("app.fds.android.securitytest", context.packageName)
         val prefs = FsGuard.prefs(context)
-        val oldMode = prefs.getString("files_mode", null)
-        val oldFolders = prefs.getStringSet("files_dirs", null)?.toSet()
+        val old = prefs.getString("cage_records_v1", null)
         val hadPermission = FsGuard.hasAllFilesPermission()
         val folder = File(FsGuard.root(), "Download")
         val prefix = "fds-preview-" + UUID.randomUUID().toString()
@@ -109,8 +109,7 @@ class FsProgramIsolationTest {
             if (!hadPermission)
                 shell("appops set --uid app.fds.android.securitytest MANAGE_EXTERNAL_STORAGE allow")
             assertTrue(FsGuard.hasAllFilesPermission())
-            assertTrue(prefs.edit().putString("files_mode", "folders")
-                .putStringSet("files_dirs", setOf("Download")).commit())
+            folders(setOf("Download"))
             assertTrue(folder.isDirectory || folder.mkdirs())
             assertTrue(input.createNewFile())
             input.writeText("synthetic preview data")
@@ -128,7 +127,7 @@ class FsProgramIsolationTest {
                 files.write_text("Download/${output.name}", text.upper())
                 print("preview-only")
             """.trimIndent()
-            val preview = program().dryRun(code) { false }
+            val preview = app.fds.tools.files.FsScope.on(ME) { program() }.dryRun(code) { false }
             assertEquals(preview.error, "", preview.error)
             assertTrue(preview.problems.toString(), preview.problems.isEmpty())
             assertTrue(preview.output.contains("preview-only"))
@@ -143,10 +142,7 @@ class FsProgramIsolationTest {
             input.delete()
             // Output should not exist; only clean this unique synthetic test target.
             output.delete()
-            val edit = prefs.edit()
-            if (oldMode == null) edit.remove("files_mode") else edit.putString("files_mode", oldMode)
-            if (oldFolders == null) edit.remove("files_dirs") else edit.putStringSet("files_dirs", oldFolders)
-            edit.commit()
+            prefs.edit().putString("cage_records_v1", old).commit()
             // Resetting this app-op during instrumentation can kill the target process.
             // This test runs only on the disposable security emulator; teardown removes its APK/data.
             // Do not change any permission on the production package.

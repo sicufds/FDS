@@ -1,5 +1,8 @@
 package app.fds.core.isolation
 
+import app.fds.Characters
+import app.fds.FolderRule
+import app.fds.Principals
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -45,8 +48,7 @@ class RealTaskGrantTest {
     private val marker = "MARK-" + UUID.randomUUID().toString().take(8)
     private val dirA = File(FsGuard.root(), "Download/fds-t19-" + UUID.randomUUID().toString().take(8))
     private var restoreOp: String? = null
-    private var oldMode: String? = null
-    private var oldFolders: Set<String>? = null
+    private var oldRecords: String? = null
 
     private fun program(): String {
         val code = """
@@ -70,7 +72,6 @@ except Exception as e:
         assertEquals(WorkerIdentity.HOST_TEST, context.packageName)
         TaskFixture.rejectPin = false
         val prefs = FsGuard.prefs(context)
-        oldMode = prefs.getString("files_mode", null); oldFolders = prefs.getStringSet("files_dirs", null)?.toSet()
         if (!FsGuard.hasAllFilesPermission()) {
             val current = shell("appops get --uid ${context.packageName} MANAGE_EXTERNAL_STORAGE")
             val mode = Regex("""MANAGE_EXTERNAL_STORAGE:\s*(default|ignore|deny|allow|foreground)\b""")
@@ -80,7 +81,8 @@ except Exception as e:
             shell("appops set --uid ${context.packageName} MANAGE_EXTERNAL_STORAGE allow")
             check(FsGuard.hasAllFilesPermission())
         }
-        assertTrue(prefs.edit().putString("files_mode", "folders").putStringSet("files_dirs", setOf("Download")).commit())
+        oldRecords = prefs.getString("cage_records_v1", null)
+        FolderRule.set(context, Principals.localId(Characters.activeId(prefs)), setOf("Download"))
         assertTrue(dirA.mkdirs() || dirA.isDirectory)
         File(dirA, "in.txt").writeText(marker)
         assertTrue("测试组件身份无效", TaskFixture.workerReady(context))
@@ -108,8 +110,7 @@ except Exception as e:
             SecureComponent.revokeWorker(context)
             dirA.deleteRecursively()
             val e = FsGuard.prefs(context).edit()
-            if (oldMode == null) e.remove("files_mode") else e.putString("files_mode", oldMode)
-            if (oldFolders == null) e.remove("files_dirs") else e.putStringSet("files_dirs", oldFolders)
+            if (oldRecords == null) e.remove("cage_records_v1") else e.putString("cage_records_v1", oldRecords)
             check(e.commit())
         } finally {
             restoreOp?.let {

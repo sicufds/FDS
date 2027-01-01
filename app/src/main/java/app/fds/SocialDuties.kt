@@ -164,8 +164,8 @@ internal object SocialDuties {
 
     /** 任务只在后台屏幕上做，用户的屏幕留给用户。返回现在开不了后台屏幕的原因。会查服务和窗口，不要在界面线程调用。 */
     private fun stage(c: Context, t: Duty, pkg: String): String? = when {
-        !prefs(c).getBoolean("allow_shizuku", false) -> "未开启「使用高级权限」，无法在后台执行"
-        CageAccess.enforcementRecord(c, Principals.localId(t.role))?.bans?.any { it.kind == null && it.covers(app.fds.core.cage.Cls.C2) } != false -> "该智能体被禁止使用系统命令，无法在后台执行"
+        !CageAccess.has(c, Principals.localId(t.role), app.fds.core.cage.Feature.ADVANCED) -> "该智能体的「系统命令」已禁止，无法在后台执行"
+        CageAccess.enforcementRecord(c, Principals.localId(t.role))?.let { it.modes[app.fds.core.cage.Cls.C2] == app.fds.core.cage.ToolEffects.Rule.DENY || Ability.banned(it, app.fds.core.cage.Cls.C2) } != false -> "该智能体被禁止使用系统命令，无法在后台执行"
         !app.fds.launcher.BuiltInShell.ready() -> "高级权限服务未运行，无法在后台执行"
         SideScreen.userHas(pkg) -> "您正在使用该应用"
         else -> null

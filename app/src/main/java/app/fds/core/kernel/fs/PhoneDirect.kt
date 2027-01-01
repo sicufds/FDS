@@ -8,6 +8,7 @@ import app.fds.core.kernel.grant.Outcome
 import app.fds.core.kernel.grant.TaskHandle
 import app.fds.tools.device.PythonUndo
 import app.fds.tools.files.FsGuard
+import app.fds.tools.files.FsScope
 import app.fds.tools.files.FsWriteRules
 import app.fds.update.SensitiveConfirm
 import app.fds.update.SensitivePolicy
@@ -146,7 +147,7 @@ object PhoneDirect {
         val body = description(plan)
         val app = ctx.applicationContext
         val saved = java.util.concurrent.atomic.AtomicBoolean(false)
-        SensitiveConfirm.request(SensitivePolicy.OPTIONAL, ctx, title, body, { commit(app, plan).also { saved.set(true) } }) { onResult(saved.get(), it) }
+        SensitiveConfirm.request(SensitivePolicy.OPTIONAL, ctx, title, body, { FsScope.asUser { commit(app, plan) }.also { saved.set(true) } }) { onResult(saved.get(), it) }
     }
 
     /** 「撤回改动」用：换回改之前的内容。文件在那之后又变过就不动。 */

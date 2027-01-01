@@ -37,7 +37,6 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
     var state by remember { mutableStateOf(ShizukuShell.state(context)) }
-    var allow by remember { mutableStateOf(prefs.getBoolean("allow_shizuku", false)) }
     var rootOk by remember { mutableStateOf(prefs.getBoolean("root_ok", false)) }
     var own by remember { mutableStateOf(false) }
     var rootMsg by remember { mutableStateOf("") }
@@ -138,15 +137,8 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
             }) { Text("检测并授权 Root") }
             if (rootMsg.isNotEmpty()) Text(rootMsg, style = MaterialTheme.typography.bodySmall)
         }
-        if (own || state == ShizukuState.READY || rootOk) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("允许 AI 使用高级权限", modifier = Modifier.weight(1f))
-                Switch(checked = allow, onCheckedChange = {
-                    allow = it
-                    prefs.edit().putBoolean("allow_shizuku", it).apply()
-                })
-            }
-        }
+        Text("哪些智能体可以使用高级权限，由各自权限页中的「系统命令」决定。", style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { FdsNav.open(context, "toolbox") }) { Text("前往 AI 权限") }
         Text("手机重启后需重新启动 Shizuku，返回本页操作即可。", style = MaterialTheme.typography.bodySmall)
 
         Text("AI 修改记录与还原", style = MaterialTheme.typography.titleSmall)

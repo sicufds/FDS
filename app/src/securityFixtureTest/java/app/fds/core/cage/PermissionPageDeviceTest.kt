@@ -89,13 +89,13 @@ class PermissionPageDeviceTest {
         inst.runOnMainSync { page.setContent { FdsTheme { var gone by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }; if (gone) androidx.compose.material3.Text("closed") else PrincipalPage(Principals.Principal(subject, "test", false)) { gone = true } } } }
         wait("信任级别")
         assertTrue("AI taps must be blocked while this page is open", SelfGuard.active())
-        click("G · 一般信任"); wait("时限"); wait("添加应用"); wait("禁令")
+        click("G · 日常"); wait("时限"); wait("添加应用"); wait("禁令")
         // 禁令点一次就生效，不用保存；还没保存的级别改动要留着，也不能跟着一起生效
         val (pkg, name) = app.fds.launcherApps(ctx).first { it.first != ctx.packageName }
         click("添加禁令"); wait("选择应用"); click(name); click("禁止「$name」"); wait("已生效，禁止：$name")
         CageAccess.record(ctx, subject)!!.let { assertEquals(setOf(Ban(Ban.ALL, Kind.APP, pkg)), it.bans); assertNull(it.level) }
         assertEquals(Level.Z, CageAccess.effective(ctx, subject))
-        wait("时限"); wait("联网与通知"); wait("特别授予"); wait("不再询问的工具")
+        wait("时限"); wait("操作应用"); wait("手机文件"); wait("代码仓库"); wait("调整系统设置"); wait("联网与通知"); wait("特别授予"); wait("不再询问的工具")
         // 级别只是打了勾，还没保存：底部写明，直接返回要先问；选「不保存」就真的不生效
         wait("改动尚未生效"); inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         wait("改动尚未保存"); click("不保存"); wait("closed")
@@ -107,5 +107,12 @@ class PermissionPageDeviceTest {
         click("C · 仅对话"); click("保存"); wait("已保存")
         assertEquals(Level.CHAT, CageAccess.record(ctx, subject)!!.level); assertEquals(Level.CHAT, CageAccess.effective(ctx, subject))
         assertEquals(Principals.Level.CHAT, Principals.get(ctx, subject).level)
+    }
+
+    /** 换算结果页能打开，写明没有放宽，并能去到每个智能体。 */
+    @Test fun resultOfTheSwitchIsShown() {
+        page = inst.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        inst.runOnMainSync { page.setContent { FdsTheme { app.fds.SwitchReport {} } } }
+        wait("换算结果"); wait("变更严格的两处"); wait("没有放宽任何一项")
     }
 }

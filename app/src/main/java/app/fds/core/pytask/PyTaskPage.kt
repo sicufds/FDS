@@ -126,7 +126,7 @@ private fun EditPage(d: PyDraft, onBack: () -> Unit, onStart: (String) -> Unit) 
             var k = inputs.size + 1; while (inputs.any { it.first == "input$k" }) k++; val path = "files/python/输入/" + f.name
             withContext(Dispatchers.Main) { val at = inputs.indexOfFirst { it.first == slot }; if (at >= 0) inputs[at] = inputs[at].first to path else inputs.add("input$k" to path) }; "" } catch (e: Exception) { "文件未导入：" + (e.message ?: "无法读取").take(100) } }; busy = false } } }
     SkinPage("新建任务", onBack, bottom = { SkinButton(if (busy) "请稍候" else "运行", Modifier.fillMaxWidth(), enabled = !busy && missing == 0 && code.isNotBlank() && code.length <= PyTasks.CODE_MAX) { busy = true; msg = ""
-        scope.launch { val r = withContext(Dispatchers.IO) { try { Workspaces.withAgent(Workspaces.MAIN) { PyTasks.start(c, PyTasks.Spec(ME, title, "", code, inputs.toList(), outputs.split('\n', '，', ',').map { it.trim() }.filter { it.isNotEmpty() }, minutes * 60_000L, PyTasks.QUOTA_MAX)).first.id to "" } } catch (e: Exception) { null to (e.message ?: "任务未能提交") } }
+        scope.launch { val r = withContext(Dispatchers.IO) { try { Workspaces.withAgent(Workspaces.MAIN) { app.fds.tools.files.FsScope.asUser { PyTasks.start(c, PyTasks.Spec(ME, title, "", code, inputs.toList(), outputs.split('\n', '，', ',').map { it.trim() }.filter { it.isNotEmpty() }, minutes * 60_000L, PyTasks.QUOTA_MAX)).first.id to "" } } } catch (e: Exception) { null to (e.message ?: "任务未能提交") } }
             busy = false; if (r.first != null) onStart(r.first!!) else msg = r.second } } }) {
         if (msg.isNotEmpty()) Text(msg, Modifier.padding(top = 4.dp, bottom = 12.dp), style = Type.body)
         if (missing > 0) Text("还有 $missing 个文件未选择。原任务由智能体提交，其文件权限不沿用，请在下方重新选择。", Modifier.padding(top = 4.dp, bottom = 12.dp), style = Type.body)
@@ -165,7 +165,7 @@ private fun TaskPage(id: String, onBack: () -> Unit, onCopy: ((PyDraft) -> Unit)
     val copy = { label: String, text: String -> (c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("FDS", text)); msg = "已复制$label" }
     SkinPage(t.title, onBack, bottom = { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!t.state.over) SkinButton(if (stopping || t.state == PyState.CANCELLING) "正在停止" else "停止", Modifier.weight(1f), enabled = t.state != PyState.CANCELLING) { stopping = true; scope.launch(Dispatchers.IO) { PyTasks.stop(c, id) } }
-        else { if (t.resumable) SkinButton("从检查点继续", Modifier.weight(1f)) { stopping = false; scope.launch { msg = withContext(Dispatchers.IO) { try { PyTasks.resume(c, id); "" } catch (e: Exception) { e.message ?: "未能继续" } } } }
+        else { if (t.resumable) SkinButton("从检查点继续", Modifier.weight(1f)) { stopping = false; scope.launch { msg = withContext(Dispatchers.IO) { try { app.fds.tools.files.FsScope.asUser { PyTasks.resume(c, id) }; "" } catch (e: Exception) { e.message ?: "未能继续" } } } }
             if (onCopy != null) SkinButton("修改并重新运行", Modifier.weight(1f), filled = !t.resumable) { onCopy(PyDraft(t.title, st.code(id), t.inputs.map { it.alias to (if (t.owner == ME) it.source else "") }, t.outputs.joinToString("\n"), (t.wallMs / 60_000).toInt().coerceIn(2, 30).let { m -> listOf(2, 10, 30).first { it >= m } })) } }
     } }) {
         Text(line(t), Modifier.padding(top = 4.dp), style = Type.strong)

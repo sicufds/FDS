@@ -60,7 +60,7 @@ internal object FdsAgentGuide {
                 put("files", "file.list 查找，file.read 读取，file.write 写入，file.edit 修改。手机:Download/a.txt、收集箱:名字、我的文件:名字。file.op 可按需导入，用户要求时才导出。改前先读，完成后验证。")
             })
             if (key != "fds.environment") put("permissions", buildJsonObject {
-                put("scope", "以下是功能开关目录，不代表当前角色已获授权。以 Core 对当前角色和具体动作的裁决为准。")
+                put("scope", "以下是可能被用户关闭的能力，不代表当前角色已获授权。以 Core 对当前角色和具体动作的裁决为准。")
                 put("switches", buildJsonArray {
                     app.fds.tools.user.PermSwitches.ALL.forEach { sw ->
                         add(buildJsonObject {
@@ -70,9 +70,9 @@ internal object FdsAgentGuide {
                         })
                     }
                 })
-                put("request", "任务确实需要且缺少可申请的开关时，可主动调用 perm.request。switches 只填必要的开关 ID，多个用逗号分隔，reason 说明具体用途。仅在会话提供此工具时使用。要反复用到某些应用、文件夹、仓库时，用 trust.request 一次申请；默认只在本次任务有效，用户会反复交办同一类事时才写 level=G 或 T 申请长期，用户可能只给本次任务。")
+                put("request", "任务确实需要且缺少可申请的能力时，可调用 perm.request 请用户打开权限页，不会自动更改。switches 只填必要的 ID，多个用逗号分隔，reason 说明具体用途。仅在会话提供此工具时使用。要反复用到某些应用、文件夹、仓库时，用 trust.request 一次申请；默认只在本次任务有效，用户会反复交办同一类事时才写 level=G 或 T 申请长期，用户可能只给本次任务。")
                 put("example", """{"tool":"perm.request","args":{"switches":"files","reason":"读取你指定的下载目录中的表格"}}""")
-                put("limits", "手动项由用户设置。仅对话、明确禁止或用户拒绝时，不申请、不换路绕过。未答复也停止。不得代点授权或修改权限。开启开关后仍需检查动作结果。")
+                put("limits", "手动项由用户设置。仅对话、明确禁止或用户拒绝时，不申请、不换路绕过。未答复也停止。不得代点授权或修改权限。用户调整后仍需检查动作结果。")
             })
         }
     }

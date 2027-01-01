@@ -79,7 +79,7 @@ class ScreenElementsTool : Tool {
         val nodes = ArrayList<Element>()
         walk(root, 0, nodes)
 
-        val ocrAllowed = service.getSharedPreferences("fds_prefs", android.content.Context.MODE_PRIVATE).getBoolean("allow_ocr", false)
+        val ocrAllowed = app.fds.CageAccess.has(service, app.fds.CageRuntime.caller()?.subject, app.fds.core.cage.Feature.IMAGE)
         var ocrNote = ""
         var shot: android.graphics.Bitmap? = null
         val ocr = ArrayList<Pair<Box, String>>()

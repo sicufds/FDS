@@ -31,6 +31,10 @@ internal object PhoneScope {
     /** 新范围里有旧范围以外的地方。 */
     fun widens(old: Set<String>?, new: Set<String>?): Boolean = old != null && (new == null || new.any { n -> old.none { n == it || n.startsWith("$it/") } })
 
+    /** 两份范围都允许的部分。 */
+    fun both(a: Set<String>?, b: Set<String>?): Set<String>? = when { a == null -> b; b == null -> a
+        else -> (a.filter { !widens(b, setOf(it)) } + b.filter { !widens(a, setOf(it)) }).toSet() }
+
     /** 超出范围返回理由。认不出是哪个文件夹的不在这里拦：照常询问，执行时文件工具还会再核对一次。 */
     fun refuse(id: String, e: ToolEffect, t: Targets, inside: Set<String>): String? {
         if (Cls.D2 !in e.classes) return null
