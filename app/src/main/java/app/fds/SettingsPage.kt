@@ -113,7 +113,7 @@ internal fun SettingsPage(
     var search by remember { mutableStateOf("") }
     val term = search.trim()
     fun matches(words: String) = words.contains(term, ignoreCase = true)
-    if (sub.isEmpty()) SkinSearch(search, "搜索功能与设置，例如插件、权限、更新") { search = it }
+    if (sub.isEmpty()) SkinSearch(search, "搜索功能与设置") { search = it }
     val sections = mutableListOf<Triple<String, List<Entry>, String>>()
     /** old：改版以前的名称，仍可搜到。 */
     fun collectSection(title: String, entries: List<Entry>, hint: String = "", old: String = "") {
@@ -251,7 +251,7 @@ internal fun SettingsPage(
                 val model = remember(showWallet, refreshTick) { try { currentAiLabel(context, (context.applicationContext as FdsApp).core) } catch (e: Throwable) { "" } }
                 Split({ m -> ModelCard(model.ifBlank { "未接入 AI" }, m) { onOpen("model") } },
                     { m -> TileBox(m, "系统授权", 14.dp, Alignment.Start, { onOpen("system") }) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { if (androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp >= 270 * it.fontScale }) GlyphIcon(Glyph.phone, LocalSkin.current.primary, 22); Text("系统授权", style = Type.bodyStrong, maxLines = 1) }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { if (androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp >= 380 * it.fontScale }) GlyphIcon(Glyph.phone, LocalSkin.current.primary, 22); Text("系统授权", style = Type.bodyStrong, maxLines = 1) }
                         Text("${ready.first} / ${ready.second} 项可用", Modifier.padding(top = 4.dp), style = Type.small, color = Color(LocalSkin.current.muted), maxLines = 1) } },
                     { m -> NumTile("密钥", keys.toString(), m, label = "密钥管理，API 密钥") { showWallet = true } },
                     { m -> NumTile(if (advanced) "高级权限" else "未运行", null, m, Glyph.shield, advanced, "高级权限：" + if (advanced) "可用" else "未运行") { onOpen("shizuku") } })

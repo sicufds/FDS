@@ -134,7 +134,7 @@ fun TerminalScreen(running: () -> Boolean, embedded: Boolean = false, onBack: ()
     LaunchedEffect(shown.size, mode, follow) { if (follow && shown.isNotEmpty()) list.scrollToItem(shown.size) }
     Column((if (embedded) Modifier.fillMaxSize() else Modifier.fillMaxSize().background(Color(s.bg)).systemBarsPadding()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SkinHead("终端", onBack) {
+        SkinHead("实时终端", onBack) {
             Text(if (live) "运行中" else remote?.let { it.substringBefore(" #") + " 操作中" } ?: "暂无任务", Modifier.weight(1f, fill = false), style = Type.small.copy(fontWeight = FontWeight.SemiBold),
                 color = Color(if (live || remote != null) s.running else s.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
             IconTap(Glyph.copy, "复制全部") {
