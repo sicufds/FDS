@@ -138,7 +138,7 @@ fun ShizukuScreen(canStartWizard: Boolean, onStartWizard: () -> Unit, onBack: ()
             if (rootMsg.isNotEmpty()) Text(rootMsg, style = MaterialTheme.typography.bodySmall)
         }
         Text("哪些智能体可以使用高级权限，由各自权限页中的「系统命令」决定。", style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = { FdsNav.open(context, "toolbox") }) { Text("前往 AI 权限") }
+        TextButton(onClick = { FdsNav.open(context, "toolbox") }) { Text("前往权限管理") }
         Text("手机重启后需重新启动 Shizuku，返回本页操作即可。", style = MaterialTheme.typography.bodySmall)
 
         Text("AI 修改记录与还原", style = MaterialTheme.typography.titleSmall)

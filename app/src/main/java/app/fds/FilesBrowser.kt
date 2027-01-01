@@ -159,7 +159,7 @@ fun FilesBrowser() {
     }
     if (items.size > shown) Text("仅显示前 $shown 项，其余请搜索。", style = MaterialTheme.typography.bodySmall)
     if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-    Text("点击文件查看操作，长按可多选。已删除的文件可在「设置 → 文件与备份 → 回收站」中恢复。", style = MaterialTheme.typography.bodySmall,
+    Text("点击文件查看操作，长按可多选。已删除的文件可在「行动 → 记录 → 回收站」中恢复。", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 6.dp))
 
     menu?.let { f ->

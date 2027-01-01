@@ -40,7 +40,7 @@ fun JournalScreen(onBack: () -> Unit) {
     ) {
         val confirm = rememberConfirm()
         SkinHead("任务日记", onBack) { if (entries.isNotEmpty()) TextButton(onClick = { confirm.ask("清空任务日记？", "${entries.size} 条记录将删除，无法恢复。文件改动和撤回备份不受影响。") { Journal.clear(prefs); entries = emptyList() } }) { Text("清空") } }
-        Text("每个任务一条，保留最近 40 条，仅保存在本机。执行细节请查看「设置 → 帮助与关于 → 任务记录」。", style = MaterialTheme.typography.bodySmall)
+        Text("每个任务一条，保留最近 40 条，仅保存在本机。执行细节请查看「行动 → 记录」。", style = MaterialTheme.typography.bodySmall)
         Text("用量（token）", style = MaterialTheme.typography.titleSmall)
         Text(Usage.summary(prefs), style = MaterialTheme.typography.bodySmall)
         if (entries.isEmpty()) Text("（暂无记录）", style = MaterialTheme.typography.bodyMedium)

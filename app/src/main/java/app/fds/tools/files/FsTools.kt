@@ -48,7 +48,7 @@ object FsGuard {
 
     fun requireOn(context: Context) {
         if (mode(context) !in setOf("folders", "all")) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户未允许该智能体使用手机文件")
-        if (!hasAllFilesPermission()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "尚未授予「所有文件访问」，请用户在「AI 权限」页的「系统授权」中开启")
+        if (!hasAllFilesPermission()) throw ToolException(ErrorCodes.EXECUTION_FAILED, "尚未授予「所有文件访问」，请用户在「本机 → 系统授权」中开启")
     }
 
     /** 把 AI 给的路径（相对 /sdcard 或绝对）变成真实文件，并检查在允许范围内。 */

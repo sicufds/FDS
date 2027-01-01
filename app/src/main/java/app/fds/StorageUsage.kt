@@ -50,7 +50,7 @@ object StorageUsage {
         freed
     }
 
-    /** 1.9.165：回收站上限由用户定（「我的 → 存储与数据」），默认 1GB。 */
+    /** 1.9.165：回收站上限由用户定（「本机 → 存储占用与上限」），默认 1GB。 */
     @Volatile var appCtx: Context? = null
     const val KEY_RECYCLE_CAP = "recycle_cap_mb"
     val RECYCLE_CHOICES = listOf(300L to "300MB", 1024L to "1GB", 3072L to "3GB", 10240L to "10GB")

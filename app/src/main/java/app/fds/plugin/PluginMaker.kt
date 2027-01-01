@@ -61,7 +61,7 @@ internal class PluginMaker private constructor(context: Context, private val mak
         val p = try { Plugins.keep(c, old, s(arguments, "title").ifBlank { "工具" }, s(arguments, "about"), asks, sites, code) } catch (e: Exception) { throw ToolException(ErrorCodes.EXECUTION_FAILED, e.message ?: "没有保存") }
         PluginTools.of(c, p)
         return NotificationFrame.markClear(buildJsonObject { put("plugin", p.manifest.title); put("tools", JsonArray(menu.tools.map(::line)))
-            put("note", "已经留下来了，下一步起可以直接调用这些工具。先真的用一次，确认结果对了再告诉用户做好了；不对就用 replace 改。用户在「设置 → 插件与扩展」里能看代码、关掉或删除。") })
+            put("note", "已经留下来了，下一步起可以直接调用这些工具。先真的用一次，确认结果对了再告诉用户做好了；不对就用 replace 改。用户在「工具 → 插件与扩展」里能看代码、关掉或删除。") })
     }
 
     private fun line(t: PluginTools.Spec) = buildJsonObject { put("name", OwnTools.PREFIX_NAME + t.name); put("about", t.about); put("parameters", t.schema) }

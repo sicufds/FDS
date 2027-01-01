@@ -175,7 +175,7 @@ class BrowserTool private constructor(private val context: Context, private val 
             fun where() = who()?.let { CageHost.of(Browser.urlOf(it)) }?.ifEmpty { null }?.let { "（$it）" }.orEmpty()
             fun thing(a: JsonObject) = "[" + a.str("n") + "]" + (who()?.let { names[it]?.get(a.str("n").toIntOrNull() ?: 0) }?.let { " $it" }.orEmpty())
             return listOf(
-                BrowserTool(c, "open", "打开电脑版网页", "在 FDS 内置的电脑版浏览器里打开网页，返回页面文字和能点能填的东西（带编号）。不占用户的屏幕，用用户在里面登录过的账号；没登录过的网站，请用户到「我的 → 右上角齿轮 → 工具与扩展 → 内置浏览器」自己登录一次。" +
+                BrowserTool(c, "open", "打开电脑版网页", "在 FDS 内置的电脑版浏览器里打开网页，返回页面文字和能点能填的东西（带编号）。不占用户的屏幕，用用户在里面登录过的账号；没登录过的网站，请用户到「工具 → 内置浏览器」自己登录一次。" +
                     "公开网页只要文字时用 web.fetch 更快；要登录、要点、要填、或者电脑上更方便时用它。付款和银行网站、网页版 AI 不能进；X、B 站这类社交网站只看不发。",
                     buildJsonObject { put("url", str("网址")) }, listOf("url")) { "在内置浏览器里打开 " + it.str("url").take(200) + "（用你在里面登录的账号）" },
                 BrowserTool(c, "read", "读浏览器页面", "重新读内置浏览器现在这一页：整页文字，能点能填的前面有 [编号]。只想找一样东西就写 find，例如「登录」，只返回含这个词的几行。换了页面以后旧编号作废。",

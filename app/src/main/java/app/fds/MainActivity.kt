@@ -230,10 +230,12 @@ fun HomeScreen(
     var providerId by remember { mutableStateOf(prefs.getString("provider", "deepseek") ?: "deepseek") }
     var hasKey by remember { mutableStateOf(core.keyVault.hasKey(Providers.slot(providerId))) }
     var tab by remember { mutableStateOf(0) }
-    /** 终端、收集箱、AI 权限是从哪一页打开的。 */
+    /** 终端、收集箱、权限管理是从哪一页打开的。 */
     var from by remember { mutableStateOf(0) }
-    /** 设置里打开的是哪一组。放在这里，去看记忆、账号这些整页再回来还在原处。 */
-    val settingsSub = remember { mutableStateOf("") }
+    /** 本机页打开的子页：look / help。 */
+    var deviceSub by remember { mutableStateOf("look") }
+    var showSched by remember { mutableStateOf(false) }
+    var showBin by remember { mutableStateOf(false) }
     var chatOpen by remember { mutableStateOf(false) }
     var groupOpen by remember { mutableStateOf<String?>(null) }
     var noteEntry by remember { mutableStateOf(app.fds.Changelog.unseen(context)) }
@@ -258,7 +260,7 @@ fun HomeScreen(
     if (app.fds.WorkflowRuns.pendingOpen.value) {
         WorkflowResultDialog(
             onDismiss = { app.fds.WorkflowRuns.pendingOpen.value = false },
-            onOpenTools = { tab = 3; FdsNav.sub.value = "wf"; app.fds.WorkflowRuns.pendingOpen.value = false }
+            onOpenTools = { tab = Tab.ACT; showSched = true; app.fds.WorkflowRuns.pendingOpen.value = false }
         )
     }
     var chatRoute by remember { mutableStateOf(prefs.getString("chat_route", "cloud") ?: "cloud") }
@@ -316,7 +318,7 @@ fun HomeScreen(
     var showModel by remember { mutableStateOf(false) }
     var showWebTools by remember { mutableStateOf(false) }
     var showShizuku by remember { mutableStateOf(false) }
-    // 1.9.97：弹窗入口提到外层，「我的」「记录」页也能打开（以前只在行动页的「更多」里）
+    // 1.9.97：弹窗入口提到外层，哪一页都能打开
     var conn by remember { mutableStateOf("") }
     var logText by remember { mutableStateOf("") }
     var logFocus by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -355,6 +357,18 @@ fun HomeScreen(
             kotlinx.coroutines.delay(1000)
         }
     }
+    // 终端、收集箱、权限管理能从不同的页打开：记着从哪来，返回时回到那里
+    fun visit(t: Int) { if (t != tab) { from = tab; tab = t } }
+    /** 打开一项功能。直达地址、本机页、工具页、智能体页都走这里，每项只有一个去处。 */
+    fun openPage(w: String) { when (w) {
+        "agents" -> tab = Tab.AGENTS
+        "toolbox" -> visit(Tab.RIGHTS); "system" -> visit(Tab.SYSTEM); "term" -> visit(Tab.TERM); "inbox" -> visit(Tab.INBOX); "focus" -> visit(Tab.FOCUS)
+        "look", "help" -> { deviceSub = w; tab = Tab.SUB }
+        "bench" -> showBench = true; "model" -> showModel = true; "memory" -> showMemory = true; "about" -> showAbout = true; "webtools" -> showWebTools = true
+        "shizuku" -> showShizuku = true; "account" -> showAccount = true; "onboarding" -> showOnboarding = true; "notes" -> showAllNotes = true
+        "log" -> openLog(); "wf" -> showSched = true; "undo" -> showUndo = true; "bin" -> showBin = true; "journal" -> showJournal = true
+        "team", "relay", "env", "gh", "dev", "demo" -> conn = w
+    } }
     // 1.9.110：fds.open 直达某一页（AI 不用回桌面找图标、点底栏）
     val navReq = FdsNav.pending.value
     androidx.compose.runtime.LaunchedEffect(navReq) {
@@ -363,22 +377,10 @@ fun HomeScreen(
         // 1.9.121：先关掉已经打开的面板（以前开着日志时直达行动页跳不过去）
         showLog = false; logFocus = null; showBench = false; showModel = false; showMemory = false; showAbout = false
         showWebTools = false; showShizuku = false; conn = ""
-        when (w) {
-            "act" -> tab = 0
-            "chat" -> tab = 6
-            "records" -> tab = 8
-            "term" -> { from = 8; tab = 7 }
-            "me", "wallet", "undo", "selfcheck", "setup", "caps", "wf" -> tab = 3
-            "toolbox" -> { from = 3; tab = 4 }
-            "bench" -> { tab = 3; showBench = true }
-            "model" -> { tab = 3; showModel = true }
-            "memory" -> { tab = 3; showMemory = true }
-            "about" -> { tab = 3; showAbout = true }
-            "webtools" -> { tab = 3; showWebTools = true }
-            "shizuku" -> { tab = 3; showShizuku = true }
-            "log" -> { tab = 3; openLog() }
-            "team", "relay", "env", "gh", "demo" -> { tab = 3; conn = w }
-        }
+        showUndo = false; showSched = false; showJournal = false; showBin = false
+        if (w !in FdsNav.PAGES) return@LaunchedEffect
+        tab = FdsNav.home(w)
+        openPage(w)
     }
 
     val notificationLauncher = rememberLauncherForActivityResult(
@@ -474,13 +476,13 @@ fun HomeScreen(
         return started
     }
 
-    // 终端、收集箱、AI 权限能从不同的页打开：记着从哪来，返回时回到那里
-    fun visit(t: Int) { from = tab; tab = t }
-    fun up() { when {
+    /** 返回上一层时回到原来翻到的位置。 */
+    val spots = remember { HashMap<Int, Int>() }; var back by remember { mutableStateOf(false) }
+    fun up() { back = true; when {
         tab == 6 && groupOpen != null -> groupOpen = null
         tab == 6 && chatOpen -> chatOpen = false
-        tab in listOf(1, 4, 7, 11) -> tab = from
-        tab == 9 -> tab = 3
+        tab in listOf(Tab.INBOX, Tab.RIGHTS, Tab.TERM, Tab.FOCUS, Tab.SYSTEM) -> tab = if (from == tab) Tab.ACT else from
+        tab == Tab.SUB -> tab = Tab.DEVICE
         else -> tab = 0
     } }
     // 系统返回键：先关二级页面，再从其它标签回首页，最后才退出 App
@@ -618,17 +620,17 @@ fun HomeScreen(
     // 旧开关换算后的结果，更新后看一次
     if (report) SwitchReport { CageAccess.reportSeen(context); report = false; permTick++ }
     var companionOn by remember { mutableStateOf(prefs.getBoolean("companion_on", false)) }
-    if (!companionOn && tab == 2) tab = 0
+    if (tab == 2) tab = Tab.ACT
     Scaffold(
         containerColor = Color.Transparent,
         bottomBar = {
-            // 按用户要做的事组织：行动（下达、看进度）· 对话 · 记录（做过什么、撤回、终端）· 我的
+            // 谁来做 · 在做什么 · 用什么做 · 手机本身怎么设置
             Column(Modifier.background(Color(LocalSkin.current.card)).navigationBarsPadding()) {
                 SkinLine()
                 if (aiRunning && tab in listOf(0, 5)) StopBar { runner.cancel() }
                 Row(Modifier.fillMaxWidth().height(64.dp)) {
-                    for ((label, idx) in listOf("行动" to 0, "对话" to 6, "记录" to 8, "我的" to 3)) {
-                        val on = tab == idx || (idx == 0 && tab !in listOf(1, 2, 3, 4, 6, 7, 8, 9) && !(tab == 11 && from == 9)) || (idx == 8 && tab in listOf(1, 7)) || (idx == 3 && (tab in listOf(2, 4, 9) || tab == 11 && from == 9))
+                    for ((idx, label) in MAIN_TABS) {
+                        val on = Tab.root(tab, from) == idx
                         val tint = Color(LocalSkin.current.let { if (on) it.primary else it.muted })
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides tint) {
                             Column(Modifier.weight(1f).fillMaxHeight().selectable(on, role = androidx.compose.ui.semantics.Role.Tab) { tab = idx },
@@ -650,9 +652,12 @@ fun HomeScreen(
         androidx.compose.runtime.LaunchedEffect(tab) {
             if (tab == shownTab) { pageIn.animateTo(1f, androidx.compose.animation.core.tween(200)); return@LaunchedEffect }
             pageIn.animateTo(0f, androidx.compose.animation.core.tween(80, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+            spots[shownTab] = pageScroll.value
+            val spot = if (back) spots[tab] ?: 0 else 0; back = false
             shownTab = tab
             pageScroll.scrollTo(0)
             androidx.compose.runtime.withFrameNanos { }
+            if (spot > 0) pageScroll.scrollTo(spot)
             pageIn.animateTo(1f, androidx.compose.animation.core.tween(180, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)))
         }
         // 1.9.34：键盘只由这里统一让位（清单里固定 adjustNothing，系统不推不缩）。
@@ -664,7 +669,7 @@ fun HomeScreen(
                 val fa = context.applicationContext as FdsApp
                 if (id == Characters.activeId(prefs) || Characters.switch(fa, id)) chatOpen = true
                 else done(context, "其他智能体正在执行任务，请在完成或停止后打开")
-            }, onOpenGroup = { gid -> groupOpen = gid })
+            }, onOpenGroup = { gid -> groupOpen = gid }, more = { AgentLinks(refreshTick) { openPage(it) } })
             else if (shownTab == 6) ChatPage(aiRunning, lastTask, aiAnswer, AgentModel.ready(context, Characters.activeId(prefs), modelReady),
                 onSend = { t -> var why: String? = null; if (runAi(t, onRefused = { why = it })) null else why.orEmpty() }, onStop = { runner.cancel() }, onOpenWork = { tab = 0 },
                 navSpace = inner.calculateBottomPadding(), onBack = { chatOpen = false })
@@ -701,6 +706,7 @@ fun HomeScreen(
                             GlyphIcon(Glyph.down, size = 16)
                         }
                     }
+                    ActTabs(false) { tab = Tab.RECORDS }
                     CrashNotice()
                     app.fds.plugin.RunningPlugins()
                     app.fds.core.pytask.RunningPyTasks()
@@ -873,18 +879,20 @@ fun HomeScreen(
                     if (!aiRunning) {
                         RecentTaskSection(activityLog, aiRunning, limit = 3, onOpenAll = { openLog() },
                             onOpenTask = { start, title -> openLog(start, title) })
+                        SkinCard { SkinLink("定时任务", value = remember(refreshTick, showSched) { schedSummary(context) }.let { if (it.length > 18) "" else it }, icon = Glyph.calendar, first = true) { showSched = true } }
                         TodayStatus(aiRunning, onUndo = { showUndo = true }, onRelay = { conn = "relay" })
                     }
                     WorkflowRunHost()
-                    // 1.9.97：「更多」拆掉了——行动页只管下达和看进度；项目、输入筐在「记录」，AI、构建、权限在「我的」
                 }
 
                 8 -> {
+                    SkinHead("行动")
+                    ActTabs(true) { tab = Tab.ACT }
                     RecordsPage(activityLog, aiRunning,
                         onOpenLog = { openLog() },
                         onOpenTerminal = { visit(7) },
                         onOpenJournal = { showJournal = true },
-                        onOpenInbox = { visit(1) },
+                        onOpenInbox = { visit(1) }, onOpenBin = { showBin = true },
                         onOpenTask = { start, title -> openLog(start, title) })
                 }
 
@@ -902,47 +910,40 @@ fun HomeScreen(
                         onShowLog = { openLog() }, onShowJournal = { showJournal = true })
                 }
 
-                4 -> {
-                    ToolboxPage(refreshTick, overlayGranted, personalTick, { up() },
-                        onShowFiles = { showFiles = true },
-                        onAskPersonal = { personalLauncher.launch(arrayOf(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.READ_CALENDAR)) },
-                        onRun = { t -> runAi(t) })
-                }
+                Tab.RIGHTS -> AgentRightsPage { up() }
 
-                else -> {
+                Tab.SYSTEM -> SystemPage(refreshTick, personalTick, { up() }) { personalLauncher.launch(arrayOf(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.READ_CALENDAR)) }
+
+                else -> androidx.compose.runtime.key(shownTab) {
                     SettingsPage(a11yOn, overlayGranted, refreshTick, ballOn, voiceOn,
-                        allMode = tab == 9, place = settingsSub, onBack = { tab = 3 },
-                        memoryCount = { runner.memoryCount() },
-                        onOpen = { w -> when (w) { "allsettings" -> { settingsSub.value = ""; tab = 9 }; "bench" -> showBench = true; "companion" -> tab = 2; "toolbox" -> visit(4); "shizuku" -> showShizuku = true;
-                            "webtools" -> showWebTools = true; "team", "relay", "env", "gh", "dev" -> conn = w; "focus" -> visit(11);
-                            "demo" -> conn = "demo"
-                            "memory" -> showMemory = true; "account" -> showAccount = true; "onboarding" -> showOnboarding = true;
-                            "about" -> showAbout = true; "notes" -> showAllNotes = true; "model" -> showModel = true; "log" -> openLog() } },
+                        memoryCount = { runner.memoryCount() }, onOpen = { openPage(it) },
                         onClearMemory = { runner.clearAllMemory(); lastTask = ""; aiAnswer = "" },
-                        onRun = { t -> tab = 0; runAi(t) },
                         onCompanion = { companionOn = it }, onBall = { setBall(it) },
-                        onVoice = { on -> if (on) micLauncher.launch(Manifest.permission.RECORD_AUDIO) else { voiceOn = false; prefs.edit().putBoolean("voice", false).apply() } })
-                }
-            }
-            // 点哪行，就在屏幕中间弹出那一项；点外面收起（哪一页都能弹）
-            PopPanel(visible = showBench, onDismiss = { showBench = false }) { BenchPanel() }
-            PopPanel(visible = showUndo, onDismiss = { showUndo = false }) { UndoPanel() }
-            PopPanel(visible = conn in listOf("team", "gh", "relay", "own", "env", "dev", "demo"), onDismiss = { conn = "" }) {
-                when (conn) {
-                    "demo" -> DemoPanel(onRunAi = {
-                        try { DemoTry.prepare(context); conn = ""; tab = 0; runAi(DemoTry.TASK) } catch (e: Throwable) {
-                            android.widget.Toast.makeText(context, "准备示例文件失败：" + (e.message ?: ""), android.widget.Toast.LENGTH_LONG).show() }
-                    })
-                    "team" -> app.fds.team.TeamCard(core) { conn = ""; showModel = true }
-                    "gh" -> GitHubCard(startOpen = true)
-                    "relay" -> app.fds.relay.RelayCard()
-                    "own" -> OwnAccountsPanel()
-                    "env" -> { DevModeRow(); ExtPacksPanel(); BridgeDiagnosticsCard() }
-                    "dev" -> DevModeRow()
+                        onVoice = { on -> if (on) micLauncher.launch(Manifest.permission.RECORD_AUDIO) else { voiceOn = false; prefs.edit().putBoolean("voice", false).apply() } },
+                        view = when (shownTab) { Tab.TOOLS -> "tools"; Tab.SUB -> deviceSub; else -> "device" }, onBack = { up() })
                 }
             }
             Spacer(Modifier.height(16.dp))
         }
+        // 点哪行，就在屏幕中间弹出那一项；点外面收起（哪一页都能弹）
+        PopPanel(visible = showBench, onDismiss = { showBench = false }) { BenchPanel() }
+        PopPanel(visible = showUndo, onDismiss = { showUndo = false }) { UndoPanel() }
+        PopPanel(visible = conn in listOf("team", "gh", "relay", "own", "env", "dev", "demo"), onDismiss = { conn = "" }) {
+            when (conn) {
+                "demo" -> DemoPanel(onRunAi = {
+                    try { DemoTry.prepare(context); conn = ""; tab = 0; runAi(DemoTry.TASK) } catch (e: Throwable) {
+                        android.widget.Toast.makeText(context, "准备示例文件失败：" + (e.message ?: ""), android.widget.Toast.LENGTH_LONG).show() }
+                })
+                "team" -> app.fds.team.TeamCard(core) { conn = ""; showModel = true }
+                "gh" -> GitHubCard(startOpen = true)
+                "relay" -> app.fds.relay.RelayCard()
+                "own" -> OwnAccountsPanel()
+                "env" -> { DevModeRow(); ExtPacksPanel(); BridgeDiagnosticsCard() }
+                "dev" -> DevModeRow()
+            }
+        }
+        if (showSched) SchedPage({ showSched = false }) { t -> showSched = false; tab = Tab.ACT; runAi(t) }
+        if (showBin) RecyclePage { showBin = false }
     }
 }
 

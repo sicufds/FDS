@@ -599,7 +599,7 @@ fun UndoPanel() {
     val confirm = rememberConfirm()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("撤回改动", style = MaterialTheme.typography.titleMedium)
-        Text("列出已备份的改动。撤回新建文件将删除该文件。仅保存在回收站的旧版本，请在「设置 → 文件与备份 → 回收站」中查找。", style = MaterialTheme.typography.bodySmall)
+        Text("列出已备份的改动。撤回新建文件将删除该文件。仅保存在回收站的旧版本，请在「行动 → 记录 → 回收站」中查找。", style = MaterialTheme.typography.bodySmall)
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         var lim by remember { mutableStateOf(UndoLog.limitMb(context)) }
         Text("备份上限（单次）：本机剩余 " + (UndoLog.freeBytes(context) / (1024L * 1024 * 1024)) + " GB。自动模式按剩余空间确定，总量 100–500 MB，超出后最早的改动将无法撤回。", style = MaterialTheme.typography.bodySmall)

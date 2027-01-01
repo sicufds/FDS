@@ -116,8 +116,7 @@ internal fun PluginsPage(onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         SkinCard { SkinLink("插件文档", "从零开始的编写教程", first = true) { guide = true } }
         SkinSection("其他") { SkinCard {
-            SkinLink("Python 工作台", "在本机分析文件、处理数据", first = true) { side = "python" }
-            SkinLink("资料扩展", "供 AI 参考的资料、范例和提示词") { side = "packs" }
+            SkinLink("资料扩展", "供 AI 参考的资料、范例和提示词", first = true) { side = "packs" }
             SkinLink("外部服务", "连接 MCP 服务，供 AI 直接使用其工具", remember(side) { McpBook.list(c).size.let { if (it == 0) "未连接" else "$it 个" } }) { side = "mcp" }
             SkinLink("本地推理", "不联网，在本机运行 GGUF 模型", remember(side) { if (OptionalPackage.LLM.ready(c)) "已安装" else "未安装" }) { side = "local" }
             // 很少有人用到：有插件需要，或者已经装了，才出现
@@ -128,7 +127,6 @@ internal fun PluginsPage(onBack: () -> Unit) {
     if (guide) PluginGuide { guide = false }
     when (side) {
         "packs" -> PacksPage { side = "" }
-        "python" -> PyWorkbench { side = "" }
         "local" -> SkinPage("本地推理", { side = "" }) {
             Text("不联网，在本机运行 GGUF 模型。该组件需单独下载，可按需安装。", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.body)
             SkinCard { LocalPluginCard() }
@@ -366,7 +364,7 @@ internal fun PluginPage(id: String, onGuide: () -> Unit, runNow: Boolean = false
                         if (!on) { PluginAllow.put(c, p.id, false); ai = false }
                         else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "允许 AI 运行「${p.manifest.title}」", "本地智能体可启动和停止该插件、使用其提供的工具，并查看本次运行的输出。插件按自身的信任级别执行，仍需确认的操作照常询问；启动它的智能体被禁止的操作，插件同样无法执行。外部 AI 不能启动。",
                             { PluginAllow.put(c, p.id, true); "" }) { ai = PluginAllow.on(c, p.id); note = it } }
-                    if (PluginPermission.SCREEN in p.manifest.permissions) SkinSwitch("直接读取屏幕", if (direct && !LiveShare.ready()) "高级权限未运行，系统仍会询问。请在「设置 → 工具与扩展 → 高级权限」中启动" else "开始读取屏幕时，系统不再弹出「共享屏幕」", direct) { on ->
+                    if (PluginPermission.SCREEN in p.manifest.permissions) SkinSwitch("直接读取屏幕", if (direct && !LiveShare.ready()) "高级权限未运行，系统仍会询问。请在「本机 → 高级权限」中启动" else "开始读取屏幕时，系统不再弹出「共享屏幕」", direct) { on ->
                         if (!on) { LiveShare.put(c, p.id, false); direct = false }
                         else SensitiveConfirm.request(SensitivePolicy.OPTIONAL, c, "允许「${p.manifest.title}」直接读取屏幕", "该插件运行后可直接读取整个屏幕，无法仅共享单个应用。FDS 仅向其提供您允许的应用画面，读取期间通知栏持续显示。需要高级权限。",
                             { LiveShare.put(c, p.id, true); "" }) { direct = LiveShare.on(c, p.id); note = it } } }

@@ -39,7 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 设置 → 插件与扩展 → 外部服务。只有用户能加、能删、能关。 */
+/** 工具 → 插件与扩展 → 外部服务。只有用户能加、能删、能关。 */
 @Composable
 internal fun McpPage(onBack: () -> Unit) {
     val c = LocalContext.current; val version by McpBook.changes.collectAsState()

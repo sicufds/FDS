@@ -789,7 +789,7 @@ class AgentRunner(
             if (!loop.notificationSensitive && plainTask && codeSpec.isBlank() && !cancelRequested && !rawAnswer0.startsWith("连接 AI 失败") && !rawAnswer0.startsWith("发生错误") &&
                 !rawAnswer0.startsWith("已停止") && !rawAnswer0.startsWith("已达到最大步数")) {
                 try {
-                    if (loop.replayed && loop.replayFailedAt >= 0 && Recipes.noteFail(prefs, task)) onEvent("该配方连续匹配失败，已停用（可在「我的 → 设置 → 配方」中重新启用）")
+                    if (loop.replayed && loop.replayFailedAt >= 0 && Recipes.noteFail(prefs, task)) onEvent("该配方连续匹配失败，已停用（可在「本机 → AI 模型与接入」中重新启用）")
                     Recipes.afterReplay(task, loop.recordedSteps, loop.replayCount) { id -> core.registry.get(id)?.descriptor?.readOnly == true }
                         ?.let { Recipes.save(prefs, it, loop.replayed && loop.replayFailedAt < 0) }
                 } catch (e: Throwable) { }
@@ -888,7 +888,7 @@ class AgentRunner(
                 else -> "$single 个文件"
             }
             val changed = entries.size + python
-            val undoNote = if (changed > 0) "\n\n（本次改动了 $what。如需还原，请在「记录」中撤回上个任务的全部改动。仅支持撤回文件，已发送的内容及其他应用中的操作无法撤回）" else ""
+            val undoNote = if (changed > 0) "\n\n（本次改动了 $what。如需还原，请在「行动 → 记录」中撤回上个任务的全部改动。仅支持撤回文件，已发送的内容及其他应用中的操作无法撤回）" else ""
             // 1.9.99：AI 说做出了哪些文件，FDS 自己去看在不在
             val claimNote = if (bench) "" else try { Workspaces.withAgent(roleId ?: Workspaces.currentId()) { ClaimCheck.note(core.appContext, answer) } } catch (e: Throwable) { "" }
             if (claimNote.isNotEmpty()) log.add("核对未通过：" + claimNote.trim())
@@ -936,11 +936,11 @@ class AgentRunner(
             // 1.9.43：内测反馈说这种情况提示不清楚——不只靠 AI 转述，FDS 自己弹一句话，并要 AI 第一句照着说
             try {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    android.widget.Toast.makeText(ctx, "未接入看图模型，AI 无法查看图片。设置路径：「我的 → 当前模型 → 看图、画图、识别物体」", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(ctx, "未接入看图模型，AI 无法查看图片。设置路径：「本机 → AI 模型与接入 → 看图、画图、识别物体」", android.widget.Toast.LENGTH_LONG).show()
                 }
             } catch (e: Throwable) { }
             return "\n【图片】用户发了图片（" + names.joinToString("、") + "），但你看不到图片本身：你用的接口只收文字，也未接入看图模型。" +
-            "inbox.read 只能读出图中的文字。回复的第一句必须照抄这句：「我现在看不到图片画面（未接入看图模型），只能读到图中的文字。想让我看图：点击「我的」→ 当前模型 → 看图、画图、识别物体，接一个看图模型；用 DeepSeek 密钥的话也可以直接选 DeepSeek 看图。」" +
+            "inbox.read 只能读出图中的文字。回复的第一句必须照抄这句：「我现在看不到图片画面（未接入看图模型），只能读到图中的文字。想让我看图：点击「本机 → AI 模型与接入 → 看图、画图、识别物体」，接一个看图模型；用 DeepSeek 密钥的话也可以直接选 DeepSeek 看图。」" +
             "然后再用 inbox.read 读到的文字尽量帮忙。不要编造你看到了什么。"
         }
         val sb = StringBuilder()
@@ -1485,7 +1485,7 @@ class AgentRunner(
         return try { Emotions.parse(loop.runAuxiliary(goal, history)).first } catch (e: Exception) { "发生错误，已停止" }
     }
 
-    /** 用户在「我的 → 外观与通用 → 任务限制」里设的上限；0 或没设 = 不限制。 */
+    /** 用户在「本机 → 外观与通用 → 任务限制」里设的上限；0 或没设 = 不限制。 */
     private fun stepLimit(): Int = prefs.getInt("max_steps", 0).let { if (it <= 0) Int.MAX_VALUE else it }
 
     private fun secondsLimit(): Int = prefs.getInt("max_minutes", 0).let { if (it <= 0) Int.MAX_VALUE / 1000 else it * 60 }

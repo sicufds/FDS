@@ -173,7 +173,7 @@ class RelayService : Service() {
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
                 .setContentTitle("$agent 正在使用本机")
                 .setStyle(Notification.BigTextStyle().bigText("第一步：" + summary.take(80) +
-                    "\n如非您授权，请在「设置 → 外部 AI 连接」或「我的设备」中撤销，立即生效。"))
+                    "\n如非您授权，请在「智能体 → 外部 AI 连接」或「我的设备」中撤销，立即生效。"))
                 .setContentText("第一步：" + summary.take(60))
                 .setAutoCancel(true)
                 .build()

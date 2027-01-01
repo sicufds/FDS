@@ -49,7 +49,7 @@ import app.fds.local.LocalModels
 /**
  * “模型”页：FDS 用的所有 AI 都在这一页。
  *  - 干活用哪个：钥匙（云端 API）/ 网页版（自己的账号）/ 本地模型，三选一。
- *  - 下面三块分别管理这三种 AI；再下面是语音（隐私在“设置 → 我的”）。
+ *  - 下面三块分别管理这三种 AI；再下面是语音（隐私在“本机”）。
  */
 @Composable
 fun ModelScreen(core: FdsCore, onBack: () -> Unit) {
@@ -491,7 +491,7 @@ private fun LocalModelsCard(core: FdsCore, onChanged: () -> Unit) {
     }
 }
 
-/** 隐私：聊天走哪、敏感词、精简历史。从“设置 → 我的 → 隐私”打开。 */
+/** 隐私：聊天走哪、敏感词、精简历史。从“本机 → 隐私”打开。 */
 @Composable
 fun PrivacyPanel(open: Boolean, onDismiss: () -> Unit) {
     val context = LocalContext.current

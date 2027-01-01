@@ -903,7 +903,7 @@ fun InlineWidget(html: String) {
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
                 androidx.compose.material3.TextButton(enabled = saved == null, onClick = { saved = saveWidget(ctx, html) }) {
-                    Text(saved?.let { "已保存：$it（「我的 → 我的工具」）" } ?: "保存到我的工具", style = MaterialTheme.typography.labelMedium)
+                    Text(saved?.let { "已保存：$it（「工具 → 我的工具」）" } ?: "保存到我的工具", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

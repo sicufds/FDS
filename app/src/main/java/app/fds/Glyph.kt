@@ -35,6 +35,7 @@ internal object Glyph {
     val folder by lazy { of("M3 6h7l2 2h9v11H3z") }
     val tray by lazy { of("M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5") }
     val plug by lazy { of("M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4") }
+    val bin by lazy { of("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5") }
     val eye by lazy { of("M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z") }
     val grid by lazy { of("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z") }
     val info by lazy { of("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.01") }

@@ -192,10 +192,10 @@ fun AiSetupCard(
         )
         if (good) Text(
             if (makeCurrent) "接入成功，后续任务将使用该模型。可前往「行动」页开始任务。"
-            else "接入成功，已设为备用。如需切换，请在「AI 模型」中选择该服务商并点击「使用」；如需多模型分工，请前往「我的 → AI 团队」。",
+            else "接入成功，已设为备用。如需切换，请在「AI 模型」中选择该服务商并点击「使用」；如需多模型分工，请前往「智能体 → AI 团队」。",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 2.dp))
-        Text("如列表中没有所需服务，请在「我的 → 当前模型」中选择「自定义接口」，填写接口地址和密钥。", style = MaterialTheme.typography.bodySmall,
+        Text("如列表中没有所需服务，请在「本机 → AI 模型与接入」中选择「自定义接口」，填写接口地址和密钥。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (bare) { Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = steps); return }

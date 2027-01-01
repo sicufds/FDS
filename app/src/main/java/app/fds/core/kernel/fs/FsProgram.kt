@@ -248,7 +248,7 @@ class FsProgram(context: Context, private val task: app.fds.core.kernel.grant.Ta
         val paths = m.ops.flatMap { listOf(it.path, it.to) }.filter { it.isNotEmpty() }
         val blocking = try { app.fds.update.JournalScan.unresolved(txDir(ctx)).filter { app.fds.update.JournalScan.conflicts(it, paths) } } catch (e: Exception) { null }
         if (blocking == null || blocking.isNotEmpty())
-            return FsTx.Result(0, 0, "之前有涉及这些文件夹的操作结果不明，请先在「我的」里核对；这次未执行")
+            return FsTx.Result(0, 0, "之前有涉及这些文件夹的操作结果不明，请先在「本机」里核对；这次未执行")
         val g = app.fds.core.kernel.grant.Grants
         val journal = File(txDir(ctx), System.currentTimeMillis().toString() + "_" + m.fingerprint.take(16) + "_" + java.util.UUID.randomUUID() + ".jsonl")
         val gate = object : FsTx.Gate {

@@ -80,7 +80,7 @@ internal fun AgentModelPicker(current: String?, keyed: List<String>, label: (Str
             option("web")
             WebBrains.readySites(context).forEach { option("web:" + it.first) }
             keyed.forEach { option(it) }
-            if (keyed.isEmpty()) Text("在「我的 → 密钥管理」添加 API 密钥后，服务商将显示在此处。", style = MaterialTheme.typography.bodySmall)
+            if (keyed.isEmpty()) Text("在「本机 → 密钥管理」添加 API 密钥后，服务商将显示在此处。", style = MaterialTheme.typography.bodySmall)
         } },
         confirmButton = { TextButton(enabled = !busy, onClick = close) { Text("关闭") } })
 }

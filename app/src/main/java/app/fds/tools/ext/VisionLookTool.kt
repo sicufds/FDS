@@ -175,7 +175,7 @@ class VisionLookTool(private val context: Context, private val vault: KeyVault) 
     }
 
     override fun execute(arguments: JsonObject): JsonObject {
-        if (!ExtModels.usable(context, vault)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户未接入看图模型（「我的」→ 当前模型 → 看图、画图、识别物体），也没填 DeepSeek 密钥")
+        if (!ExtModels.usable(context, vault)) throw ToolException(ErrorCodes.EXECUTION_FAILED, "用户未接入看图模型（「本机 → AI 模型与接入 → 看图、画图、识别物体」），也没填 DeepSeek 密钥")
         val path = arg(arguments, "path")
         val q = arg(arguments, "question").ifEmpty { "详细描述这张图" }
         val f = if (path.startsWith("files/")) app.fds.tools.device.CodeWorkspace.resolve(context, path)

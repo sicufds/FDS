@@ -37,7 +37,7 @@ internal class AppData(context: Context) {
         if (p.pkg == c.packageName || p.pkg.startsWith("app.fds")) fail("不能访问 FDS 自身的文件夹", ErrorCodes.TARGET_NOT_ALLOWED)
         if (ScreenPrivacy.isMoneyApp(p.pkg)) fail("这是银行或支付类应用，FDS 不访问其文件", ErrorCodes.TARGET_NOT_ALLOWED)
         FsGuard.requireOn(c)
-        if (!ShizukuShell.ready()) fail("安卓不让普通应用读写 ${p.folder}，要先打开 FDS 的「高级权限」。请用户在「我的 → 高级权限」里启动，不要换其他方式", ErrorCodes.CAPABILITY_UNAVAILABLE)
+        if (!ShizukuShell.ready()) fail("安卓不让普通应用读写 ${p.folder}，要先打开 FDS 的「高级权限」。请用户在「本机 → 高级权限」里启动，不要换其他方式", ErrorCodes.CAPABILITY_UNAVAILABLE)
     }
 
     private fun sh(command: String): String { Game.stopped(); val (code, out) = ShizukuShell.run(command)

@@ -150,7 +150,7 @@ internal class PluginTool private constructor(context: Context, private val op: 
                 put("name", p.manifest.title); put("allowed", on)
                 // 没允许的只给名字
                 if (on) { put("about", p.manifest.summary); PluginTools.of(c, p).tools.takeIf { it.isNotEmpty() }?.let { l -> put("tools", JsonArray(l.map { JsonPrimitive(it.name + "：" + it.about.take(80)) })) }; put("running", app.runner.plugins.has(p.id)); if (PluginPermission.SCREEN in p.manifest.permissions) put("uses_screen", true) } } }))
-            put("note", if (all.isEmpty()) "手机里暂无插件。用户可以在「设置 → 插件与扩展」里写一个或导入。" else "allowed=false 的不能运行，$HOW") })
+            put("note", if (all.isEmpty()) "手机里暂无插件。用户可以在「工具 → 插件与扩展」里写一个或导入。" else "allowed=false 的不能运行，$HOW") })
         val id = PluginAi.match(all.map { it.id to it.manifest.title }, name(arguments))
         val p = all.firstOrNull { it.id == id } ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, if (all.isEmpty()) "手机里暂无插件。" else "未找到唯一对得上的插件。先用 plugin.list 看名字。")
         val title = p.manifest.title
@@ -191,7 +191,7 @@ internal class PluginTool private constructor(context: Context, private val op: 
 
     companion object {
         private const val MAX_VALUE = 20_000; private const val WAIT = 40; private const val MAX_WAIT = 60
-        private const val HOW = "要用户自己打开：设置 → 插件与扩展 → 点这个插件 → 使用 → 「允许 AI 运行」。你不能替他打开，也不要换其他办法代替。"
+        private const val HOW = "要用户自己打开：工具 → 插件与扩展 → 点这个插件 → 使用 → 「允许 AI 运行」。你不能替他打开，也不要换其他办法代替。"
         val IDS = setOf("plugin.list", "plugin.run", "plugin.result", "plugin.stop", "plugin.call") + PluginMaker.IDS
         /** 是不是用户在手机上直接交代的本机任务；是就返回那个智能体。权限核心已经拦过一次，这里再认一遍是谁：外面的 AI 派给手机里智能体的活，也不能借它来做。 */
         fun person(app: FdsApp): String? = CageRuntime.caller()?.subject?.takeIf { who -> who.startsWith("local:") && !Plugins.isRole(who.removePrefix("local:")) && !RemoteCaller.active && !(app.runner.taskBusy && app.runner.far) }

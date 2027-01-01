@@ -181,3 +181,7 @@ internal fun SmallAction(label: String, danger: Boolean = false, onClick: () -> 
         Text(label, style = Type.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color(if (danger) s.blocked else s.primary), maxLines = 1)
     }
 }
+
+/** 行动页的两半：下达和看进度，做过什么。 */
+@Composable
+internal fun ActTabs(records: Boolean, onOther: () -> Unit) = SkinTabs(listOf(false to "任务", true to "记录"), records) { if (it != records) onOther() }

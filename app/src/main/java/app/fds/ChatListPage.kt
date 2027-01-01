@@ -59,7 +59,7 @@ object ChatList {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) -> Unit = {}) {
+fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) -> Unit = {}, more: @Composable () -> Unit = {}) {
     val c = LocalContext.current
     val prefs = remember { c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE) }
     var tick by remember { mutableStateOf(0) }
@@ -87,7 +87,7 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
     val sk = LocalSkin.current
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Spacer(Modifier.height(0.dp))
-        SkinHead("对话") {
+        SkinHead("智能体") {
             Box {
                 IconTap(Glyph.plus, "新建智能体或群聊", Modifier.offset(x = 10.dp)) { plusMenu = true }
                 DropdownMenu(plusMenu, { plusMenu = false }) {
@@ -121,6 +121,7 @@ fun ChatListPage(busy: Boolean, onOpen: (String) -> Unit, onOpenGroup: (String) 
                 }
             }
             Spacer(Modifier.height(20.dp))
+            if (term.isEmpty()) { more(); Spacer(Modifier.height(20.dp)) }
         }
     }
     if (creating) {

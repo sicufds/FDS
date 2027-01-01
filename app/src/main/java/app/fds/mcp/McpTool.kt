@@ -78,7 +78,7 @@ internal class McpTool(context: Context) : Tool {
         val app = c as? FdsApp ?: throw ToolException(ErrorCodes.EXECUTION_FAILED, "FDS 尚未准备好")
         PluginTool.person(app) ?: throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "仅用户在手机上直接下达的任务可以使用外部服务。")
         val v = McpBook.get(c, s(arguments, "server")) ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有这个外部服务")
-        if (!v.on) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "用户已关闭「${v.title}」，需由用户在「设置 → 插件与扩展 → 外部服务」中开启")
+        if (!v.on) throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, "用户已关闭「${v.title}」，需由用户在「工具 → 插件与扩展 → 外部服务」中开启")
         val t = s(arguments, "tool"); val a = args(arguments)
         McpRules.no(t, a)?.let { throw ToolException(ErrorCodes.TARGET_NOT_ALLOWED, it) }
         if (v.tools.none { it.name == t }) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "「${v.title}」没有这个工具。它有：${v.tools.take(40).joinToString("、") { it.name }}")

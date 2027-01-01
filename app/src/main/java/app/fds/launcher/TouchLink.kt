@@ -106,5 +106,5 @@ internal object TouchLink {
     /** 只有正在用的那个能断开。 */
     @Synchronized fun quit(who: Any) { if (user === who) stop() }
     private fun stop() { user = null; onHand = null; wanted = false; synchronized(parts) { parts.clear() }; live?.let(::end); if (::ctx.isInitialized) ctx.getSystemService(DisplayManager::class.java).unregisterDisplayListener(turns) }
-    const val NEED = "这个接口要用 FDS 自带的高级权限服务。先到「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限，在最上面启动它（安卓 12 以上）"
+    const val NEED = "这个接口要用 FDS 自带的高级权限服务。先到「本机 → 高级权限」，在最上面启动它（安卓 12 以上）"
 }

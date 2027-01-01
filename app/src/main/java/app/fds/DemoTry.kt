@@ -124,7 +124,7 @@ fun DemoPanel(onRunAi: () -> Unit) {
                 Text(if (back) "✓ 已撤回：" + DemoTry.FILES.size + " 个文件已恢复至原位置。" else "撤回结果：" + result,
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 Text("FDS 的核心能力：AI 执行操作，文件改动可一键撤回。本次演示由 FDS 按固定步骤完成；接入 AI 后，可通过自然语言执行各类任务。", style = MaterialTheme.typography.bodySmall)
-                Text("免费接入 AI：「我的 → 密钥管理 → 添加密钥」，选择智谱（GLM-4.7-Flash 可免费调用，手机号注册，无需绑卡）。", style = MaterialTheme.typography.bodySmall)
+                Text("免费接入 AI：「本机 → 密钥管理 → 添加密钥」，选择智谱（GLM-4.7-Flash 可免费调用，手机号注册，无需绑卡）。", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = onRunAi) { Text("已接入 AI：由 AI 重新执行") }
                 TextButton(onClick = { stage = 0; result = "" }) { Text("重新演示") }
             }

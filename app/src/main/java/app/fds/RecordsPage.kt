@@ -89,10 +89,10 @@ internal fun RecentTaskSection(activityLog: ActivityLog, running: Boolean, limit
     }
 }
 
-/** 记录页：今天的概况、三个入口，再按时间列出任务、改动和拦截。 */
+/** 行动页的「记录」：今天的概况、三个入口，再按时间列出任务、改动和拦截。 */
 @Composable
 fun RecordsPage(activityLog: ActivityLog, running: Boolean, onOpenLog: () -> Unit, onOpenTerminal: () -> Unit, onOpenJournal: () -> Unit,
-                onOpenInbox: () -> Unit = {}, onOpenTask: (String, String) -> Unit) {
+                onOpenInbox: () -> Unit = {}, onOpenBin: () -> Unit = {}, onOpenTask: (String, String) -> Unit) {
     val c = LocalContext.current; val s = LocalSkin.current
     var tick by remember { mutableStateOf(0) }
     var tab by remember { mutableStateOf<RecordFeed.Kind?>(null) }
@@ -105,7 +105,6 @@ fun RecordsPage(activityLog: ActivityLog, running: Boolean, onOpenLog: () -> Uni
         }
     }
     val confirm = rememberConfirm()
-    SkinHead("记录")
     val today = RecordFeed.today(all.orEmpty(), now)
     fun n(k: RecordFeed.Kind) = if (all == null) "–" else today.count { it.kind == k }.toString()
     Split({ m -> DayRing(RecordFeed.hours(all.orEmpty(), now), if (all == null) "–" else today.size.toString(), m) },
@@ -116,7 +115,7 @@ fun RecordsPage(activityLog: ActivityLog, running: Boolean, onOpenLog: () -> Uni
         { m -> NumTile("拦截", n(RecordFeed.Kind.BLOCKED), m, label = "仅看已拦截") { tab = RecordFeed.Kind.BLOCKED } })
     val inbox = remember { try { app.fds.tools.files.Inbox.count(c) } catch (e: Throwable) { 0 } }
     IconTiles(listOf(Triple(Glyph.term, "实时终端", onOpenTerminal), Triple(Glyph.calendar, "任务日记", onOpenJournal),
-        Triple(Glyph.tray, if (inbox > 0) "收集箱 $inbox" else "收集箱", onOpenInbox)))
+        Triple(Glyph.tray, if (inbox > 0) "收集箱 $inbox" else "收集箱", onOpenInbox), Triple(Glyph.bin, "回收站", onOpenBin)))
     SkinTabs(listOf(null to "全部", RecordFeed.Kind.FILE to "文件改动", RecordFeed.Kind.BLOCKED to "已拦截"), tab) { tab = it }
     if (msg.isNotEmpty()) Text(msg, style = Type.body, color = Color(s.primary))
     // 「文件改动」用完整的撤回面板：备份上限、撤回上个任务、逐条撤回都在里面

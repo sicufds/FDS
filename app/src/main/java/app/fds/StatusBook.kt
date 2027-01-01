@@ -124,7 +124,7 @@ internal object StatusBook {
 
     // ---- 手机上的 ----
 
-    private const val HOME = "「我的」→ 右上角齿轮 → 工具与扩展"
+    private const val HOME = "「本机」"
     fun look(c: Context): List<Item> { val p = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE); val l = ArrayList<Item>()
         fun may(id: String, name: String, ok: () -> Boolean) { val y = try { ok() } catch (_: Exception) { false }; l.add(Item(id, name, y, if (y) "已允许" else "没有允许", fix = "请用户到手机「设置 → 应用 → FDS」里允许")) }
         fun has(x: String) = c.checkSelfPermission(x) == PackageManager.PERMISSION_GRANTED

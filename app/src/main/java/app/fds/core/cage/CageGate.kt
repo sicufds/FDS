@@ -261,7 +261,7 @@ internal object CageGate {
         val r = q.record ?: return deny("该智能体的权限记录无法读取，已停止操作。请用户在权限管理中检查。")
         val s = q.snapshot; val level = s.effectiveLevel
         if (r.suspended) return deny("该智能体已被用户暂停。")
-        if (level == Level.CHAT) return deny("该智能体是 C 级（仅对话），不能操作设备。如需操作，请用户在「设置 → AI 权限 → 权限管理」中调整。")
+        if (level == Level.CHAT) return deny("该智能体是 C 级（仅对话），不能操作设备。如需操作，请用户在「智能体 → 权限管理」中调整。")
         if (s.blocked) return deny("该智能体的权限不可用。")
         if (!r.valid) return deny("权限记录无效")
         // 没有级别的记录不该走到这里：换算在 CageAccess.enforcementRecord 里完成

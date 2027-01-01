@@ -23,7 +23,7 @@ while (true) {
 
 写好可以做成 `.fdsmod` 发给别人，对方导入就能用，不需要谁来审核。
 
-从「我的」→「插件与扩展」→「写一个插件」开始，里面有从第一行代码讲起的说明书。技术细节见 [docs/PLUGIN-SDK.md](docs/PLUGIN-SDK.md)。
+从「工具」→「插件与扩展」→「新建插件」开始，里面有从第一行代码讲起的说明书。技术细节见 [docs/PLUGIN-SDK.md](docs/PLUGIN-SDK.md)。
 
 ### 2. 把你在用的 AI 接到手机上
 

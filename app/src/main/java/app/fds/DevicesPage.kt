@@ -57,7 +57,7 @@ internal fun DevicesContent() {
         SkinBlock {
             if (o.phase == LinkHost.Phase.WAIT) {
                 if (o.listed) { Text("请在另一台手机上输入", style = Type.body); Big(LinkCode.pretty4(o.code)) }
-                Text("在另一台手机的 FDS 中打开「设置 → 我的设备 → 添加受控设备」。\n" + (if (o.listed) "剩余有效时间 ${((o.until - System.currentTimeMillis()) / 1000).coerceAtLeast(0)} 秒。" else "正在向中转站登记配对码，倒计时出现后再输入。"), style = Type.small, color = Color(Skin.ON_BLOCK_MUTED))
+                Text("在另一台手机的 FDS 中打开「智能体 → 我的设备 → 添加受控设备」。\n" + (if (o.listed) "剩余有效时间 ${((o.until - System.currentTimeMillis()) / 1000).coerceAtLeast(0)} 秒。" else "正在向中转站登记配对码，倒计时出现后再输入。"), style = Type.small, color = Color(Skin.ON_BLOCK_MUTED))
             } else {
                 Text("核对码（不是配对码）", style = Type.body); Big(LinkCode.pretty(o.check))
                 Text("请核对另一台手机上的数字是否完全一致。\n对方名称：${o.who}", style = Type.small, color = Color(Skin.ON_BLOCK_MUTED))

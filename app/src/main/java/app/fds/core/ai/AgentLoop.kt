@@ -847,7 +847,7 @@ class AgentLoop(
         // Bound to the originating local role, not the tab open at approval time.
         if (rolePin != null && (!rolePin.live() || rolePin.chatOnly)) {
             term("err", toolId + "：该智能体为「仅对话」")
-            return failure("not_permitted", "该智能体的访问级别为「仅对话」，不能操作设备。如需操作，请用户在「设置 → AI 权限 → 权限管理」中调整。")
+            return failure("not_permitted", "该智能体的访问级别为「仅对话」，不能操作设备。如需操作，请用户在「智能体 → 权限管理」中调整。")
         }
         val requestId = UUID.randomUUID().toString()
         val call = ToolCall(requestId, toolId, parsed)

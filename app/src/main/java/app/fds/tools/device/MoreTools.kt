@@ -490,7 +490,7 @@ object WebTools {
 class CreateWebToolTool(private val context: Context) : Tool {
     override val descriptor = quickDescriptor(
         "webtool.create", "做小工具",
-        "为用户做一个简单的小工具（计算器、记账、倒计时、清单等）：写成一个完整的单页 HTML（样式和脚本都写在里面，不要引用外部网址，不需要联网），保存后用户在 FDS 的 「我的」→ 我的工具 里打开。同名会覆盖。小工具不能访问手机功能，也不能联网。用户的数据和进度一定要存进 localStorage，退出再进来要能接着用：计时器/倒计时存「开始时刻」而不是剩余秒数，打开时按当前时间算出进度。",
+        "为用户做一个简单的小工具（计算器、记账、倒计时、清单等）：写成一个完整的单页 HTML（样式和脚本都写在里面，不要引用外部网址，不需要联网），保存后用户在 FDS 的 「工具 → 我的工具」 里打开。同名会覆盖。小工具不能访问手机功能，也不能联网。用户的数据和进度一定要存进 localStorage，退出再进来要能接着用：计时器/倒计时存「开始时刻」而不是剩余秒数，打开时按当前时间算出进度。",
         schemaOf(
             buildJsonObject { put("name", strProp(20)); put("html", strProp(60000)) },
             listOf("name", "html")
@@ -508,7 +508,7 @@ class CreateWebToolTool(private val context: Context) : Tool {
         } catch (e: Exception) {
             throw ToolException(ErrorCodes.EXECUTION_FAILED, "could not save the tool")
         }
-        return buildJsonObject { put("saved_as", name); put("where", "FDS 「我的」→ 我的工具") }
+        return buildJsonObject { put("saved_as", name); put("where", "FDS 「工具 → 我的工具」") }
     }
 }
 

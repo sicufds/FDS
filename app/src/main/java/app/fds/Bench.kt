@@ -319,7 +319,7 @@ object Bench {
     } ?: "通过固定任务评估 AI 的实际执行能力"
 }
 
-/** 设置 → AI 干活体检 的弹窗内容。 */
+/** AI 干活体检 的弹窗内容。 */
 @Composable
 fun BenchPanel() {
     val c = LocalContext.current

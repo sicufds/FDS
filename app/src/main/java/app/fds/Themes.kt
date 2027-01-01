@@ -1,13 +1,13 @@
 package app.fds
 
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material.icons.outlined.List
-import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -142,7 +142,7 @@ fun ThemedBackground(dark: Boolean) {
     }
 }
 
-/** 「我的 → 外观」里的主题部分：主色、背景、导出 / 导入。 */
+/** 「外观与通用」里的主题部分：主色、背景、导出 / 导入。 */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ThemePicker() {
@@ -185,7 +185,7 @@ fun ThemePicker() {
     }
     Text("点击更换图片，长按恢复", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        for ((idx, label) in listOf(0 to "行动", 6 to "对话", 8 to "记录", 3 to "我的")) {
+        for ((idx, label) in MAIN_TABS) {
             Column(horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.combinedClickable(onClick = { navPick = idx; pickNav.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     onLongClick = { AgentAvatars.clear(c, Themes.navKey(idx)); msg = label + " 恢复默认图标" }).padding(6.dp)) {
@@ -225,10 +225,10 @@ fun NavIcon(icon: androidx.compose.ui.graphics.vector.ImageVector?, label: Strin
         val f = Themes.iconStyle == "filled"
         val v = icon ?: when (idx) {
             0 -> if (f) androidx.compose.material.icons.Icons.Filled.Home else androidx.compose.material.icons.Icons.Outlined.Home
-            6 -> if (f) androidx.compose.material.icons.Icons.Filled.Email else androidx.compose.material.icons.Icons.Outlined.MailOutline
-            8 -> if (f) androidx.compose.material.icons.Icons.Filled.List else androidx.compose.material.icons.Icons.Outlined.List
-            else -> if (f) androidx.compose.material.icons.Icons.Filled.AccountCircle else androidx.compose.material.icons.Icons.Outlined.AccountCircle
+            6 -> if (f) androidx.compose.material.icons.Icons.Filled.Person else androidx.compose.material.icons.Icons.Outlined.Person
+            12 -> if (f) androidx.compose.material.icons.Icons.Filled.Build else androidx.compose.material.icons.Icons.Outlined.Build
+            else -> if (f) androidx.compose.material.icons.Icons.Filled.Settings else androidx.compose.material.icons.Icons.Outlined.Settings
         }
-        if (icon == null && !f) Icon(when (idx) { 0 -> Glyph.act; 6 -> Glyph.chat; 8 -> Glyph.records; else -> Glyph.me }, label) else Icon(v, label)
+        if (icon == null && !f) Icon(when (idx) { 0 -> Glyph.act; 6 -> Glyph.people; 12 -> Glyph.tools; else -> Glyph.phone }, label) else Icon(v, label)
     }
 }

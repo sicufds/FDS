@@ -58,7 +58,7 @@ class WorkspaceRequestTool(private val context: Context, private val asker: (Str
             return buildJsonObject { put("workspace", have); put("note", "已有独立工作区，请直接使用") }
         }
         if (!app.fds.tools.files.FsGuard.hasAllFilesPermission()) throw ToolException(ErrorCodes.CAPABILITY_UNAVAILABLE,
-            "要在手机存储里建工作区，需要先开「所有文件访问」，请用户在「AI 权限」页的「系统授权」中开启")
+            "要在手机存储里建工作区，需要先开「所有文件访问」，请用户在「本机 → 系统授权」中开启")
         val name = Workspaces.safeName(s(arguments, "name"))
         val dir = File(File(app.fds.tools.files.FsGuard.root(), Workspaces.TOP), name)
         val mb = (arguments["size_mb"] as? JsonPrimitive)?.intOrNull ?: 0

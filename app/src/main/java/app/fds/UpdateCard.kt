@@ -33,7 +33,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val RECHECK_MS = 30 * 60_000L
 
 /**
- * 「我的」页里的更新卡片：进来时自动查，停着不动也会定期再查；任何状态下都能重新检查和取消。
+ * 「本机」页里的更新卡片：进来时自动查，停着不动也会定期再查；任何状态下都能重新检查和取消。
  * 点下载前先核对一次有没有更新的，避免装上早先查到的旧版本。
  */
 @Suppress("DEPRECATION")
@@ -354,7 +354,7 @@ internal fun UnresolvedFileOpsSection() {
         try { app.fds.update.JournalScan.unresolved(app.fds.core.kernel.fs.FsProgram.txDir(context)) } catch (e: Exception) { msg = "无法读取操作记录，文件执行和安装继续暂停"; emptyList() } } } }
     LaunchedEffect(Unit) { while (true) { reload(); delay(5000) } }
     if (items.isEmpty()) { if (msg.isNotBlank()) Text(msg); return }
-    // 要你处理的事放在「我的」最上面，用醒目的底色
+    // 要你处理的事放在「本机」最上面，用醒目的底色
     androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

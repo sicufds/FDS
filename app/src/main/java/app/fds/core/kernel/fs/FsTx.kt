@@ -281,7 +281,7 @@ object FsTx {
             } catch (e: Exception) {
                 // A failed mutation may have created parent directories or changed content.
                 journal.appendText(line(i, o, "unknown", bin?.path ?: "", "") + "\n")
-                return Result(done, i, "第 ${i + 1} 条结果不明，请在「我的」里核对：" +
+                return Result(done, i, "第 ${i + 1} 条结果不明，请在「本机」里核对：" +
                     (e.message ?: e.javaClass.simpleName).take(80), uncertain = true)
             }
             val post = when (o.op) { "move", "copy" -> stamp(dst!!); "trash" -> stamp(bin!!); else -> stamp(src) }

@@ -33,7 +33,7 @@ class RemoteListTool(private val context: Context) : Tool {
         buildJsonObject { put("type", "object"); put("properties", JsonObject(emptyMap())); put("additionalProperties", false) },
         RiskLevel.LOW, emptySet(), ApprovalMode.NEVER, 5_000, readOnly = true)
     override fun describeAction(arguments: JsonObject) = "列出我的其他手机"
-    override fun execute(arguments: JsonObject): JsonObject { admitted(context); return buildJsonObject { put("text", Devices.targets(context).let { l -> if (l.isEmpty()) "尚未配对其他手机。请用户到「设置 → 我的设备」里添加。" else l.joinToString("\n") { it.name } }) } }
+    override fun execute(arguments: JsonObject): JsonObject { admitted(context); return buildJsonObject { put("text", Devices.targets(context).let { l -> if (l.isEmpty()) "尚未配对其他手机。请用户到「智能体 → 我的设备」里添加。" else l.joinToString("\n") { it.name } }) } }
 }
 
 /** 让另一台手机做一步。能不能做由那台手机自己判断，弹窗也在那台上。 */
@@ -48,7 +48,7 @@ class RemoteRunTool(private val context: Context) : Tool {
 
     private fun pick(name: String): LinkRegistry.Row {
         val l = Devices.targets(context)
-        if (l.isEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "尚未配对其他手机。请用户到「设置 → 我的设备」里添加。")
+        if (l.isEmpty()) throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "尚未配对其他手机。请用户到「智能体 → 我的设备」里添加。")
         if (name.isEmpty()) return l.singleOrNull() ?: throw ToolException(ErrorCodes.INVALID_ARGUMENTS, "有不止一台，请写 device：" + l.joinToString("、") { it.name })
         return l.filter { it.name.equals(name, true) }.ifEmpty { l.filter { it.name.contains(name, true) } }.singleOrNull() ?: throw ToolException(ErrorCodes.TARGET_NOT_FOUND, "没有叫「$name」的，或不止一台。现有：" + l.joinToString("、") { it.name })
     }

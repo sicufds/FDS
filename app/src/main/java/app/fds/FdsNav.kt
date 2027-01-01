@@ -25,17 +25,18 @@ import kotlinx.serialization.json.put
 object FdsNav {
     /** 主界面要切到哪一页 / 打开哪个面板；主界面处理完清成 null。 */
     val pending = mutableStateOf<String?>(null)
-    /** 「我的」页里自己管的面板（钱包、撤回、自检、能做什么）。 */
+    /** 「本机」页自己管的面板（密钥、自检、功能说明、一键设置）。 */
     val sub = mutableStateOf<String?>(null)
 
     const val EXTRA = "fds_page"
 
-    /** 页面 id → 给 AI 看的说明。 */
+    /** 页面 id → 给 AI 看的说明。旧地址一直有效，改版只换说明和去处。 */
     val PAGES = linkedMapOf(
         "act" to "行动页（发布任务）",
-        "chat" to "对话页",
-        "records" to "记录页",
-        "me" to "我的（设置）",
+        "chat" to "智能体页（对话、群聊）",
+        "tools" to "工具页（插件、Python、浏览器、GitHub）",
+        "me" to "本机页（模型、密钥、系统授权、文件、外观）",
+        "records" to "行动页的记录（任务、改动、拦截）",
         "bench" to "能力测试",
         "model" to "模型与接入方式",
         "wallet" to "密钥管理",
@@ -49,7 +50,8 @@ object FdsNav {
         "webtools" to "我的工具",
         "gh" to "GitHub",
         "env" to "编程环境与开发模式",
-        "toolbox" to "设置",
+        "toolbox" to "权限管理（各智能体的权限）",
+        "system" to "系统授权",
         "shizuku" to "高级权限",
         "memory" to "记忆",
         "demo" to "体验演示",
@@ -58,8 +60,17 @@ object FdsNav {
         "about" to "关于"
     )
 
-    /** 在「我的」页里由 SettingsPage 自己打开的面板。 */
-    val SUB = setOf("wallet", "undo", "selfcheck", "setup", "caps", "wf")
+    /** 由 SettingsPage 自己打开的面板。 */
+    val SUB = setOf("wallet", "selfcheck", "setup", "caps")
+
+    /** 每个地址属于底部哪一页：直达时先切到那一页，返回时也回到那里。 */
+    fun home(page: String): Int = when (page) {
+        "act", "wf" -> Tab.ACT
+        "records", "undo", "log", "term" -> Tab.RECORDS
+        "chat", "relay", "team", "memory", "toolbox" -> Tab.AGENTS
+        "tools", "webtools", "gh", "env" -> Tab.TOOLS
+        else -> Tab.DEVICE
+    }
 
     fun open(c: Context, page: String) {
         val i = Intent(c, MainActivity::class.java)
@@ -77,6 +88,23 @@ object FdsNav {
         pending.value = p
     }
 }
+
+/** 主界面的页号。前四个在底部；其余从它们进入。数字沿用旧的，已有的自定义图标不会错位。 */
+internal object Tab {
+    const val ACT = 0; const val INBOX = 1; const val DEVICE = 3; const val RIGHTS = 4; const val TASK = 5; const val AGENTS = 6; const val TERM = 7; const val RECORDS = 8
+    const val SUB = 9; const val FOCUS = 11; const val TOOLS = 12; const val SYSTEM = 13
+
+    /** 打开的是 tab 时，底部哪一个亮着。from：从哪一页进来的。 */
+    fun root(tab: Int, from: Int): Int = when (tab) {
+        AGENTS, TOOLS, DEVICE, ACT -> tab
+        RIGHTS, TERM, INBOX, FOCUS, SYSTEM -> if (from in listOf(RIGHTS, TERM, INBOX, FOCUS, SYSTEM)) ACT else root(from, ACT)
+        SUB -> DEVICE
+        else -> ACT
+    }
+}
+
+/** 底部四页：谁来做、在做什么、用什么做、手机本身怎么设置。 */
+internal val MAIN_TABS = listOf(Tab.AGENTS to "智能体", Tab.ACT to "行动", Tab.TOOLS to "工具", Tab.DEVICE to "本机")
 
 /** fds.open：直接打开 FDS 的某一页或某个面板（不用回桌面找图标、不用点底栏）。 */
 class FdsOpenTool(context: Context) : Tool {

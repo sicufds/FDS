@@ -73,8 +73,17 @@ jobs:
           adb -s emulator-5554 logcat -b main,system,crash -v time > out/device.log &
           code=0
           gradle -PfdsSecurityEmulator=true :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$CLASSES" || code=$?
+          adb -s emulator-5554 pull /sdcard/fds-shots out/shots > /dev/null 2>&1 || true
           sleep 2
           grep -h 'NOTICE ' out/device.log | sed 's/.*NOTICE /::notice::/' | cut -c1-220 || true
           python3 scripts/device-test-results.py app/src/securityFixtureTest/java app/build/outputs/androidTest-results/connected "$CLASSES" || code=1
           if [ $code != 0 ]; then grep -hE 'adbd  *\(|AdbDebugging|AdbService|fds_launcher|FdsLive|AndroidRuntime|app_process|avc: .*(securitytest|shell:s0)' out/device.log | grep -vE 'jdwp|BlockingConn|adbd_auth|host-|service ' | tail -60 | sed 's/^/FAILED log /' | cut -c1-1100 || true; fi
           exit $code
+      # 版面截图只有测试应用的空数据，供人工核对
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.api }}
+          path: out/shots
+          if-no-files-found: ignore
+          retention-days: 7

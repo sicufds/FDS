@@ -24,7 +24,7 @@ object PermSwitches {
         Sw("files", "手机文件", listOf("fs.", "doc.", "image."), true, ""),
         Sw("web", "联网查资料", listOf("web."), false, "用户已关闭联网，停止联网操作，不要请求重开"),
         Sw("shizuku", "系统命令", listOf("shizuku."), true, ""),
-        Sw("root", "Root", listOf("root."), false, "要手机已 Root，请到 「我的」→ 右上角齿轮 → 工具与扩展 → 高级权限 里开")
+        Sw("root", "Root", listOf("root."), false, "要手机已 Root，请到 「本机 → 高级权限」 里开")
     )
 
     fun byId(id: String): Sw? = ALL.firstOrNull { it.id == id.trim().lowercase() }

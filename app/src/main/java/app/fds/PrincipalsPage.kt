@@ -39,7 +39,6 @@ fun PrincipalsSection() {
     }
     val grants = remember(tick) { AgentGrants.all(c) }
     FdsCard {
-        Text("权限管理", style = MaterialTheme.typography.titleLarge)
         Text("按智能体分别设置信任级别、名单和禁令。全局禁令对所有智能体生效。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         @Composable fun Group(title: String, list: List<Principals.Principal>, empty: String) {
