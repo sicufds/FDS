@@ -39,6 +39,12 @@ class LauncherDeviceTest {
         out.lines().mapNotNull { l -> l.split(' ').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: return@mapNotNull null) } }.toMap() }
     private fun adb(name: String, old: Int, args: String = "") = sh("service call adb ${codes[name] ?: old} $args")
 
+    /** 安卓 17 起，允许这个网络要多带一个参数，shell 里不好写：直接在系统的询问窗口里点允许。 */
+    private fun trust() { fun find(n: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? { if (n == null) return null; if (n.isClickable && n.text?.toString().equals("allow", true)) return n; for (k in 0 until n.childCount) find(n.getChild(k))?.let { return it }; return null }
+        var seen = ""; val end = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < end) { ui.clearCache(); val r = ui.rootInActiveWindow; seen = "${r?.packageName}"; if (seen == "com.android.systemui") find(r)?.let { note("allow tapped: ${it.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)}"); return }; Thread.sleep(300) }
+        note("no question from the system, front is $seen") }
+
     /** 让系统打开配对，拿到它显示的六位码和端口。 */
     private fun window(): Pair<String, Int> {
         var code = ""; var port = 0; val both = CountDownLatch(2)
@@ -225,7 +231,7 @@ class LauncherDeviceTest {
         assumeTrue(BuiltInShell.supported); BuiltInShell.init(ctx); BuiltInShell.forget(); assertEquals(BuiltInShell.State.UNPAIRED, BuiltInShell.state())
         sh("svc wifi enable"); until("wifi", 40_000) { "is connected to" in sh("cmd wifi status") }
         val bssid = Regex("BSSID: ([0-9a-f:]{17})").find(sh("cmd wifi status"))?.groupValues?.get(1); note("wifi $bssid")
-        sh("settings put global adb_wifi_enabled 1"); Thread.sleep(1_500); for (who in if (android.os.Build.VERSION.SDK_INT >= 37) listOf("s16 $bssid s16 AndroidWifi", "s16 AndroidWifi s16 $bssid") else listOf("s16 $bssid")) note("allow: " + adb("allowWirelessDebugging", 4, "i32 1 $who").replace("\n", " ")); Thread.sleep(500); sh("settings put global adb_wifi_enabled 1")
+        sh("settings put global adb_wifi_enabled 1"); Thread.sleep(1_500); if (android.os.Build.VERSION.SDK_INT < 37) adb("allowWirelessDebugging", 4, "i32 1 s16 $bssid") else trust(); Thread.sleep(500); sh("settings put global adb_wifi_enabled 1")
         var wifi = 0; note("supported ${adb("isAdbWifiSupported", 12)} enabled ${sh("settings get global adb_wifi_enabled")} server '${sh("getprop persist.adb.tls_server.enable")}' port '${sh("getprop service.adb.tls.port")}' asked ${adb("getAdbWirelessPort", 10)}")
         // 端口属性不一定让 shell 读，问系统服务
         until("wireless debugging is on", 60_000) { wifi = Regex("Parcel\\(00000000 ([0-9a-f]{8})").find(adb("getAdbWirelessPort", 10))?.groupValues?.get(1)?.toLong(16)?.toInt() ?: 0; if (wifi !in 1024..65535) wifi = find(false) ?: 0; wifi in 1024..65535 }
