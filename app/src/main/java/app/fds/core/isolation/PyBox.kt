@@ -136,6 +136,7 @@ internal object PyBox {
         val fonts = if ("font" in source.lowercase()) File("/system/fonts").listFiles().orEmpty().filter { it.isFile && it.canRead() }.associateBy { it.path } else emptyMap()
         var give = PyTree.choose(tree, main, source); val giveFonts = LinkedHashSet<String>(fonts.keys.filter { it in source }); var extra = extras(app, source); val demand = wanted(k, source)
         fun bad(why: String) = JSONObject().put("ok", false).put("output", "").put("error", why).put("where", "").put("source_line", "")
+        var began = 0L   // 代码真正开始跑的时刻：准备阶段超时不能怪代码
         try {
             // 补文件重跑是 FDS 的事，花的时间不算在代码头上，否则小程序也会被说成死循环
             for (n in 1..TRIES) start(app, k, end + minOf(n - 1, 3) * AGAIN_MS, cancelled, extra = extra, demand = demand).use { s ->
@@ -150,7 +151,7 @@ internal object PyBox {
                 val more = JSONArray(); for ((p, f) in fonts) { var at = -1; if (p in giveFonts) try { at = put(f, f.length()) } catch (_: java.io.IOException) { }; more.put(JSONArray().put(p).put(f.length()).put(f.lastModified()).put(at)) }
                 s.give("manifest", JSONObject().put("root", tree.root.path).put("dirs", JSONArray(tree.dirs)).put("files", files).put("extra", more).toString().toByteArray()); s.give("blob", blob)
                 s.eval("__box.mount().then(String)")
-                val r = JSONObject(s.eval("__box.run(${JSONObject.quote(main)})", timeoutMs)); val need = r.getJSONArray("need").let { a -> (0 until a.length()).map(a::getString) }
+                began = now(); val r = JSONObject(s.eval("__box.run(${JSONObject.quote(main)})", timeoutMs)); val need = r.getJSONArray("need").let { a -> (0 until a.length()).map(a::getString) }
                 if (need.isEmpty()) {
                     val out = JSONObject(r.getString("result"))
                     // 别的模块里用到的：带上它再跑
@@ -168,7 +169,7 @@ internal object PyBox {
             }
             return bad("读取的文件过多，补充 $TRIES 次后仍不完整。请分次处理，或在代码中直接写明文件名")
         } catch (_: Cancelled) { return bad("已停止，文件未改动") }
-        catch (_: TimeoutException) { return bad("代码运行超过 ${timeoutMs / 1000} 秒，可能存在死循环，已中止，文件未改动") }
+        catch (_: TimeoutException) { return bad(if (began > 0 && now() - began >= timeoutMs - 500) "代码运行超过 ${timeoutMs / 1000} 秒，可能存在死循环，已中止，文件未改动" else "手机当前较繁忙，代码未能及时运行，文件未改动。请稍后重试") }
         catch (_: InterruptedException) { Thread.currentThread().interrupt(); return bad("已停止，文件未改动") }
         catch (e: PyTree.Refused) { return bad(e.message.orEmpty()) }
         catch (e: JsBox.Trouble) { return bad(e.message + "，文件未改动") }

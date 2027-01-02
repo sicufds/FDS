@@ -142,6 +142,7 @@ internal fun SettingsPage(
     var showDevices by remember { mutableStateOf(false) }
     var showBans by remember { mutableStateOf(false) }
     var showPython by remember { mutableStateOf(false) }
+    var showLinux by remember { mutableStateOf(false) }
     var showStorage by remember { mutableStateOf(false) }
     collectSection("文件与数据", listOf(
         Entry(I.List, "我的文件", remember(showFiles) {
@@ -185,6 +186,7 @@ internal fun SettingsPage(
     collectSection("扩展", listOf(
         Entry(Glyph.app, "插件与扩展", remember(showMods) { val n = app.fds.plugin.Plugins.all(context).size; if (n == 0) "编写插件，或导入他人的插件" else "$n 个插件" }) { showMods = true },
         Entry(Glyph.code, "Python 工作台", "在本机分析文件、处理数据") { showPython = true },
+        Entry(Glyph.code, "Linux 环境", remember(showLinux) { app.fds.linux.linuxSummary(context) }) { showLinux = true },
         Entry(Glyph.globe, "内置浏览器", "桌面版网页，登录一次后智能体可在其中操作") { context.startActivity(android.content.Intent(context, app.fds.browse.BrowserActivity::class.java)) }
     ), old = "手机控制 工具与扩展 资料扩展 外部服务 MCP 本地推理")
     collectSection("制作", listOf(
@@ -207,6 +209,7 @@ internal fun SettingsPage(
     ), old = "AI 权限 隐私与安全 手机控制 DPM")
     if (showBans) SkinPage("全局禁令", { showBans = false }) { CommonBans() }
     if (showPython) app.fds.core.pytask.PyWorkbench { showPython = false }
+    if (showLinux) app.fds.linux.LinuxPage { showLinux = false }
     PrivacyPanel(showPrivacy) { showPrivacy = false }
     if (askClear) AlertDialog(
         onDismissRequest = { askClear = false },

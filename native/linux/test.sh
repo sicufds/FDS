@@ -29,7 +29,8 @@ python3 -c 'import subprocess,sqlite3,os;print(subprocess.check_output(["echo","
 printf 'class A{public static void main(String[] a)throws Exception{System.out.println("java ok "+new String(new ProcessBuilder("uname","-m").start().getInputStream().readAllBytes()).trim());}}' > A.java; javac A.java; java A
 git clone -q --depth 1 https://github.com/octocat/Hello-World /tmp/hw; git -C /tmp/hw log --oneline
 (echo hi from server | nc -l -p 5678 & sleep 1; nc 127.0.0.1 5678 < /dev/null)
-apk add -q shadow; groupadd -g 777 team; useradd -m -g team worker; id worker; touch l1; ln l1 l2; stat -c 'links %h' l1; rm l2; stat -c 'links %h' l1; ls -la /tmp | head -5; python3 threads.py | tee th; grep -q 'bad \[\]' th; rm -rf /tmp/hw /tmp/z; echo ALL OK
+apk add -q shadow; groupadd -g 777 team; useradd -m -g team worker; id worker; python3 ports.py; touch l1; ln l1 l2; stat -c 'links %h' l1; rm l2; stat -c 'links %h' l1; ls -la /tmp | head -5; python3 threads.py | tee th; grep -q 'bad \[\]' th; rm -rf /tmp/hw /tmp/z; echo ALL OK
 T
-cp "$H/threads.py" linux/root/root/
+cp "$H/threads.py" "$H/ports.py" linux/root/root/
+python3 -m http.server 18765 --bind 0.0.0.0 > /dev/null 2>&1 & trap "kill $!" EXIT; sleep 1   # 环境外面的服务，里面必须连不到
 timeout 600 ./run ./box ./gate linux/root -- /bin/sh /root/t.sh | tee out.txt; grep -q "ALL OK" out.txt

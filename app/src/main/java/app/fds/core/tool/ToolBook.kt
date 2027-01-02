@@ -114,6 +114,9 @@ internal object ToolBook {
     private fun notificationShade(e: ToolEffect, arg: (String) -> String) =
         if (arg("action").trim().lowercase() == "notifications") e.copy(classes = e.classes + Cls.P1, network = setOf(Effect.READ_NOTIFICATION), holds = setOf(Holds.NOTIFICATION)) else e
 
+    private fun intoLinux(e: ToolEffect, arg: (String) -> String) =
+        if (arg("to") == "workspace") e.copy(main = Cls.D1, classes = setOf(Cls.D1), network = emptySet(), holds = setOf(Holds.WEB)) else e
+
     /** 带内容、带文件或不是 GET 的才算提交。 */
     private fun webCall(e: ToolEffect, arg: (String) -> String): ToolEffect {
         val upload = arg("upload").isNotBlank()
@@ -198,6 +201,11 @@ internal object ToolBook {
             Ask.TOOL, confirm = false, CORE, Need.TOOLS, For.ALL, on(repo = Repo.PATH))
         tool("code.phone", effect(B, holds = SCREEN + NOTIFICATION, delegates = true, touchesFds = true),
             Ask.TOOL, confirm = true, "screen", Need.TOOLS, For.ALL, on(app = App.EACH_STEP, repo = Repo.PATH))
+        // 独立 Linux 环境：碰不到手机，只有网络是通的。里面能把内容发到网上，所以把文件送进去按外传算；取出来的按网上来的内容算
+        tool("linux.run linux.job", effect(D1, E1, net = GET, holds = WEB),
+            Ask.TOOL, confirm = false, "linux", Need.TOOLS, For.ALL, NOTHING)
+        tool("linux.copy", effect(E2, D1, net = SEND, holds = FILE, rule = ::intoLinux),
+            Ask.TOOL, confirm = false, "linux", Need.TOOLS, For.ALL, NOTHING)
         tool("code.rm", effect(D1),
             Ask.EVERY_TIME, confirm = true, "legacy", Need.TOOLS, For.ALL, on(repo = Repo.PATH))
         tool("code.run", effect(A),

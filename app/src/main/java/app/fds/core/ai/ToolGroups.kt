@@ -19,6 +19,8 @@ object ToolGroups {
         // 这里只留开发发布（GitHub/构建/规范卡）和贴图这类专门技能包。
         pack("code", "开发发布（GitHub、构建、发版、规范卡）",
             listOf("github", "仓库", "推送", "构建", "apk", "commit", "actions", "规范卡", "发版")),
+        pack("linux", "独立 Linux 环境（编译、反编译、签名、装任何命令行软件）",
+            listOf("linux", "ubuntu", "编译", "反编译", "重新打包", "签名", "apktool", "gcc", "gradle", "终端", "命令行", "apt", "pip", "npm", "node", "java", "脚本环境", "沙盒", "逆向", "smali")),
         pack("game", "游戏资源包和贴图（NPK、KTX）、应用自己的文件夹（Android/data）",
             listOf("存档", "android/data", "obb", "游戏文件", "npk", "nxpk", "ktx", "dds", "贴图", "纹理", "资源包", "astc", "etc2", "mipmap", "游戏资源", "解包", "拆包", "封包", "模组")),
         pack("python", "Python 后台任务（大文件、批量分析、耗时计算）",

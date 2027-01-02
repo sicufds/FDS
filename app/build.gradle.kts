@@ -213,3 +213,26 @@ val preparePython = tasks.register<PreparePython>("preparePython") {
     cache.set(File(gradle.gradleUserHomeDir, "fds-python"))
 }
 androidComponents { onVariants { it.sources.assets?.addGeneratedSourceDirectory(preparePython, PreparePython::out) } }
+
+// 独立 Linux 环境的引擎：每次打包时从 native/linux 的源码编译，不存编译好的文件。
+abstract class BuildLinuxEngine : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+    @get:Internal abstract val script: RegularFileProperty
+    @get:Internal abstract val sdk: DirectoryProperty
+    @get:Input abstract val abis: ListProperty<String>
+    @get:OutputDirectory abstract val out: DirectoryProperty
+    @get:Inject abstract val exec: ExecOperations
+    @TaskAction fun run() {
+        val ndks = sdk.get().asFile.resolve("ndk").listFiles().orEmpty().filter { it.resolve("toolchains/llvm/prebuilt/linux-x86_64/bin/clang").isFile }
+        // 优先用写死的版本，和内嵌 Python 一样；没有时用装着的最新一个
+        val ndk = ndks.firstOrNull { it.name == "27.2.12479018" } ?: ndks.maxByOrNull { it.name.split('.').joinToString("") { n -> n.padStart(9, '0') } } ?: throw GradleException("需要安装 NDK 27.2.12479018")
+        for (abi in abis.get()) exec.exec { commandLine("bash", script.get().asFile.path, ndk.resolve("toolchains/llvm/prebuilt/linux-x86_64/bin").path, if (abi == "x86_64") "x86_64" else "aarch64", out.get().dir(abi).asFile.path) }
+    }
+}
+val buildLinuxEngine = tasks.register<BuildLinuxEngine>("buildLinuxEngine") {
+    sources.from(rootProject.fileTree("native/linux") { include("*.c", "*.h", "*.ld", "build.sh") })
+    script.set(rootProject.file("native/linux/build.sh"))
+    sdk.set(androidComponents.sdkComponents.sdkDirectory)
+    abis.set(listOf(if (securityEmulator && !securityArm64) "x86_64" else "arm64-v8a"))
+}
+androidComponents { onVariants { it.sources.jniLibs?.addGeneratedSourceDirectory(buildLinuxEngine, BuildLinuxEngine::out) } }

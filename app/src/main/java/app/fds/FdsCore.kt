@@ -192,6 +192,9 @@ class FdsCore(context: Context) {
         register(app.fds.tools.dev.GhArtifactTool(context))
         register(app.fds.tools.dev.DevShipTool(context))
         register(app.fds.tools.device.CodeExecTool(context))
+        register(app.fds.linux.LinuxRunTool(context))
+        register(app.fds.linux.LinuxJobTool(context))
+        register(app.fds.linux.LinuxCopyTool(context))
         app.fds.core.pytask.PyTaskTools.all(context).forEach { register(it) }
         // D2.0: never publish experimental compute on the standalone or signed production profile.
         if (app.fds.core.isolation.ComputePythonTool.enabled(context))

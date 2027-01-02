@@ -127,6 +127,20 @@ static int address(const char *in, unsigned n, int create, struct sockaddr_stora
   struct sockaddr_un *u = (void *)o; if (n <= offsetof(struct sockaddr_un, sun_path)) return create ? 0 : -EINVAL;
   if (!u->sun_path[0]) { char t[108]; unsigned k = n - offsetof(struct sockaddr_un, sun_path) - 1, a = strlen(ABS); if (k + a + 1 > sizeof t) return -ENAMETOOLONG; memcpy(t, u->sun_path + 1, k); memcpy(u->sun_path + 1, ABS, a); memcpy(u->sun_path + 1 + a, t, k); *on = offsetof(struct sockaddr_un, sun_path) + 1 + a + k; return 0; }
   return 1; }
+// 本机端口：只许连环境里自己开的。手机上别的应用、FDS 自己在本机开的服务一律连不到
+static unsigned char PORT[2][8192];
+static int mine(const struct sockaddr_storage *a, int udp, int set) { unsigned p = ntohs(a->ss_family == AF_INET ? ((const struct sockaddr_in *)a)->sin_port : ((const struct sockaddr_in6 *)a)->sin6_port);
+  if (set) __atomic_fetch_or(&PORT[udp][p >> 3], 1 << (p & 7), __ATOMIC_RELAXED); return PORT[udp][p >> 3] >> (p & 7) & 1; }
+static int isudp(int fd) { int t = 0; socklen_t n = sizeof t; return !getsockopt(fd, SOL_SOCKET, SO_TYPE, &t, &n) && t == SOCK_DGRAM; }
+static void opened(int fd) { struct sockaddr_storage a; socklen_t n = sizeof a; if (!getsockname(fd, (void *)&a, &n) && (a.ss_family == AF_INET || a.ss_family == AF_INET6)) mine(&a, isudp(fd), 1); }
+/** 是不是本机地址：让系统算一次从哪个地址出去，出发和到达是同一个就是本机。算不出来的按连不上处理，由真正的连接去报错。 */
+static int here(const struct sockaddr_storage *a, socklen_t n) { struct in_addr v4; struct in6_addr v6; int is4 = a->ss_family == AF_INET; if (is4) v4 = ((const struct sockaddr_in *)a)->sin_addr; else { v6 = ((const struct sockaddr_in6 *)a)->sin6_addr; if (IN6_IS_ADDR_V4MAPPED(&v6)) { memcpy(&v4, v6.s6_addr + 12, 4); is4 = 1; } }
+  if (is4 ? (ntohl(v4.s_addr) >> 24 == 127 || !v4.s_addr) : (IN6_IS_ADDR_LOOPBACK(&v6) || IN6_IS_ADDR_UNSPECIFIED(&v6))) return 1;
+  int f = socket(a->ss_family, SOCK_DGRAM | SOCK_CLOEXEC, 0); if (f < 0) return 0; struct sockaddr_storage b; socklen_t m = sizeof b; int same = 0;
+  if (!connect(f, (const void *)a, n) && !getsockname(f, (void *)&b, &m) && b.ss_family == a->ss_family) same = a->ss_family == AF_INET ? ((struct sockaddr_in *)&b)->sin_addr.s_addr == v4.s_addr : !memcmp(&((struct sockaddr_in6 *)&b)->sin6_addr, &((const struct sockaddr_in6 *)a)->sin6_addr, 16);
+  close(f); return same; }
+static int barred(int fd, const struct sockaddr_storage *a, socklen_t n) { if (a->ss_family != AF_INET && a->ss_family != AF_INET6) return 0; if (n < (a->ss_family == AF_INET ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6))) return 0; return !mine(a, isudp(fd), 0) && here(a, n); }
+
 static int unixat(const char *path, int create, struct sockaddr_un *u, int *hold) { struct at r; int e = walk(path, 1, &r); if (e) return e; if (r.native) return -EACCES;
   if (create) { if (r.exists) { close(r.parent); return -EADDRINUSE; } *hold = r.parent; if (snprintf(u->sun_path, sizeof u->sun_path, "/proc/self/fd/%d/%s", r.parent, r.name) >= (int)sizeof u->sun_path) return -ENAMETOOLONG; return 0; }
   if (!r.exists) { close(r.parent); return -ENOENT; } int f = openat(r.parent, r.name, O_PATH | O_NOFOLLOW | O_CLOEXEC); e = errno; close(r.parent); if (f < 0) return -e; struct stat s; if (fstat(f, &s) || !S_ISSOCK(s.st_mode)) { close(f); return -ECONNREFUSED; }
@@ -178,8 +192,9 @@ static int64_t serve(struct conn *c, struct req *q, char *p1, char *p2, int fd, 
   case OP_SOCKET: { if (q->a != AF_INET && q->a != AF_INET6 && q->a != AF_UNIX) return -EAFNOSUPPORT; int t = q->b & 0xf; if (t != SOCK_STREAM && t != SOCK_DGRAM && t != SOCK_SEQPACKET) return -EPERM; int f = socket(q->a, q->b | SOCK_CLOEXEC, q->c); if (f < 0) return -errno; *give = f; return 0; }
   case OP_CONNECT: case OP_BIND: { if (fd < 0) return -ENOTSOCK; struct sockaddr_storage a; socklen_t n; int hold; int create = q->op == OP_BIND; if ((e = address(p2, q->n2, create, &a, &n, &hold)) < 0) return e;
     if (e == 1) { struct sockaddr_un *u = (void *)&a; if (p1[0] != '/') return -ENOENT; if ((e = unixat(p1, create, u, &hold))) { if (hold >= 0) close(hold); return e; } n = offsetof(struct sockaddr_un, sun_path) + strlen(u->sun_path) + 1; }
-    v = E((create ? bind : connect)(fd, (void *)&a, n)); if (hold >= 0) close(hold); return v; }
-  case OP_LISTEN: return fd < 0 ? -ENOTSOCK : E(listen(fd, q->a));
+    if (!create && !e && barred(fd, &a, n)) return -ECONNREFUSED;
+    v = E((create ? bind : connect)(fd, (void *)&a, n)); if (create && !v) opened(fd); if (hold >= 0) close(hold); return v; }
+  case OP_LISTEN: if (fd < 0) return -ENOTSOCK; v = E(listen(fd, q->a)); if (!v) opened(fd); return v;
   case OP_ACCEPT: { if (fd < 0) return -ENOTSOCK; struct sockaddr_storage a; socklen_t n = sizeof a; int f = accept4(fd, (void *)&a, &n, SOCK_CLOEXEC | (q->a & SOCK_NONBLOCK)); if (f < 0) return -errno; *give = f; if (a.ss_family == AF_UNIX) n = 2; memcpy(out, &a, n); rep->n = n; return 0; }
   case OP_SOCKNAME: case OP_PEERNAME: { if (fd < 0) return -ENOTSOCK; struct sockaddr_storage a; socklen_t n = sizeof a; if ((q->op == OP_SOCKNAME ? getsockname : getpeername)(fd, (void *)&a, &n)) return -errno; if (a.ss_family == AF_UNIX) n = 2; memcpy(out, &a, n); rep->n = n; return 0; }
   case OP_SETOPT: return fd < 0 ? -ENOTSOCK : !option(q->a, q->b, 0) || q->n2 > 256 ? -ENOPROTOOPT : E(setsockopt(fd, q->a, q->b, p2, q->n2));

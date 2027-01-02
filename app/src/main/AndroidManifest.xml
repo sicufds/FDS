@@ -101,6 +101,12 @@
             android:process=":lua"
             android:isolatedProcess="true"
             android:exported="false" />
+        <!-- 独立 Linux 环境：里面的程序都在这个没有任何权限的隔离进程里运行。 -->
+        <service
+            android:name=".linux.LinuxBoxService"
+            android:process=":linux"
+            android:isolatedProcess="true"
+            android:exported="false" />
         <!-- Dormant isolation verification service; no device capabilities. -->
         <service
             android:name=".core.isolation.IsolationProbeService"

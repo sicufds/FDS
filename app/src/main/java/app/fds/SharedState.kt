@@ -9,6 +9,6 @@ internal object SharedState {
     fun load(): List<Any?> = listOf(
         AgentAvatars.version, FdsNav.pending, Avatar.version, KbImport.version, PetStudio.running, terminalOpen,
         Themes.accent, Look.mode, Backdrop.motion, UpgradeHint.current, WorkflowRuns.pendingOpen,
-        app.fds.core.pytask.PyTasks.tick, app.fds.net.Downloads.items, app.fds.plugin.PluginConsole.live
+        app.fds.core.pytask.PyTasks.tick, app.fds.net.Downloads.items, app.fds.plugin.PluginConsole.live, app.fds.linux.LinuxBox.phase
     )
 }
