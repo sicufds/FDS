@@ -62,7 +62,7 @@ public class Probe extends Activity {
         android.content.ServiceConnection link = new android.content.ServiceConnection() { public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) { got.add(b); } public void onServiceDisconnected(android.content.ComponentName n) { say("isolated", "process died"); } };
         bindService(new android.content.Intent(this, Iso.class), link, BIND_AUTO_CREATE); android.os.IBinder b = got.poll(20, TimeUnit.SECONDS); if (b == null) { say("isolated", "did not start"); return; }
         android.os.ParcelFileDescriptor net = null; try { net = android.os.ParcelFileDescriptor.fromSocket(new java.net.Socket("example.com", 80)); } catch (Exception x) { say("isolated", "no network here: " + x); }
-        android.os.ParcelFileDescriptor[] f = { android.os.ParcelFileDescriptor.open(root, android.os.ParcelFileDescriptor.MODE_READ_ONLY), android.os.ParcelFileDescriptor.open(new File(root, "bin/busybox"), android.os.ParcelFileDescriptor.MODE_READ_ONLY),
+        android.os.ParcelFileDescriptor[] f = { null /* 文件夹不能交：系统拒绝这种传递，整次调用都会失败 */, android.os.ParcelFileDescriptor.open(new File(root, "bin/busybox"), android.os.ParcelFileDescriptor.MODE_READ_ONLY),
             android.os.ParcelFileDescriptor.open(new File(tmp, "w"), android.os.ParcelFileDescriptor.MODE_READ_WRITE | android.os.ParcelFileDescriptor.MODE_CREATE), net };
         android.os.Parcel in = android.os.Parcel.obtain(), out = android.os.Parcel.obtain(); for (android.os.ParcelFileDescriptor p : f) { in.writeInt(p == null ? 0 : 1); if (p != null) p.writeToParcel(in, 0); }
         in.writeInt(android.os.Process.myPid()); in.writeString(libs.getPath()); in.writeString(secret.getPath());
