@@ -18,6 +18,7 @@ P
 done
 P="$W/t/data/data/com.termux/files/usr"; L="$W/apk/lib/$ABI"
 cp "$P/bin/proot" "$L/libproot.so"; cp "$P/libexec/proot/loader" "$L/libloader.so"; cp -L "$P/lib/libtalloc.so.2" "$L/libtalloc.so"; cp "$P/lib/libandroid-shmem.so" "$L/"
+NDK="${ANDROID_NDK_HOME:-$(ls -d "$SDK"/ndk/* | sort -V | tail -1)}"; "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/$ARCH-linux-android30-clang" -O2 -Wall -fPIE -pie -Wl,-z,max-page-size=16384 "$HERE/box.c" -o "$L/libbox.so"; cp "$HERE/attack.c" "$W/apk/assets/attack.bin"
 # 安装包里的库名必须以 .so 结尾；长度不变，只把名字的尾巴清零
 python3 - "$L/libproot.so" "$L/libtalloc.so" <<'P'
 import sys

@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit;
 
 /** 只做试验：普通应用能不能在自己的文件夹里跑一个完整的 Linux，能不能装工具、编译、运行。结果写进日志。 */
 public class Probe extends Activity {
-    private File root, libs, tmp;
+    private File root, libs, tmp; private String box;
     private static boolean started;
     @Override protected void onCreate(Bundle b) { super.onCreate(b); if (started) return; started = true; new Thread(() -> { try { go(); } catch (Throwable e) { say("ERROR", e.toString()); } say("DONE", ""); }).start(); }
     private void say(String k, String v) { for (String l : v.split("\n")) Log.i("LINUXPROBE", k + " | " + l); }
@@ -31,6 +31,13 @@ public class Probe extends Activity {
         linux("python", 60, "time python3 -c 'print(sum(i*i for i in range(3000000)))'; python3 -c 'import subprocess;print(subprocess.check_output([\"echo\",\"child ok\"]))'");
         linux("java", 120, "printf 'class A{public static void main(String[] a){System.out.println(\"java ok\");}}' > /root/A.java && cd /root && time javac A.java && java A");
         linux("git", 60, "cd /root && git init -q r && cd r && echo 1 > f && git add f && git -c user.name=a -c user.email=a@b commit -qm x && git log --oneline");
+        // 同一个应用身份下，里面的程序能不能碰到应用自己的秘密
+        File secret = new File(getDataDir(), "shared_prefs/secret.xml"); secret.getParentFile().mkdirs(); try (Writer w = new FileWriter(secret)) { w.write("FDS-SECRET"); }
+        try (InputStream i = getAssets().open("attack.bin"); OutputStream o = new FileOutputStream(new File(root, "root/attack.c"))) { byte[] a = new byte[65536]; int n; while ((n = i.read(a)) > 0) o.write(a, 0, n); }
+        linux("attack-build", 60, "gcc -O2 -w -pthread /root/attack.c -o /root/attack && echo built");
+        for (String mode : new String[]{"off", "on"}) { box = mode; linux("attack-box-" + mode, 240, "/root/attack " + secret.getPath()); }
+        linux("boxed-work", 60, "cd /root && gcc a.c -o a2 && ./a2 && java A && python3 -c 'print(1+1)' && git -C r log --oneline && (wget -q -O - http://example.com | head -c 15) && mkdir -p /tmp/z && mv /tmp/z /root/z2 && rmdir /root/z2 && echo moved");
+        box = null;
         // 隔离：看不到别的应用，也碰不到系统
         linux("isolation", 30, "ls /data/data/com.android.settings 2>&1; pm list packages 2>&1 | head -2; cat /proc/1/cmdline 2>&1 | head -c 80");
         run("size", 30, "/system/bin/du", "-sm", root.getPath());
@@ -48,8 +55,11 @@ public class Probe extends Activity {
     }
 
     private void linux(String name, int seconds, String command) throws Exception {
-        run(name, seconds, new File(libs, "libproot.so").getPath(), "--kill-on-exit", "--link2symlink", "-0", "-r", root.getPath(), "-b", "/dev", "-b", "/proc", "-b", "/sys", "-w", "/root",
+        List<String> l = new ArrayList<>();
+        if (box != null) Collections.addAll(l, new File(libs, "libbox.so").getPath(), root.getPath() + ":" + tmp.getPath() + ":/dev/null:/dev/zero:/dev/full:/dev/random:/dev/urandom:/dev/tty:/dev/ptmx:/dev/pts:/proc", libs.getPath() + ":/system:/apex:/vendor:/linkerconfig:/dev/__properties__:/sys", "--");
+        Collections.addAll(l, new File(libs, "libproot.so").getPath(), "--kill-on-exit", "--link2symlink", "-0", "-r", root.getPath(), "-b", "/dev", "-b", "/proc", "-b", "/sys", "-w", "/root",
             "/bin/sh", "-lc", command);
+        run(name, seconds, l.toArray(new String[0]));
     }
 
     private void run(String name, int seconds, String... cmd) {
@@ -57,7 +67,7 @@ public class Probe extends Activity {
         try {
             ProcessBuilder p = new ProcessBuilder(cmd).redirectErrorStream(true); Map<String, String> e = p.environment(); e.clear();
             e.put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"); e.put("HOME", "/root"); e.put("LANG", "C.UTF-8"); e.put("TMPDIR", "/tmp");
-            e.put("LD_LIBRARY_PATH", libs.getPath()); e.put("PROOT_LOADER", new File(libs, "libloader.so").getPath()); e.put("PROOT_TMP_DIR", tmp.getPath());
+            if (box != null) { e.put("BOX_SAY", "1"); if (box.equals("off")) e.put("BOX_OFF", "1"); } e.put("LD_LIBRARY_PATH", libs.getPath()); e.put("PROOT_LOADER", new File(libs, "libloader.so").getPath()); e.put("PROOT_TMP_DIR", tmp.getPath());
             Process q = p.start(); q.getOutputStream().close(); ByteArrayOutputStream o = new ByteArrayOutputStream();
             Thread r = new Thread(() -> { try { byte[] a = new byte[8192]; int n; while ((n = q.getInputStream().read(a)) > 0) o.write(a, 0, n); } catch (IOException x) { } }); r.start();
             boolean ended = q.waitFor(seconds, TimeUnit.SECONDS); if (!ended) q.destroyForcibly(); r.join(1000);
