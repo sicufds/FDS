@@ -35,8 +35,9 @@ fi
 javac -nowarn --release 8 -cp "$JAR" -d "$W/cls" "$HERE"/src/app/fds/linuxprobe/*.java
 "$BT/d8" --lib "$JAR" --min-api 26 --output "$W/apk" $(find "$W/cls" -name '*.class')
 keytool -genkeypair -keystore "$W/k" -storepass android -keypass android -alias k -keyalg RSA -keysize 2048 -validity 7 -dname "CN=FDS Probe"
+mkdir -p "$W/res/values"; echo '<resources><string name="app_name">FDS Linux Probe</string></resources>' > "$W/res/values/strings.xml"; "$BT/aapt2" compile --dir "$W/res" -o "$W/res.zip"
 for t in 28 36; do
-  "$BT/aapt2" link -o "$W/$t.apk" -I "$JAR" --manifest "$HERE/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version $t
+  "$BT/aapt2" link -o "$W/$t.apk" -I "$JAR" --manifest "$HERE/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version $t "$W/res.zip"
   (cd "$W/apk"; zip -qr "$W/$t.apk" classes.dex lib assets); "$BT/zipalign" -f -P 16 4 "$W/$t.apk" "$W/a$t.apk"
   "$BT/apksigner" sign --ks "$W/k" --ks-pass pass:android --out "$OUT/probe-$t.apk" "$W/a$t.apk"
 done

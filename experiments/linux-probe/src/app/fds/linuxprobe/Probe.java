@@ -11,7 +11,8 @@ import java.util.concurrent.TimeUnit;
 /** 只做试验：普通应用能不能在自己的文件夹里跑一个完整的 Linux，能不能装工具、编译、运行。结果写进日志。 */
 public class Probe extends Activity {
     private File root, libs, tmp;
-    @Override protected void onCreate(Bundle b) { super.onCreate(b); new Thread(() -> { try { go(); } catch (Throwable e) { say("ERROR", e.toString()); } say("DONE", ""); }).start(); }
+    private static boolean started;
+    @Override protected void onCreate(Bundle b) { super.onCreate(b); if (started) return; started = true; new Thread(() -> { try { go(); } catch (Throwable e) { say("ERROR", e.toString()); } say("DONE", ""); }).start(); }
     private void say(String k, String v) { for (String l : v.split("\n")) Log.i("LINUXPROBE", k + " | " + l); }
 
     private void go() throws Exception {
@@ -41,7 +42,7 @@ public class Probe extends Activity {
         linux("hello", 30, "uname -m; head -2 /etc/os-release");
         linux("install", 900, "export DEBIAN_FRONTEND=noninteractive; O='-o APT::Sandbox::User=root -o Acquire::Retries=3'; apt-get $O update 2>&1 | tail -2; apt-get $O install -y --no-install-recommends openjdk-17-jdk-headless apktool apksigner zipalign aapt 2>&1 | tail -4");
         linux("decompile", 300, "cd /root && apktool d -f self.apk -o out 2>&1 | tail -6; ls out; ls out/smali/app/fds/linuxprobe");
-        linux("rebuild", 300, "cd /root && sed -i 's/FDS Linux Probe/Rebuilt On Phone/' out/AndroidManifest.xml && apktool b out -o new.apk 2>&1 | tail -6; ls -l new.apk");
+        linux("rebuild", 300, "cd /root && sed -i 's/FDS Linux Probe/Rebuilt On Phone/' out/res/values/strings.xml && apktool b --use-aapt2 out -o new.apk 2>&1 | tail -6; ls -l new.apk");
         linux("sign", 120, "cd /root && keytool -genkeypair -keystore test.jks -storepass testtest -alias t -keyalg RSA -validity 30 -dname CN=test 2>&1 | tail -1; zipalign -f 4 new.apk a.apk && apksigner sign --ks test.jks --ks-pass pass:testtest --out done.apk a.apk && apksigner verify --print-certs done.apk | head -2; aapt dump badging done.apk | grep -i label");
         run("size", 30, "/system/bin/du", "-sm", root.getPath());
     }
