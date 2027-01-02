@@ -1,0 +1,67 @@
+name: Linux Probe (experiment)
+
+# 只做试验，不进 FDS。见 experiments/linux-probe/README.md
+on:
+  workflow_dispatch:
+    inputs:
+      apis:
+        description: Android versions
+        type: string
+        default: '["31", "35", "37.0"]'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ${{ fromJSON(inputs.apis) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build
+        run: bash experiments/linux-probe/build.sh x86_64 out && bash experiments/linux-probe/build.sh aarch64 arm
+      - name: Run on an emulator
+        shell: bash
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android" ANDROID_AVD_HOME="$RUNNER_TEMP/android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export PATH="$SDK/platform-tools:$SDK/emulator:$(ls -d "$SDK"/cmdline-tools/*/bin | tail -1):$PATH"
+          (yes || true) | sdkmanager --install emulator platform-tools "system-images;android-$API;google_apis;x86_64" > out/sdk.log
+          avdmanager create avd --force --name t --package "system-images;android-$API;google_apis;x86_64" <<< no
+          printf 'disk.dataPartition.size=6G\n' >> "$ANDROID_AVD_HOME/t.avd/config.ini"
+          emulator -avd t -port 5554 -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect -accel on > out/emulator.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          up=0
+          for i in $(seq 1 150); do [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ] && { up=1; break; }; sleep 2; done
+          [ $up = 1 ] || { tail -40 out/emulator.log; exit 1; }
+          adb shell getenforce
+          for t in 28 36; do
+            echo "======== target $t"
+            adb install "out/probe-$t.apk" || continue
+            adb logcat -c; adb shell am start -n app.fds.linuxprobe/.Probe
+            for i in $(seq 1 200); do adb logcat -d -s LINUXPROBE:I | grep 'DONE |' > /dev/null && break; sleep 4; done
+            adb logcat -d -v raw -s LINUXPROBE:I | sed "s/^/RESULT $t /"
+            adb logcat -d | grep -E 'avc: .*linuxprobe' | sed 's/.*avc:/avc:/' | sort | uniq -c | sort -rn | head -8 || true
+            adb uninstall app.fds.linuxprobe
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm-${{ matrix.api }}
+          path: arm/*.apk
+          retention-days: 7
