@@ -145,6 +145,7 @@ class AnthropicBackend(
                 } catch (e: Exception) {
                     ""
                 }
+                if (Review.hit(code, detail)) throw Review.Refused(Review.ASKED)
                 throw IOException(explain(code) + (if (detail.isNotBlank()) "：$detail" else ""))
             }
             val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -159,6 +160,7 @@ class AnthropicBackend(
                     }
                 } catch (e: Exception) {
                 }
+                if (Review.ended((root["stop_reason"] as? JsonPrimitive)?.contentOrNull)) throw Review.Refused(Review.ANSWERED)
                 val blocks = root["content"]!!.jsonArray
                 val reply = StringBuilder()
                 val calls = ArrayList<JsonObject>()
@@ -181,7 +183,7 @@ class AnthropicBackend(
                     put("content", reply.toString())
                     if (calls.isNotEmpty()) put("tool_calls", JsonArray(calls))
                 }
-            } catch (e: Exception) {
+            } catch (e: Review.Refused) { throw e } catch (e: Exception) {
                 throw IOException("AI 返回的内容无法解析")
             }
         } finally {
@@ -214,13 +216,15 @@ class AnthropicBackend(
             app.fds.core.cage.NotificationDelivery.beforeWrite(conn)
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
-            if (code == 400) throw StreamFallback()
             if (code !in 200..299) {
                 val detail = try {
                     conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }?.take(300) ?: ""
                 } catch (e: Exception) {
                     ""
                 }
+                // 审核没通过就到此为止：换普通方式再发一次也一样，还多计一次费
+                if (Review.hit(code, detail)) throw Review.Refused(Review.ASKED)
+                if (code == 400) throw StreamFallback()
                 throw IOException(explain(code) + (if (detail.isNotBlank()) "：$detail" else ""))
             }
             if (conn.contentType?.contains("event-stream", ignoreCase = true) != true) throw StreamFallback()
@@ -231,6 +235,7 @@ class AnthropicBackend(
             var createTok = 0L
             var outTok = 0L
             var streamError = ""
+            var finish: String? = null
             Sse.read(conn.inputStream) { event, data ->
                 val o = try { Json.parseToJsonElement(data).jsonObject } catch (e: Exception) { null }
                 if (o != null) {
@@ -266,6 +271,7 @@ class AnthropicBackend(
                             }
                         }
                         "message_delta" -> {
+                            ((o["delta"] as? JsonObject)?.get("stop_reason") as? JsonPrimitive)?.contentOrNull?.let { finish = it }
                             val n = num(o["usage"] as? JsonObject, "output_tokens")
                             if (n > 0) outTok = n
                         }
@@ -275,6 +281,7 @@ class AnthropicBackend(
             }
             if (streamError.isNotEmpty()) throw IOException("AI 中途出错：" + streamError.take(120))
             try { app.fds.Usage.record(inTok + readTok + createTok, outTok, readTok) } catch (e: Exception) { }
+            if (Review.ended(finish)) { try { app.fds.TaskConsole.setPartial("") } catch (x: Throwable) { }; throw Review.Refused(Review.ANSWERED) }
             val calls = ArrayList<JsonObject>()
             for ((_, b) in blocks) {
                 if (b.type == "tool_use") calls.add(buildJsonObject {

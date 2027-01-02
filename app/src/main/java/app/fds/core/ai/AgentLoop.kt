@@ -385,7 +385,7 @@ class AgentLoop(
             }
             if (reply == null) {
                 term("err", "连接 AI 失败：" + explainFailure(lastError))
-                try { app.fds.TaskConsole.setProblem("连接 AI 失败：" + explainFailure(lastError)) } catch (x: Throwable) { }
+                try { app.fds.TaskConsole.setProblem((if (lastError is Review.Refused) "" else "连接 AI 失败：") + explainFailure(lastError)) } catch (x: Throwable) { }
                 return "连接 AI 失败：" + explainFailure(lastError)
             }
             val content = (reply["content"] as? JsonPrimitive)?.contentOrNull
@@ -1087,7 +1087,7 @@ class AgentLoop(
                     }
                     onEvent("请求 AI 失败：" + (e.message ?: "").take(60)); stats("失败（请求失败）")
                     // 还没动过手：和其他地方的连接失败一样处理（保留消息、可重新发送、可换其他 AI）。做到一半的不能自动从头再来
-                    return if (round == 0) "连接 AI 失败：" + explainFailure(e) else "本次未完成：无法连接 AI 服务。" + explainFailure(e) + "此前步骤的改动已保留，可在「记录 → 撤回改动」中查看。"
+                    return if (round == 0) "连接 AI 失败：" + explainFailure(e) else (if (e is Review.Refused) "本次未完成：" else app.fds.ConversationStore.CUT + "。") + explainFailure(e) + "此前步骤的改动已保留，可在「记录 → 撤回改动」中查看。"
                 }
             }
             if (reply == null) return "已停止"

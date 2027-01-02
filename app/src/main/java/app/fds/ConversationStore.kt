@@ -161,7 +161,7 @@ class ConversationStore(
             val answer = (o["answer"] as? JsonPrimitive)?.contentOrNull ?: ""
             val actions = (o["actions"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
             val tags = ((o["tags"] as? JsonPrimitive)?.contentOrNull ?: "").split(',').filter { it.isNotBlank() }
-            out.add(Turn(time, task, actions, answer, tags, failed = (o["failed"] as? JsonPrimitive)?.contentOrNull == "true" || answer.startsWith(CUT)))
+            out.add(Turn(time, task, actions, answer, tags, failed = (o["failed"] as? JsonPrimitive)?.contentOrNull == "true" || cut(answer)))
         }
         out
     } catch (e: Exception) { emptyList() }
@@ -215,5 +215,7 @@ class ConversationStore(
         const val MAX_VIEW = 300
         /** AI 没连上、任务没做完时的开头。 */
         const val CUT = "本次未完成：无法连接 AI 服务"
+        /** 做到一半连不上，或被服务商的审核拦下。 */
+        fun cut(answer: String) = answer.startsWith(CUT) || answer.startsWith("本次未完成：" + app.fds.core.ai.Review.HEAD)
     }
 }

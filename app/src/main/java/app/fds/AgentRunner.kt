@@ -802,7 +802,9 @@ class AgentRunner(
                 // 网页版这次没连上：把这个网站的“体检通过”记录作废，界面会重新标回“未验证”
                 try { prefs.edit().putLong("web_ok_" + webSite(""), 0L).apply() } catch (e: Exception) { }
             }
-            if (!doingDuty && rawAnswer.startsWith("连接 AI 失败") && !cancelRequested) {
+            // 服务商的审核没通过：不是连不上，不自动换模型，由用户决定
+            val refused = app.fds.core.ai.Review.isOne(rawAnswer)
+            if (!doingDuty && rawAnswer.startsWith("连接 AI 失败") && !cancelRequested && !refused) {
                 // 自动接力：还有别的云端 AI 能用时，问你要不要换一个接着做（交接单是 FDS 自己记的进度，不依赖出问题的这个 AI）
                 // 连不上的是网页版时，默认那家用钥匙的照样能接手
                 val currentId = if (webMode) "" else provider.id
@@ -839,7 +841,7 @@ class AgentRunner(
                 log.add("云端账号异常，未切换至本地模型：" + rawAnswer.take(160))
                 try { TaskConsole.setProblem("云端 AI 账号异常（" + (if (rawAnswer.contains("402") || rawAnswer.contains("余额")) "余额不足，需充值" else "密钥无效或无权限") + "）") } catch (e: Exception) { }
             }
-            if (!doingDuty && rawAnswer.startsWith("连接 AI 失败") && !cancelRequested && !accountProblem && !bench && ChatView.attachedImages(task).isEmpty() && localUsable()) {
+            if (!doingDuty && rawAnswer.startsWith("连接 AI 失败") && !cancelRequested && !accountProblem && !refused && !bench && ChatView.attachedImages(task).isEmpty() && localUsable()) {
                 // 云端实在连不上：自动改用本地模型（数据不出手机）
                 log.add("云端无法连接，自动改用本地模型：" + rawAnswer)
                 onEvent("云端连接失败（" + rawAnswer.removePrefix("连接 AI 失败：").take(80) + "），已自动改用本地模型")
@@ -864,7 +866,7 @@ class AgentRunner(
             Usage.saveTotals(prefs)
             Usage.taskLine().let { if (it.isNotEmpty()) log.add(it) }
             lastActions = if (loop.notificationSensitive) emptyList() else loop.actionSummaries.toList()
-            if (!answer.startsWith("连接 AI 失败") && !answer.startsWith(ConversationStore.CUT) && !bench) {
+            if (!answer.startsWith("连接 AI 失败") && !ConversationStore.cut(answer) && !bench) {
                 // 含通知内容的回答照常给用户看，但不进后续上下文，也不写入文件
                 if (loop.notificationSensitive) conversation.add(task, emptyList(), "（本次回答含通知内容，未保存。如需使用，可重新读取通知。）", emptyList(), shown = answer)
                 else conversation.add(task, loop.actionSummaries, answer, tagged.second)

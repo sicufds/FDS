@@ -63,6 +63,7 @@ fun LiveStatusLine(toolNames: Map<String, String>) {
 /** 任务为什么没做成，用大白话说：(一句话结论, 怎么办, 是不是模型/连接的问题)。没失败返回 null。stuck = 最后一个出错的步骤。 */
 fun failureHelp(answer: String, stuck: String?): Triple<String, String, Boolean>? {
     val a = answer.trim()
+    if (app.fds.core.ai.Review.isOne(a)) return Triple(app.fds.core.ai.Review.HEAD + "。", "内容被判定为敏感。请更换表述后重试，或在「模型」页更换其他 AI。", true)
     val conn = a.startsWith("连接 AI 失败") || a.startsWith("本地模型发生错误")
     if (conn) {
         val hint = when {

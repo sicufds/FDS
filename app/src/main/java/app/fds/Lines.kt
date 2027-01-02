@@ -36,7 +36,7 @@ object Lines {
 
     /** 是不是“出了状况”类的提示，用来让露米换成担心的表情。 */
     fun isTrouble(answer: String): Boolean =
-        (NO_KEY + NO_LOCAL + FAIL_NET + FAIL_GENERIC + TIMEOUT).any { answer.startsWith(it) }
+        (NO_KEY + NO_LOCAL + FAIL_NET + FAIL_GENERIC + TIMEOUT).any { answer.startsWith(it) } || app.fds.core.ai.Review.isOne(answer)
 
     /** 停下时说的话。 */
     fun isStopped(answer: String): Boolean = STOPPED.any { answer.startsWith(it) }
@@ -47,8 +47,10 @@ object Lines {
         a.startsWith("连接 AI 失败：") -> {
             val reason = a.removePrefix("连接 AI 失败：")
             val net = reason.contains("网络")
+            // 审核没通过不是连接失败，只说审核
+            if (app.fds.core.ai.Review.isOne(reason)) reason
             // 原因就是「网络不可用」时，上一句已经说了，不重复
-            if (reason == app.fds.core.ai.Retry.NO_NET) FAIL_NET[0] else pick(if (net) FAIL_NET else FAIL_GENERIC) + "\n（原因：" + reason + "）"
+            else if (reason == app.fds.core.ai.Retry.NO_NET) FAIL_NET[0] else pick(if (net) FAIL_NET else FAIL_GENERIC) + "\n（原因：" + reason + "）"
         }
         a.startsWith("任务跑了太久") -> pick(TIMEOUT)
         a.startsWith("未配置 API Key") -> pick(NO_KEY)

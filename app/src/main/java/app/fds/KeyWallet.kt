@@ -120,7 +120,7 @@ fun openWeb(c: Context, url: String) {
 
 /** 1.9.95 问题自带修复按钮：余额不足/钥匙失效 → 打开钱包换卡、去充值；权限没开 → 去开启。不认识的问题不显示按钮。 */
 object ProblemKind {
-    fun account(t: String) = Regex("余额|402|401|403|密钥|Key|钥匙|账号出了问题|Insufficient|Unauthorized", RegexOption.IGNORE_CASE).containsMatchIn(t)
+    fun account(t: String) = !app.fds.core.ai.Review.isOne(t) && Regex("余额|402|401|403|密钥|Key|钥匙|账号出了问题|Insufficient|Unauthorized", RegexOption.IGNORE_CASE).containsMatchIn(t)
     fun permission(t: String) = Regex("无障碍|权限|开关|CAPABILITY_UNAVAILABLE").containsMatchIn(t)
 }
 

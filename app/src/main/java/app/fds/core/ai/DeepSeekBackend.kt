@@ -35,7 +35,13 @@ class DeepSeekBackend(
     /** 那条消息里一定有的字，用来认出是哪一条；认不出就放进最后一条用户消息。 */
     @Volatile internal var imagesIn: String = ""
 
-    override fun complete(messages: JsonArray, tools: JsonArray): JsonObject {
+    override fun complete(messages: JsonArray, tools: JsonArray): JsonObject = try { send(messages, tools) } catch (e: IOException) {
+        // 服务商哪天不认这个参数了，就不带它再发一次，别因此用不了
+        if (!sendThinkingOff || safetyOff || e is Review.Refused || "safety_check" !in e.message.orEmpty()) throw e
+        safetyOff = true; send(messages, tools)
+    }
+
+    private fun send(messages: JsonArray, tools: JsonArray): JsonObject {
         val body = ApiParams.apply(buildJsonObject {
             put("model", model)
             put("messages", withImages(messages, images, imagesIn))
@@ -43,6 +49,8 @@ class DeepSeekBackend(
             // Thinking is turned off so replies stay simple (no extra reasoning fields to pass back).
             // (Only DeepSeek understands this field; other services may reject it.)
             if (sendThinkingOff) put("thinking", buildJsonObject { put("type", "disabled") })
+            // 内容审核等级：low 是官方提供的最低一级，没有关闭的选项（api-docs.deepseek.com/guides/safety）
+            if (sendThinkingOff && !safetyOff) put("safety_check", buildJsonObject { put("level", "low") })
             put("stream", false)
         }, params)
         if (!streamOff) {
@@ -67,6 +75,7 @@ class DeepSeekBackend(
                 } catch (e: Exception) {
                     ""
                 }
+                if (Review.hit(code, detail)) throw Review.Refused(Review.ASKED)
                 throw IOException(explain(code) + (if (detail.isNotBlank()) "：$detail" else ""))
             }
             val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -82,8 +91,10 @@ class DeepSeekBackend(
                     }
                 } catch (e: Exception) {
                 }
-                return root["choices"]!!.jsonArray[0].jsonObject["message"]!!.jsonObject
-            } catch (e: Exception) {
+                val choice = root["choices"]!!.jsonArray[0].jsonObject
+                if (Review.ended((choice["finish_reason"] as? JsonPrimitive)?.contentOrNull)) throw Review.Refused(Review.ANSWERED)
+                return choice["message"]!!.jsonObject
+            } catch (e: Review.Refused) { throw e } catch (e: Exception) {
                 throw IOException("AI 返回的内容无法解析")
             }
         } finally {
@@ -108,6 +119,8 @@ class DeepSeekBackend(
 
     @Volatile
     private var streamOff = false
+    @Volatile
+    private var safetyOff = false
 
     private class Call(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
 
@@ -130,13 +143,15 @@ class DeepSeekBackend(
             app.fds.core.cage.NotificationDelivery.beforeWrite(conn)
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
-            if (code == 400) throw StreamFallback()
             if (code !in 200..299) {
                 val detail = try {
                     conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }?.take(300) ?: ""
                 } catch (e: Exception) {
                     ""
                 }
+                // 审核没通过就到此为止：换普通方式再发一次也一样，还多计一次费
+                if (Review.hit(code, detail)) throw Review.Refused(Review.ASKED)
+                if (code == 400) throw StreamFallback()
                 throw IOException(explain(code) + (if (detail.isNotBlank()) "：$detail" else ""))
             }
             if (conn.contentType?.contains("event-stream", ignoreCase = true) != true) throw StreamFallback()
@@ -144,12 +159,14 @@ class DeepSeekBackend(
             val calls = java.util.TreeMap<Int, Call>()
             var usage: JsonObject? = null
             var sawCall = false
+            var finish: String? = null
             Sse.read(conn.inputStream) { _, data ->
                 if (data.trim() != "[DONE]") {
                     val o = try { Json.parseToJsonElement(data).jsonObject } catch (e: Exception) { null }
                     if (o != null) {
                         (o["usage"] as? JsonObject)?.let { usage = it }
                         val choice = (o["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
+                        (choice?.get("finish_reason") as? JsonPrimitive)?.contentOrNull?.let { finish = it }
                         val delta = choice?.get("delta") as? JsonObject
                         if (delta != null) {
                             (delta["content"] as? JsonPrimitive)?.contentOrNull?.let {
@@ -186,6 +203,8 @@ class DeepSeekBackend(
                 }
             } catch (e: Exception) {
             }
+            // 被撤回的回答不能留在屏幕上，里面的工具调用也不执行
+            if (Review.ended(finish)) { try { app.fds.TaskConsole.setPartial("") } catch (x: Throwable) { }; throw Review.Refused(Review.ANSWERED) }
             if (content.isEmpty() && calls.isEmpty()) throw IOException("AI 没有返回内容")
             return buildJsonObject {
                 put("role", "assistant")

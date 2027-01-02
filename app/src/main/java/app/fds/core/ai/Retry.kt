@@ -29,6 +29,24 @@ internal object Retry {
     }
 }
 
+/** 服务商的安全审核没通过。和连不上是两回事：不重试，不提网络和密钥，也不自动换成别的模型。 */
+internal object Review {
+    const val HEAD = "未通过 AI 服务商的安全审核"
+    private const val TAIL = "这不是网络、密钥或手机的故障，原样重新发送通常仍会被拒绝。可更换表述后再发送，或在「模型」页更换其他 AI。"
+    const val ASKED = "$HEAD：消息或此前的对话中有内容被判定为敏感，服务商已拒绝回答。$TAIL"
+    const val ANSWERED = "$HEAD：回答中有内容被判定为敏感，服务商已将其撤回。$TAIL"
+
+    class Refused(message: String) : java.io.IOException(message)
+
+    private val MARKS = listOf("Content Exists Risk", "content_filter", "content_policy_violation", "data_inspection_failed")
+    /** 服务商返回的错误是不是审核没通过。 */
+    fun hit(code: Int, detail: String) = code in 400..499 && MARKS.any { detail.contains(it, ignoreCase = true) }
+    /** 正常返回但结尾说明被拦下：DeepSeek 和 OpenAI 格式是 content_filter，Anthropic 格式是 refusal。 */
+    fun ended(reason: String?) = reason == "content_filter" || reason == "refusal"
+    /** 是不是这类结果，带不带「连接 AI 失败：」都认。 */
+    fun isOne(answer: String) = answer.removePrefix("连接 AI 失败：").startsWith(HEAD)
+}
+
 /** 主力模型自己能不能看图。能看的直接把图随消息发过去，不再经过另外配置的看图模型。 */
 internal object Sight {
     /** 依据 DeepSeek 官方文档（api-docs.deepseek.com/guides/vision）。 */
