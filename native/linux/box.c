@@ -55,7 +55,9 @@ static void die(const char *m) { S3(__NR_write, 2, "box: ", 5); S3(__NR_write, 2
 
 // ---- 和管家说话。每个线程一条连接 ----
 #define SLOTS 512
-struct slot { int tid, pid, fd, pad; char p1[MAXP * 2], p2[MAXP * 2], out[sizeof(struct rep) + PAYLOAD + 64]; };
+#define ALT 65536
+// alt：接系统调用时用的栈。程序自己的栈可能只有 5 KB（musl 启动子程序时），ARM 上光保存现场就要 4.6 KB
+struct slot { int tid, pid, fd, guest, guestpid, pad[3]; char scratch[32768], alt[ALT], p1[MAXP * 2], p2[MAXP * 2], out[sizeof(struct rep) + PAYLOAD + 64]; };
 static struct slot slots[SLOTS] __attribute__((aligned(4096)));
 static char EXE[MAXP];   // 现在这个程序在环境里的路径
 struct iov { void *p; size_t n; }; struct msg { void *name; u32 nl; u32 pad; struct iov *v; size_t vn; void *c; size_t cn; u32 flags; u32 pad2; }; struct cm { size_t n; int level, type; int fd; int pad; };
@@ -66,9 +68,9 @@ static struct slot *mine(void) {
   if (s && s->pid == pid) return s;
   if (!s) for (int pass = 0; pass < 2 && !s; pass++) for (u32 i = 0; i < SLOTS; i++) { struct slot *q = &slots[(h + i) % SLOTS]; int t = __atomic_load_n(&q->tid, __ATOMIC_ACQUIRE);
       // 第二遍：线程已经没了的位置可以接着用
-      if (t && !(pass && S3(__NR_tgkill, q->pid, t, 0) == -ESRCH)) continue;
+      if (t && !(pass && S3(__NR_tgkill, q->pid, t, 0) == -ESRCH && (!q->guest || S3(__NR_tgkill, q->guestpid, q->guest, 0) == -ESRCH))) continue;
       int was = q->pid, fd = q->fd; if (!__atomic_compare_exchange_n(&q->tid, &t, tid, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) continue;
-      if (t && was == pid) S1(__NR_close, fd); s = q; break; }
+      if (t && was == pid) S1(__NR_close, fd); q->guest = 0; s = q; break; }
   if (!s) die("too many threads");
   int p[2]; if (S4(__NR_socketpair, AF_UNIX, 5 | O_CLOEXEC, 0, p) < 0) die("socketpair");
   s->fd = S3(__NR_fcntl, p[0], F_DUPFD_CLOEXEC, FD_CONN); s->pid = pid; S1(__NR_close, p[0]); if (s->fd < 0) die("no room for a connection");
@@ -87,8 +89,8 @@ static s64 ask(struct slot *s, struct call *k) {
 #define ASK(...) ({ struct call _k = {__VA_ARGS__}; if (!_k.fd) _k.fd = -1; k = _k; r = ask(s, &k); })
 
 // ---- 文件夹：一块记着路径的内存文件 ----
-static s64 mkdirfd(const char *path, int flags) { struct dirhdr h; h.magic = DIR_MAGIC; h.end = DIR_HDR; h.len = len(path); h.pad = 0; memcpy(h.path, path, h.len + 1);
-  s64 f = S2(__NR_memfd_create, "dir", flags & O_CLOEXEC ? 1 : 0); if (f < 0) return f; S4(__NR_pwrite64, f, &h, offsetof(struct dirhdr, path) + h.len + 1, 0); s64 e = S2(__NR_ftruncate, f, DIR_SIZE); if (e < 0) { S1(__NR_close, f); return e; } return f; }
+static s64 mkdirfd(const char *path, int flags) { struct { u64 magic, end; u32 len, pad; } h = {DIR_MAGIC, DIR_HDR, len(path), 0};
+  s64 f = S2(__NR_memfd_create, "dir", flags & O_CLOEXEC ? 1 : 0); if (f < 0) return f; S4(__NR_pwrite64, f, &h, sizeof h, 0); S4(__NR_pwrite64, f, path, h.len + 1, offsetof(struct dirhdr, path)); s64 e = S2(__NR_ftruncate, f, DIR_SIZE); if (e < 0) { S1(__NR_close, f); return e; } return f; }
 /** 返回路径长度；不是这种文件夹返回 -ENOTDIR。 */
 static s64 dirpath(int fd, char *o) { struct { u64 magic, end; u32 n, pad; char p[240]; } h; s64 r = S4(__NR_pread64, fd, &h, sizeof h, 0);
   if (r == (s64)sizeof h && h.magic == DIR_MAGIC && h.n < MAXP) { if (h.n < 240) memcpy(o, h.p, h.n + 1); else S4(__NR_pread64, fd, o, h.n + 1, offsetof(struct dirhdr, path)); return h.n; }
@@ -104,8 +106,8 @@ static s64 full(int dfd, const char *p, char *o) { if (!p) return -EFAULT; if (p
 /** /proc/self/… 里和环境有关的几项。返回：0 不是；1 = o 里是真正的路径；2 = 是 fd/N，编号在 *fd。 */
 static int own(const char *p, char *o, int *fd) { const char *q = p; if (pre(q, "/proc/self/")) q += 11; else if (pre(q, "/proc/thread-self/")) q += 18; else if (pre(q, "/proc/")) { q += 6; int n = num(&q); if (n < 0 || *q != '/' || n != S0(__NR_getpid)) return 0; q++; } else return 0;
   if (pre(q, "task/")) { q += 5; if (num(&q) < 0 || *q++ != '/') return 0; }
-  const char *t = 0; static const char slash[] = "/"; char c[MAXP]; if (pre(q, "exe") && !q[3]) { put(o, EXE); return 1; } if (pre(q, "root") && (!q[4] || q[4] == '/')) { t = slash; q += 4; } else if (pre(q, "cwd") && (!q[3] || q[3] == '/')) { if (dirpath(FD_CWD, c) < 0) return 0; t = c; q += 3; }
-  if (t) { if (len(t) + len(q) + 1 >= MAXP) return 0; char *e = put(o, t); if (e[-1] == '/' && *q == '/') e--; put(e, q); return 1; }
+  if (pre(q, "exe") && !q[3]) { put(o, EXE); return 1; } if (pre(q, "root") && (!q[4] || q[4] == '/')) { q += 4; put(o, *q ? q : "/"); return 1; }
+  if (pre(q, "cwd") && (!q[3] || q[3] == '/')) { q += 3; s64 n = dirpath(FD_CWD, o); if (n < 0 || n + len(q) + 1 >= MAXP) return 0; if (n == 1 && *q) n = 0; put(o + n, q); return 1; }
   if (pre(q, "fd/")) { q += 3; int n = num(&q); if (n >= 0 && !*q) { *fd = n; return 2; } } return 0; }
 
 static void tostat(struct stat *o, const struct wstat *w) { memset(o, 0, sizeof *o); o->st_dev = w->dev; o->st_ino = w->ino; o->st_mode = w->mode; o->st_nlink = w->nlink; o->st_rdev = w->rdev; o->st_size = w->size; o->st_blksize = w->blksize; o->st_blocks = w->blocks;
@@ -128,7 +130,7 @@ static s64 openpath(struct slot *s, const char *p, int fl, int mode) { struct ca
 file: if (k.got < 0) return -EIO; if (!(fl & O_CLOEXEC)) S3(__NR_fcntl, k.got, F_SETFD, 0); return k.got;
 native: return S4(__NR_openat, AT_FDCWD, p, fl, mode); }
 
-static s64 list(struct slot *s, int fd, char *o, u64 room) { s64 pos = S3(__NR_lseek, fd, 0, 1), r; struct call k; struct dirhdr h; if (dirpath(fd, s->p1) < 0 || (r = S4(__NR_pread64, fd, &h, 24, 0)) != 24 || h.magic != DIR_MAGIC) return S3(__NR_getdents64, fd, o, room);
+static s64 list(struct slot *s, int fd, char *o, u64 room) { s64 pos = S3(__NR_lseek, fd, 0, 1), r; struct call k; struct { u64 magic, end; u32 len, pad; } h; if (dirpath(fd, s->p1) < 0 || (r = S4(__NR_pread64, fd, &h, 24, 0)) != 24 || h.magic != DIR_MAGIC) return S3(__NR_getdents64, fd, o, room);
   if (pos < DIR_HDR) { h.end = DIR_HDR; int more = 0; do { ASK(.op = OP_LIST, .a = more, .p1 = s->p1); if (r < 0) return r; if (k.kind == K_NATIVE) return 0;
         // 每一项记下「下一项在哪」，seekdir 才能用
         for (u32 i = 0; i < k.n;) { unsigned short l; memcpy(&l, k.out + i + 16, 2); u64 next = h.end + i + l; memcpy(k.out + i + 8, &next, 8); i += l; }
@@ -160,7 +162,7 @@ static s64 codeprotect(u64 at, u64 n, int prot) { s64 r = S3(__NR_mprotect, at, 
 static s64 startprog(struct slot *s, int dfd, const char *path, char **argv, char **envp, ucontext_t *uc) {
   struct call k; s64 r = full(dfd, path, s->p1); if (r < 0) return r; u64 argc = 0; while (argv && argv[argc]) argc++; if (argc > 200000) return -E2BIG; static char *none[1]; if (!argv) argv = none; if (!envp) envp = none;
   // #! 开头的脚本最多套四层，每层在前面加两个参数
-  u64 room = (argc + 16) * sizeof(char *) + 4 * 512 + MAXP; char **v; if (room <= 12000) v = __builtin_alloca(room); else { r = S6(__NR_mmap, 0, room, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); if (r < 0 && r > -4096) return -ENOMEM; v = (void *)r; }
+  u64 room = (argc + 16) * sizeof(char *) + 4 * 512 + MAXP; char **v; if (room <= sizeof s->scratch) v = (void *)s->scratch; else { r = S6(__NR_mmap, 0, room, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); if (r < 0 && r > -4096) return -ENOMEM; v = (void *)r; }
   char **top = v + 12, *text = (char *)(top + argc + 2), *script = text; text = put(text, s->p1) + 1; for (u64 i = 1; i < argc; i++) top[i] = argv[i]; top[argc ? argc : 1] = 0; top[0] = argc ? argv[0] : script; char **now = top;
   for (int depth = 0;; depth++) { int fd; if (own(s->p1, s->p2, &fd) == 1) memcpy(s->p1, s->p2, len(s->p2) + 1);
     ASK(.op = OP_ACCESS, .a = 1, .p1 = s->p1); if (r < 0) goto out; r = openpath(s, s->p1, O_RDONLY | O_CLOEXEC, 0); if (r < 0) goto out; int f = r; char h[256]; r = S4(__NR_pread64, f, h, 255, 0); S1(__NR_close, f); if (r < 0) { r = r == -EISDIR ? -EACCES : r; goto out; } h[r] = 0;
@@ -168,10 +170,10 @@ static s64 startprog(struct slot *s, int dfd, const char *path, char **argv, cha
     if (r < 3 || h[0] != '#' || h[1] != '!') { r = -ENOEXEC; goto out; } if (depth == 4) { r = -ELOOP; goto out; }
     char *a = h + 2; while (*a == ' ' || *a == '\t') a++; char *e = a; while (*e && *e != '\n') e++; if (!*e && r == 255) { r = -ENOEXEC; goto out; } *e = 0; while (e > a && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r')) *--e = 0; if (!*a) { r = -ENOEXEC; goto out; } char *b = a; while (*b && *b != ' ' && *b != '\t') b++; char *arg = 0; if (*b) { *b++ = 0; while (*b == ' ' || *b == '\t') b++; if (*b) arg = b; }
     char *interp = text; text = put(text, a) + 1; if (arg) { char *t = text; text = put(text, arg) + 1; arg = t; } now[0] = script; if (arg) *--now = arg; *--now = interp; script = interp; r = full(AT_FDCWD, interp, s->p1); if (r < 0) goto out; }
-  *--now = s->p1; *--now = (char *)"box";
-  u64 all = ~0ul; if (uc) S4(__NR_rt_sigprocmask, SIG_SETMASK, &uc->uc_sigmask, 0, 8);
-  r = S3(__NR_execve, "/proc/self/exe", now, envp); if (uc) S4(__NR_rt_sigprocmask, SIG_SETMASK, &all, 0, 8);
-out: if (room > 12000) S2(__NR_munmap, v, room); return r; }
+  // 信号屏蔽写在名字里，由新程序自己恢复：在这里先恢复的话，信号可能在启动前插进来，把上面备好的路径改掉
+  char self[32]; dec(put(self, "box:"), *(u64 *)&uc->uc_sigmask); *--now = s->p1; *--now = self;
+  r = S3(__NR_execve, "/proc/self/exe", now, envp);
+out: if (room > sizeof s->scratch) S2(__NR_munmap, v, room); return r; }
 
 // ---- 套接字 ----
 static s64 sock(struct slot *s, int op, int fd, int a, int b, u64 c, const char *p1, const void *p2, u32 n2, void *out, u32 *outn) { struct call k = {.op = op, .a = a, .b = b, .c = c, .p1 = p1 ? p1 : "", .p2 = p2, .n2 = n2, .fd = fd}; s64 r = ask(s, &k); if (r < 0) return r; if (op == OP_ACCEPT || op == OP_SOCKET) r = k.got;
@@ -283,10 +285,13 @@ static s64 handle(struct slot *s, ucontext_t *uc, s64 nr, u64 a, u64 b, u64 c, u
 }
 
 static void trap(int sig, siginfo_t *i, void *u) { ucontext_t *uc = u; (void)sig; if (i->si_code != 1) return;   // 1 = SYS_SECCOMP
+  struct slot *s = mine(); char here; u64 at = (u64)&here, off = at - (u64)slots;
+  if (off < sizeof slots) { struct slot *q = &slots[off / sizeof *slots]; if (q != s) { q->guestpid = s->pid; q->guest = s->tid; } }   // fork 出来的还在用上一个线程的栈：别让它被别的线程拿走
+  else if (uc->uc_stack.ss_flags & 2) { uc->uc_stack.ss_sp = s->alt; uc->uc_stack.ss_flags = 0; uc->uc_stack.ss_size = ALT; }   // 2 = 没有信号栈。返回时系统会照这里设
 #if defined(__x86_64__)
-  s64 r = handle(mine(), uc, i->_sifields._sigsys._syscall, REG(uc, rdi), REG(uc, rsi), REG(uc, rdx), REG(uc, r10), REG(uc, r8), REG(uc, r9)); REG(uc, rax) = r;
+  s64 r = handle(s, uc, i->_sifields._sigsys._syscall, REG(uc, rdi), REG(uc, rsi), REG(uc, rdx), REG(uc, r10), REG(uc, r8), REG(uc, r9)); REG(uc, rax) = r;
 #else
-  s64 r = handle(mine(), uc, i->_sifields._sigsys._syscall, REG(uc, 0), REG(uc, 1), REG(uc, 2), REG(uc, 3), REG(uc, 4), REG(uc, 5)); REG(uc, 0) = r;
+  s64 r = handle(s, uc, i->_sifields._sigsys._syscall, REG(uc, 0), REG(uc, 1), REG(uc, 2), REG(uc, 3), REG(uc, 4), REG(uc, 5)); REG(uc, 0) = r;
 #endif
 }
 
@@ -362,7 +367,8 @@ __attribute__((used)) void start(u64 *sp) {
     , 0
 #endif
     , ~0ul}; u64 none = SYSBIT; if (S4(__NR_rt_sigaction, SIGSYS, &sa, 0, 8) < 0) die("signal"); S4(__NR_rt_sigprocmask, SIG_UNBLOCK, &none, 0, 8);
-  struct slot *s = mine(); struct image a, b; s64 r = load(s, path, &a, EXE); if (r < 0) { char t[300]; char *q = put(t, "cannot start "); if (len(path) < 200) q = put(q, path); put(dec(put(q, ": error "), -r), ""); die(t); }
+  if (pre(argv[0], "box:")) { const char *q = argv[0] + 4; u64 m = 0; while (*q >= '0' && *q <= '9') m = m * 10 + *q++ - '0'; S4(__NR_rt_sigprocmask, SIG_SETMASK, &m, 0, 8); }
+  struct slot *s = mine(); struct { void *sp; int flags; size_t n; } st = {s->alt, 0, ALT}; if (S2(__NR_sigaltstack, &st, 0) < 0) die("signal stack"); struct image a, b; s64 r = load(s, path, &a, EXE); if (r < 0) { char t[300]; char *q = put(t, "cannot start "); if (len(path) < 200) q = put(q, path); put(dec(put(q, ": error "), -r), ""); die(t); }
   u64 pc = a.entry, base = 0; if (a.interp[0]) { r = load(s, a.interp, &b, 0); if (r < 0) die("cannot load the program interpreter"); pc = b.entry; base = b.base; }
   char *name = path; for (char *c = path; *c; c++) if (*c == '/') name = c + 1; S2(__NR_prctl, PR_SET_NAME, name);
   sp += 2; sp[0] = argc - 2; u64 *e = sp + 1 + sp[0] + 1; while (*e) e++; e++;

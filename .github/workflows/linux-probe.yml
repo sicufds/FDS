@@ -51,6 +51,7 @@ jobs:
         shell: bash
         env:
           API: ${{ matrix.api }}
+          ROOTFS: ${{ inputs.rootfs }}
         run: |
           set -euo pipefail
           export ANDROID_USER_HOME="$RUNNER_TEMP/android" ANDROID_AVD_HOME="$RUNNER_TEMP/android/avd"
@@ -72,9 +73,12 @@ jobs:
             adb install "out/probe-$t.apk" || continue
             adb logcat -c; adb shell am start -n app.fds.linuxprobe/.Probe
             for i in $(seq 1 200); do adb logcat -d -s LINUXPROBE:I | grep 'DONE |' > /dev/null && break; sleep 4; done
-            adb logcat -d -v raw -s LINUXPROBE:I | sed "s/^/RESULT $t /"
+            adb logcat -d -v raw -s LINUXPROBE:I | tee out/result.txt | sed "s/^/RESULT $t /"
             adb logcat -d | grep -E 'avc: .*linuxprobe|FATAL|fdsan' | sed 's/.*avc:/avc:/' | sort | uniq -c | sort -rn | head -8 || true
-            adb uninstall app.fds.linuxprobe
+            adb logcat -d | grep -E 'linuxprobe' | grep -vE 'LINUXPROBE|avc:' | head -40 | cut -c1-240 || true
+            adb uninstall app.fds.linuxprobe || true
+            grep -q 'RESULT held' out/result.txt && grep -q 'secret mode 600' out/result.txt
+            if [ "${ROOTFS:-alpine}" = ubuntu ]; then grep -q "Rebuilt On Phone" out/result.txt; else for w in 'c ok' 'child ok' 'db ok' 'java ok' 'Merge pull' 'hi from server'; do grep -q "$w" out/result.txt || { echo "MISSING $w"; exit 1; }; done; fi
           done
       - uses: actions/upload-artifact@v4
         with:

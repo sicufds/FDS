@@ -8,12 +8,28 @@ gcc -O2 -w -pthread "$H/gate.c" -o gate; gcc -O2 -w "$H/run.c" -o run
 U=https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/$A; F=$(curl -fsSL $U/latest-releases.yaml | grep -oE "alpine-minirootfs-[0-9.]+-$A.tar.gz" | sort -u | tail -1); curl -fsSLO "$U/$F"; tar -xzf "$F" -C linux/root; cp /etc/resolv.conf linux/root/etc/
 cat > linux/root/root/t.sh <<'T'
 set -e; cd /root
+for i in 1 2 3; do uname -m; done | uniq -c
 apk add --no-cache gcc musl-dev python3 openjdk17-jdk git > log 2>&1 || { tail -5 log; exit 1; }; tail -1 log
+cat > small.c <<'E'
+// 像 musl 的 posix_spawn 那样，只给子进程 5120 字节的栈；看它下面的内存有没有被踩
+#define _GNU_SOURCE
+#include <sched.h>
+#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static char area[65536 + 5120] __attribute__((aligned(16)));
+static int go(void *x) { char *a[] = {"/bin/true", 0}, *e[] = {0}; (void)x; execve(a[0], a, e); _exit(9); }
+int main(void) { memset(area, 0x5a, 65536); int p = clone(go, area + sizeof area, CLONE_VM | CLONE_VFORK | SIGCHLD, 0), s; if (p < 0) { perror("clone"); return 1; } waitpid(p, &s, 0); int bad = 0; for (int i = 0; i < 65536; i++) bad += area[i] != 0x5a; printf("small stack: exit %d, bytes damaged %d\n", WEXITSTATUS(s), bad); return bad || s; }
+E
+gcc small.c -o small; ./small
 printf '#include <stdio.h>\nint main(){puts("c ok");}' > a.c; gcc a.c -o a; ./a
 python3 -c 'import subprocess,sqlite3,os;print(subprocess.check_output(["echo","child ok"]));c=sqlite3.connect("/tmp/x.db");c.execute("create table t(a)");c.commit();os.makedirs("/tmp/q/w");os.rename("/tmp/q","/tmp/z");print(os.listdir("/tmp/z"))'
 printf 'class A{public static void main(String[] a)throws Exception{System.out.println("java ok "+new String(new ProcessBuilder("uname","-m").start().getInputStream().readAllBytes()).trim());}}' > A.java; javac A.java; java A
 git clone -q --depth 1 https://github.com/octocat/Hello-World /tmp/hw; git -C /tmp/hw log --oneline
 (echo hi from server | nc -l -p 5678 & sleep 1; nc 127.0.0.1 5678 < /dev/null)
-ls -la /tmp | head -5; rm -rf /tmp/hw /tmp/z; echo ALL OK
+ls -la /tmp | head -5; python3 threads.py | tee th; grep -q 'bad \[\]' th; rm -rf /tmp/hw /tmp/z; echo ALL OK
 T
+cp "$H/threads.py" linux/root/root/
 timeout 600 ./run ./box ./gate linux/root -- /bin/sh /root/t.sh | tee out.txt; grep -q "ALL OK" out.txt
