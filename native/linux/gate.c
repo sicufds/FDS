@@ -24,6 +24,11 @@
 #include <netinet/in.h>
 #include <unistd.h>
 
+#ifdef STRICT   // 普通 Linux 上测试时，装作和安卓一样不许建硬链接
+#define LINK(...) -EACCES
+#else
+#define LINK(a, b, c, d) E(linkat(a, b, c, d, 0))
+#endif
 #define MAXM 32
 static struct { char at[256]; char host[PATH_MAX]; int fd; } M[MAXM]; static int mounts;   // M[0] 是根
 static char ABS[32];
@@ -95,7 +100,13 @@ static int option(int level, int name, int get) {
 static int up(struct at *r) { if (strcmp(r->name, ".")) return 0; for (int i = 0; i < mounts; i++) if (!strcmp(r->canon, i ? M[i].at : "/")) return -EBUSY;
   char c[MAXP]; strcpy(c, r->canon); char *s = strrchr(c, '/'); char name[NAME_MAX + 1]; strcpy(name, s + 1); *s = 0; struct at q; int e = walk(*c ? c : "/", 1, &q); if (e) return e; if (q.native) { return -EACCES; } close(r->parent); r->parent = q.parent; strcpy(r->name, name); return 0; }
 
-static void fill(struct wstat *w, const struct stat *s) { memset(w, 0, sizeof *w); w->dev = s->st_dev; w->ino = s->st_ino; w->rdev = s->st_rdev; w->size = s->st_size; w->blocks = s->st_blocks; w->mode = s->st_mode; w->nlink = s->st_nlink; w->blksize = s->st_blksize;
+// 复制出来顶替硬链接的成对文件。groupadd、passwd 靠「链接数是 2」判断锁上了没有，所以要照实报成 2
+#define PAIRS 256
+static struct { dev_t dev; ino_t a, b; } P[PAIRS]; static unsigned nextpair; static pthread_mutex_t PL = PTHREAD_MUTEX_INITIALIZER;
+static void pair(const struct stat *x, const struct stat *y) { pthread_mutex_lock(&PL); unsigned i = nextpair++ % PAIRS; P[i].dev = x->st_dev; P[i].a = x->st_ino; P[i].b = y->st_ino; pthread_mutex_unlock(&PL); }
+static unsigned pairs(const struct stat *x, int drop) { unsigned n = 0; if (!S_ISREG(x->st_mode)) return 0; pthread_mutex_lock(&PL); for (int i = 0; i < PAIRS; i++) if (P[i].a && P[i].dev == x->st_dev && (P[i].a == x->st_ino || P[i].b == x->st_ino)) { n++; if (drop) P[i].a = P[i].b = 0; } pthread_mutex_unlock(&PL); return n; }
+
+static void fill(struct wstat *w, const struct stat *s) { memset(w, 0, sizeof *w); w->dev = s->st_dev; w->ino = s->st_ino; w->rdev = s->st_rdev; w->size = s->st_size; w->blocks = s->st_blocks; w->mode = s->st_mode; w->nlink = s->st_nlink + pairs(s, 0); w->blksize = s->st_blksize;
   w->at = s->st_atim.tv_sec; w->atn = s->st_atim.tv_nsec; w->mt = s->st_mtim.tv_sec; w->mtn = s->st_mtim.tv_nsec; w->ct = s->st_ctim.tv_sec; w->ctn = s->st_ctim.tv_nsec; }
 
 static int copy(int from, const char *a, int to, const char *b, const struct stat *s) {
@@ -143,13 +154,13 @@ static int64_t serve(struct conn *c, struct req *q, char *p1, char *p2, int fd, 
   case OP_READLINK: { GO(p1, 0); NEED(); if (!S_ISLNK(r.st.st_mode)) v = -EINVAL; else { ssize_t n = readlinkat(r.parent, r.name, out, MAXP); if (n < 0) v = -errno; else { rep->n = n; v = n; } } close(r.parent); return v; }
   case OP_MKDIR: { GO(p1, 0); if (r.exists) v = -EEXIST; else v = E(mkdirat(r.parent, r.name, (q->b & 07777) | 0700)); close(r.parent); return v; }
   case OP_MKNOD: { GO(p1, 0); if (r.exists) v = -EEXIST; else if (S_ISFIFO(q->b)) v = E(mkfifoat(r.parent, r.name, q->b & 0777)); else if (!(q->b & S_IFMT) || S_ISREG(q->b)) { int f = openat(r.parent, r.name, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, (q->b & 0777) | 0600); v = E(f); if (f >= 0) close(f); } else v = -EPERM; close(r.parent); return v; }
-  case OP_UNLINK: { GO(p1, 0); NEED(); if (!(e = up(&r))) { v = E(unlinkat(r.parent, r.name, q->a & AT_REMOVEDIR)); } else v = e; if (S_ISDIR(r.st.st_mode) && !(q->a & AT_REMOVEDIR)) v = -EISDIR; close(r.parent); return v; }
+  case OP_UNLINK: { GO(p1, 0); NEED(); if (!(e = up(&r))) { v = E(unlinkat(r.parent, r.name, q->a & AT_REMOVEDIR)); if (!v && r.st.st_nlink < 2) pairs(&r.st, 1); } else v = e; if (S_ISDIR(r.st.st_mode) && !(q->a & AT_REMOVEDIR)) v = -EISDIR; close(r.parent); return v; }
   case OP_RENAME: { GO(p1, 0); NEED(); if ((e = up(&r))) { close(r.parent); return e; } if ((e = walk(p2, 0, &s)) || s.native || (e = s.exists ? up(&s) : 0)) { close(r.parent); if (s.parent >= 0) close(s.parent); return e ? e : -EXDEV; }
     v = E(syscall(SYS_renameat2, r.parent, r.name, s.parent, s.name, q->a)); close(r.parent); close(s.parent); return v; }
   case OP_LINK: { GO(p1, q->a & AT_SYMLINK_FOLLOW ? 1 : 0); NEED(); if ((e = walk(p2, 0, &s)) || s.native) { close(r.parent); return e ? e : -EXDEV; }
-    if (s.exists) v = -EEXIST; else if (S_ISDIR(r.st.st_mode)) v = -EPERM; else { v = E(linkat(r.parent, r.name, s.parent, s.name, 0));
+    if (s.exists) v = -EEXIST; else if (S_ISDIR(r.st.st_mode)) v = -EPERM; else { v = LINK(r.parent, r.name, s.parent, s.name);
       // 安卓不让应用建硬链接：改成复制一份
-      if (v == -EACCES || v == -EPERM) { if (S_ISLNK(r.st.st_mode)) { char t[MAXP]; ssize_t n = readlinkat(r.parent, r.name, t, sizeof t - 1); if (n < 0) v = -errno; else { t[n] = 0; v = E(symlinkat(t, s.parent, s.name)); } } else v = S_ISREG(r.st.st_mode) ? copy(r.parent, r.name, s.parent, s.name, &r.st) : -EPERM; } }
+      if (v == -EACCES || v == -EPERM) { if (S_ISLNK(r.st.st_mode)) { char t[MAXP]; ssize_t n = readlinkat(r.parent, r.name, t, sizeof t - 1); if (n < 0) v = -errno; else { t[n] = 0; v = E(symlinkat(t, s.parent, s.name)); } } else { struct stat t; v = S_ISREG(r.st.st_mode) ? copy(r.parent, r.name, s.parent, s.name, &r.st) : -EPERM; if (!v && !fstatat(s.parent, s.name, &t, AT_SYMLINK_NOFOLLOW)) pair(&r.st, &t); } } }
     close(r.parent); close(s.parent); return v; }
   case OP_SYMLINK: { GO(p2, 0); v = r.exists ? -EEXIST : E(symlinkat(p1, r.parent, r.name)); close(r.parent); return v; }
   case OP_CHMOD: { GO(p1, 1); NEED(); v = setmode(r.parent, r.name, (q->b & 07777) | (S_ISDIR(r.st.st_mode) ? 0700 : 0)); close(r.parent); return v; }

@@ -78,7 +78,7 @@ jobs:
             adb logcat -d | grep -E 'linuxprobe' | grep -vE 'LINUXPROBE|avc:' | head -40 | cut -c1-240 || true
             adb uninstall app.fds.linuxprobe || true
             grep -q 'RESULT held' out/result.txt && grep -q 'secret mode 600' out/result.txt
-            if [ "${ROOTFS:-alpine}" = ubuntu ]; then grep -q "Rebuilt On Phone" out/result.txt; else for w in 'c ok' 'child ok' 'db ok' 'java ok' 'Merge pull' 'hi from server'; do grep -q "$w" out/result.txt || { echo "MISSING $w"; exit 1; }; done; fi
+            if [ "${ROOTFS:-alpine}" = ubuntu ]; then grep -q "Rebuilt On Phone" out/result.txt && grep -q "apt 0" out/result.txt; else for w in 'c ok' 'child ok' 'db ok' 'java ok' 'Merge pull' 'hi from server'; do grep -q "$w" out/result.txt || { echo "MISSING $w"; exit 1; }; done; fi
           done
       - uses: actions/upload-artifact@v4
         with:
