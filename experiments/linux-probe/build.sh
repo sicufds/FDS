@@ -25,8 +25,13 @@ for f in sys.argv[1:]:
     b=open(f,'rb').read(); n=b'libtalloc.so.2\0'; assert n in b,f; open(f,'wb').write(b.replace(n,b'libtalloc.so\0\0\0'))
 P
 readelf -d "$L/libproot.so" | grep NEEDED
+if [ "${ROOTFS:-alpine}" = ubuntu ]; then
+  U=https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release; D=$([ "$ARCH" = aarch64 ] && echo arm64 || echo amd64); curl -fsSL "$U/SHA256SUMS" -o "$W/y"
+  read -r s f < <(grep "base-$D.tar.gz" "$W/y" | tr -d '*' | sort -k2 -V | tail -1); curl -fsSL "$U/$f" -o "$W/apk/assets/rootfs.bin"; echo "$s  $W/apk/assets/rootfs.bin" | sha256sum -c -
+else
 curl -fsSL "$A/latest-releases.yaml" -o "$W/y"; M=$(grep -oE "alpine-minirootfs-[0-9.]+-$ARCH.tar.gz" "$W/y" | sort -u | tail -1)
 curl -fsSL "$A/$M" -o "$W/apk/assets/rootfs.bin"; curl -fsSL "$A/$M.sha256" | awk -v f="$W/apk/assets/rootfs.bin" '{print $1"  "f}' | sha256sum -c -
+fi
 javac -nowarn --release 8 -cp "$JAR" -d "$W/cls" "$HERE"/src/app/fds/linuxprobe/*.java
 "$BT/d8" --lib "$JAR" --min-api 26 --output "$W/apk" $(find "$W/cls" -name '*.class')
 keytool -genkeypair -keystore "$W/k" -storepass android -keypass android -alias k -keyalg RSA -keysize 2048 -validity 7 -dname "CN=FDS Probe"

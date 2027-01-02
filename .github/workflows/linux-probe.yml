@@ -8,6 +8,10 @@ on:
         description: Android versions
         type: string
         default: '["31", "35", "37.0"]'
+      rootfs:
+        description: alpine or ubuntu (package toolchain)
+        type: string
+        default: alpine
 
 permissions:
   contents: read
@@ -30,6 +34,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Build
+        env:
+          ROOTFS: ${{ inputs.rootfs }}
         run: bash experiments/linux-probe/build.sh x86_64 out && bash experiments/linux-probe/build.sh aarch64 arm
       - name: Run on an emulator
         shell: bash
