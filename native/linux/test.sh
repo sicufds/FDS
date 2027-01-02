@@ -5,7 +5,7 @@ H="$(cd "$(dirname "$0")"; pwd)"; W="$1"; mkdir -p "$W/linux/root"; A=$(uname -m
 [ "$A" = aarch64 ] && M="-mgeneral-regs-only -mno-outline-atomics" || M="-mno-implicit-float"
 SYS="${SYSROOT:+--sysroot=$SYSROOT}"; clang -O2 -Wall -Wno-misleading-indentation -DSTRICT -ffreestanding -fno-stack-protector -fno-builtin -nostdlib -static -fPIE -fno-asynchronous-unwind-tables $M $SYS -fuse-ld=lld -Wl,--no-pie -Wl,-T,"$H/box.ld" -Wl,-z,max-page-size=65536 -Wl,--build-id=none "$H/box.c" -o box
 gcc -O2 -w -pthread -DSTRICT "$H/gate.c" -o gate; gcc -O2 -w "$H/run.c" -o run
-U=https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/$A; F=$(curl -fsSL $U/latest-releases.yaml | grep -oE "alpine-minirootfs-[0-9.]+-$A.tar.gz" | sort -u | tail -1); curl -fsSLO "$U/$F"; tar -xzf "$F" -C linux/root; cp /etc/resolv.conf linux/root/etc/
+U=https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/$A; F=$(curl -fsSL $U/latest-releases.yaml | grep -oE "alpine-minirootfs-[0-9.]+-$A.tar.gz" | sort -u | tail -1); curl -fsSLO "$U/$F"; tar -xzf "$F" -C linux/root; cat /run/systemd/resolve/resolv.conf /etc/resolv.conf 2>/dev/null | grep '^nameserver' | grep -v ' 127\.' | head -3 > linux/root/etc/resolv.conf || true   # 本机上的域名服务环境里连不到
 cat > linux/root/root/t.sh <<'T'
 set -e; cd /root
 for i in 1 2 3; do uname -m; done | uniq -c

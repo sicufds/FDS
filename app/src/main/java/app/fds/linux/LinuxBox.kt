@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.net.ConnectivityManager
-import android.os.Build
 import android.os.IBinder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
@@ -42,7 +41,8 @@ internal object LinuxBox {
     const val IMAGE = "24.04.5"
     private const val DOWNLOAD = "linux-ubuntu-$IMAGE"
     private const val NEED = 1_500L shl 20
-    private val arm get() = "arm64-v8a" in Build.SUPPORTED_ABIS
+    // 看 FDS 自己正按哪种芯片运行：有的设备两种都说支持
+    private val arm get() = System.getProperty("os.arch").orEmpty().startsWith("aarch64")
     private val sum get() = if (arm) "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2" else "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"
 
     var phase by mutableStateOf(Phase.ABSENT); private set
