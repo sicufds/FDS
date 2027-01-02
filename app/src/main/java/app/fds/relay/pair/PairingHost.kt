@@ -32,6 +32,7 @@ object PairingHost {
     private var mode = false to false
 
     @Synchronized fun sync(c: Context) {
+        wanted(c).let { on -> Thread { app.fds.launcher.BuiltInShell.wake(on) }.start() }
         if (wanted(c)) {
             if ((transport != null || launch != null) && mode != (on(c) to devices(c))) stop()
             start(c); LinkKeeper.guard(c)

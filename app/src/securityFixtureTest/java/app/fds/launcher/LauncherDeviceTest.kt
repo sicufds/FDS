@@ -281,6 +281,15 @@ class LauncherDeviceTest {
         live.javaClass.declaredFields.first { it.type == java.net.Socket::class.java }.apply { isAccessible = true }.let { (it.get(live) as java.net.Socket).close() }
         until("it comes back by itself") { BuiltInShell.ping() }; assertEquals(pid, sh("pidof fds_launcher"))
 
+        // 一直连不上（FDS 被系统关掉）：服务自己叫醒它。没开外部连接时不叫
+        val door = BuiltInShell::class.java.getDeclaredField("door").apply { isAccessible = true }; val sp = ctx.getSharedPreferences("fds_prefs", android.content.Context.MODE_PRIVATE); val had = sp.getBoolean("relay_v3_test", false)
+        fun away(on: Boolean): Int { BuiltInShell.wake(on); Thread.sleep(500); val was = app.fds.relay.WakeReceiver.count
+            (door.get(BuiltInShell) as java.net.ServerSocket).close(); val l = BuiltInShell::class.java.getDeclaredField("live").apply { isAccessible = true }.get(BuiltInShell)!!
+            l.javaClass.declaredFields.first { it.type == java.net.Socket::class.java }.apply { isAccessible = true }.let { (it.get(l) as java.net.Socket).close() }
+            Thread.sleep(14_000); val n = app.fds.relay.WakeReceiver.count - was; BuiltInShell.init(ctx); until("back after being away", 40_000) { BuiltInShell.ping() }; return n }
+        sp.edit().putBoolean("relay_v3_test", false).commit(); assertTrue(BuiltInShell.canWake); assertEquals("not asked to", 0, away(false)); assertEquals("woken once", 1, away(true)); assertEquals(pid, sh("pidof fds_launcher"))
+        sp.edit().putBoolean("relay_v3_test", had).commit()
+
         app.fds.files.AppDataCheck.run(ctx, ::sh) { note(it) }
         ownScreen(); twoHands(); framedScreen()
 

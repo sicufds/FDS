@@ -54,6 +54,7 @@ internal fun LauncherSection() {
             }
             BuiltInShell.State.READY -> {
                 Text("当前状态：✓ 正在运行"); Text("手机重启或 FDS 更新后需重新启动。\n开启下方「允许 AI 使用高级权限」后，AI 可使用独立屏幕执行任务，不占用您的屏幕。使用时向 AI 说明「在独立屏幕上执行」。", style = small, color = dim)
+                if (!BuiltInShell.canWake) Text("当前运行的是旧版本服务。点击「停止」后重新启动，FDS 被系统关闭时服务可自动恢复 FDS。", style = small)
                 FlowRow { TextButton(onClick = { Thread { BuiltInShell.stop() }.start() }) { Text("停止") }; Forget { said = it } }
             }
         }

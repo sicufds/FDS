@@ -87,16 +87,23 @@ internal object LinkKeeper {
     fun exits(c: Context): List<String> { val p = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE)
         return merge(p.getString("exits", null).orEmpty(), system(c)).take(6).map { it.second } }
     private const val KEPT = 20
+    /** 隔了多久重新运行。 */
+    internal fun back(ms: Long): String = when { ms < 0 -> ""; ms < 120_000 -> "，${ms / 1000} 秒后恢复运行"; ms < 7_200_000 -> "，${ms / 60_000} 分钟后恢复运行"; else -> "，${ms / 3_600_000} 小时后恢复运行" }
     /** 系统只留最近 16 条，FDS 的其他进程退出也占名额，几次之后主进程的记录就被挤掉了；所以自己另存一份。每行：时刻、制表符、内容。新的在前。 */
     internal fun merge(saved: String, now: List<Pair<Long, String>>): List<Pair<Long, String>> =
-        (now + saved.lines().mapNotNull { l -> l.substringBefore('\t').toLongOrNull()?.let { it to l.substringAfter('\t') } }).distinctBy { it.first }.sortedByDescending { it.first }.take(KEPT)
+        (saved.lines().mapNotNull { l -> l.substringBefore('\t').toLongOrNull()?.let { it to l.substringAfter('\t') } } + now).distinctBy { it.first }.sortedByDescending { it.first }.take(KEPT)
+    /** 被结束时系统把它当成什么：同样是内存不足，前台服务和缓存进程被关掉的原因不一样。 */
+    private fun level(n: Int) = "，当时级别 " + when (n) { 100 -> "前台"; 125 -> "前台服务"; 200 -> "可见"; 230 -> "可感知"; 300 -> "后台服务"; 400 -> "缓存"; else -> "" } + "（$n）"
     private fun system(c: Context): List<Pair<Long, String>> = try { c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0).filter { it.processName == c.packageName }
-        .mapNotNull { e -> why(e.reason)?.let { e.timestamp to (SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(e.timestamp)) + " " + it + "（${e.reason}/${e.status}" + e.description.orEmpty().replace(Regex("\\s+"), " ").take(80).let { d -> if (d.isEmpty()) "" else " $d" } + "）" + app.fds.MemoryLook.atExit(e.pss, e.rss)) } } } catch (_: Exception) { emptyList() }
+        .mapNotNull { e -> why(e.reason)?.let { e.timestamp to (SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(e.timestamp)) + " " + it + "（${e.reason}/${e.status}" + e.description.orEmpty().replace(Regex("\\s+"), " ").take(80).let { d -> if (d.isEmpty()) "" else " $d" } + "）" + level(e.importance) + app.fds.MemoryLook.atExit(e.pss, e.rss)) } } } catch (_: Exception) { emptyList() }
     /** FDS 启动时记一次，写进日志；同一次不重复写。 */
     fun note(c: Context) { try {
-        val p = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE); val all = merge(p.getString("exits", null).orEmpty(), system(c)); val seen = p.getLong("last_exit_at", 0L)
-        p.edit().putString("exits", all.joinToString("\n") { "${it.first}\t${it.second}" }).apply()
+        val p = c.getSharedPreferences("fds_prefs", Context.MODE_PRIVATE); val seen = p.getLong("last_exit_at", 0L)
         val e = c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0).firstOrNull { it.processName == c.packageName }
+        // 紧接着这次启动的那一条，才知道隔了多久恢复
+        val born = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime())
+        val all = merge(p.getString("exits", null).orEmpty(), system(c).map { if (it.first == e?.timestamp && it.first > seen) it.first to it.second + back(born - it.first) else it })
+        p.edit().putString("exits", all.joinToString("\n") { "${it.first}\t${it.second}" }).apply()
         for (x in all.filter { it.first > seen }.reversed()) (c.applicationContext as app.fds.FdsApp).log.add("【后台】FDS 在 " + x.second)
         if (e == null || e.timestamp <= seen) return
         p.edit().putLong("last_exit_at", e.timestamp).putString("last_exit", why(e.reason)?.let { "FDS 在 " + SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(e.timestamp)) + " " + it }.orEmpty()).apply()
@@ -113,6 +120,16 @@ class LinkJob : JobService() {
         return true
     }
     override fun onStopJob(p: JobParameters) = false
+}
+
+/** 高级权限服务发现 FDS 被系统关掉后发来的，见 [app.fds.launcher.ShellMain]。清单里限定只有系统 shell 能发；这里只做和闹钟一样的事，不读内容。 */
+class WakeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) { count++
+        val c = context.applicationContext; val done = goAsync(); val lock = LinkKeeper.hold(c, 60_000)
+        val work = Thread { try { LinkKeeper.beat(c, "高级权限服务") } catch (_: Exception) { } finally { LinkKeeper.free(lock) } }.apply { start() }
+        Thread { try { work.join(8_000); done.finish() } catch (_: Exception) { } }.start()
+    }
+    companion object { @Volatile internal var count = 0 }
 }
 
 /** 只收自己定的闹钟。 */

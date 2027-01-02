@@ -337,6 +337,8 @@
         </receiver>
         <receiver android:name=".LaterReceiver" android:exported="false" />
         <receiver android:name=".relay.LinkReceiver" android:exported="false" />
+        <!-- 只有系统 shell 有 DUMP 权限，普通应用发不进来 -->
+        <receiver android:name=".relay.WakeReceiver" android:exported="true" android:permission="android.permission.DUMP" />
         <!-- 配对更新：系统多包安装事务回执（只收本应用发给自己的显式 PendingIntent） -->
         <receiver
             android:name=".update.PairInstallReceiver"

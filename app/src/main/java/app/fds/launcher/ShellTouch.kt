@@ -17,7 +17,8 @@ import java.nio.ByteOrder
 /** 触摸这条线上的话。数字都是大端整数，位置是浮点。 */
 internal object TouchWire {
     /** 和普通连接分开：第一个数不一样。 */
-    const val HELLO = 1000 + ShellWire.VERSION
+    const val BASE = 1000
+    const val HELLO = BASE + ShellWire.VERSION
     const val SCREEN = 1; const val JOIN = 2; const val FINGERS = 3; const val PING = 4
     const val HAND = 1; const val JOINED = 2; const val WRONG = 3
     /** 这么久没有 FDS 的消息，就把触摸屏还给系统。 */

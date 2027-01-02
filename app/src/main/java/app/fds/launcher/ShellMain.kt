@@ -12,14 +12,18 @@ import javax.crypto.spec.SecretKeySpec
 
 /** 两边说话的格式。只在本机回环上。 */
 internal object ShellWire {
-    /** 2：能单独开一块屏幕。3：能读触摸屏。4：触摸屏认得 Type A。装了新版而服务还是旧的，对不上就要重新启动一次。 */
-    const val VERSION = 4
+    /** 2：能单独开一块屏幕。3：能读触摸屏。4：触摸屏认得 Type A。5：FDS 被系统关掉后会叫醒它。装了新版而服务还是旧的，对不上就要重新启动一次。 */
+    const val VERSION = 5
+    /** 4 的服务除了不会叫醒 FDS，别的都一样，照常能用：更新后不必马上重新启动。 */
+    val KNOWN = 4..VERSION
     const val PROOF = "fds_launcher_proof"
     const val STOP = -1
     const val OPEN = -2
     const val FRAME = -3
     const val CLOSE = -4
     const val TOUCH = -5
+    /** 后面跟 1 或 0：FDS 被系统关掉后要不要叫醒。不回答。 */
+    const val WAKE = -6
     const val MAX_FRAME = 8 shl 20
     fun mac(key: ByteArray, who: String, a: ByteArray, b: ByteArray): ByteArray = Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(key, "HmacSHA256")); update(who.toByteArray()); update(a); update(b); doFinal() }
     fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
@@ -49,18 +53,32 @@ internal object ShellMain {
     }
 
     /** 时间从断开那一刻算起，不是从上一次有命令算起：连着但闲了一夜，断开后也要照样去连。 */
-    fun keep(now: () -> Long, sleep: (Long) -> Unit, installed: () -> Boolean, once: () -> Once) {
-        var last = now()
+    fun keep(now: () -> Long, sleep: (Long) -> Unit, installed: () -> Boolean, wake: () -> Unit = {}, once: () -> Once) {
+        var last = now(); var woke = 0
         while (true) {
-            when (once()) { Once.STOP -> return; Once.MET -> last = now(); Once.MISSED -> {} }
+            val from = now()
+            when (once()) { Once.STOP -> return; Once.MET -> { last = now(); if (last - from >= STEADY) woke = 0 }; Once.MISSED -> {} }
+            if (now() - last >= wakeAfter(woke)) { woke++; wake() }
             sleep(again(now() - last, installed()) ?: return)
         }
     }
 
+    /** 醒来后稳住了这么久，才算真的恢复；不到就又被关掉的，下一次多等一会儿，不和系统反复拉锯。 */
+    private const val STEADY = 10 * 60_000L
+    /** 断开多久以后第 n 次叫醒（从 0 数）。 */
+    fun wakeAfter(n: Int): Long = when (n) { 0 -> 5_000L; 1 -> 30_000L; 2 -> 120_000L; 3 -> 600_000L; else -> (n - 3) * 30 * 60_000L }
+    /** 要不要叫醒由 FDS 说：没有开着外部连接时，被关掉就关掉。 */
+    @Volatile private var wanted = false
+    /**
+     * 只有这一句，写死在这里，FDS 和智能体都改不了。接收的一方只认系统 shell。
+     * 用户在系统里「强行停止」的应用收不到广播，所以不会把用户停掉的 FDS 又打开。
+     */
+    const val WAKE = "am broadcast --user current -f 0x10000010 -a app.fds.WAKE -n " + app.fds.BuildConfig.APPLICATION_ID + "/app.fds.relay.WakeReceiver"
+
     @JvmStatic fun main(args: Array<String>) {
         val port = args[0].toInt(); val key = java.util.Base64.getDecoder().decode(System.getenv("FDS_T") ?: return)
         val apk = java.io.File(System.getenv("CLASSPATH").orEmpty())
-        keep(::now, Thread::sleep, apk::exists) {
+        keep(::now, Thread::sleep, apk::exists, { if (wanted) exec(WAKE, 10_000) }) {
             var met = false
             val asked = try { Socket(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port).use { serve(it, key) { met = true } } } catch (_: Exception) { false } finally { ShellScreens.closeAll() }
             if (asked) Once.STOP else if (met) Once.MET else Once.MISSED
@@ -94,6 +112,7 @@ internal object ShellMain {
         met()
         while (true) {
             val limit = i.readInt(); if (limit == ShellWire.STOP) return true
+            if (limit == ShellWire.WAKE) { wanted = i.readInt() == 1; continue }
             if (limit == ShellWire.TOUCH) { touch(s.port, key); met(); continue }
             if (limit <= ShellWire.OPEN) { screen(limit, i, o); o.flush(); met(); continue }
             val command = String(ShellWire.get(i, 65_536))

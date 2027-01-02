@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import app.fds.core.ai.KeyVault
+import app.fds.relay.pair.PairingHost
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.InetAddress
@@ -23,7 +24,7 @@ object BuiltInShell {
     private class Saved(val identity: String, val token: ByteArray, val port: Int, val paired: Boolean) {
         fun text() = listOf(identity, Base64.getEncoder().encodeToString(token), port, paired).joinToString("|")
     }
-    private class Live(val s: Socket, val i: DataInputStream, val o: DataOutputStream)
+    private class Live(val s: Socket, val i: DataInputStream, val o: DataOutputStream, val version: Int)
 
     val supported get() = Build.VERSION.SDK_INT >= 31
     private lateinit var app: Context
@@ -132,7 +133,7 @@ object BuiltInShell {
     private fun meet(c: Socket, key: ByteArray) {
         c.soTimeout = 8_000; c.tcpNoDelay = true
         val i = DataInputStream(c.inputStream.buffered()); val o = DataOutputStream(c.outputStream.buffered())
-        val hello = i.readInt(); if (hello != ShellWire.VERSION && hello != TouchWire.HELLO) { c.close(); return }
+        val hello = i.readInt(); if (hello !in ShellWire.KNOWN && hello - TouchWire.BASE !in ShellWire.KNOWN) { c.close(); return }
         val theirs = ByteArray(32).also(i::readFully); val mine = ShellWire.nonce()
         o.write(mine); o.write(ShellWire.mac(key, "app", theirs, mine)); o.flush()
         val uid = i.readInt(); val proof = Settings.Global.getString(app.contentResolver, ShellWire.PROOF).orEmpty()
@@ -140,9 +141,10 @@ object BuiltInShell {
         if (uid !in setOf(0, 2000) || !MessageDigest.isEqual(proof.toByteArray(), right.toByteArray())) { c.close(); return }
         o.writeInt(1); o.flush(); c.soTimeout = 0
         // 用户按停止时它正好断着：连回来就让它结束，不能又自己开起来
-        if (prefs.getBoolean("launcher_off", false)) { if (hello == ShellWire.VERSION) { o.writeInt(ShellWire.STOP); o.flush() }; c.close(); return }
-        if (hello == TouchWire.HELLO) { TouchLink.meet(c, i, o); return }
-        val old = live; live = Live(c, i, o); try { old?.s?.close() } catch (_: Exception) { }
+        if (prefs.getBoolean("launcher_off", false)) { if (hello in ShellWire.KNOWN) { o.writeInt(ShellWire.STOP); o.flush() }; c.close(); return }
+        if (hello > TouchWire.BASE) { TouchLink.meet(c, i, o); return }
+        if (hello >= 5) { o.writeInt(ShellWire.WAKE); o.writeInt(if (PairingHost.wanted(app)) 1 else 0); o.flush() }
+        val old = live; live = Live(c, i, o, hello); try { old?.s?.close() } catch (_: Exception) { }
     }
 
     /** 一次只说一件事。 */
@@ -171,6 +173,11 @@ object BuiltInShell {
     /** 让那一头另开一条连接来读触摸屏，见 [ShellTouch]。 */
     internal fun touch() { if (!ready()) throw java.io.IOException(TouchLink.NEED); lock.acquire()
         try { val l = live ?: throw java.io.IOException(TouchLink.NEED); try { l.o.writeInt(ShellWire.TOUCH); l.o.flush() } catch (e: java.io.IOException) { drop(l); throw java.io.IOException("FDS 高级权限服务已断开") } } finally { lock.release() } }
+    /** 正在运行的服务会不会在 FDS 被系统关掉后叫醒它。旧版本的服务不会，重新启动一次就会了。 */
+    val canWake get() = (live?.version ?: 0) >= 5
+    /** 外部连接开了或关了，告诉服务还要不要叫醒。不在界面线程上用。 */
+    internal fun wake(on: Boolean) { val l = live ?: return; if (l.version < 5) return; lock.acquire()
+        try { l.o.writeInt(ShellWire.WAKE); l.o.writeInt(if (on) 1 else 0); l.o.flush() } catch (_: java.io.IOException) { drop(l) } finally { lock.release() } }
     internal fun openScreen(w: Int, h: Int, dpi: Int): Int = screen(ShellWire.OPEN, w, h, dpi).first
     internal fun frame(id: Int, quality: Int): ByteArray? = screen(ShellWire.FRAME, id, quality).let { (n, b) -> b.takeIf { n == 1 } }
     internal fun closeScreen(id: Int) { screen(ShellWire.CLOSE, id) }
