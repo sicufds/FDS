@@ -53,12 +53,12 @@ internal object ShellMain {
     }
 
     /** 时间从断开那一刻算起，不是从上一次有命令算起：连着但闲了一夜，断开后也要照样去连。 */
-    fun keep(now: () -> Long, sleep: (Long) -> Unit, installed: () -> Boolean, wake: () -> Unit = {}, once: () -> Once) {
+    fun keep(now: () -> Long, sleep: (Long) -> Unit, installed: () -> Boolean, wake: () -> Boolean = { false }, once: () -> Once) {
         var last = now(); var woke = 0
         while (true) {
             val from = now()
             when (once()) { Once.STOP -> return; Once.MET -> { last = now(); if (last - from >= STEADY) woke = 0 }; Once.MISSED -> {} }
-            if (now() - last >= wakeAfter(woke)) { woke++; wake() }
+            if (now() - last >= wakeAfter(woke)) { if (wake()) woke++ }
             sleep(again(now() - last, installed()) ?: return)
         }
     }
@@ -78,7 +78,7 @@ internal object ShellMain {
     @JvmStatic fun main(args: Array<String>) {
         val port = args[0].toInt(); val key = java.util.Base64.getDecoder().decode(System.getenv("FDS_T") ?: return)
         val apk = java.io.File(System.getenv("CLASSPATH").orEmpty())
-        keep(::now, Thread::sleep, apk::exists, { if (wanted) exec(WAKE, 10_000) }) {
+        keep(::now, Thread::sleep, apk::exists, { wanted.also { if (it) exec(WAKE, 10_000) } }) {
             var met = false
             val asked = try { Socket(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port).use { serve(it, key) { met = true } } } catch (_: Exception) { false } finally { ShellScreens.closeAll() }
             if (asked) Once.STOP else if (met) Once.MET else Once.MISSED
