@@ -23,6 +23,7 @@ public class Probe extends Activity {
         run("unpack", 120, "/system/bin/tar", "-xzf", tar.getPath(), "-C", root.getPath());
         try (Writer w = new FileWriter(new File(root, "etc/resolv.conf"))) { w.write("nameserver 8.8.8.8\nnameserver 10.0.2.3\n"); }
         if (new File(root, "usr/bin/apt-get").exists()) { packages(); return; }
+        isolated();
         // 直接运行自己文件夹里的程序：新版系统应当拒绝，旧目标版本的应用应当可以
         run("direct-exec", 10, new File(root, "lib/" + (Build.SUPPORTED_ABIS[0].startsWith("x86") ? "ld-musl-x86_64.so.1" : "ld-musl-aarch64.so.1")).getPath(), "--help");
         linux("hello", 30, "uname -a; id; cat /etc/alpine-release; ls / | tr '\\n' ' '");
@@ -52,6 +53,20 @@ public class Probe extends Activity {
         linux("rebuild", 300, "cd /root && sed -i 's/FDS Linux Probe/Rebuilt On Phone/' out/res/values/strings.xml && apktool b --use-aapt2 out -o new.apk 2>&1 | tail -6; ls -l new.apk");
         linux("sign", 120, "cd /root && keytool -genkeypair -keystore test.jks -storepass testtest -alias t -keyalg RSA -validity 30 -dname CN=test 2>&1 | tail -1; zipalign -f 4 new.apk a.apk && apksigner sign --ks test.jks --ks-pass pass:testtest --out done.apk a.apk && apksigner verify --print-certs done.apk | head -2; aapt dump badging done.apk | grep -i label");
         run("size", 30, "/system/bin/du", "-sm", root.getPath());
+    }
+
+    /** 隔离进程还剩下哪些能力。文件和连接都由这边打开再交过去。 */
+    private void isolated() throws Exception {
+        File secret = new File(getDataDir(), "shared_prefs/secret.xml"); secret.getParentFile().mkdirs(); try (Writer w = new FileWriter(secret)) { w.write("FDS-SECRET"); }
+        final java.util.concurrent.BlockingQueue<android.os.IBinder> got = new java.util.concurrent.LinkedBlockingQueue<>();
+        android.content.ServiceConnection link = new android.content.ServiceConnection() { public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) { got.add(b); } public void onServiceDisconnected(android.content.ComponentName n) { say("isolated", "process died"); } };
+        bindService(new android.content.Intent(this, Iso.class), link, BIND_AUTO_CREATE); android.os.IBinder b = got.poll(20, TimeUnit.SECONDS); if (b == null) { say("isolated", "did not start"); return; }
+        android.os.ParcelFileDescriptor net = null; try { net = android.os.ParcelFileDescriptor.fromSocket(new java.net.Socket("example.com", 80)); } catch (Exception x) { say("isolated", "no network here: " + x); }
+        android.os.ParcelFileDescriptor[] f = { android.os.ParcelFileDescriptor.open(root, android.os.ParcelFileDescriptor.MODE_READ_ONLY), android.os.ParcelFileDescriptor.open(new File(root, "bin/busybox"), android.os.ParcelFileDescriptor.MODE_READ_ONLY),
+            android.os.ParcelFileDescriptor.open(new File(tmp, "w"), android.os.ParcelFileDescriptor.MODE_READ_WRITE | android.os.ParcelFileDescriptor.MODE_CREATE), net };
+        android.os.Parcel in = android.os.Parcel.obtain(), out = android.os.Parcel.obtain(); for (android.os.ParcelFileDescriptor p : f) { in.writeInt(p == null ? 0 : 1); if (p != null) p.writeToParcel(in, 0); }
+        in.writeInt(android.os.Process.myPid()); in.writeString(libs.getPath()); in.writeString(secret.getPath());
+        try { b.transact(1, in, out, 0); say("isolated", out.readString()); } catch (Exception x) { say("isolated", "call failed: " + x); } unbindService(link);
     }
 
     private void linux(String name, int seconds, String command) throws Exception {
