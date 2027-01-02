@@ -25,7 +25,7 @@ public class Probe extends Activity {
         // 直接运行自己文件夹里的程序：新版系统应当拒绝，旧目标版本的应用应当可以
         run("direct-exec", 10, new File(root, "lib/" + (Build.SUPPORTED_ABIS[0].startsWith("x86") ? "ld-musl-x86_64.so.1" : "ld-musl-aarch64.so.1")).getPath(), "--help");
         linux("hello", 30, "uname -a; id; cat /etc/alpine-release; ls / | tr '\\n' ' '");
-        linux("install", 600, "apk add --no-cache gcc musl-dev python3 openjdk17-jdk git 2>&1 | tail -3");
+        linux("install", 600, "apk add --no-cache gcc musl-dev python3 openjdk17-jdk git > /root/log 2>&1; grep -i error /root/log; tail -2 /root/log; df -h /root | tail -1");
         linux("compile-c", 60, "printf '#include <stdio.h>\\nint main(){puts(\"c ok\");}' > /root/a.c && time gcc /root/a.c -o /root/a && /root/a");
         linux("python", 60, "time python3 -c 'print(sum(i*i for i in range(3000000)))'; python3 -c 'import subprocess;print(subprocess.check_output([\"echo\",\"child ok\"]))'");
         linux("java", 120, "printf 'class A{public static void main(String[] a){System.out.println(\"java ok\");}}' > /root/A.java && cd /root && time javac A.java && java A");
@@ -40,8 +40,8 @@ public class Probe extends Activity {
         try (InputStream i = new FileInputStream(getPackageCodePath()); OutputStream o = new FileOutputStream(new File(root, "root/self.apk"))) { byte[] a = new byte[65536]; int n; while ((n = i.read(a)) > 0) o.write(a, 0, n); }
         linux("hello", 30, "uname -m; head -2 /etc/os-release");
         linux("install", 900, "export DEBIAN_FRONTEND=noninteractive; O='-o APT::Sandbox::User=root -o Acquire::Retries=3'; apt-get $O update 2>&1 | tail -2; apt-get $O install -y --no-install-recommends openjdk-17-jdk-headless apktool apksigner zipalign aapt 2>&1 | tail -4");
-        linux("decompile", 300, "cd /root && time apktool d -f self.apk -o out 2>&1 | tail -6; ls out; ls out/smali/app/fds/linuxprobe");
-        linux("rebuild", 300, "cd /root && sed -i 's/FDS Linux Probe/Rebuilt On Phone/' out/AndroidManifest.xml && time apktool b out -o new.apk 2>&1 | tail -6; ls -l new.apk");
+        linux("decompile", 300, "cd /root && apktool d -f self.apk -o out 2>&1 | tail -6; ls out; ls out/smali/app/fds/linuxprobe");
+        linux("rebuild", 300, "cd /root && sed -i 's/FDS Linux Probe/Rebuilt On Phone/' out/AndroidManifest.xml && apktool b out -o new.apk 2>&1 | tail -6; ls -l new.apk");
         linux("sign", 120, "cd /root && keytool -genkeypair -keystore test.jks -storepass testtest -alias t -keyalg RSA -validity 30 -dname CN=test 2>&1 | tail -1; zipalign -f 4 new.apk a.apk && apksigner sign --ks test.jks --ks-pass pass:testtest --out done.apk a.apk && apksigner verify --print-certs done.apk | head -2; aapt dump badging done.apk | grep -i label");
         run("size", 30, "/system/bin/du", "-sm", root.getPath());
     }
