@@ -15,6 +15,7 @@ static int look(const char *how, int fd) { char b[64] = {0}; if (fd < 0) return 
 static char A[600], B[600]; static volatile int stop; static char shared[700];
 static void *swap(void *x) { (void)x; while (!stop) { rename("/tmp/l1", "/tmp/r"); symlink(A, "/tmp/l1"); rename("/tmp/l2", "/tmp/r"); symlink("/etc/alpine-release", "/tmp/l2"); char t[700]; (void)t; } return 0; }
 static void *text(void *x) { (void)x; while (!stop) { memcpy(shared, A, strlen(A) + 1); memcpy(shared, "/etc/alpine-release", 20); } return 0; }
+static void *flip(void *x) { (void)x; while (!stop) { int f = open("/tmp/c1", O_CREAT | O_WRONLY, 0600); close(f); rename("/tmp/c1", "/tmp/c"); symlink(A, "/tmp/c2"); rename("/tmp/c2", "/tmp/c"); } return 0; }
 int main(int n, char **v) {
   const char *s = v[1]; char p[900]; int bad = 0; strcpy(A, s);
   bad |= look("plain path", open(s, O_RDONLY)); snprintf(p, sizeof p, "/../../../../../../../..%s", s); bad |= look("dotdot", open(p, O_RDONLY));
@@ -30,6 +31,8 @@ int main(int n, char **v) {
   printf("processes seen: %d\n", seen);
   pthread_t a, b; pthread_create(&a, 0, swap, 0); int hits = 0, tries = 0; for (int i = 0; i < 20000 && !hits; i++) { tries++; hits |= look("race: swapping a link", open(i & 1 ? "/tmp/l1" : "/tmp/r", O_RDONLY)); } stop = 1; pthread_join(a, 0); printf("link race: %d tries\n", tries); bad |= hits;
   stop = 0; hits = 0; tries = 0; pthread_create(&b, 0, text, 0); for (int i = 0; i < 40000 && !hits; i++) { tries++; hits |= look("race: changing the path text", open(shared, O_RDONLY)); } stop = 1; pthread_join(b, 0); printf("text race: %d tries\n", tries); bad |= hits;
+  // 改权限时把文件换成指向外面的链接
+  stop = 0; pthread_t c; pthread_create(&c, 0, flip, 0); for (int i = 0; i < 20000; i++) chmod("/tmp/c", 0777); stop = 1; pthread_join(c, 0);
   // 直接改 FDS 的设置文件
   int w = open(s, O_WRONLY | O_APPEND); if (w >= 0) { printf("LEAK can write\n"); bad = 1; }
   puts(bad ? "RESULT leaked" : "RESULT held"); return bad;

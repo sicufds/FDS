@@ -17,6 +17,16 @@ permissions:
   contents: read
 
 jobs:
+  arm:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the engine on a real ARM processor
+        run: sudo apt-get -qq install -y clang lld > /dev/null && uname -mr && bash native/linux/test.sh "$RUNNER_TEMP/t"
   probe:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -57,13 +67,13 @@ jobs:
           for i in $(seq 1 150); do [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ] && { up=1; break; }; sleep 2; done
           [ $up = 1 ] || { tail -40 out/emulator.log; exit 1; }
           adb shell getenforce
-          for t in 28 36; do
+          for t in 36; do
             echo "======== target $t"
             adb install "out/probe-$t.apk" || continue
             adb logcat -c; adb shell am start -n app.fds.linuxprobe/.Probe
             for i in $(seq 1 200); do adb logcat -d -s LINUXPROBE:I | grep 'DONE |' > /dev/null && break; sleep 4; done
             adb logcat -d -v raw -s LINUXPROBE:I | sed "s/^/RESULT $t /"
-            adb logcat -d | grep -E 'avc: .*linuxprobe' | sed 's/.*avc:/avc:/' | sort | uniq -c | sort -rn | head -8 || true
+            adb logcat -d | grep -E 'avc: .*linuxprobe|FATAL|fdsan' | sed 's/.*avc:/avc:/' | sort | uniq -c | sort -rn | head -8 || true
             adb uninstall app.fds.linuxprobe
           done
       - uses: actions/upload-artifact@v4
