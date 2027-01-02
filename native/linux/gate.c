@@ -110,7 +110,9 @@ static int ours(int fd) { struct stat s; if (fstat(fd, &s) || !S_ISREG(s.st_mode
 /** 套接字地址。文件形式的先自己走到那个位置；抽象名字加上前缀，只在环境里面互相看得见，碰不到别的应用。 */
 static int address(const char *in, unsigned n, int create, struct sockaddr_storage *o, socklen_t *on, int *hold) {
   *hold = -1; if (n < sizeof(sa_family_t) || n > sizeof *o) return -EINVAL; memset(o, 0, sizeof *o); memcpy(o, in, n); *on = n;
-  if (o->ss_family == AF_INET || o->ss_family == AF_INET6) return 0; if (o->ss_family != AF_UNIX) return -EAFNOSUPPORT;
+  if (o->ss_family == AF_INET || o->ss_family == AF_INET6) return 0;
+  if (o->ss_family == AF_UNSPEC && !create) return 0;   // 断开，好再连别的地址。glibc 挑地址时要用，不给它会直接中止
+  if (o->ss_family != AF_UNIX) return -EAFNOSUPPORT;
   struct sockaddr_un *u = (void *)o; if (n <= offsetof(struct sockaddr_un, sun_path)) return create ? 0 : -EINVAL;
   if (!u->sun_path[0]) { char t[108]; unsigned k = n - offsetof(struct sockaddr_un, sun_path) - 1, a = strlen(ABS); if (k + a + 1 > sizeof t) return -ENAMETOOLONG; memcpy(t, u->sun_path + 1, k); memcpy(u->sun_path + 1, ABS, a); memcpy(u->sun_path + 1 + a, t, k); *on = offsetof(struct sockaddr_un, sun_path) + 1 + a + k; return 0; }
   return 1; }
